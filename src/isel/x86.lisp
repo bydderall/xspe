@@ -1233,6 +1233,14 @@
         (setq live (nthcdr (- (length live) 3) live)))
       (values (or (first live) -1) (or (second live) -1) (or (third live) -1))))
 
+  (defun x86-pool-constant-p (x kind)
+    "is leaf value X of KIND a 128-bit constant of the block's pool (src/rec/gen.lisp's POOL-LEAF-P): a
+     :v128 value known at translation (not a register, a slot or a call's result), or an integer lane of a
+     lane kind (a lane cover's constant, which LANE-PLAN-V128 makes a splat of the pool)"
+    (cond ((eq kind :v128) (or (integerp x) (and (consp x) (not (keywordp (car x))))))
+          ((lane-kind-width kind) (integerp x))
+          (t nil)))
+
   (defun x86-plan-lower-mca (plan &optional (kind :i64) (model *cost-cpu*))
     "Lower PLAN to (values insns-list fallback-extra-units) for MCA under MODEL, as the recompiler
      emits it: a subplan it repeats computed once (gen.lisp's WALK-SHARED)"
@@ -1273,7 +1281,17 @@
              (forms (x86-mca-form-table model)))
         (labels
             ((lower (p k)
-               (cond ((or (null p) (eq (car p) :leaf))
+               (cond ((and seen (consp p) (eq (car p) :leaf) (x86-pool-constant-p (second p) k))
+                      ;; a 128-bit constant is one value of the block's pool (gen.lisp's POOL-LEAF-P), loaded
+                      ;; once however many forms read it, as the emitter shares it
+                      (let ((key (cons k p)))
+                        (multiple-value-bind (hit found) (gethash key seen)
+                          (if found
+                              hit
+                              (let ((idx (lower-1 p k)))
+                                (push key added)
+                                (setf (gethash key seen) idx))))))
+                     ((or (null p) (eq (car p) :leaf))
                       (lower-1 p k))
                      ((null seen)
                       (if (and reach (eq (gethash p reach) :shared)) (lower-seg p k) (lower-1 p k)))
@@ -1356,6 +1374,11 @@
                  ((eq (car p) :leaf)
                   (let ((x (second p)))
                     (cond
+                      ;; a 128-bit constant: a value of the block's constant pool, which the emitter loads or
+                      ;; reads where it lies (a load either way, and 16 bytes of the block); free before, so a
+                      ;; plan with one more constant could price below one with fewer (the SPU's SFX)
+                      ((x86-pool-constant-p x k)
+                       (emit-form 'isa.x86::movdqa.xmm.xmm/m128 nil))
                       ((not (eq k :i64)) -1)
                       ((and (consp x) (member (car x) '(:reg :call-result))) -1)
                       ((and (consp x) (member (car x) '(:slot :fpr)))

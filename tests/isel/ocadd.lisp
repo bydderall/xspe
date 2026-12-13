@@ -1,4 +1,4 @@
-;;;; ocadd.lisp - the CDC hosts' rewrites (host-cdc.lisp): the adders' ranges proved where their :widths hold, refuted beyond.
+;;;; ocadd.lisp - the CDC adders' range rewrites (host-cdc.lisp) and the subtractions as adds (subadd.lisp): proved, refuted beyond.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; OC-ADD-60 and OC-ADD-18 read the 6600's subtractive one's complement adders as two's complement sums,
