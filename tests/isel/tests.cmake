@@ -110,6 +110,9 @@ xspe_eval_test(isel_c16 ${XSPE_CORE} ${isel_c16_l} ${XSPE_ISEL_CORE} ${XSPE_ISEL
     ${CMAKE_CURRENT_LIST_DIR}/c16.lisp)
 xspe_eval_test(isel_c16tiles ${XSPE_CORE} ${isel_c16_l} ${XSPE_ISEL_CORE} ${XSPE_ISEL_C16}
     ${CMAKE_CURRENT_LIST_DIR}/c16tiles.lisp)
+# the generic part of G10 (RV32I on the UNIVAC 1219): a sign extension and a MIN that ranges make no-ops fold
+# (SIMP), and a shift by a register count refused with its name (GUEST-SEARCH-ENTRY)
+xspe_eval_test(isel_shiftrange ${XSPE_CORE} ${XSPE_ISEL_CORE} ${CMAKE_CURRENT_LIST_DIR}/shiftrange.lisp)
 xspe_eval_test(isel_regnames ${XSPE_CORE} ${isel_m65_l} ${XSPE_ISEL_CORE} ${CMAKE_CURRENT_LIST_DIR}/regnames.lisp)
 # RV64 -> RV64: one description as guest and host (src/isel/rv64.lisp,
 # rv64rv64.lisp), every covering against the guest instruction on random inputs
