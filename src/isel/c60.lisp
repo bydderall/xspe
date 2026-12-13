@@ -33,19 +33,20 @@
     "CDC 60-bit word-addressed memory model: 4 guest bytes packed little-endian per 60-bit word")
 
   (defvar *c60-tiles* (make-hash-table :test 'eq) "a model's ISA -> its tiles")
-  (defvar *c60-cross-tiles* (make-hash-table :test 'eq) "a model's ISA -> its cross-ISA tiles (with word memory)")
+  (defvar *c60-cross-tiles* (make-hash-table :test 'equal)
+    "(a model's ISA . a memory model) -> its cross-ISA tiles (with that word memory)")
 
   (defun c60-tiles (isa)
     "the tiles of model ISA: each instruction with one result (INSN-TILE: an X, A or B register, or a store)"
     (or (gethash isa *c60-tiles*)
         (setf (gethash isa *c60-tiles*) (remove nil (mapcar #'insn-tile (isa-insn-list isa))))))
 
-  (defun c60-cross-tiles (isa)
+  (defun c60-cross-tiles (isa &optional (memory *c60-memory*))
     "the cross-ISA tiles of model ISA: canonical DEFC60 register/shift/mask/B-reg tiles (first, so SAT
      proves against unmodified DEFC60 semantics), word-memory load/store tiles backed by SA-XK, concrete
      MX(k) mask constants derived from DEFC60 MX, and guarded shift/B-move matching variants"
-    (or (gethash isa *c60-cross-tiles*)
-        (setf (gethash isa *c60-cross-tiles*)
+    (or (gethash (cons isa memory) *c60-cross-tiles*)
+        (setf (gethash (cons isa memory) *c60-cross-tiles*)
               (let* ((base (let ((*sx-state-view* t))
                              (remove-if-not (lambda (tl)
                                               (and tl
@@ -114,7 +115,7 @@
                                          (undefined 60)
                                          (wrap 60 (ash (sext 60 isa.cdc60::k) (- isa.cdc60::j))))))))
                 (append base
-                        (word-memory-tiles *c60-memory* 'isa.cdc60::sa-xk 'isa.cdc60::sa-xk)
+                        (word-memory-tiles memory 'isa.cdc60::sa-xk 'isa.cdc60::sa-xk)
                         mx-consts
                         sb-zero
                         variants)))))
@@ -126,12 +127,13 @@
         (let ((base (if (consp op) (second op) op)))
           (max 1 (or (isa.cdc60:cdc60-insn-cost-units m base) 1))))))
 
-  (defun c60-host (isa)
-    "the host table of CDC 60-bit model ISA"
+  (defun c60-host (isa &key (memory *c60-memory*))
+    "the host table of CDC 60-bit model ISA, a guest's bytes in central memory as MEMORY packs them: the
+     pair's choice, as it depends on the guest's address space (*C60-MEMORY*, four bytes in a word, by default)"
     (if *sx-state-view*
         (insn-host isa :tiles (lambda () (c60-tiles isa)) :cost (c60-tile-cost isa))
         (insn-host isa
-                   :tiles (lambda () (c60-cross-tiles isa))
+                   :tiles (lambda () (c60-cross-tiles isa memory))
                    :cost (c60-tile-cost isa)
-                   :memory *c60-memory*
+                   :memory memory
                    :alternatives (word-host-alternatives 60)))))

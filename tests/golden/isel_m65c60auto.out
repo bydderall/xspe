@@ -1,0 +1,35 @@
+mos6502 -> cdc6600, decimal 0: 24 of 744 writes covered and proved, 0 refuted by the proof; 4 of 256 instructions with every write
+  706 no covering: the host's tiles cover none: lda-imm lda-zp lda-zpx lda-abs lda-absx lda-absy lda-indx lda-indy ...
+  12 a write it cannot take: (:PLACE (ISA.M6502:M6502-HALT CPU)): jam-imp jam-imp-12 jam-imp-22 jam-imp-32 jam-imp-42 jam-imp-52 jam-imp-62 jam-imp-72 ...
+  2 no case: two or more stores (STP: the front takes one): jsr-abs brk-imp
+every write proved: txs-imp sec-imp sei-imp sed-imp
+  asl-acc (:slot c 1) [3] (%1 ax (reg +ra+) 7)
+  asl-acc (:slot n 1) [12] (%1 lx (reg +ra+) 1) (%2 (mx-const mx 52)) (%3 bxandn %1 %2) (%4 ax %3 7)
+  asl-acc (:gpr isa.m6502:+ra+) [9] (%1 lx (reg +ra+) 1) (%2 (mx-const mx 52)) (%3 bxandn %1 %2)
+  lsr-acc (:slot c 1) [9] (%1 (mx-const mx 59)) (%2 bxnot %1) (%3 bxand (reg +ra+) %2)
+  lsr-acc (:slot n 1) [15] (%1 ax (reg +ra+) 1) (%2 ax %1 7) (%3 (mx-const mx 59)) (%4 bxnot %3) (%5 bxand %2 %4)
+  lsr-acc (:gpr isa.m6502:+ra+) [3] (%1 ax (reg +ra+) 1)
+  rol-acc (:slot c 1) [3] (%1 ax (reg +ra+) 7)
+  ror-acc (:slot c 1) [9] (%1 (mx-const mx 59)) (%2 bxnot %1) (%3 bxand (reg +ra+) %2)
+  ror-acc (:gpr isa.m6502:+ra+) [9] (%1 ax (reg +ra+) 1) (%2 lx (slot c) 7) (%3 bxor %1 %2)
+  tax-imp (:gpr isa.m6502:+rx+) [0]
+  tax-imp (:slot n 1) [3] (%1 ax (reg +ra+) 7)
+  tay-imp (:gpr isa.m6502:+ry+) [0]
+  tay-imp (:slot n 1) [3] (%1 ax (reg +ra+) 7)
+  txa-imp (:gpr isa.m6502:+ra+) [0]
+  txa-imp (:slot n 1) [3] (%1 ax (reg +rx+) 7)
+  tya-imp (:gpr isa.m6502:+ra+) [0]
+  tya-imp (:slot n 1) [3] (%1 ax (reg +ry+) 7)
+  tsx-imp (:gpr isa.m6502:+rx+) [6] (%1 (mx-const mx 52)) (%2 bxandn (slot s) %1)
+  tsx-imp (:slot n 1) [9] (%1 (mx-const mx 52)) (%2 bxandn (slot s) %1) (%3 ax %2 7)
+  txs-imp (:slot s 16) [0]
+  sec-imp (:slot c 1) [6] (%1 (mx-const mx 59)) (%2 bxnot %1)
+  sei-imp (:slot i 1) [6] (%1 (mx-const mx 59)) (%2 bxnot %1)
+  sed-imp (:slot d 1) [6] (%1 (mx-const mx 59)) (%2 bxnot %1)
+  tas-absy (:slot s 16) [3] (%1 bxand (reg +ra+) (reg +rx+))
+mos6502 -> cdc6600, decimal 1: 25 of 744 writes covered and proved, 0 refuted by the proof; 4 of 256 instructions with every write
+  705 no covering: the host's tiles cover none: lda-imm lda-zp lda-zpx lda-abs lda-absx lda-absy lda-indx lda-indy ...
+  12 a write it cannot take: (:PLACE (ISA.M6502:M6502-HALT CPU)): jam-imp jam-imp-12 jam-imp-22 jam-imp-32 jam-imp-42 jam-imp-52 jam-imp-62 jam-imp-72 ...
+  2 no case: two or more stores (STP: the front takes one): jsr-abs brk-imp
+every write proved: txs-imp sec-imp sei-imp sed-imp
+[exit 0]

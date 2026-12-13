@@ -36,7 +36,8 @@
   (export '(guest-slots guest-flag-slots guest-files guest-uniform-files guest-uniform-value-p
             guest-readers guest-default-npc
             guest-field-widths guest-uwidth-leaf-for guest-state-view static-unchanged
-            guest-effects guest-flow guest-front guest-search guest-flag-target-p
+            *flag-registers* *static-flags* guest-flags-file guest-flag-fields guest-flag-view-writes guest-gpr-held-width
+            *guest-effects-each* guest-effects guest-flow guest-front guest-search guest-flag-target-p
             guest-insn-flag-info block-live-flags variant-for-live-flags variant-dead-flags-cost
             verify-guest-variant prove-guest-variant prove-guest-tilings
             print-guest-tilings print-guest-proofs dump-guest-tilings)))
@@ -60,10 +61,14 @@
       (dolist (f (core::find-regs isa nil))
         (when (and (null (core::rf-count f)) (not (core::rf-scratch f))
                    (not (member (core::rf-name f) exclude :test #'core::same-name-p)))
-          (let ((core::*isa-context* isa))
-            (push (cons (guest-slot-sym (core::rf-name f))
-                        (or (core::rf-storage f) (core::static-value (core::rf-width f) nil)))
-                  out))))
+          (if (eq f (guest-flags-file isa))
+              ;; the flags as registers: a slot of one bit for each flag (GUEST-FLAG-FIELDS)
+              (dolist (fl (guest-flag-fields isa))
+                (push (cons (second fl) 1) out))
+              (let ((core::*isa-context* isa))
+                (push (cons (guest-slot-sym (core::rf-name f))
+                            (or (core::rf-storage f) (core::static-value (core::rf-width f) nil)))
+                      out)))))
       (when (and ctrl (getf ctrl :npc)
                  (not (member 'npc exclude :test #'core::same-name-p)))
         (push (cons 'npc (or (getf ctrl :storage) (getf ctrl :addr-width))) out))
@@ -79,6 +84,129 @@
           when (and (null (core::rf-count f)) (not (core::rf-scratch f))
                     (eq (core::rf-role f) :flags))
             collect (guest-slot-sym (core::rf-name f))))
+
+  ;; ---- the flags as registers -------------------------------------------------------
+  ;; A host with no flags (the CDC 6600, MIPS, RISC-V, the Alpha) holds a guest's flag in a register of its
+  ;; own, 0 or 1. For a guest of *FLAG-REGISTERS*, the front reads its :flags register (DEFREGS :role
+  ;; :flags, one register: the 6502's P) so:
+  ;;   - each flag (a field of one bit that an instruction writes alone: the 6502's C Z I D V N) is a slot
+  ;;     of one bit, (:slot c), in the flags register's place among the slots (GUEST-SLOTS);
+  ;;   - a write of a flag is a write of its slot, (:slot c 1); a write of the register whole (PLP, RTI) is
+  ;;     one write for each flag, its bit of the value; a field that is no flag (the 6502's B and U, which
+  ;;     no state holds apart) is no state of the view, and its write falls away;
+  ;;   - a read of the register whole (PHP, BRK) is the flags at their positions (GUEST-STATE-VIEW).
+  ;; A flag of *STATIC-FLAGS* (the 6502's D) is a static choice of the block: the front reads it as the
+  ;; value given there, so the pair plans the block's variant for that value, and the variant's guard says
+  ;; which (GUEST-STATIC-FLAG-GUARDS). The interpreter's state is the same: VERIFY.LISP's STATE-ACCESS
+  ;; reads and writes a flag's slot as its bit of the register.
+
+  (defvar *flag-registers* nil
+    "the guest ISAs (their symbols) whose :flags register the front reads as its flags, each a slot of one
+     bit (above). A pair or a test names its guest here")
+
+  (defvar *static-flags* nil
+    "((isa (flag . value) ...) ...): the flags of a guest of *FLAG-REGISTERS* that are a static choice of the
+     block (the 6502's D, decimal mode), each read as VALUE (above)")
+
+  (defvar *guest-flag-fields* (make-hash-table :test 'eq) "an ISA -> GUEST-FLAG-FIELDS's result")
+
+  (defun guest-flags-file (isa)
+    "ISA's :flags register (DEFREGS :role :flags, one register) when ISA is a guest of *FLAG-REGISTERS*, else nil"
+    (and (member isa *flag-registers*)
+         (find-if (lambda (f) (and (eq (core::rf-role f) :flags) (null (core::rf-count f)) (not (core::rf-scratch f))))
+                  (core::find-regs isa nil))))
+
+  (defun guest-flag-fields (isa)
+    "((field slot position) ...): the flags of ISA's :flags register (GUEST-FLAGS-FILE), the fields of one bit
+     that one of its instructions writes alone, in the order of their positions; nil for another ISA"
+    (let ((file (guest-flags-file isa)))
+      (when file
+        (multiple-value-bind (hit there) (gethash isa *guest-flag-fields*)
+          (if there
+              hit
+              (setf (gethash isa *guest-flag-fields*)
+                    (let ((written nil))
+                      (dolist (i (isa-insn-list isa))
+                        (dolist (w (guest-writes i (guest-assumptions i)))
+                          (let ((place (and (consp (car w)) (eq (car (car w)) :place) (second (car w)))))
+                            (when (and (consp place) (eq (car place) :flag) (null (cdddr place))
+                                       (core::same-name-p (second place) (core::rf-name file)))
+                              (multiple-value-bind (width pos) (field-position isa place)
+                                (when (and (eql width 1) (integerp pos))
+                                  (pushnew (list (third place) (guest-slot-sym (third place)) pos) written
+                                           :key #'first)))))))
+                      (sort written #'< :key #'third))))))))
+
+  (defvar *guest-gpr-held-widths* (make-hash-table :test 'eq) "an ISA -> GUEST-GPR-HELD-WIDTH's result")
+
+  (defun guest-gpr-held-width (isa)
+    "for a guest of *FLAG-REGISTERS* (its registers held in a host's registers), the bits its GPRs hold: their
+     DEFREGS :width W when every instruction writes a GPR a value of at most W bits, read from GPRs of W bits
+     (an invariant the writes keep: the 6502's A, X and Y hold 8 bits in a place of 16, the 65C816's), so a
+     plan is proved for registers of W bits (PROVE-WRITE) and sees them so (GUEST-UWIDTH-LEAF-FOR); nil
+     for another ISA, or when a write may be wider"
+    (when (guest-flags-file isa)
+      (multiple-value-bind (hit there) (gethash isa *guest-gpr-held-widths*)
+        (if there
+            hit
+            (setf (gethash isa *guest-gpr-held-widths*)
+                  (let* ((gpr (find :gpr (core::find-regs isa nil) :key #'core::rf-role))
+                         (w (and gpr (let ((core::*isa-context* isa)) (core::static-value (core::rf-width gpr) nil))))
+                         (sl (guest-slots isa)))
+                    (and (integerp w)
+                         (let ((*uwidth-leaf* (lambda (x)
+                                                (cond ((and (consp x) (eq (car x) :reg)) w)
+                                                      ((and (consp x) (eq (car x) :flag) (guest-flag-field isa x)) 1)
+                                                      ((and (consp x) (eq (car x) :rf) (null (cddr x)))
+                                                       (cdr (assoc (guest-slot-sym (second x)) sl)))
+                                                      ((symbolp x) (cdr (assoc x *field-widths*)))
+                                                      (t nil))))
+                               (*uwidth-memo* nil))
+                           (block scan
+                           (dolist (i (isa-insn-list isa) w)
+                             (let ((*field-widths* (guest-field-widths isa i)))
+                               (dolist (x (guest-writes i (guest-assumptions i)))
+                                 (when (and (consp (car x)) (eq (car (car x)) :reg))
+                                   (let ((u (and (not (eq (cdr x) :unknown)) (uwidth (simp (cdr x))))))
+                                     (unless (and u (<= u w))
+                                       (return-from scan nil))))))))))))))))
+
+  (defun guest-flag-field (isa place)
+    "the flag (GUEST-FLAG-FIELDS's entry) that PLACE, (:flag F f), of ISA's :flags register names, or nil"
+    (let ((file (guest-flags-file isa)))
+      (and file (consp place) (eq (car place) :flag) (null (cdddr place))
+           (core::same-name-p (second place) (core::rf-name file))
+           (find (third place) (guest-flag-fields isa) :key #'first :test #'core::same-name-p))))
+
+  (defun guest-static-flag (isa slot)
+    "the value a static flag SLOT (*STATIC-FLAGS*) of ISA is read as, or nil"
+    (cdr (find (symbol-name slot) (cdr (assoc isa *static-flags*)) :key (lambda (s) (symbol-name (car s)))
+               :test #'string=)))
+
+  (defun guest-static-flag-guards (isa)
+    "the guards of a variant planned under ISA's static flags: (= (:slot d) value) for each"
+    (loop for (f . v) in (cdr (assoc isa *static-flags*))
+          collect `(= (:slot ,(guest-slot-sym f)) ,v)))
+
+  (defun guest-flag-view-writes (isa w)
+    "W, SYMEXEC's writes (newest first), with each write of ISA's :flags register as writes of its flags'
+     slots, (:place (:slot c)): a flag's own write as it is, a whole write as each flag's bit of it, a field
+     that is no flag dropped (above); W as it is when ISA is no guest of *FLAG-REGISTERS*"
+    (let ((file (guest-flags-file isa)))
+      (if (null file)
+          w
+          (loop for p in w
+                for place = (and (consp (car p)) (eq (car (car p)) :place) (second (car p)))
+                append (cond ((not (and (consp place) (member (car place) '(:rf :flag))
+                                        (core::same-name-p (second place) (core::rf-name file))))
+                              (list p))
+                             ((eq (car place) :rf)
+                              (loop for (nil slot pos) in (guest-flag-fields isa)
+                                    collect (cons (list :place (list :slot slot))
+                                                  (if (eq (cdr p) :unknown) :unknown `(bit-at ,(cdr p) ,pos)))))
+                             ((guest-flag-field isa place)
+                              (list (cons (list :place (list :slot (second (guest-flag-field isa place)))) (cdr p))))
+                             (t nil))))))
 
   (defun guest-files (isa &key include exclude)
     "names (in :isel) of ISA's multi-register non-GPR files (DEFREGS)"
@@ -151,8 +279,9 @@
      static ranges, shifts and DPBs at static places"
     (let* ((sl (or slots (guest-slots isa)))
            (gpr (find :gpr (core::find-regs isa nil) :key #'core::rf-role))
-           (gw (and gpr (let ((core::*isa-context* isa))
-                          (or (core::rf-storage gpr) (core::static-value (core::rf-width gpr) nil))))))
+           (gw (and gpr (or (guest-gpr-held-width isa)
+                            (let ((core::*isa-context* isa))
+                              (or (core::rf-storage gpr) (core::static-value (core::rf-width gpr) nil)))))))
       (lambda (x)
         (cond ((and (consp x) (eq (car x) :reg)) (and (integerp gw) gw))
               ((and (consp x) (eq (car x) :fpr)) 64)
@@ -223,6 +352,15 @@
       (labels ((walk (e)
                  (cond ((atom e) e)
                        ((eq (car e) 'quote) e)
+                       ;; the flags as registers (above): a flag its slot, or a static flag's value
+                       ((and (eq (car e) :flag) (guest-flag-field isa e))
+                        (let ((s (second (guest-flag-field isa e))))
+                          (or (guest-static-flag isa s) (list :slot s))))
+                       ;; ... and the flags register whole, the flags at their positions
+                       ((and (eq (car e) :rf) (null (cddr e)) (guest-flags-file isa)
+                             (core::same-name-p (second e) (core::rf-name (guest-flags-file isa))))
+                        (cons 'logior (loop for (nil s pos) in (guest-flag-fields isa)
+                                            collect `(ash ,(or (guest-static-flag isa s) (list :slot s)) ,pos))))
                        ((and (eq (car e) :rf) (cddr e))
                         (let ((s (guest-slot-sym (second e))))
                           (cond ((and fpr-compat (string= (symbol-name s) "FPR"))
@@ -332,6 +470,10 @@
     (let ((c (simp (subst 0 *guest-trap-place* v :test #'equal))))
       (if (and (consp c) (eq (car c) 'logior) (= (length c) 3) (eql (second c) 0)) (third c) c)))
 
+  (defvar *guest-effects-each* nil
+    "when true, GUEST-EFFECTS keeps a write it cannot take as (:refused place . reason) among the others,
+     in place of failing the instruction: each write a result of its own (GUEST-WRITE-PLANS)")
+
   (defvar *guest-effects-why* nil
     "why GUEST-EFFECTS last gave :fail (a string), for a refusal's reason (GUEST-SEARCH :why)")
 
@@ -369,7 +511,7 @@
            ;; a register written whole in one branch and by fields in the other is one value
            ;; (symexec.lisp, SX-FOLD-REGISTERS)
            (w (merge-field-writes isa (let ((*sx-field-position* (lambda (place) (field-position isa place))))
-                                        (symexec body))))
+                                        (guest-flag-view-writes isa (symexec body)))))
            (call-entries (remove-if-not (lambda (p)
                                           (and (consp (car p)) (eq (caar p) :effect)
                                                (core:find-call (second (car p)))))
@@ -384,6 +526,18 @@
                  (not (and (consp call-form) (eq (car call-form) (core:call-name call-info))
                            (= (length (cdr call-form)) (1+ (length (core:call-params call-info)))))))
         (return-from guest-effects (guest-effects-fail "a call whose form is not its declaration's")))
+      ;; each write a result of its own: stores of one width at one address (the 6502's read-modify-write,
+      ;; which writes the old value back first) leave memory as the last of them does
+      (when *guest-effects-each*
+        (let ((stores (remove-if-not (lambda (p) (and (consp (car p)) (eq (car (car p)) :effect)
+                                                      (member (second (car p)) '(mem-write wmem-write smem-write))
+                                                      (consp (cdr p))))
+                                     w)))
+          (when (and (cdr stores)
+                     (every (lambda (p) (and (equal (second (cdr p)) (second (cdr (first stores))))
+                                             (equal (third (cdr p)) (third (cdr (first stores))))))
+                            (cdr stores)))
+            (setq w (remove-if (lambda (p) (and (member p stores) (not (eq p (first stores))))) w)))))
       ;; two stores (A64's STP): their places are one, so the first would be dropped as a place seen, and
       ;; the plans proved against the second alone; no variant stores twice (src/rec/gen.lisp)
       (when (> (count-if (lambda (p) (and (consp (car p)) (eq (car (car p)) :effect)
@@ -404,6 +558,10 @@
                            '(:store))
                           ((and (eq (car place) :effect) (core:find-call (second place))) :call)
                           ((eq (car place) :effect) :fail)
+                          ;; a flag as a register (GUEST-FLAG-VIEW-WRITES)
+                          ((and (eq (car place) :place) (consp (second place)) (eq (car (second place)) :slot)
+                                (assoc (second (second place)) sl))
+                           (list :slot (second (second place)) (cdr (assoc (second (second place)) sl))))
                           ((and (eq (car place) :place) (guest-file-of-aref isa (second place) fl))
                            (let ((fp (guest-file-of-aref isa (second place) fl)))
                              (if (and fpr-compat (string= (symbol-name (car fp)) "FPR"))
@@ -434,7 +592,10 @@
                           (t :fail))))
               (cond ((eq target :drop))
                     ((eq target :call))
-                    ((or (eq v :unknown) (mentions-p v '(:unknown))) (return-from guest-effects (guest-effects-fail (format nil "a value symexec cannot follow: ~S" place))))
+                    ((or (eq v :unknown) (mentions-p v '(:unknown)))
+                     (let ((why (format nil "a value symexec cannot follow: ~S" place)))
+                       (if *guest-effects-each* (push (list* :refused place why) out)
+                           (return-from guest-effects (guest-effects-fail why)))))
                     ;; the trap conditions: none left (0), or a write of the state they read
                     ((equal target *guest-trap-place*)
                      (let* ((c (guest-trap-value v))
@@ -446,7 +607,10 @@
                           (static-unchanged (second place) v))
                      (let ((g (static-unchanged (second place) v)))
                        (unless (eq g t) (push g guards))))
-                    ((eq target :fail) (return-from guest-effects (guest-effects-fail (format nil "a write it cannot take: ~S" place))))
+                    ((eq target :fail)
+                     (let ((why (format nil "a write it cannot take: ~S" place)))
+                       (if *guest-effects-each* (push (list* :refused place why) out)
+                           (return-from guest-effects (guest-effects-fail why)))))
                     (t
                      (let* ((v1 (if call-info
                                     (let* ((rb (core:call-result-bits call-info))
@@ -466,8 +630,11 @@
                                       view)))
                        ;; state the pair names no leaf for (a register it left
                        ;; out of its slots): not native
-                       (when (guest-unnamed-state-p view sl fl) (return-from guest-effects (guest-effects-fail "a value of state the pair does not name")))
-                       (push (cons target (funcall mmodel view)) out))))))))
+                       (if (guest-unnamed-state-p view sl fl)
+                           (if *guest-effects-each*
+                               (push (list* :refused target "a value of state the pair does not name") out)
+                               (return-from guest-effects (guest-effects-fail "a value of state the pair does not name")))
+                           (push (cons target (funcall mmodel view)) out)))))))))
       (when call-info
         (let ((fn (core:call-name call-info))
               (arg-writes nil))

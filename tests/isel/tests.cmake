@@ -335,6 +335,12 @@ xspe_ctil_opts(TESTS isel_r3ka64auto OPTS --workers ${XSPE_CTIL_WORKERS})
 xspe_cdc60_files(isel_c60_6600 "cdc6600" ON)
 xspe_eval_test(isel_r3kc60 ${XSPE_CORE} ${isel_r3k} ${isel_c60_6600} ${XSPE_ISEL_CORE} ${XSPE_ISEL_C60}
     ${CMAKE_CURRENT_LIST_DIR}/r3khost.lisp ${CMAKE_CURRENT_LIST_DIR}/r3kc60.lisp)
+# 6502 -> the CDC 6600 with no pair file (src/isel/autopair.lisp, GUEST-WRITE-PLANS): each write of each instruction
+# covered alone and proved, the flags as registers and D a static choice of the block (front.lisp); each refusal's reason
+xspe_eval_test(isel_m65c60auto ${XSPE_CORE} ${isel_m65_l} ${isel_c60_6600} ${XSPE_ISEL_CORE} ${XSPE_ISEL_C60}
+    ${CMAKE_CURRENT_LIST_DIR}/m65c60au.lisp)
+set_tests_properties(isel_m65c60auto PROPERTIES PROCESSORS ${XSPE_CTIL_WORKERS})
+xspe_ctil_opts(TESTS isel_m65c60auto OPTS --workers ${XSPE_CTIL_WORKERS})
 xspe_eval_test(isel_r3krv64 ${XSPE_CORE} ${isel_r3k} ${XSPE_RV64} ${XSPE_ISEL_CORE} ${XSPE_ISEL_RV64}
     ${CMAKE_CURRENT_LIST_DIR}/r3khost.lisp ${CMAKE_CURRENT_LIST_DIR}/r3krv64.lisp)
 # generic wide-value split (src/isel/split.lisp): limb geometry, SAT proofs for 64->2x32, 128->4x32 and 32->2x16,
