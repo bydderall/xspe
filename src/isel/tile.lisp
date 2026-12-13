@@ -121,6 +121,10 @@
   (defvar *leaf-p* nil
     "a function (expr kind leaves) -> true when EXPR is a free operand of
      KIND; nil: lane leaves and immediates of kind :u32")
+  (defvar *cover-fallbacks* nil
+    "functions (expr kind) -> other spellings of EXPR that COVER tries only where nothing else covers it
+     (branchsel.lisp's SELECT-AS-MASK: a choice of two values on a host with no select)")
+
   (defvar *alternatives* 'vocabulary-alternatives
     "a function (expr kind) -> other spellings of EXPR with the same value as
      an operand of KIND (a 64-bit value is its own (wrap 64 ...)): the core's
@@ -780,6 +784,14 @@
                              (cost (if *plan-cost* (funcall *plan-cost* cand kind) total)))
                         (when (or (null best) (< cost best))
                           (setq best cost best-plan cand))))))))))
+        ;; the spellings tried only where nothing above covers EXPR (*COVER-FALLBACKS*): no plan that
+        ;; has a cover now changes
+        (when (null best)
+          (dolist (f *cover-fallbacks*)
+            (dolist (r (funcall f expr kind))
+              (multiple-value-bind (c plan) (cover r kind leaves memo)
+                (when (and c (or (null best) (< c best)))
+                  (setq best c best-plan plan))))))
         (cover-keep memo key best best-plan)
         (setq *cover-cycle* (or outer *cover-cycle*))
         (values best best-plan))))

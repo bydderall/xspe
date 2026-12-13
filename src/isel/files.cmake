@@ -61,6 +61,7 @@ set(XSPE_ISEL_CORE
     ${CMAKE_CURRENT_LIST_DIR}/regclass.lisp
     ${CMAKE_CURRENT_LIST_DIR}/scoreboard.lisp
     ${CMAKE_CURRENT_LIST_DIR}/tile.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/branchsel.lisp
     ${CMAKE_CURRENT_LIST_DIR}/symexec.lisp
     ${CMAKE_CURRENT_LIST_DIR}/guest.lisp
     ${CMAKE_CURRENT_LIST_DIR}/host.lisp
