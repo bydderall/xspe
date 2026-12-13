@@ -68,6 +68,7 @@ set(XSPE_ISEL_CORE
     ${CMAKE_CURRENT_LIST_DIR}/fexact.lisp
     ${CMAKE_CURRENT_LIST_DIR}/prove.lisp
     ${CMAKE_CURRENT_LIST_DIR}/lanes.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/slotmodel.lisp
     ${CMAKE_CURRENT_LIST_DIR}/opmatch.lisp
     ${CMAKE_CURRENT_LIST_DIR}/feg.lisp
     ${CMAKE_CURRENT_LIST_DIR}/fuse.lisp
