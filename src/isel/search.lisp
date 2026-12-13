@@ -100,9 +100,9 @@
                               known)))
             (dolist (e effects)
               (when ok
-                (multiple-value-bind (c plan c0 plan0) (funcall strategy (car e) (cdr e) assume guards-fn)
+                (multiple-value-bind (c plan c0 plan0 ca plana) (funcall strategy (car e) (cdr e) assume guards-fn)
                   (let ((contract (and *write-contract* (funcall *write-contract* (car e)))))
-                    (cond (c (push (list (car e) c plan (or c0 c) (if c0 plan0 plan) contract) planned))
+                    (cond (c (push (list (car e) c plan (or c0 c) (if c0 plan0 plan) contract ca plana) planned))
                           (contract (push (list (car e) nil nil nil nil contract) planned))
                           (t (setq ok nil)
                              (when *search-uncovered*
@@ -126,7 +126,8 @@
           (list most))))
 
   (defun case-variant (kept contracts assume guards seed-guards)
-    "the variant (cost guards writes assume) of the writes KEPT ((target cost plan cost0 plan0 contract) ...),
+    "the variant (cost guards writes assume) of the writes KEPT ((target cost plan cost0 plan0 contract
+     [costa plana]) ...: PLANA the cover's plan without its tie rules),
      the others left out under CONTRACTS, after the case's GUARDS and SEED-GUARDS"
     (let* ((writes (mapcar (lambda (k) (cons (first k) (third k))) kept))
            (writes0 (mapcar (lambda (k) (cons (first k) (fifth k))) kept))
@@ -137,6 +138,13 @@
       (unless (equal writes0 writes)
         (let ((c0 (- (reduce #'+ (mapcar #'fourth kept) :initial-value 0) (writes-share-saving writes0 #'write-kind))))
           (when (< c0 cost) (setq cost c0 writes writes0))))
+      ;; the cover's plans without its tie rules (COVER-WRITE), where a write has one: a node's tie sees
+      ;; one write, the variant prices what its writes share
+      (when (some #'seventh kept)
+        (let* ((writesa (mapcar (lambda (k) (cons (first k) (if (seventh k) (eighth k) (third k)))) kept))
+               (ca (- (reduce #'+ (mapcar (lambda (k) (or (seventh k) (second k))) kept) :initial-value 0)
+                      (writes-share-saving writesa #'write-kind))))
+          (when (< ca cost) (setq cost ca writes writesa))))
       ;; a seed's guard (front.lisp) after the field tests: the strategies never saw it
       (list cost (append guards seed-guards (mapcan (lambda (w) (plan-static-guards (cdr w))) writes) contracts)
             writes assume)))
@@ -275,43 +283,60 @@
             (let* ((store (eq kind :effect))
                    (w (if (eq (car target) :slot) (third target) 64))
                    (expr (static-split (simp (if store e `(wrap ,(if (eq kind :v128) 128 64) ,e))))))
-              (multiple-value-bind (best-c best-p)
-                  (multiple-value-bind (c p) (cover expr kind nil memo)
-                    ;; no cover: the same value with its and-nots as masks (MASK-AND-NOT), the SPU's branch targets
-                    (let* ((m (and (null c) (mask-and-not expr)))
-                           (alt (and m (not (equal m expr)) (static-split (simp m)))))
-                      (multiple-value-bind (c p) (if (and alt (not (equal alt expr))) (cover alt kind nil memo) (values c p))
-                        ;; no cover: the value at the host's register width, which SIMP drops where the value
-                        ;; fits (a host of 64-bit registers never comes here)
-                        (let ((hx (and (null c) (eq kind :i64) (/= reg-width 64)
-                                       (static-split (simp `(wrap ,reg-width ,e))))))
-                          (multiple-value-bind (c p) (if (and hx (not (equal hx expr)))
-                                                         (progn (setq expr hx) (cover hx kind nil memo))
-                                                         (values c p))
-                            ;; a next pc: also its spellings of branchsel.lisp, the cheaper kept
-                            (cover-next-pc c p expr kind memo target))))))
-                (cond
-                  ;; the engines' pieces model integers of 64 bits or less and main memory's stores
-                  ((and *p2-egraph-fuse-enabled* (isel-superopt-enabled-p)
-                        (or (eq kind :i64) (eq (car target) :store))
-                        (engine-leaves-p expr))
-                   (multiple-value-bind (c p)
-                       (port-improve-cover expr kind w best-c best-p
-                                           :memo memo :fields *field-widths*
-                                           :reg-width 64 :slots (or slots (port-active-slots))
-                                           :isa *prove-isa* :guards-fn guards
-                                           :allow-stoke t)
-                     (values c p best-c best-p)))
-                  ;; a vector write the cover found no plan for, or one dearer than the threshold: the forms
-                  ;; whose immediate the hole engine solves (PORT-IMM-IMPROVE)
-                  ((and *p2-egraph-fuse-enabled* (isel-superopt-enabled-p) (eq kind :v128)
-                        (or (null best-c) (> best-c (port-stoke-threshold kind))))
-                   (multiple-value-bind (c p)
-                       (port-imm-improve expr kind 128 best-c best-p
-                                         :memo memo :fields *field-widths* :slots (or slots (port-active-slots))
-                                         :isa *prove-isa* :guards-fn guards)
-                     (values c p best-c best-p)))
-                  (t (values best-c best-p)))))))))
+              (labels ((finish (best-c best-p memo)
+                         ;; the engines after the cover: its plan improved, and then the cover's own
+                         (cond
+                           ;; the engines' pieces model integers of 64 bits or less and main memory's stores
+                           ((and *p2-egraph-fuse-enabled* (isel-superopt-enabled-p)
+                                 (or (eq kind :i64) (eq (car target) :store))
+                                 (engine-leaves-p expr))
+                            (multiple-value-bind (c p)
+                                (port-improve-cover expr kind w best-c best-p
+                                                    :memo memo :fields *field-widths*
+                                                    :reg-width 64 :slots (or slots (port-active-slots))
+                                                    :isa *prove-isa* :guards-fn guards
+                                                    :allow-stoke t)
+                              (values c p best-c best-p)))
+                           ;; a vector write the cover found no plan for, or one dearer than the threshold: the
+                           ;; forms whose immediate the hole engine solves (PORT-IMM-IMPROVE)
+                           ((and *p2-egraph-fuse-enabled* (isel-superopt-enabled-p) (eq kind :v128)
+                                 (or (null best-c) (> best-c (port-stoke-threshold kind))))
+                            (multiple-value-bind (c p)
+                                (port-imm-improve expr kind 128 best-c best-p
+                                                  :memo memo :fields *field-widths*
+                                                  :slots (or slots (port-active-slots))
+                                                  :isa *prove-isa* :guards-fn guards)
+                              (values c p best-c best-p)))
+                           (t (values best-c best-p)))))
+                (multiple-value-bind (best-c best-p nr-c nr-p)
+                    (multiple-value-bind (c p nr-c nr-p) (cover-write expr kind memo)
+                      ;; no cover: the same value with its and-nots as masks (MASK-AND-NOT), the SPU's branch targets
+                      (let* ((m (and (null c) (mask-and-not expr)))
+                             (alt (and m (not (equal m expr)) (static-split (simp m)))))
+                        (multiple-value-bind (c p) (if (and alt (not (equal alt expr)))
+                                                       (cover alt kind nil memo)
+                                                       (values c p))
+                          ;; no cover: the value at the host's register width, which SIMP drops where the value
+                          ;; fits (a host of 64-bit registers never comes here)
+                          (let ((hx (and (null c) (eq kind :i64) (/= reg-width 64)
+                                         (static-split (simp `(wrap ,reg-width ,e))))))
+                            (multiple-value-bind (c p) (if (and hx (not (equal hx expr)))
+                                                           (progn (setq expr hx) (cover hx kind nil memo))
+                                                           (values c p))
+                              ;; a next pc: also its spellings of branchsel.lisp, the cheaper kept
+                              (multiple-value-bind (c2 p2) (cover-next-pc c p expr kind memo target)
+                                ;; the cover's plan without its tie rules (COVER-WRITE) where its own stands
+                                (if (and nr-c (eq p2 p)) (values c2 p2 nr-c nr-p) (values c2 p2))))))))
+                  (multiple-value-bind (r-c r-p r-c0 r-p0) (finish best-c best-p memo)
+                    (if (null nr-c)
+                        (values r-c r-p r-c0 r-p0)
+                        ;; the plan without the tie rules through the engines too, as a search without the
+                        ;; rules would make it: the cheaper of the two first, the other for CASE-VARIANT
+                        (multiple-value-bind (n-c n-p n-c0 n-p0)
+                            (let ((*cover-tie-rules* nil)) (finish nr-c nr-p (cover-no-tie-memo memo)))
+                          (if (and n-c (or (null r-c) (< n-c r-c)))
+                              (values n-c n-p n-c0 n-p0 r-c r-p)
+                              (values r-c r-p r-c0 r-p0 n-c n-p))))))))))))
 
   (defun normal-cover-strategy (leaves)
     "the tree cover as a strategy for a front whose expressions are already
