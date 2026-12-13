@@ -33,6 +33,9 @@
 ;;;;   :inf-nan      :ieee, or :clamp-max (no infinity or NaN: the largest finite value instead)
 ;;;;   :denormals    :ieee or :none
 ;;;;   :fused        t where the mode has a fused multiply-add
+;;;;   :fma-nan-order the NaN rule's operand order in a fused multiply-add A*B + C: a list of :addend,
+;;;;                 :first, :second (A64: (:addend :first :second)); without it, :first :second :addend
+;;;;   :fma-qnan-addend-invalid   t where a quiet NaN addend with infinity times zero gives the default NaN
 ;;;;
 ;;;; FLOAT-MODE gives a mode's keys; FLOAT-MODE-KEY one of them. Nothing in the kit reads a mode at run
 ;;;; time: isel reads them when it searches (src/isel/fnan.lisp: a guest's NaN rule on a host's).
