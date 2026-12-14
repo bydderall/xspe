@@ -16,7 +16,9 @@
      (<build>/gen/vux86pl<k>.lisp, DUMP-VU-X86-TILINGS) add theirs to it")
 
   (defparameter *vu-x86-rec-groups*
-    (list (list 'isa.vu::mul 'isa.vu::mulq 'isa.vu::muli 'isa.vu::mula))
+    (list (list 'isa.vu::mul 'isa.vu::mulq 'isa.vu::muli 'isa.vu::mula)
+          (list 'isa.vu::add)
+          (list 'isa.vu::sub))
     "the uppers whose plans VU1's blocks take (src/rec/ps2x86.lisp), those isel_vux86 checks and proves, in
      the groups searched together: each group a search of its own, a part of the kit's plans
      (DUMP-VU-X86-TILINGS) and a key of its own in the search cache. A sum's or MADD's search alone takes
@@ -63,11 +65,17 @@
   (defun prove-vu-variant (name variant)
     (prove-guest-variant 'isa.vu::vu-upper (isel-host :x86) name variant))
 
+  (defun vu-x86-tilings-or-all (names)
+    "the plans of NAMES (VU-X86-TILINGS-OF), or with NAMES nil those of each group of *VU-X86-REC-GROUPS*"
+    (if names (vu-x86-tilings-of names) (vu-x86-tilings)))
+
   (defun print-vu-x86 (names &optional (samples 0))
-    (print-guest-tilings 'isa.vu::vu-upper (isel-host :x86) (vu-x86-tilings-of names) :samples samples))
+    "the plans of NAMES, or of each group of *VU-X86-REC-GROUPS* with NAMES nil, with SAMPLES checks of each"
+    (print-guest-tilings 'isa.vu::vu-upper (isel-host :x86) (vu-x86-tilings-or-all names) :samples samples))
 
   (defun print-vu-x86-proofs (names)
-    (print-guest-proofs "vu-upper -> x86-64" 'isa.vu::vu-upper (isel-host :x86) (vu-x86-tilings-of names))))
+    "the proofs of the plans of NAMES, or of each group of *VU-X86-REC-GROUPS* with NAMES nil"
+    (print-guest-proofs "vu-upper -> x86-64" 'isa.vu::vu-upper (isel-host :x86) (vu-x86-tilings-or-all names))))
 
 ;; the kit makes these ahead, one part per group of *VU-X86-REC-GROUPS* (pair.lisp, cmake/kit.cmake)
-(define-pair-plans "vux86" dump-vu-x86-tilings :parts 1)
+(define-pair-plans "vux86" dump-vu-x86-tilings :parts 3)
