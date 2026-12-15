@@ -105,8 +105,10 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
 # The PS2's VU1 recompiled onto x86-64 (src/rec/ps2x86.lisp, its map ps2x86m.lisp) against its interpreter
 # (vudiff.lisp): random micro programs, the state, data memory and the cycles after each, in lockstep too; its
 # code in micro memory kept by content (lcode.lisp)
-    set(rec_vu1_x86_lisp ${XSPE_CORE} ${XSPE_MIPS} ${XSPE_VU} ${XSPE_X86_BUILD} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86}
+    # what they load up to the plans' search (recplans.lisp's VU-X86-TILINGS): the search fixtures' input
+    set(rec_vu1_isel ${XSPE_CORE} ${XSPE_MIPS} ${XSPE_VU} ${XSPE_X86_BUILD} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86}
         ${XSPE_ISEL_VUX86} ${PROJECT_SOURCE_DIR}/src/isel/recplans.lisp)
+    set(rec_vu1_x86_lisp ${rec_vu1_isel})
     foreach(f package regmap ps2x86m hosts emit emitx86 vec space gen genx86 block lcode guest ps2x86)
         list(APPEND rec_vu1_x86_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
     endforeach()
@@ -117,25 +119,39 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
             -DEXPECTED=${XSPE_GOLDEN_DIR}/rec_vu1_x86.out ${xspe_golden_args} ${xspe_lowcmp_cache} -P ${PROJECT_SOURCE_DIR}/tests/lowcmp.cmake)
     set_tests_properties(rec_vu1_x86 PROPERTIES LABELS golden ${xspe_rec_props})
     xspe_ctil_opts(TESTS rec_vu1_x86 OPTS --workers ${xspe_rec_workers})
+    set_property(GLOBAL PROPERTY xspe_input_rec_vu1_x86 "${rec_vu1_x86_lisp};${CMAKE_CURRENT_LIST_DIR}/vudiff.lisp")
+    # its VU plans' search (a MADD's takes most of an hour of CPU) once, in the fixture's workers, kept in the
+    # search cache for each change of its inputs; the test reads the plans back
+    xspe_search_fixture(rec_vu1_search TESTS rec_vu1_x86 INPUT ${rec_vu1_isel})
+    if(xspe_search_cache)
+        set_tests_properties(rec_vu1_search PROPERTIES TIMEOUT 7200)
+    endif()
     # its blocks' bytes, hashed (bytes.lisp): the golden file names each block a change of the host layer touches
     # in the rec_bytes tests' pinned x86 selection (XSPE_X86_BYTES, tests/CMakeLists.txt)
     if(XSPE_REC_BYTES)
         xspe_x86_bytes(rec_bytes_lisp ${rec_vu1_x86_lisp})
         add_test(NAME rec_bytes_vu1
-            COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
+            COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/rec_bytes_vu1.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
                 -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower
                 "-DINPUT=${rec_bytes_lisp};${CMAKE_CURRENT_LIST_DIR}/bytes.lisp;${CMAKE_CURRENT_LIST_DIR}/vudiff.lisp"
                 -DNAME=rec_bytes_vu1 "-DONLY=^bytes " -DEXPECTED=${XSPE_GOLDEN_DIR}/rec_bytes_vu1.out ${xspe_golden_args}
                 -P ${PROJECT_SOURCE_DIR}/tests/lowcmp.cmake)
         set_tests_properties(rec_bytes_vu1 PROPERTIES LABELS golden ${xspe_rec_props})
+        set_property(GLOBAL PROPERTY xspe_input_rec_bytes_vu1
+            "${rec_bytes_lisp};${CMAKE_CURRENT_LIST_DIR}/bytes.lisp;${CMAKE_CURRENT_LIST_DIR}/vudiff.lisp")
         # the spill's choice and the exact 0-1 placement on every variant of those plans (src/rec/spillsat.lisp)
-        set(rec_spillsat_vu1_lisp ${XSPE_CORE} ${XSPE_MIPS} ${XSPE_VU} ${XSPE_X86_BUILD} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86}
-            ${XSPE_ISEL_VUX86} ${PROJECT_SOURCE_DIR}/src/isel/recplans.lisp)
+        set(rec_spillsat_vu1_lisp ${rec_vu1_isel})
         foreach(f package regmap ps2x86m hosts emit emitx86 vec space gen genx86 spillsat)
             list(APPEND rec_spillsat_vu1_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
         endforeach()
         xspe_x86_bytes(rec_spillsat_vu1_lisp ${rec_spillsat_vu1_lisp})
         xspe_eval_test(rec_spillsat_vu1 ${rec_spillsat_vu1_lisp} ${CMAKE_CURRENT_LIST_DIR}/spillsatvu1.lisp)
+        # the two's VU plans' search (the same files first, in the pinned selection), once in the fixture's workers
+        xspe_x86_bytes(rec_vu1_bytes_isel ${rec_vu1_isel})
+        xspe_search_fixture(rec_bytes_vu1_search TESTS rec_bytes_vu1 rec_spillsat_vu1 INPUT ${rec_vu1_bytes_isel})
+        if(xspe_search_cache)
+            set_tests_properties(rec_bytes_vu1_search PROPERTIES TIMEOUT 7200)
+        endif()
     endif()
 endif()
 # The PS1's R3000A recompiled onto x86-64 (src/rec/mips.lisp, ps1.lisp, mipsx86m.lisp) against its interpreter on
