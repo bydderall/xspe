@@ -3,4 +3,5 @@ mentions x T, free symbols T
 subst shares: (NIL 337)
 kept T, changed ((A (B C) (Z E)) T)
 simp memo 16 conses (at most 64) in 2 answers, the same answer T
+cuts ((6 (LOGAND (+ A B) 255) (LOGIOR %CUT (ASH %CUT 8))))
 [exit 0]
