@@ -1225,14 +1225,21 @@ xspe_eval_test(isel_hostisa_vkpath ${XSPE_CORE} ${XSPE_VK} ${PROJECT_SOURCE_DIR}
     ${PROJECT_SOURCE_DIR}/src/hostisa/cpu.lisp ${PROJECT_SOURCE_DIR}/src/hostisa/platform/unix.lisp
     ${PROJECT_SOURCE_DIR}/src/hostisa/gpu/vk.lisp ${PROJECT_SOURCE_DIR}/tests/hostisa/vkpath.lisp)
 # The PS2 vector units' FMAC instructions on x86-64 (src/isel/vux86.lisp): the plans of the hottest
-# families, with MAC and status, on samples and their proofs; searched in XSPE_CTIL_WORKERS workers, a
-# few minutes an instruction
-xspe_eval_test(isel_vux86 ${XSPE_CORE} ${isel_eebus} ${XSPE_VU} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86}
-    ${XSPE_ISEL_VUX86} ${CMAKE_CURRENT_LIST_DIR}/vux86.lisp)
-set_tests_properties(isel_vux86 PROPERTIES TIMEOUT 3600
-    PROCESSORS ${XSPE_CTIL_WORKERS})
-xspe_ctil_opts(TESTS isel_vux86 OPTS --workers ${XSPE_CTIL_WORKERS})
+# families, with MAC and status, on samples and their proofs. Their search (vux86plans.lisp) is the fixture
+# isel_vux86_search's, in XSPE_CTIL_WORKERS workers: a MADD's alone takes most of an hour of CPU, paid once
+# for each change of its inputs (the search cache); the test reads the plans back
+set(isel_vux86_lisp ${XSPE_CORE} ${isel_eebus} ${XSPE_VU} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86}
+    ${XSPE_ISEL_VUX86} ${CMAKE_CURRENT_LIST_DIR}/vux86plans.lisp)
+xspe_eval_test(isel_vux86 ${isel_vux86_lisp} ${CMAKE_CURRENT_LIST_DIR}/vux86.lisp)
+set_tests_properties(isel_vux86 PROPERTIES TIMEOUT 3600)
 set_property(TEST isel_vux86 APPEND PROPERTY LABELS slow)
+xspe_search_fixture(isel_vux86_search TESTS isel_vux86 INPUT ${isel_vux86_lisp})
+if(xspe_search_cache)
+    # the proofs in the test's own workers; the fixture's search, a MADD's in its workers at once (LANE-CUT-COVER)
+    set_tests_properties(isel_vux86 PROPERTIES PROCESSORS ${XSPE_CTIL_WORKERS})
+    xspe_ctil_opts(TESTS isel_vux86 OPTS --workers ${XSPE_CTIL_WORKERS})
+    set_tests_properties(isel_vux86_search PROPERTIES TIMEOUT 7200 LABELS slow)
+endif()
 # Backend-neutral Maxwell 3D -> core:gfx state sync, operations, and interface helpers (src/isel/mxgfx.lisp)
 xspe_eval_test(isel_mxgfx ${XSPE_CORE} ${XSPE_LIB} ${XSPE_MME} ${XSPE_SM53_GM20B}
     ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${PROJECT_SOURCE_DIR}/src/isel/mxgfx.lisp
