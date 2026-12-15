@@ -1258,6 +1258,41 @@
         (walk plan kind))
       (nreverse out)))
 
+  (defun x86-static-apart (pa pb)
+    "the branches PA and PB of a static choice, each with the subplans the other holds too (form nodes, EQ) a
+     register's leaf, (:leaf (:reg :shared n)), which costs nothing: what each branch computes of its own. A
+     broadcast's four cases (a VU's bc forms) share all but the lane they splat, and priced whole each
+     prices the shared part again, a static choice inside a branch again in each of its own"
+    (let ((in-a (make-hash-table :test 'eq)) (shared (make-hash-table :test 'eq)) (n 0))
+      (labels ((node-p (p) (and (consp p) (not (member (car p) '(:leaf :call)))))
+               (ops (p) (if (eq (car p) :static) (cddr p) (cddddr p)))
+               (mark (p)
+                 (when (and (node-p p) (not (gethash p in-a)))
+                   (setf (gethash p in-a) t)
+                   (mapc #'mark (ops p))))
+               (find-shared (p seen)
+                 (when (and (node-p p) (not (gethash p seen)))
+                   (setf (gethash p seen) t)
+                   (if (gethash p in-a)
+                       (setf (gethash p shared) (list :leaf (list :reg :shared (incf n))))
+                       (dolist (c (ops p)) (find-shared c seen)))))
+               (apart (p memo)
+                 (cond ((not (node-p p)) p)
+                       ((gethash p shared))
+                       ((gethash p memo))
+                       (t (setf (gethash p memo)
+                                (let ((cs (mapcar (lambda (c) (apart c memo)) (ops p))))
+                                  (if (every #'eq cs (ops p))
+                                      p
+                                      (if (eq (car p) :static)
+                                          (list* :static (second p) cs)
+                                          (list* (first p) (second p) (third p) (fourth p) cs)))))))))
+        (mark pa)
+        (find-shared pb (make-hash-table :test 'eq))
+        (if (= n 0)
+            (values pa pb)
+            (values (apart pa (make-hash-table :test 'eq)) (apart pb (make-hash-table :test 'eq)))))))
+
   (defun x86-plan-lower-mca (plan &optional (kind :i64) (model *cost-cpu*))
     "Lower PLAN to (values insns-list fallback-extra-units) for MCA under MODEL, as the recompiler
      emits it: a subplan it repeats computed once (gen.lisp's WALK-SHARED)"
@@ -1408,7 +1443,10 @@
                     (cond
                       ((null pa) (lower pb k))
                       ((null pb) (lower pa k))
-                      ((>= (x86-plan-cost pa k model) (x86-plan-cost pb k model))
+                      ;; the dearer branch by what each computes that the other does not: the subplans both
+                      ;; hold are priced once, in the branch lowered (X86-STATIC-APART)
+                      ((multiple-value-bind (qa qb) (x86-static-apart pa pb)
+                         (>= (x86-plan-cost qa k model) (x86-plan-cost qb k model)))
                        (lower pa k))
                       (t (lower pb k)))))
                  (t
