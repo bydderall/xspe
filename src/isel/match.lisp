@@ -501,17 +501,37 @@
     "forms (f n ...) whose value is an N-bit unsigned value; a pair's
      front-end adds its host's memory reads")
 
-  (defparameter *memo-limit* 131072
-    "the most answers a search's memo of one function of forms (UWIDTH's, STATIC-P's, SIMP's) keeps: the
-     cover makes forms of its own all the time (a tile's operands bound, a value put in), so a memo that
-     kept every one until the search ends would keep them all (the cons container of a VU upper with a
-     broadcast was full). A memo at the limit starts again empty: it keeps the answers of the forms in
+  (defparameter *memo-limit* 262144
+    "the most conses a search's memo of one function of forms (UWIDTH's, STATIC-P's, SIMP's) holds in its
+     keys and values, each cons counted once however many of them share it: the cover makes forms of its
+     own all the time (a tile's operands bound, a value put in), so a memo that kept every one until the
+     search ends would keep them all (the cons container of a VU upper with a broadcast was full). A count
+     of answers does not bound it: a VU MADD's lane bodies are large forms, and 131072 of them held more
+     than 32 million conses. A memo past the limit starts again empty: it keeps the answers of the forms in
      use now, and an answer it lost is found again the same")
 
+  (defun memo-hold (held x)
+    "the conses of X that HELD (an EQ table) does not have yet, put in it; a shared part walked once"
+    (loop while (and (consp x) (not (gethash x held)))
+          do (setf (gethash x held) t)
+             (memo-hold held (car x))
+             (setq x (cdr x))))
+
   (defun memo-keep (table key value)
-    "VALUE kept in TABLE for KEY (a memo of *MEMO-LIMIT* answers at most) -> VALUE"
-    (when (>= (hash-table-count table) *memo-limit*)
-      (clrhash table))
+    "VALUE kept in TABLE for KEY (a memo whose keys and values hold *MEMO-LIMIT* conses at most; TABLE's
+     key :%MEMO-HELD is the table of those conses, never a form's key: a memo keeps forms) -> VALUE"
+    (let ((held (gethash :%memo-held table)))
+      (unless held
+        (setq held (make-hash-table :test 'eq))
+        (setf (gethash :%memo-held table) held))
+      (memo-hold held key)
+      (memo-hold held value)
+      (when (> (hash-table-count held) *memo-limit*)
+        (clrhash table)
+        (clrhash held)
+        (setf (gethash :%memo-held table) held)
+        (memo-hold held key)
+        (memo-hold held value)))
     (setf (gethash key table) value))
 
   (defvar *uwidth-memo* nil

@@ -31,9 +31,11 @@
 (let ((x '(a (b c) (d e))))
   (format t "kept ~S, changed ~S~%" (eq (dag-subst 'z 'q x) x)
           (let ((y (dag-subst 'z 'd x))) (list y (eq (second y) (second x))))))
-;; the search's memos keep *MEMO-LIMIT* answers at most: the cover makes forms of its own all the time
-(let ((*simp-memo* (list nil)) (*memo-limit* 8))
+;; the search's memos hold *MEMO-LIMIT* conses at most in their keys and values (each counted once): the cover
+;; makes forms of its own all the time
+(let ((*simp-memo* (list nil)) (*memo-limit* 64))
   (dotimes (i 100) (simp (list 'add (list 'lane-le 32 'x i) 0)))
-  (format t "simp memo ~D answers (at most 8), the same answer ~S~%"
-          (hash-table-count (cdr (first (car *simp-memo*))))
-          (equal (simp '(add (lane-le 32 x 3) 0)) (let ((*simp-memo* nil)) (simp '(add (lane-le 32 x 3) 0))))))
+  (let ((tab (cdr (first (car *simp-memo*)))))
+    (format t "simp memo ~D conses (at most 64) in ~D answers, the same answer ~S~%"
+            (hash-table-count (gethash :%memo-held tab)) (1- (hash-table-count tab))
+            (equal (simp '(add (lane-le 32 x 3) 0)) (let ((*simp-memo* nil)) (simp '(add (lane-le 32 x 3) 0)))))))

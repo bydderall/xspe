@@ -1566,9 +1566,10 @@
      6970 plans; fm's search: 18659 prices, 13579 of a plan priced before)")
 
   (defconstant +x86-plan-memo-entries+ 65536
-    "the most entries a plan memo of one scope holds (*X86-PLAN-COSTS*, *X86-PLAN-BLOCKS*,
-     *X86-PLAN-NODE-SUMS*): an instruction's search keeps all its candidates (fm's 5080 plans), and
-     pricing outside any scope stays bounded")
+    "the most entries a memo of plan nodes of one scope holds (*X86-PLAN-NODE-SUMS*): an instruction's
+     search keeps all its candidates (fm's 5080 plans), and pricing outside any scope stays bounded.
+     *X86-PLAN-COSTS* and *X86-PLAN-BLOCKS*, whose keys are whole plans, are bounded by the conses
+     those hold (MEMO-KEEP)")
 
   (defun x86-plan-cost (plan &optional (kind :i64) (model *cost-cpu*))
     "Whole-plan cost in matcher units under MODEL using block/DAG MCA.
@@ -1593,10 +1594,9 @@
                               (x86-plan-cost-1 plan kind model))))
                 ;; Bound retained candidate plan trees so single-process searches across
                 ;; many instructions do not exhaust CTIL_MAX_CONS: a new scope (the next
-                ;; instruction) starts the memo again, and so does a full one
-                (when (>= (hash-table-count tab) +x86-plan-memo-entries+)
-                  (setq tab (setf (car (cddr memo)) (make-hash-table :test 'equal))))
-                (setf (gethash key tab) (cons price (reverse (car cell))))
+                ;; instruction) starts the memo again, and so does a full one, full by the
+                ;; conses its plans hold (MEMO-KEEP): a broadcast's plans hold four cases
+                (memo-keep tab key (cons price (reverse (car cell))))
                 price))))))
 
   (defvar *x86-plan-node-sums* nil
@@ -1699,9 +1699,7 @@
                              (r (mca-dag-cost (first um) (second um) (third um) (fourth um) insns
                                               *x86-plan-registers*)))
                         (setq units (mca-cost-units (first r) (second r) (fifth r)))))))
-                (when (>= (hash-table-count tab) +x86-plan-memo-entries+)
-                  (setq tab (setf (car (cddr memo)) (make-hash-table :test 'equal))))
-                (setf (gethash key tab) (list* units extra (reverse (car cell))))
+                (memo-keep tab key (list* units extra (reverse (car cell))))
                 (values units extra)))))))
 
   (defun x86-plan-bypass (plan)
