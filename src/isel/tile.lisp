@@ -910,6 +910,158 @@
             (cover x kind leaves (make-hash-table :test 'equal)))
           (cover x kind leaves memo))))
 
+  ;; ---- independent covers in ctil's workers -------------------------------------------------------
+  ;; The branches of a static choice (the cases a write is split into: an operand that is vf0 or not, a
+  ;; broadcast's lane) are covers that do not read each other: COVER-1 gives them to WORKER-MAP, each a
+  ;; worker's item (core's worker.lisp, ctil --workers). In one process the second branch's cover finds
+  ;; in the memo what the first covered, and the covers after the choice find both. So a worker gives
+  ;; back with its plan what its cover added to the memo and to the memo's covers met in a cycle
+  ;; (*COVER-SCRATCH*), and what a cover from the top reads after it (*LENGTH-TIE-COUNT*,
+  ;; NOTE-LOCAL-CHOICE's), and ctil adds them in the order one process covers the cases. The memo keeps
+  ;; only the covers that are the same whatever was covered before, so the plans are the same with any
+  ;; count of workers. Not under an effort budget (WITH-EFFORT): the steps counted would depend on the
+  ;; count of workers.
+
+  (defparameter *cover-apart-depth* 2
+    "how many levels of nested static choices COVER-1 gives to the workers in one map: 2^N cases at most")
+
+  (defun cover-apart-p ()
+    "do a static choice's covers go to the workers? Not in a worker (there are none in it), not under an
+     effort budget"
+    (and (> (worker-count) 1) (null *effort-limit*)))
+
+  (defun cover-memo-snapshot (table)
+    "TABLE's keys (EQ) -> their values, to find what a cover adds to TABLE (COVER-MEMO-ADDED)"
+    (let ((s (make-hash-table :test 'eq)))
+      (when table (maphash (lambda (k v) (setf (gethash k s) v)) table))
+      s))
+
+  (defun cover-memo-added (table snapshot)
+    "the entries ((key . value) ...) of TABLE not in SNAPSHOT, or with another value there: the covers
+     kept since the snapshot (a keyword's key, the memo's own records, and a cover under way are not)"
+    (let ((out nil))
+      (when table
+        (maphash (lambda (k v)
+                   (unless (or (keywordp k) (and (consp v) (eq (car v) :pending))
+                               (multiple-value-bind (old found) (gethash k snapshot) (and found (eq old v))))
+                     (push (cons k v) out)))
+                 table))
+      out))
+
+  (defun cover-apart-one (x kind leaves memo facts)
+    "in a worker: the cover of X under the range FACTS (COVER-BRANCH's) in MEMO, or in a memo of its own
+     when MEMO is nil -> (cost plan cycle memo-added scratch-added length-ties local-choices local-plans
+     cycle-keys): CYCLE-KEYS the pending tokens of the covers under way it met (*COVER-CYCLE-KEYS*), as
+     copies (COVER-TOKEN-RELINK gives back the ones they stand for)"
+    (let* ((own (null memo))
+           (memo (or memo (make-hash-table :test 'equal)))
+           (scratch-entry (and (not own) (assoc memo *cover-scratch* :test #'eq)))
+           (before (and (not own) (cover-memo-snapshot memo)))
+           (scratch-before (cover-memo-snapshot (cdr scratch-entry)))
+           (ties *length-tie-count*)
+           (choices *local-choices*)
+           (plans *local-choice-plans*)
+           (*cover-cycle* nil)
+           (*cover-cycle-keys* nil))
+      (multiple-value-bind (c p) (let ((*range-facts* (append facts *range-facts*)))
+                                   (cover x kind leaves memo))
+        (list c p *cover-cycle*
+              (and (not own) (cover-memo-added memo before))
+              (and scratch-entry (cover-memo-added (cdr scratch-entry) scratch-before))
+              (- *length-tie-count* ties)
+              (loop for x on *local-choices* until (eq x choices) collect (car x))
+              (loop for x on *local-choice-plans* until (eq x plans) collect (car x))
+              *cover-cycle-keys*))))
+
+  (defun cover-token-relink (tok memo)
+    "TOK, a pending token read back from a worker (a copy, so EQ to none), as the one it stands for: the
+     token MEMO holds for its key while that cover is under way, else a token no longer pending"
+    (if (eq (car tok) :pending)
+        (let ((v (gethash (cdr tok) memo)))
+          (if (and (consp v) (eq (car v) :pending)) v (cons nil (cdr tok))))
+        tok))
+
+  (defun cover-static-apart (expr kind leaves memo leaf-p)
+    "COVER-1's cover of EXPR, a choice on a static test, with its branches (and theirs, *COVER-APART-DEPTH*
+     levels) covered in the workers at once (WORKER-MAP) -> cost and plan (:static test plan-a plan-b), as
+     COVER-BRANCH's covers one after another give them. LEAF-P: is a form one of COVER-1's leaves (a
+     choice that is one is not taken apart). A branch under range facts is covered in a memo of its own,
+     as COVER-BRANCH covers it; a nested choice that MEMO holds already is a case, read there"
+    (let ((cases nil))
+      (labels ((static-choice-p (x)
+                 (and (consp x) (eq (car x) 'if) (= (length x) 4) (funcall *static-p* (second x))))
+               ;; the tree: (:node x test a b memo) or (:case index); MEMO nil, a memo of the branch's own
+               (node (x depth facts memo)
+                 (list :node x (second x)
+                       (branch (third x) (second x) t depth facts memo)
+                       (branch (fourth x) (second x) nil depth facts memo)
+                       memo))
+               (held-p (y memo)
+                 (and memo
+                      (or (nth-value 1 (gethash (list y kind) memo))
+                          (let ((s (cdr (assoc memo *cover-scratch* :test #'eq))))
+                            (and s (nth-value 1 (gethash (list y kind) s)))))))
+               (branch (y test truth depth facts memo)
+                 (let* ((f (test-ranges test truth))
+                        (facts (if f (append f facts) facts))
+                        (memo (if f nil memo)))
+                   (if (and (< depth *cover-apart-depth*) (static-choice-p y) (not (funcall leaf-p y))
+                            (not (held-p y memo)))
+                       (node y (1+ depth) facts memo)
+                       (progn (push (list y facts memo) cases)
+                              (list :case (1- (length cases))))))))
+        (let* ((tree (node expr 1 nil memo))
+               (cases (reverse cases))
+               (done (coerce (worker-map (lambda (c) (destructuring-bind (x facts m) c
+                                                        (cover-apart-one x kind leaves m facts)))
+                                         cases :what "a static choice's covers")
+                             'vector))
+               (cycle nil)
+               (keys (make-array (length cases) :initial-element nil)))
+          ;; what each worker's cover added, in the order one process covers the cases; the pending tokens
+          ;; it met (and its scratch covers' own) relinked to this process's (COVER-TOKEN-RELINK)
+          (loop for r across done for c in cases for i from 0
+                do (destructuring-bind (cc p cyc added scratch-added ties choices plans cycle-keys) r
+                     (declare (ignore cc p))
+                     (when cyc (setq cycle t))
+                     (let ((m (third c)))
+                       (when m
+                         (dolist (e (reverse added)) (setf (gethash (car e) m) (cdr e)))
+                         (setf (aref keys i) (mapcar (lambda (k) (cover-token-relink k m)) cycle-keys))
+                         (when scratch-added
+                           (let ((entry (assoc m *cover-scratch* :test #'eq)))
+                             (when entry
+                               (let ((s (or (cdr entry) (setf (cdr entry) (make-hash-table :test 'equal)))))
+                                 (dolist (e scratch-added)
+                                   (let ((v (cdr e)))
+                                     (setf (gethash (car e) s)
+                                           (list* (first v) (second v)
+                                                  (mapcar (lambda (k) (cover-token-relink k m)) (third v))
+                                                  (cdddr v)))))))))))
+                     (incf *length-tie-count* ties)
+                     (dolist (n (reverse choices)) (pushnew n *local-choices*))
+                     (setq *local-choice-plans* (append plans *local-choice-plans*))))
+          (labels ((value (tr)
+                     ;; -> (cost plan cycle cycle-keys) of a subtree; a nested choice kept in its memo as
+                     ;; COVER-1 keeps it
+                     (if (eq (first tr) :case)
+                         (let ((r (aref done (second tr))))
+                           (list (first r) (second r) (third r) (aref keys (second tr))))
+                         (destructuring-bind (x test a b m) (cdr tr)
+                           (destructuring-bind (ca pa ya ka) (value a)
+                             (destructuring-bind (cb pb yb kb) (value b)
+                               (let* ((c (and (or ca cb) (max (or ca 0) (or cb 0))))
+                                      (p (and c (list :static test pa pb)))
+                                      (y (or ya yb))
+                                      (k (merge-cycle-keys kb (merge-cycle-keys ka nil))))
+                                 (when (and m (not (eq tr tree)))
+                                   (let ((*cover-cycle* y) (*cover-cycle-keys* k)) (cover-keep m (list x kind) c p)))
+                                 (list c p y k))))))))
+            (let ((r (value tree)))
+              (when cycle (setq *cover-cycle* t))
+              (setq *cover-cycle-keys* (merge-cycle-keys (fourth r) *cover-cycle-keys*))
+              (values (first r) (second r))))))))
+
   (defun cover-1 (expr kind leaves memo)
     (let ((key (list expr kind)))
       (multiple-value-bind (hit found) (gethash key memo)
@@ -964,6 +1116,24 @@
                   *cover-cycle-keys* outer-keys)
             (return-from cover-1 (values nil nil)))
           ;; a choice made when the instruction is translated
+          (when (and (null best) *static-p* (consp expr) (eq (car expr) 'if) (= (length expr) 4)
+                     (funcall *static-p* (second expr)) (cover-apart-p))
+            ;; the branches in the workers at once
+            (multiple-value-bind (c p)
+                (cover-static-apart expr kind leaves memo
+                                    (lambda (x) (if *leaf-p*
+                                                    (funcall *leaf-p* x kind leaves)
+                                                    (and (eq kind :u32)
+                                                         (or (member x leaves) (integerp x)
+                                                             (and (consp x) (not (mentions-p x leaves))
+                                                                  (not (mentions-p x '(if)))))))))
+              (setf (car pending) nil)
+              (cover-keep memo key c p)
+              (setq *cover-cycle* (or outer *cover-cycle*)
+                    *cover-cycle-keys* (if *cover-cycle-keys*
+                                           (merge-cycle-keys *cover-cycle-keys* outer-keys)
+                                           outer-keys))
+              (return-from cover-1 (values c p))))
           (when (and (null best) *static-p* (consp expr) (eq (car expr) 'if) (= (length expr) 4)
                      (funcall *static-p* (second expr)))
             (multiple-value-bind (ca pa) (cover-branch (third expr) (second expr) t kind leaves memo)

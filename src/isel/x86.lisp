@@ -1262,26 +1262,31 @@
       (nreverse out)))
 
   (defun x86-static-apart (pa pb)
-    "the branches PA and PB of a static choice, each with the subplans the other holds too (form nodes, EQ) a
-     register's leaf, (:leaf (:reg :shared n)), which costs nothing: what each branch computes of its own. A
-     broadcast's four cases (a VU's bc forms) share all but the lane they splat, and priced whole each
-     prices the shared part again, a static choice inside a branch again in each of its own"
-    (let ((in-a (make-hash-table :test 'eq)) (shared (make-hash-table :test 'eq)) (n 0))
+    "the branches PA and PB of a static choice, each with the subplans the other holds too (form nodes, the
+     same by structure, PLAN-ID-TABLE's, as the emitter shares them: WALK-SHARED) a register's leaf,
+     (:leaf (:reg :shared n)), which costs nothing: what each branch computes of its own. A broadcast's
+     four cases (a VU's bc forms) share all but the lane they splat, and priced whole each prices the
+     shared part again, a static choice inside a branch again in each of its own. By structure, not EQ:
+     branches covered in two workers (COVER-STATIC-APART) share no conses"
+    (let ((ids (plan-id-table (list pa pb)))
+          (in-a (make-hash-table :test 'eql)) (shared (make-hash-table :test 'eql)) (n 0))
       (labels ((node-p (p) (and (consp p) (not (member (car p) '(:leaf :call)))))
                (ops (p) (if (eq (car p) :static) (cddr p) (cddddr p)))
                (mark (p)
-                 (when (and (node-p p) (not (gethash p in-a)))
-                   (setf (gethash p in-a) t)
+                 (when (and (node-p p) (not (gethash (gethash p ids) in-a)))
+                   (setf (gethash (gethash p ids) in-a) t)
                    (mapc #'mark (ops p))))
                (find-shared (p seen)
                  (when (and (node-p p) (not (gethash p seen)))
                    (setf (gethash p seen) t)
-                   (if (gethash p in-a)
-                       (setf (gethash p shared) (list :leaf (list :reg :shared (incf n))))
-                       (dolist (c (ops p)) (find-shared c seen)))))
+                   (let ((id (gethash p ids)))
+                     (if (gethash id in-a)
+                         (unless (gethash id shared)
+                           (setf (gethash id shared) (list :leaf (list :reg :shared (incf n)))))
+                         (dolist (c (ops p)) (find-shared c seen))))))
                (apart (p memo)
                  (cond ((not (node-p p)) p)
-                       ((gethash p shared))
+                       ((gethash (gethash p ids) shared))
                        ((gethash p memo))
                        (t (setf (gethash p memo)
                                 (let ((cs (mapcar (lambda (c) (apart c memo)) (ops p))))
