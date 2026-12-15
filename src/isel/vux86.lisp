@@ -18,7 +18,9 @@
   (defparameter *vu-x86-rec-groups*
     (list (list 'isa.vu::mul 'isa.vu::mulq 'isa.vu::muli 'isa.vu::mula)
           (list 'isa.vu::add)
-          (list 'isa.vu::sub))
+          (list 'isa.vu::sub)
+          (list 'isa.vu::madd)
+          (list 'isa.vu::msub))
     "the uppers whose plans VU1's blocks take (src/rec/ps2x86.lisp), those isel_vux86 checks and proves, in
      the groups searched together: each group a search of its own, a part of the kit's plans
      (DUMP-VU-X86-TILINGS) and a key of its own in the search cache. A sum's or MADD's search alone takes
@@ -78,4 +80,4 @@
     (print-guest-proofs "vu-upper -> x86-64" 'isa.vu::vu-upper (isel-host :x86) (vu-x86-tilings-or-all names))))
 
 ;; the kit makes these ahead, one part per group of *VU-X86-REC-GROUPS* (pair.lisp, cmake/kit.cmake)
-(define-pair-plans "vux86" dump-vu-x86-tilings :parts 3)
+(define-pair-plans "vux86" dump-vu-x86-tilings :parts 5)
