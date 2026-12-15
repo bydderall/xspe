@@ -39,3 +39,7 @@
     (format t "simp memo ~D conses (at most 64) in ~D answers, the same answer ~S~%"
             (hash-table-count (gethash :%memo-held tab)) (1- (hash-table-count tab))
             (equal (simp '(add (lane-le 32 x 3) 0)) (let ((*simp-memo* nil)) (simp '(add (lane-le 32 x 3) 0)))))))
+;; a lane map is cut at a value its body reads at more than one place (a LET's): the cut that takes the
+;; most of the body first, the value and the rest with the value %CUT
+(let ((cuts (lane-let-cuts 32 '(a b) '(let ((p (logand (+ a b) 255))) (logior p (ash p 8))))))
+  (format t "cuts ~S~%" (mapcar (lambda (c) (list (first c) (second c) (cddr c))) cuts)))
