@@ -3776,7 +3776,152 @@
 
   (defun vec-lane-cover-body (parts leaves memo width-tiles-fn leaf-cost-fn alternatives-fn &optional widened-fn)
     "-> cost and plan covering VMAP PARTS (w params body args) lane by lane via WIDTH-TILES-FN,
-     LEAF-COST-FN, and ALTERNATIVES-FN (with optional 32->64 WIDENED-FN fallback); nil if uncovered"
+     LEAF-COST-FN, and ALTERNATIVES-FN (with optional 32->64 WIDENED-FN fallback); when the lane has no
+     cover so, the map cut at one of its LET-bound lane values (LANE-CUT-COVER); nil if uncovered"
+    (multiple-value-bind (c p)
+        (vec-lane-cover-whole parts leaves memo width-tiles-fn leaf-cost-fn alternatives-fn widened-fn)
+      (if c (values c p) (lane-cut-cover parts leaves memo))))
+
+  ;; ---- a lane map cut at a LET-bound lane value --------------------------------------------------
+  ;; A lane whose body has no cover whole can have one in two parts: the map of a value its body binds
+  ;; (a LET's), and the map of the rest with that value an operand, a register's lane. Each part is a
+  ;; map of its own, covered as any map is, and the second reads the first's register: a VU's MADD is
+  ;; a sum whose operand is the packed product, and its parts are MUL's map and ADD's. The front puts a
+  ;; LET's value in at each of its reads (LET-INLINE), so a LET-bound value is found as a form the body
+  ;; reads at more than one place.
+
+  (defparameter *lane-cuts* 2
+    "the most cuts of a lane map that LANE-CUT-COVER tries, those that take the most of its body first")
+
+  (defvar *lane-cut-depth* 1
+    "how many cuts deep a lane map's parts may be cut again (LANE-CUT-COVER): 0, none")
+
+  (defun lane-shared-form (x)
+    "X, a lane body, with its equal forms one form each (a LET's value is one form however it was
+     put in): -> that form, and an EQ table of each form's reads in it (the forms that hold it as an
+     operand, each counted once). A map's own lambda in X is kept whole: its lanes are not X's"
+    (let ((ids (make-hash-table :test 'eq)) (forms (make-hash-table :test 'equal)) (memo (make-hash-table :test 'eq))
+          (reads (make-hash-table :test 'eq)) (seen (make-hash-table :test 'eq)))
+      (labels ((key (y) (if (and (consp y) (gethash y ids)) (cons :form (gethash y ids)) y))
+               (one (y)
+                 (cond ((or (atom y) (member (car y) '(quote lambda))) y)
+                       ((nth-value 1 (gethash y memo)) (gethash y memo))
+                       (t (let* ((ops (mapcar #'one (cdr y)))
+                                 (k (cons (car y) (mapcar #'key ops))))
+                            (setf (gethash y memo)
+                                  (or (gethash k forms)
+                                      (let ((f (if (every #'eq ops (cdr y)) y (cons (car y) ops))))
+                                        (setf (gethash f ids) (hash-table-count ids))
+                                        (setf (gethash k forms) f))))))))
+               (count-reads (y)
+                 (unless (or (atom y) (member (car y) '(quote lambda)) (gethash y seen))
+                   (setf (gethash y seen) t)
+                   (dolist (o (remove-duplicates (cdr y) :test #'eq))
+                     (when (consp o) (incf (gethash o reads 0)) (count-reads o))))))
+        (let ((f (one x)))
+          (count-reads f)
+          (values f reads)))))
+
+  (defun low-bits-only-p (var form w)
+    "does FORM, a lane of W bits (its value taken modulo 2^W), read only the low W bits of VAR: through
+     wraps, bit fields and masks within them, the modular operations (+ - * logic, left shifts) and a
+     choice's values? A DAG: each form walked once for each way it is read"
+    (let ((low (make-hash-table :test 'eq)) (whole (make-hash-table :test 'eq)) (vars (list var)))
+      (labels ((walk (x m)
+                 (cond ((eq x var) m)
+                       ((or (atom x) (eq (car x) 'quote) (eq (car x) 'lambda)) t)
+                       ((not (mentions-p x vars)) t)
+                       (t (let ((tab (if m low whole)))
+                            (multiple-value-bind (hit found) (gethash x tab)
+                              (if found hit (setf (gethash x tab) (walk-1 x m))))))))
+               (walk-1 (x m)
+                 (cond ((and (member (car x) '(wrap sext)) (integerp (second x)) (<= (second x) w))
+                        (walk (third x) t))
+                       ((and (eq (car x) 'bit-field) (integerp (third x)) (integerp (fourth x))
+                             (>= (third x) 0) (>= (fourth x) 0) (<= (+ (third x) (fourth x)) w))
+                        (walk (second x) t))
+                       ((and (eq (car x) 'bit-at) (integerp (third x)) (<= 0 (third x)) (< (third x) w))
+                        (walk (second x) t))
+                       ((and (eq (car x) 'logand) (some (lambda (y) (and (integerp y) (<= 0 y) (< y (ash 1 w)))) (cdr x)))
+                        (every (lambda (y) (walk y t)) (cdr x)))
+                       ((member (car x) '(+ - * logand logior logxor lognot))
+                        (every (lambda (y) (walk y m)) (cdr x)))
+                       ((and (eq (car x) 'ash) (integerp (third x)) (>= (third x) 0))
+                        (walk (second x) m))
+                       ((and (eq (car x) 'if) (= (length x) 4))
+                        (and (walk (second x) nil) (walk (third x) m) (walk (fourth x) m)))
+                       (t (every (lambda (y) (walk y nil)) (cdr x))))))
+        (walk form t))))
+
+  (defun lane-let-cuts (w params body)
+    "the cuts of the lane BODY (of width W over PARAMS) at the values it reads at more than one place
+     (a LET's, LANE-SHARED-FORM): ((removed value . rest) ...), VALUE a lane value that reads the lanes
+     (not one of PARAMS, not static) of at most W bits, or its low W bits (wrapped) where REST reads
+     no others (LOW-BITS-ONLY-P), REST the body with VALUE the symbol %CUT, REMOVED the conses of the
+     body that REST has no more. A value that reads fewer of the lanes than the body first, then the
+     most REMOVED first; none: nil"
+    (multiple-value-bind (whole reads) (lane-shared-form (lane-normal body))
+      (let* ((n (dag-cons-count whole))
+             (outer *uwidth-leaf*)
+             (*uwidth-leaf* (lambda (x) (if (member x params) w (and outer (funcall outer x)))))
+             (cuts nil))
+        ;; the forms read twice or more, in the order a walk of the body meets them
+        (let ((seen (make-hash-table :test 'eq)))
+          (labels ((walk (v)
+                     (unless (or (atom v) (member (car v) '(quote lambda)) (gethash v seen))
+                       (setf (gethash v seen) t)
+                       (when (and (>= (gethash v reads 0) 2) (mentions-p v params) (not (static-p v)))
+                         (let* ((rest (dag-subst '%cut v whole :test #'eq))
+                                (removed (- n (dag-cons-count rest)))
+                                (u (uwidth v)))
+                           ;; a value wider than the lane, or of no known width, is cut at its low W bits
+                           ;; when the rest reads no others
+                           (when (and (> removed 0) (or (and u (<= u w)) (low-bits-only-p '%cut rest w)))
+                             (push (list* removed (if (and u (<= u w)) v `(wrap ,w ,v)) rest) cuts))))
+                       (mapc #'walk (cdr v)))))
+            (walk whole)))
+        ;; a value that reads fewer of the lanes than the body does first: a cut at one that reads them all
+        ;; (an alignment of the sum's operands, which holds the product) leaves its parts both the problem
+        ;; whole. Then by what the cut takes
+        (let* ((read (remove-if-not (lambda (p) (mentions-p whole (list p))) params))
+               (narrow (lambda (c) (some (lambda (p) (not (mentions-p (second c) (list p)))) read))))
+          (stable-sort (nreverse cuts)
+                       (lambda (a b)
+                         (let ((na (funcall narrow a)) (nb (funcall narrow b)))
+                           (or (and na (not nb)) (and (eq (not na) (not nb)) (> (first a) (first b)))))))))))
+
+  (defun dag-cons-count (x)
+    "the conses of X, each counted once"
+    (let ((seen (make-hash-table :test 'eq)))
+      (labels ((walk (y) (loop while (and (consp y) (not (gethash y seen)))
+                               do (setf (gethash y seen) t) (walk (car y)) (setq y (cdr y)))))
+        (walk x))
+      (hash-table-count seen)))
+
+  (defun lane-cut-cover (parts leaves memo)
+    "-> cost and plan of the map PARTS (w params body args) as two maps (LANE-LET-CUTS): the cut value's,
+     then the rest's with that value's register an operand more, each covered as a :v128 value (COVER):
+     the first of *LANE-CUTS* cuts at most that covers; nil when none does or *LANE-CUT-DEPTH* is 0"
+    (when (> *lane-cut-depth* 0)
+      (destructuring-bind (w params body args) parts
+        (let ((best nil) (best-plan nil) (*lane-cut-depth* (1- *lane-cut-depth*))
+              (v (intern (format nil "%CUT~D" *lane-cut-depth*) :isel)))
+          ;; the first cut that covers, in LANE-LET-CUTS' order: a part of a cut that fails costs as much as
+          ;; the cover of a map
+          (loop for cut in (lane-let-cuts w params body)
+                for value = (second cut) for rest = (cddr cut)
+                repeat *lane-cuts*
+                until best
+                do (multiple-value-bind (c plan)
+                       (cover `(vmap ,w (lambda (,@params ,v) ,(dag-subst v '%cut rest :test #'eq))
+                                     ,@args (vmap ,w (lambda ,params ,value) ,@args))
+                              :v128 leaves memo)
+                     (when (and c (or (null best) (< c best)))
+                       (setq best c best-plan plan))))
+          (values best best-plan)))))
+
+  (defun vec-lane-cover-whole (parts leaves memo width-tiles-fn leaf-cost-fn alternatives-fn &optional widened-fn)
+    "VEC-LANE-COVER-BODY's cover of the lane whole, uncut"
     (block lane-try
       (multiple-value-bind (parts whole)
           (lane-registers (destructuring-bind (w params body args) parts
