@@ -1026,17 +1026,22 @@
           ((vectorp a) (and (vectorp b) (= (length a) (length b)) (every #'same-plans-p a b)))
           (t (eql a b))))
 
-  (defun pair-search (what search &key (cache-file nil cache-file-p))
+  (defun pair-search (what search &key (cache-file nil cache-file-p) sliced)
     "SEARCH called for WHAT's plans, stopped past *PAIR-SEARCH-LIMIT* seconds (GUEST-SEARCH checks it);
      the plans the build's search cache holds for this search when it has them (SEARCH-CACHE-FILE, or
      CACHE-FILE when computed ahead), and kept there when not: refused when their printed form does
-     not read back the same"
+     not read back the same. SLICED: its writes' covers kept one by one (WRITE-COVER-CACHED), and the
+     search in slices where the setting search-slice says (SEARCH-SLICE-BEGIN, first): a slice's plans,
+     which lack the other slices' writes, are not kept"
+    (when sliced (search-slice-begin))
     (let* ((file (if cache-file-p cache-file (search-cache-file what)))
            (kept (and file (%cache-read file))))
       (if kept
           (search-cache-plans kept)
-          (let ((plans (let ((*pair-search* (list what (get-internal-real-time)))) (funcall search))))
-            (when file
+          (let ((plans (let ((*pair-search* (list what (get-internal-real-time)))
+                             (*write-cover-cache* (or sliced *write-cover-cache*)))
+                         (funcall search))))
+            (when (and file (not (and sliced *search-slice*)))
               (let ((text (search-cache-text plans)))
                 (unless (same-plans-p (search-cache-plans text) plans)
                   (error "isel: the ~A plans do not read back as they print: the search cache cannot keep them"

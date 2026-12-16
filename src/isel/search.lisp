@@ -262,6 +262,35 @@
                      (t (every #'ok (cdr x))))))
       (ok expr)))
 
+  (defun write-cover-cached (target e thunk)
+    "THUNK's values (cost plan cost0 plan0), the cover of the write of E to TARGET, through the search
+     cache by content (tile.lisp, SEARCH-SLICE-BEGIN) when *WRITE-COVER-CACHE*: read back when kept,
+     else covered and kept; in a slice that is not its own, nil and nothing kept"
+    (if (not *write-cover-cache*)
+        (funcall thunk)
+        (let* ((text (let ((*package* (find-package :keyword)) (*print-pretty* nil) (*print-circle* t)
+                           (*print-readably* nil))
+                       (prin1-to-string
+                        (list :write (car (rassoc *isel-host* *isel-hosts* :test #'eq))
+                              (length (funcall *tile-source*)) *field-widths* *prove-isa*
+                              *p2-egraph-fuse-enabled* (isel-superopt-enabled-p) *lane-whole-effort* target e))))
+               (hash (content-hash text))
+               (file (content-cache-file hash))
+               (kept (and file (%cache-read file)))
+               (t0 (get-internal-real-time)))
+          (flet ((log-it (what)
+                   (when *write-cover-log*
+                     (format t "~&write ~S: ~A in ~,1F s~%" target what
+                             (/ (- (get-internal-real-time) t0) (float internal-time-units-per-second))))))
+            (cond (kept (log-it "kept") (values-list (search-cache-plans kept)))
+                  ((not (slice-mine-p hash)) (log-it "another slice's") (values nil nil))
+                  (t (let ((r (multiple-value-list (funcall thunk))))
+                       (when file
+                         (let ((out (search-cache-text r)))
+                           (when (same-plans-p (search-cache-plans out) r) (%cache-write file out))))
+                       (log-it "covered")
+                       (values-list r))))))))
+
   (defun cover-strategy (memo &optional slots (reg-width 64))
     "the tree cover as a strategy: a write's expression (wrapped to 64 or 128
      bits by target kind, its static choices lifted) covered with the memo
@@ -276,52 +305,56 @@
      state SLOTS (the PPU's when nil)"
     (lambda (target e assume guards)
       (declare (ignore assume))
-      (let* ((kind (write-kind target)))
-        (if (eq kind :call)
-            (if (and (consp e) (eq (car e) :call) (core:find-call (second e)))
-                (let ((cost (if *call-cost* (funcall *call-cost* (second e)) 1000)))
-                  (values cost e))
-                (values nil nil))
-            (let* ((store (eq kind :effect))
-                   (w (if (eq (car target) :slot) (third target) 64))
-                   (expr (static-split (simp (if store e `(wrap ,(if (eq kind :v128) 128 64) ,e))))))
-              (multiple-value-bind (best-c best-p)
-                  (multiple-value-bind (c p) (cover-whole expr kind nil memo)
-                    ;; no cover: the same value with its and-nots as masks (MASK-AND-NOT), the SPU's branch targets
-                    (let* ((m (and (null c) (mask-and-not expr)))
-                           (alt (and m (not (equal m expr)) (static-split (simp m)))))
-                      (multiple-value-bind (c p) (if (and alt (not (equal alt expr))) (cover alt kind nil memo) (values c p))
-                        ;; no cover: the value at the host's register width, which SIMP drops where the value
-                        ;; fits (a host of 64-bit registers never comes here)
-                        (let ((hx (and (null c) (eq kind :i64) (/= reg-width 64)
-                                       (static-split (simp `(wrap ,reg-width ,e))))))
-                          (multiple-value-bind (c p) (if (and hx (not (equal hx expr)))
-                                                         (progn (setq expr hx) (cover hx kind nil memo))
-                                                         (values c p))
-                            ;; a next pc: also its spellings of branchsel.lisp, the cheaper kept
-                            (cover-next-pc c p expr kind memo target))))))
-                (cond
-                  ;; the engines' pieces model integers of 64 bits or less and main memory's stores
-                  ((and *p2-egraph-fuse-enabled* (isel-superopt-enabled-p)
-                        (or (eq kind :i64) (eq (car target) :store))
-                        (engine-leaves-p expr))
-                   (multiple-value-bind (c p)
-                       (port-improve-cover expr kind w best-c best-p
-                                           :memo memo :fields *field-widths*
-                                           :reg-width 64 :slots (or slots (port-active-slots))
-                                           :isa *prove-isa* :guards-fn guards
-                                           :allow-stoke t)
-                     (values c p best-c best-p)))
-                  ;; a vector write the cover found no plan for, or one dearer than the threshold: the forms
-                  ;; whose immediate the hole engine solves (PORT-IMM-IMPROVE)
-                  ((and *p2-egraph-fuse-enabled* (isel-superopt-enabled-p) (eq kind :v128)
-                        (or (null best-c) (> best-c (port-stoke-threshold kind))))
-                   (multiple-value-bind (c p)
-                       (port-imm-improve expr kind 128 best-c best-p
-                                         :memo memo :fields *field-widths* :slots (or slots (port-active-slots))
-                                         :isa *prove-isa* :guards-fn guards)
-                     (values c p best-c best-p)))
-                  (t (values best-c best-p)))))))))
+      (write-cover-cached target e (lambda () (cover-strategy-write memo slots reg-width target e guards)))))
+
+  (defun cover-strategy-write (memo slots reg-width target e guards)
+    "COVER-STRATEGY's cover of the write of E to TARGET"
+    (let* ((kind (write-kind target)))
+      (if (eq kind :call)
+          (if (and (consp e) (eq (car e) :call) (core:find-call (second e)))
+              (let ((cost (if *call-cost* (funcall *call-cost* (second e)) 1000)))
+                (values cost e))
+              (values nil nil))
+          (let* ((store (eq kind :effect))
+                 (w (if (eq (car target) :slot) (third target) 64))
+                 (expr (static-split (simp (if store e `(wrap ,(if (eq kind :v128) 128 64) ,e))))))
+            (multiple-value-bind (best-c best-p)
+                (multiple-value-bind (c p) (cover-whole expr kind nil memo)
+                  ;; no cover: the same value with its and-nots as masks (MASK-AND-NOT), the SPU's branch targets
+                  (let* ((m (and (null c) (mask-and-not expr)))
+                         (alt (and m (not (equal m expr)) (static-split (simp m)))))
+                    (multiple-value-bind (c p) (if (and alt (not (equal alt expr))) (cover alt kind nil memo) (values c p))
+                      ;; no cover: the value at the host's register width, which SIMP drops where the value
+                      ;; fits (a host of 64-bit registers never comes here)
+                      (let ((hx (and (null c) (eq kind :i64) (/= reg-width 64)
+                                     (static-split (simp `(wrap ,reg-width ,e))))))
+                        (multiple-value-bind (c p) (if (and hx (not (equal hx expr)))
+                                                       (progn (setq expr hx) (cover hx kind nil memo))
+                                                       (values c p))
+                          ;; a next pc: also its spellings of branchsel.lisp, the cheaper kept
+                          (cover-next-pc c p expr kind memo target))))))
+              (cond
+                ;; the engines' pieces model integers of 64 bits or less and main memory's stores
+                ((and *p2-egraph-fuse-enabled* (isel-superopt-enabled-p)
+                      (or (eq kind :i64) (eq (car target) :store))
+                      (engine-leaves-p expr))
+                 (multiple-value-bind (c p)
+                     (port-improve-cover expr kind w best-c best-p
+                                         :memo memo :fields *field-widths*
+                                         :reg-width 64 :slots (or slots (port-active-slots))
+                                         :isa *prove-isa* :guards-fn guards
+                                         :allow-stoke t)
+                   (values c p best-c best-p)))
+                ;; a vector write the cover found no plan for, or one dearer than the threshold: the forms
+                ;; whose immediate the hole engine solves (PORT-IMM-IMPROVE)
+                ((and *p2-egraph-fuse-enabled* (isel-superopt-enabled-p) (eq kind :v128)
+                      (or (null best-c) (> best-c (port-stoke-threshold kind))))
+                 (multiple-value-bind (c p)
+                     (port-imm-improve expr kind 128 best-c best-p
+                                       :memo memo :fields *field-widths* :slots (or slots (port-active-slots))
+                                       :isa *prove-isa* :guards-fn guards)
+                   (values c p best-c best-p)))
+                (t (values best-c best-p))))))))
 
   (defun normal-cover-strategy (leaves)
     "the tree cover as a strategy for a front whose expressions are already

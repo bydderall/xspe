@@ -135,6 +135,18 @@
   (defvar *cover-cycle* nil
     "set when a cover met an expression whose own cover was under way")
 
+  (defun cover-pending-p (v)
+    "is V, a memo's value, the cycle guard of a cover under way (COVER-1's pending token), not a cover?
+     Such a value is never shipped to another process (COVER-MEMO-ADDED) nor left when a budget ends its
+     cover"
+    (and (consp v) (eq (car v) :pending)))
+
+  (defvar *cover-pending* nil
+    "((memo token ...) ...), a frame for each whole cover under its budget (LANE-WHOLE-BUDGETED): the
+     pending tokens of the covers COVER-1 began in that memo, the one around the map, in it: the cycle
+     guards to clear when the budget ends the work under way. A memo the whole cover makes is dropped
+     with it")
+
   (defvar *cover-cycle-keys* nil
     "the pending tokens ((:pending . key) ...) of the covers under way that the
      cover being made met (a cycle), its own left out: what a cover kept in
@@ -942,7 +954,7 @@
     (let ((out nil))
       (when table
         (maphash (lambda (k v)
-                   (unless (or (keywordp k) (and (consp v) (eq (car v) :pending))
+                   (unless (or (keywordp k) (cover-pending-p v)
                                (multiple-value-bind (old found) (gethash k snapshot) (and found (eq old v))))
                      (push (cons k v) out)))
                  table))
@@ -978,7 +990,7 @@
      token MEMO holds for its key while that cover is under way, else a token no longer pending"
     (if (eq (car tok) :pending)
         (let ((v (gethash (cdr tok) memo)))
-          (if (and (consp v) (eq (car v) :pending)) v (cons nil (cdr tok))))
+          (if (cover-pending-p v) v (cons nil (cdr tok))))
         tok))
 
   (defun cover-static-apart (expr kind leaves memo leaf-p)
@@ -1094,6 +1106,8 @@
                       (return-from cover-1 (cover-1 expr kind leaves memo)))))))))
       (let ((pending (cons :pending key)))
         (setf (gethash key memo) pending) ; cycle guard
+        (when *cover-pending*
+          (let ((frame (assoc memo *cover-pending* :test #'eq))) (when frame (push pending (cdr frame)))))
         (let ((best nil) (best-plan nil) (outer *cover-cycle*) (outer-keys *cover-cycle-keys*) (rewritten nil))
           (setq *cover-cycle* nil *cover-cycle-keys* nil)
           (when (if *leaf-p*
@@ -3946,11 +3960,194 @@
 
   (defun vec-lane-cover-body (parts leaves memo width-tiles-fn leaf-cost-fn alternatives-fn &optional widened-fn)
     "-> cost and plan covering VMAP PARTS (w params body args) lane by lane via WIDTH-TILES-FN,
-     LEAF-COST-FN, and ALTERNATIVES-FN (with optional 32->64 WIDENED-FN fallback); when the lane has no
-     cover so, the map cut at one of its LET-bound lane values (LANE-CUT-COVER); nil if uncovered"
+     LEAF-COST-FN, and ALTERNATIVES-FN (with optional 32->64 WIDENED-FN fallback), under the whole
+     cover's effort budget (LANE-WHOLE-BUDGETED); when the lane has no cover so, the map cut at one of
+     its LET-bound lane values (LANE-CUT-COVER); nil if uncovered"
     (multiple-value-bind (c p)
-        (vec-lane-cover-whole parts leaves memo width-tiles-fn leaf-cost-fn alternatives-fn widened-fn)
+        (lane-whole-budgeted parts leaves memo
+                             (lambda ()
+                               (vec-lane-cover-whole parts leaves memo width-tiles-fn leaf-cost-fn
+                                                     alternatives-fn widened-fn)))
       (if c (values c p) (lane-cut-cover parts leaves memo))))
+
+  ;; ---- the search cache by content, within a search ----------------------------------------------
+  ;; PAIR-SEARCH keeps a search's plans under the digest of what ctil read before it. Within a search,
+  ;; what is kept by content (a write's cover, WRITE-COVER-CACHED; a lane map's failure,
+  ;; LANE-WHOLE-BUDGETED) is under that digest taken once, when the search begins (SEARCH-SLICE-BEGIN),
+  ;; and a hash of the content: each read of a setting is an input of the digest (ctil's digest.c), so
+  ;; a digest taken later would change with what was read since. A search can be cut in slices (the
+  ;; setting search-slice, "k/m"): a slice covers only the writes whose hash falls in it, keeps their
+  ;; covers, and keeps no plans; the search whole, after the m slices, reads every cover back. So a
+  ;; search too long for one fixture runs as m fixtures, and a search stopped part way runs again from
+  ;; what it kept.
+
+  (defvar *search-base* nil "the digest of what ctil read when the search began (SEARCH-SLICE-BEGIN)")
+  (defvar *search-slice* nil "(k . m): this run covers slice K of M of the writes (the setting search-slice)")
+  (defvar *content-cache-dir* nil "the build's search cache folder, nil when it keeps none")
+  (defvar *write-cover-cache* nil "true: COVER-STRATEGY's writes go through the search cache (WRITE-COVER-CACHED)")
+  (defvar *write-cover-log* nil "true: WRITE-COVER-CACHED prints each write's outcome and time")
+
+  (defun search-slice-begin ()
+    "take the search's digest, then read the search cache's folder and the slice, once in a process"
+    (unless *search-base*
+      (setq *search-base* (%input-digest "a search's covers by content"))
+      (let ((d (%setting "search-cache")))
+        (setq *content-cache-dir* (and d (string/= d "") d)))
+      (let* ((s (%setting "search-slice"))
+             (slash (and s (position #\/ s))))
+        (setq *search-slice*
+              (and slash (cons (parse-integer (subseq s 0 slash)) (parse-integer (subseq s (1+ slash)))))))
+      (when (and *search-slice* (not (< -1 (car *search-slice*) (cdr *search-slice*))))
+        (error "isel: search-slice ~D/~D is out of range" (car *search-slice*) (cdr *search-slice*)))))
+
+  (defun content-hash (text)
+    "TEXT's hash: two FNV-1a hashes of 32 bits and its length, as hex digits"
+    (let ((a 2166136261) (b 3735928559))
+      (loop for c across text
+            for x = (char-code c)
+            do (setq a (logand (* (logxor a x) 16777619) #xffffffff)
+                     b (logand (* (logxor b x) 16777619) #xffffffff)))
+      (format nil "~8,'0X~8,'0X~X" a b (length text))))
+
+  (defun content-cache-file (hash)
+    "the search cache's file of what HASH (CONTENT-HASH's) names in this search, nil when it keeps none or
+     the search did not begin so (a search that does not take part: its keys would depend on when the
+     first was made)"
+    (and *search-base* *content-cache-dir*
+         (format nil "~A/~A-~A.lisp" *content-cache-dir* *search-base* hash)))
+
+  (defun slice-mine-p (hash)
+    "does HASH fall in this run's slice (all do with none)?"
+    (or (null *search-slice*)
+        (= (mod (parse-integer hash :end 8 :radix 16) (cdr *search-slice*)) (car *search-slice*))))
+
+  ;; ---- a lane map's whole cover, under an effort budget the search cache remembers ---------------
+  ;; A map with no cover whole is cut (LANE-CUT-COVER), but the cover whole must fail first, and a
+  ;; failure can cost far more than the cut: a VU MADD's value map took 84 s to fail whole, and its
+  ;; cut 21 s. So the whole cover runs under an effort budget (*LANE-WHOLE-EFFORT*, core's WITH-EFFORT:
+  ;; steps, the same on every machine), and a failure is kept: in the process, and in the build's
+  ;; search cache (LANE-WHOLE-FILE) under the map's content (LANE-WHOLE-KEY), within the search. A
+  ;; later cover of the same map (another case's memo, a worker, a search that runs again after a stop)
+  ;; does not try it again at that effort: a failure that tried every way is kept for any effort, one
+  ;; the budget cut (its own, or a part's) for its effort, and a cover at a larger budget tries again.
+  ;; A failure gives back nothing to the cover around it (the length ties, the local choices, a cycle
+  ;; met: COVER reads them), so a map that fails is covered the same whether it was tried or its
+  ;; failure read.
+
+  (defvar *lane-whole-effort* 600000
+    "the steps (core's EFFORT-CHECK) a lane map's cover whole may take (LANE-WHOLE-BUDGETED) before it
+     is cut (LANE-CUT-COVER); nil: no budget. Measured on the VU uppers onto x86-64 (MUL, ADD, SUB, MADD):
+     the heaviest whole covers that end take 523696 steps (a MADD's cut part) and 492001 (ADD); a VU
+     MADD's value map fails whole past 2000000 steps, at about 23500 steps a second (85 s), and its cut
+     costs about 21 s. So a failure costs about 25 s, as much as the cut, and no cover that ends is cut")
+
+  (defvar *lane-whole-keep-steps* 10000
+    "the fewest steps a whole cover's failure took that LANE-WHOLE-KEEP keeps: one that took fewer costs
+     less to try again than its key")
+
+  (defvar *lane-whole-log* nil "true: LANE-WHOLE-BUDGETED prints each whole cover's outcome and steps")
+
+  (defvar *lane-whole-failed* (make-hash-table :test 'equal)
+    "a lane map's key (LANE-WHOLE-KEY) -> the effort its whole cover failed at in this process, or :ALL")
+
+  (defvar *lane-whole-cut* nil
+    "a list whose car is set when a whole cover under way met a part's failure that the budget made")
+
+  (defun lane-whole-key (parts leaves)
+    "the content of the cover of the map PARTS (w params body args) with LEAVES: the host, the count of
+     its tiles, the map (equal forms one, LANE-SHARED-FORM), the leaves, the range facts, and the widths
+     of the symbols it reads (*UWIDTH-LEAF*'s)"
+    (let ((syms nil))
+      (labels ((walk (x seen)
+                 (cond ((and x (symbolp x)) (pushnew x syms))
+                       ((and (consp x) (not (gethash x seen)))
+                        (setf (gethash x seen) t)
+                        (walk (cdr x) seen)
+                        (unless (symbolp (car x)) (walk (car x) seen))))))
+        (walk parts (make-hash-table :test 'eq)))
+      (let ((*package* (find-package :keyword)) (*print-pretty* nil) (*print-circle* t)
+            (*print-readably* nil))
+        (prin1-to-string
+         (list (car (rassoc *isel-host* *isel-hosts* :test #'eq))
+               (length (funcall *tile-source*))
+               (lane-shared-form parts) leaves *range-facts*
+               (sort (loop for x in syms
+                           for u = (uwidth x)
+                           when u collect (cons (symbol-name x) u))
+                     #'string< :key #'car))))))
+
+  (defun lane-whole-file (key)
+    "the search cache's file that keeps the failure of the whole cover of KEY's map (CONTENT-CACHE-FILE)"
+    (content-cache-file (content-hash (concatenate 'string "a lane map's whole cover: " key))))
+
+  (defun lane-whole-record (key)
+    "the effort the whole cover of KEY's map failed at (:ALL: at any), in this process or in the
+     search cache, or nil"
+    (or (gethash key *lane-whole-failed*)
+        (let* ((file (lane-whole-file key))
+               (text (and file (%cache-read file))))
+          (and text
+               (setf (gethash key *lane-whole-failed*)
+                     (if (string= text "all") :all (parse-integer text)))))))
+
+  (defun lane-whole-keep (key effort)
+    "keep that the whole cover of KEY's map failed at EFFORT (:ALL: at any)"
+    (let ((old (gethash key *lane-whole-failed*)))
+      (unless (or (eq old :all) (and old (not (eq effort :all)) (>= old effort)))
+        (setf (gethash key *lane-whole-failed*) effort)
+        (let ((file (lane-whole-file key)))
+          (when file
+            (%cache-write file (if (eq effort :all) "all" (format nil "~D" effort))))))))
+
+  (defun lane-whole-budgeted (parts leaves memo thunk)
+    "THUNK's cost and plan, the whole cover of the map PARTS with LEAVES in MEMO, within *LANE-WHOLE-EFFORT*
+     steps; nil when it failed, or failed before at that effort (LANE-WHOLE-RECORD)"
+    (if (null *lane-whole-effort*)
+        (funcall thunk)
+        (let* ((key (lane-whole-key parts leaves))
+               (known (lane-whole-record key))
+               (effort *lane-whole-effort*))
+          (cond ((or (eq known :all) (and known (>= known effort)))
+                 (when *lane-whole-log*
+                   (format t "~&lane whole: known failed at ~(~A~), ~A~%" known
+                           (lane-whole-file key)))
+                 (when (and *lane-whole-cut* (not (eq known :all))) (setf (car *lane-whole-cut*) t))
+                 (values nil nil))
+                (t
+                 (let* ((ties *length-tie-count*) (choices *local-choices*) (plans *local-choice-plans*)
+                        (cycle *cover-cycle*) (cycle-keys *cover-cycle-keys*)
+                        (start *effort-used*) (mine (+ start effort)) (t0 (get-internal-real-time))
+                        (outer *effort-limit*)
+                        (cut (list nil)) (frame (list memo))
+                        (r (let ((*lane-whole-cut* cut) (*cover-pending* (cons frame *cover-pending*)))
+                             (with-effort (effort) (multiple-value-list (funcall thunk))))))
+                   (when (eq r :past-budget)
+                     ;; the covers the budget ended are not covers: their cycle guards go
+                     ;; (each token no longer pending, so a failure kept in a cycle with it may be covered
+                     ;; again once its cover finds a plan, COVER-FOUND-P)
+                     (dolist (tok (cdr frame))
+                       (when (cover-pending-p tok)
+                         (setf (car tok) nil)
+                         (when (eq (gethash (cdr tok) memo) tok) (remhash (cdr tok) memo))))
+                     ;; an outer budget's end (it is past it already): EFFORT-CHECK ends the work around too
+                     (when (and outer (< outer mine)) (effort-check)))
+                   (when *lane-whole-log*
+                     (format t "~&lane whole: ~A ~D steps in ~,1F s, key of ~D characters, ~A~%"
+                             (cond ((eq r :past-budget) "past budget") ((first r) "covered") (t "failed"))
+                             (- *effort-used* start)
+                             (/ (- (get-internal-real-time) t0) (float internal-time-units-per-second))
+                             (length key)
+                             (lane-whole-file key)))
+                   (cond ((and (consp r) (first r)) (values (first r) (second r)))
+                         (t
+                          (setq *length-tie-count* ties *local-choices* choices
+                                *local-choice-plans* plans *cover-cycle* cycle *cover-cycle-keys* cycle-keys)
+                          ;; a failure cheaper than a look in the cache is not kept
+                          (when (or (eq r :past-budget) (>= (- *effort-used* start) *lane-whole-keep-steps*))
+                            (lane-whole-keep key (if (or (eq r :past-budget) (car cut)) effort :all)))
+                          (when (and *lane-whole-cut* (or (eq r :past-budget) (car cut)))
+                            (setf (car *lane-whole-cut*) t))
+                          (values nil nil)))))))))
 
   ;; ---- a lane map cut at a LET-bound lane value --------------------------------------------------
   ;; A lane whose body has no cover whole can have one in two parts: the map of a value its body binds
