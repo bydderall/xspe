@@ -649,11 +649,24 @@ the tests does not read them first (its search would be another entry):
 pinned selection in the build's mode, on every host), `rec_spuenc_search`,
 `rec_spuvec_search`, `rec_spuchan_search`, `rec_spuvecf_search` and
 `rec_spuvecd_search` (the single and the double precision instructions
-alone), and `isel_a32_search` (`isel_a32` and `isel_prove_a32`, the
-instructions `tests/isel/a32names.lisp` lists); `isel_a64x86` keeps its own.
+alone), `isel_a32_search` (`isel_a32` and `isel_prove_a32`, the
+instructions `tests/isel/a32names.lisp` lists), and the VU upper plans'
+`isel_vux86_search`, `rec_vu1_search` (`rec_vu1_x86`) and
+`rec_bytes_vu1_search` (`rec_bytes_vu1` and `rec_spillsat_vu1`: the pinned
+selection); `isel_a64x86` keeps its own.
 With no cache, each of those tests searches in the workers itself. A test
 that reads an entry checks the same plans a fresh search gives: a change to
 the search or to anything it reads misses, and the search runs.
+
+The cache keeps a failure too: a lane map's cover whole
+(`LANE-WHOLE-BUDGETED`, `src/isel/tile.lisp`) runs under an effort budget
+(`*LANE-WHOLE-EFFORT*`, steps), and the map is cut (`LANE-CUT-COVER`) when
+it fails. A failure that took more than a few steps is kept under the
+digest and the map's content (`LANE-WHOLE-KEY`): for any budget when the
+cover tried every way, for its budget when the budget ended it. A cover of
+the same map later (another case, a worker, a search that runs again after
+a stop) does not try it again at that budget, and a larger budget tries
+again.
 
 A kit gets the plans its recompiler takes right after isel:
 `recplans.lisp`, the last file of isel in a build with pairs onto the CPU
