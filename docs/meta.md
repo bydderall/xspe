@@ -298,9 +298,10 @@ that `aig-lanes-carve` cuts out of the same store for a batch of questions
 instance 0's capacities, so its answer, counts and model are instance 0's; a
 lane whose room is too small says so (`+sat-full-lane+`), and the question
 goes to instance 0 (`isel_satinst`). `aig-sat-batch` solves the independent
-questions of one proof at once on the lanes (a miter and its NaN lemma, the
-32-bit slices of a wide miter), with the answers and the graph of the same
-questions one after the other.
+questions of one proof (a miter and its NaN lemma, the 32-bit slices of a
+wide miter) at once on the lanes when their price pays for the pool's start
+(its measured costs, `src/core/cost/pool.lisp`), with the answers and the
+graph of the same questions one after the other.
 * **Integers** are exact, not machine words: a value is a sign-extended
   vector of literals, so `(- x)`, `lognot`, comparisons and right shifts are
   exact on negatives. An operation computes only the low bits its consumer
