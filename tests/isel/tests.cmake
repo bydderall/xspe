@@ -1233,7 +1233,7 @@ set(isel_vux86_lisp ${XSPE_CORE} ${isel_eebus} ${XSPE_VU} ${XSPE_X86} ${XSPE_ISE
 xspe_eval_test(isel_vux86 ${isel_vux86_lisp} ${CMAKE_CURRENT_LIST_DIR}/vux86.lisp)
 set_tests_properties(isel_vux86 PROPERTIES TIMEOUT 3600)
 set_property(TEST isel_vux86 APPEND PROPERTY LABELS slow)
-xspe_search_fixture(isel_vux86_search TESTS isel_vux86 INPUT ${isel_vux86_lisp})
+xspe_search_sliced(isel_vux86_search ${xspe_vu_search_slices} TESTS isel_vux86 INPUT ${isel_vux86_lisp})
 if(xspe_search_cache)
     # the proofs in the test's own workers; the fixture's search, a MADD's in its workers at once (LANE-CUT-COVER)
     set_tests_properties(isel_vux86 PROPERTIES PROCESSORS ${XSPE_CTIL_WORKERS})
