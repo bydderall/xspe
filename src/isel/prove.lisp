@@ -80,6 +80,37 @@
             (t (warn "prove: the AIG is full (satcore.lisp, cause ~D): unknown" (aig-failed))
                :unknown))))
 
+  (defun aig-sat-batch (goals budget &key (stop (lambda (i r) (declare (ignore i)) (not (eq r :unsat)))) model)
+    "AIG-SAT of each of GOALS (literals of the graph of now), one after the other, until (STOP index answer)
+     -> the answers so far. The goals are solved at once first, on ctil's threads (satcore.lisp's lanes,
+     AIG-BATCH-SOLVE); a lane's answer is AIG-SAT's by construction, and a goal that a lane did not answer
+     cleanly (its room, a full capacity, an error) is asked of instance 0 in its turn, as AIG-SAT would. When
+     (MODEL index) and the last answer is :SAT, instance 0 then holds that goal's model, as after AIG-SAT.
+     Instance 0's counts (AIG-STATS) are not the last goal's"
+    (let* ((v (coerce goals 'vector)) (n (length v)) (most (aig-batch-max))
+           (b (if (and (integerp budget) (> budget 0)) budget 0))
+           (out nil) (start 0))
+      (loop while (< start n)
+            do (let* ((m (min most (- n start)))
+                      (k (if (and (> m 1) (= (aig-failed) 0))
+                             (progn (dotimes (j m) (aig-batch-goal j (svref v (+ start j)) b))
+                                    (aig-batch-solve m))
+                             0)))
+                 (dotimes (j m)
+                   (let* ((i (+ start j))
+                          (code (if (< j k) (aig-batch-answer j) +sat-failed+))
+                          (r (cond ((and (< j k) (= (aig-failed) 0) (= code +sat-unsat+)) :unsat)
+                                   ((and (< j k) (= (aig-failed) 0) (= code +sat-unknown+)) :unknown)
+                                   ((and (< j k) (= (aig-failed) 0) (= code +sat-sat+))
+                                    ;; the model where the caller reads it: instance 0's, the same
+                                    (if (and model (funcall model i)) (aig-sat (svref v i) budget) :sat))
+                                   (t (aig-sat (svref v i) budget)))))
+                     (push r out)
+                     (when (funcall stop i r)
+                       (return-from aig-sat-batch (nreverse out)))))
+                 (incf start m)))
+      (nreverse out)))
+
   (defun aig-stats ()
     "(nodes conflicts decisions): of the graph, and of the last AIG-SAT (or AIG-SAT-MEMO's, the solve it
      kept when the memo answered)"
@@ -2242,6 +2273,24 @@
                   (t (format nil "; ~D of the plan's host float forms are fed operands whose IEEE result is a NaN (their results taken as the primitive's)"
                              (length (getf more :fed)))))))
 
+  (defun host-float-lemma-goal (context)
+    "the question of HOST-FLOAT-LEMMA: can a host float form's IEEE result be a NaN under CONTEXT? nil with
+     no host float form"
+    (let ((others nil))
+      (dolist (a *prove-floats*)
+        (when (fourth a) (push (sixth a) others)))
+      (when others
+        (let ((any 0))
+          (dolist (o others) (setq any (aig-or any o)))
+          (aig-and context any)))))
+
+  (defun host-float-lemma-text (answer)
+    "the words of HOST-FLOAT-LEMMA from the ANSWER to its question"
+    (case answer
+      (:unsat "host float results no NaN")
+      (:sat "a host float result may be a NaN")
+      (t "host float results' NaN unknown (past the SAT budget)")))
+
   (defun host-float-lemma (context)
     "-> \"host float results no NaN\" when no input, under CONTEXT (the
      question's assumptions and constraints), makes a host float form's IEEE
@@ -2249,16 +2298,8 @@
      primitive there; \"a host float result may be a NaN\" when one can (the
      proof then holds without that form's value), or the budget ran out; nil
      with no host float form"
-    (let ((others nil))
-      (dolist (a *prove-floats*)
-        (when (fourth a) (push (sixth a) others)))
-      (when others
-        (let ((any 0))
-          (dolist (o others) (setq any (aig-or any o)))
-          (case (aig-sat-memo (aig-and context any) *prove-budget*)
-            (:unsat "host float results no NaN")
-            (:sat "a host float result may be a NaN")
-            (t "host float results' NaN unknown (past the SAT budget)"))))))
+    (let ((goal (host-float-lemma-goal context)))
+      (and goal (host-float-lemma-text (aig-sat-memo goal *prove-budget*)))))
 
   (defun miter (differ assume &key sides assume-test)
     "solve DIFFER (a literal) under ASSUME and memory as a function; a proof
@@ -2269,9 +2310,19 @@
     (when (fboundp 'fflags-residual-facts) (fflags-residual-facts))
     (let* ((context (aig-and assume (aig-and (ackermann) (aig-and (float-ackermann) (aig-and (float-directed-facts) (float-facts))))))
            (goal (aig-and differ context))
-           (r (aig-sat-memo goal *prove-budget*)))
+           ;; the lemma's question beside the miter's, on ctil's threads; its nodes undone when the
+           ;; miter is not proved, so that the graph is the one AIG-SAT of the miter alone leaves
+           (before (aig-nodes))
+           (lemma-goal (host-float-lemma-goal context))
+           (rs (if lemma-goal
+                   (aig-sat-batch (list goal lemma-goal) *prove-budget*
+                                  :stop (lambda (i r) (or (= i 1) (not (eq r :unsat))))
+                                  :model (lambda (i) (= i 0)))
+                   (list (aig-sat-memo goal *prove-budget*))))
+           (r (first rs)))
+      (unless (eq r :unsat) (aig-truncate before))
       (case r
-        (:unsat (let ((lemma (host-float-lemma context))
+        (:unsat (let ((lemma (and lemma-goal (host-float-lemma-text (second rs))))
                       ;; each exact case the proof trusted, sampled in this run (fexact.lisp)
                       (failed (and *prove-exact*
                                    (let ((checked (fexact-check)))
@@ -2520,13 +2571,37 @@
                                                 (unless (eq sub :unsat) (return-from solve-range sub)))
                                               (incf pos half))
                                      :unsat)))))))
-               (let ((total (max (length va) (length vb)))
-                     (lo 0))
-                 (loop while (< lo total)
-                       do (let ((sub (solve-range lo (min slice-w (- total lo)) slice-w)))
-                            (unless (eq sub :unsat) (return-from prove-slices sub)))
-                          (incf lo slice-w))
-                 :unsat)))
+               ;; the slices from LO on at once, on ctil's threads (AIG-SAT-BATCH): each slice's question is
+               ;; made in its turn, as SOLVE-RANGE makes it, and the nodes of the slices after the first
+               ;; that is not :UNSAT are undone, so that the graph and the answer are SOLVE-RANGE's one
+               ;; after the other
+               (let ((total (max (length va) (length vb))))
+                 (labels ((from (lo)
+                            (let ((goals nil) (nodes nil))
+                              (loop for at from lo below total by slice-w
+                                    do (push (aig-and (bv-slice-differ va vb at (min slice-w (- total at))) context) goals)
+                                       (push (aig-nodes) nodes))
+                              (setq goals (nreverse goals) nodes (nreverse nodes))
+                              (let* ((rs (aig-sat-batch goals *prove-budget* :model (lambda (i) (declare (ignore i)) refute-p)))
+                                     (j (1- (length rs)))
+                                     (r (car (last rs)))
+                                     (at (+ lo (* j slice-w))))
+                                (cond ((eq r :unsat) :unsat)
+                                      (t (aig-truncate (nth j nodes))
+                                         (let ((sub (case r
+                                                      (:sat (if refute-p (refute sides assume-test) :sat))
+                                                      (t (if (<= slice-w 16)
+                                                             (list :unknown)
+                                                             (let ((half (floor slice-w 2)) (width (min slice-w (- total at))) (pos 0))
+                                                               (loop while (< pos width)
+                                                                     do (let ((sub (solve-range (+ at pos) (min half (- width pos)) half)))
+                                                                          (unless (eq sub :unsat) (return-from from sub)))
+                                                                        (incf pos half))
+                                                               :unsat))))))
+                                           (if (and (eq sub :unsat) (< (+ at slice-w) total))
+                                               (from (+ at slice-w))
+                                               sub))))))))
+                   (if (< 0 total) (from 0) :unsat)))))
            (attempt (a b fields assume &optional abstract)
              ;; ABSTRACT: nil, :muls (products by congruence) or :divs (divisions by congruence)
              (with-prover (fields reg-width slots isa)

@@ -108,6 +108,8 @@
   (bn +sat-insts+) (bv +sat-insts+) (bl +sat-insts+) (bc +sat-insts+) (ba +sat-insts+)
   (bw +sat-insts+) (bb +sat-insts+) (rn +sat-insts+) (rc +sat-insts+) (ra +sat-insts+)
   (carved) (carve-n)                    ; the lanes of the carve, and the graph's nodes then
+  ;; a batch (AIG-BATCH-SOLVE): item I's goal and budget, solved on lane I + 1
+  (bgoal +sat-insts+) (bbudget +sat-insts+ (unsigned-byte 64)) (banswer +sat-insts+)
   ;; the last model: a value per node, for the first NVAL nodes
   (model +sat-insts+) (nval +sat-insts+) (val +sat-nodes+ (unsigned-byte 8))
   (conflicts +sat-insts+ (unsigned-byte 64)) (decisions +sat-insts+ (unsigned-byte 64))
@@ -933,6 +935,27 @@
         (setf (satg carved) k)))
     k))
 
+;; kernel: one item per I
+(defun satk-batch-item (i)
+  "item I of the batch on lane I + 1: it reads the graph and writes only the lane's region and
+   BANSWER of the lane"
+  (declare (type u32 i))
+  (setf (satg banswer (+ i 1)) (satk-solve-goal (+ i 1) (satg bgoal i) (satg bbudget i)))
+  0)
+
+(defun satk-truncate (n)
+  "the graph of its first N nodes: the later ones gone, as if never made; the node table made
+   again, the models cut to them"
+  (declare (type u32 n))
+  (when (and (>= n 1) (< n (satg n)))
+    (setf (satg n) n)
+    (satk-new-stamp)
+    (loop for i from 1 below n
+          do (when (or (/= (satg f0 i) 0) (/= (satg f1 i) 0)) (satk-put i)))
+    (dotimes (u +sat-insts+)
+      (when (> (satx u nval) n) (setf (satx u nval) n))))
+  (satg n))
+
 (sat-entry aig-solve "solve" (goal budget)
   "can GOAL be true? -> +SAT-SAT+ (the model is kept), +SAT-UNSAT+, +SAT-UNKNOWN+ (BUDGET conflicts
    spent; 0: no limit) or +SAT-FAILED+"
@@ -970,6 +993,39 @@
   (satk-carve count))
 
 (sat-entry aig-lanes "lanes" () "the lanes of the last carve" (satg carved))
+
+(sat-entry aig-batch-goal "batch_goal" (i goal budget)
+  "item I (0 to +SAT-INSTS+ - 2) of the next AIG-BATCH-SOLVE: GOAL, with BUDGET conflicts"
+  (declare (type u32 i goal) (type u64 budget))
+  (if (< i (- +sat-insts+ 1))
+      (progn (setf (satg bgoal i) goal (satg bbudget i) budget) 1)
+      0))
+
+(sat-entry aig-batch-max "batch_max" () "the items of a batch at most: a lane each" (- +sat-insts+ 1))
+
+(sat-entry aig-batch-solve "batch_solve" (count)
+  "items 0 to COUNT - 1 of the batch, item I on lane I + 1, the lanes carved for them first; the
+   items are independent and run on ctil's threads. -> the lanes carved: an item past them is not
+   solved. Item I's answer is AIG-BATCH-ANSWER's, its counts and model lane I + 1's"
+  (declare (type u32 count))
+  (let ((k (satk-carve count)))
+    (declare (type u32 k))
+    (dotimes (i k)
+      (declare (independent))
+      (satk-batch-item i))
+    k))
+
+(sat-entry aig-batch-answer "batch_answer" (i)
+  "item I's answer in the last AIG-BATCH-SOLVE (AIG-SOLVE's codes; +SAT-FAILED+: AIG-FAILED-ON of
+   lane I + 1 says why)"
+  (declare (type u32 i))
+  (if (< i (satg carved)) (satg banswer (+ i 1)) +sat-failed+))
+
+(sat-entry aig-truncate "truncate" (n)
+  "the graph cut back to its first N nodes (AIG-NODES before the nodes to drop were made): a
+   speculative build undone -> the nodes"
+  (declare (type u32 n))
+  (satk-truncate n))
 
 (sat-entry aig-solve-on "solve_on" (inst goal budget)
   "AIG-SOLVE on instance INST: the same answer, model and counts, or +SAT-FAILED+ with
