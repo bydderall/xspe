@@ -93,21 +93,25 @@
           (*plan-cost-scope* (list (insn-name insn))))
       (dolist (item (funcall front insn) (nreverse variants))
         (destructuring-bind (assume effects guards &optional seed-guards) item
-          (let* ((planned nil) (ok t) (known :unset)
+          (let* ((planned nil) (ok t) (skipped nil) (known :unset)
                  (guards-fn (lambda ()
                               (when (eq known :unset)
                                 (setq known (if (functionp guards) (funcall guards) guards)))
                               known)))
             (dolist (e effects)
               (when ok
+                (setq *write-slice-skipped* nil)
                 (multiple-value-bind (c plan c0 plan0) (funcall strategy (car e) (cdr e) assume guards-fn)
                   (let ((contract (and *write-contract* (funcall *write-contract* (car e)))))
                     (cond (c (push (list (car e) c plan (or c0 c) (if c0 plan0 plan) contract) planned))
+                          ;; a write another slice covers (WRITE-COVER-CACHED): the next writes still
+                          ;; covered here, the case gives no variant
+                          (*write-slice-skipped* (setq skipped t))
                           (contract (push (list (car e) nil nil nil nil contract) planned))
                           (t (setq ok nil)
                              (when *search-uncovered*
                                (push (car e) (car *search-uncovered*)))))))))
-            (when ok
+            (when (and ok (not skipped))
               (dolist (v (case-variants (nreverse planned)))
                 (destructuring-bind (kept contracts) v
                   (push (case-variant kept contracts assume (funcall guards-fn) seed-guards) variants)))))))))
@@ -262,12 +266,23 @@
                      (t (every #'ok (cdr x))))))
       (ok expr)))
 
-  (defun write-cover-cached (target e thunk)
-    "THUNK's values (cost plan cost0 plan0), the cover of the write of E to TARGET, through the search
-     cache by content (tile.lisp, SEARCH-SLICE-BEGIN) when *WRITE-COVER-CACHE*: read back when kept,
-     else covered and kept; in a slice that is not its own, nil and nothing kept"
+  (defun write-cover-fresh (thunk)
+    "THUNK called with a memo table of its own, and the search's other memos its own too: what a cover
+     gives (its plan, and the steps an effort budget counts in it, LANE-WHOLE-BUDGETED) is then a function
+     of the write alone, not of the writes covered before it in the process, so it may be kept by content"
+    (let ((*simp-memo* (list nil)) (*simp-lane-leaves* (list nil))
+          (*static-memo* (make-hash-table :test 'eq)) (*uwidth-memo* (make-hash-table :test 'equal))
+          (*const-range-memo* (make-hash-table :test 'equal)) (*mentions-memo* (make-hash-table :test 'eq))
+          (*port-cover-memo* (make-hash-table :test 'equal)) (*synth-cache* (make-hash-table :test 'equal)))
+      (funcall thunk (make-hash-table :test 'equal))))
+
+  (defun write-cover-cached (target e thunk memo)
+    "THUNK's values (cost plan cost0 plan0) given a memo table, the cover of the write of E to TARGET:
+     with MEMO, or through the search cache by content (tile.lisp, SEARCH-SLICE-BEGIN) when
+     *WRITE-COVER-CACHE*, read back when kept, else covered in memos of its own (WRITE-COVER-FRESH) and
+     kept; in a slice that is not its own, nil, nothing kept, and *WRITE-SLICE-SKIPPED* set"
     (if (not *write-cover-cache*)
-        (funcall thunk)
+        (funcall thunk memo)
         (let* ((text (let ((*package* (find-package :keyword)) (*print-pretty* nil) (*print-circle* t)
                            (*print-readably* nil))
                        (prin1-to-string
@@ -283,8 +298,11 @@
                      (format t "~&write ~S: ~A in ~,1F s~%" target what
                              (/ (- (get-internal-real-time) t0) (float internal-time-units-per-second))))))
             (cond (kept (log-it "kept") (values-list (search-cache-plans kept)))
-                  ((not (slice-mine-p hash)) (log-it "another slice's") (values nil nil))
-                  (t (let ((r (multiple-value-list (funcall thunk))))
+                  ((not (slice-mine-p hash))
+                   (log-it "another slice's")
+                   (setq *write-slice-skipped* t)
+                   (values nil nil))
+                  (t (let ((r (multiple-value-list (write-cover-fresh thunk))))
                        (when file
                          (let ((out (search-cache-text r)))
                            (when (same-plans-p (search-cache-plans out) r) (%cache-write file out))))
@@ -305,7 +323,7 @@
      state SLOTS (the PPU's when nil)"
     (lambda (target e assume guards)
       (declare (ignore assume))
-      (write-cover-cached target e (lambda () (cover-strategy-write memo slots reg-width target e guards)))))
+      (write-cover-cached target e (lambda (m) (cover-strategy-write m slots reg-width target e guards)) memo)))
 
   (defun cover-strategy-write (memo slots reg-width target e guards)
     "COVER-STRATEGY's cover of the write of E to TARGET"
