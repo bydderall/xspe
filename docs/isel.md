@@ -664,11 +664,18 @@ The cache keeps a failure too: a lane map's cover whole
 it fails. When the cut has no cover either and the budget ended the whole
 cover, the whole cover runs again with no budget of its own, so a map that
 had a cover keeps it. A failure that took more than a few steps is kept under the
-digest and the map's content (`LANE-WHOLE-KEY`): for any budget when the
-cover tried every way, for its budget when the budget ended it. A cover of
-the same map later (another case, a worker, a search that runs again after
-a stop) does not try it again at that budget, and a larger budget tries
-again.
+digest and the map's content (`LANE-WHOLE-KEY`), with the steps it took:
+for any budget when the cover tried every way, for its budget when the
+budget ended it. A cover of the same map later (another case, a worker, a
+search that runs again after a stop) does not try it again at that budget
+but counts its steps, and another budget tries again.
+
+A write kept by content (`WRITE-COVER-CACHED`, the VU searches' slices) is
+covered in memos of its own (`WRITE-COVER-FRESH`): its plan and the steps
+a budget counts in it do not depend on the writes covered before it, so a
+slice keeps the plan a search without slices finds. In a slice, a case goes
+on past a write of another slice (`*WRITE-SLICE-SKIPPED*`), so every write
+is some slice's.
 
 A kit gets the plans its recompiler takes right after isel:
 `recplans.lisp`, the last file of isel in a build with pairs onto the CPU

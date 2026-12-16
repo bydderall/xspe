@@ -3991,6 +3991,9 @@
   (defvar *content-cache-dir* nil "the build's search cache folder, nil when it keeps none")
   (defvar *write-cover-cache* nil "true: COVER-STRATEGY's writes go through the search cache (WRITE-COVER-CACHED)")
   (defvar *write-cover-log* nil "true: WRITE-COVER-CACHED prints each write's outcome and time")
+  (defvar *write-slice-skipped* nil
+    "set when WRITE-COVER-CACHED left a write to another slice: the case goes on to its next writes
+     (SEARCH-VARIANTS), so each slice reaches its own, and gives no variant")
 
   (defun search-slice-begin ()
     "take the search's digest, then read the search cache's folder and the slice, once in a process"
@@ -4087,23 +4090,25 @@
     (content-cache-file (content-hash (concatenate 'string "a lane map's whole cover: " key))))
 
   (defun lane-whole-record (key)
-    "the effort the whole cover of KEY's map failed at (:ALL: at any), in this process or in the
-     search cache, or nil"
+    "(effort . steps): the effort the whole cover of KEY's map failed at (:ALL: at any) and the steps it
+     took, in this process or in the search cache, or nil"
     (or (gethash key *lane-whole-failed*)
         (let* ((file (lane-whole-file key))
-               (text (and file (%cache-read file))))
-          (and text
+               (text (and file (%cache-read file)))
+               (sp (and text (position #\Space text))))
+          (and sp
                (setf (gethash key *lane-whole-failed*)
-                     (if (string= text "all") :all (parse-integer text)))))))
+                     (cons (if (string= (subseq text 0 sp) "all") :all (parse-integer text :end sp))
+                           (parse-integer text :start (1+ sp))))))))
 
-  (defun lane-whole-keep (key effort)
-    "keep that the whole cover of KEY's map failed at EFFORT (:ALL: at any)"
-    (let ((old (gethash key *lane-whole-failed*)))
+  (defun lane-whole-keep (key effort steps)
+    "keep that the whole cover of KEY's map failed at EFFORT (:ALL: at any) after STEPS steps"
+    (let ((old (car (gethash key *lane-whole-failed*))))
       (unless (or (eq old :all) (and old (not (eq effort :all)) (>= old effort)))
-        (setf (gethash key *lane-whole-failed*) effort)
+        (setf (gethash key *lane-whole-failed*) (cons effort steps))
         (let ((file (lane-whole-file key)))
           (when file
-            (%cache-write file (if (eq effort :all) "all" (format nil "~D" effort))))))))
+            (%cache-write file (format nil "~(~A~) ~D" effort steps)))))))
 
   (defun lane-whole-budgeted (parts leaves memo thunk)
     "THUNK's cost and plan, the whole cover of the map PARTS with LEAVES in MEMO, within *LANE-WHOLE-EFFORT*
@@ -4112,12 +4117,18 @@
     (if (null *lane-whole-effort*)
         (funcall thunk)
         (let* ((key (lane-whole-key parts leaves))
-               (known (lane-whole-record key))
+               (record (lane-whole-record key))
+               (known (car record))
                (effort *lane-whole-effort*))
-          (cond ((or (eq known :all) (and known (>= known effort)))
+          ;; a failure kept at this effort, or at any: the steps its cover took are counted again, so a
+          ;; budget around it ends where it would have ended (the steps do not depend on what was kept)
+          (cond ((or (eq known :all) (eql known effort))
                  (when *lane-whole-log*
-                   (format t "~&lane whole: known failed at ~(~A~), ~A~%" known
+                   (format t "~&lane whole: known failed at ~(~A~) after ~D steps, ~A~%" known (cdr record)
                            (lane-whole-file key)))
+                 (setq *effort-used* (+ *effort-used* (min (cdr record) (1+ effort))))
+                 (when (and *effort-limit* (> *effort-used* *effort-limit*))
+                   (throw 'effort :past-budget))
                  (when (and *lane-whole-cut* (not (eq known :all))) (setf (car *lane-whole-cut*) t))
                  (values nil nil (not (eq known :all))))
                 (t
@@ -4151,7 +4162,8 @@
                                 *local-choice-plans* plans *cover-cycle* cycle *cover-cycle-keys* cycle-keys)
                           ;; a failure cheaper than a look in the cache is not kept
                           (when (or (eq r :past-budget) (>= (- *effort-used* start) *lane-whole-keep-steps*))
-                            (lane-whole-keep key (if (or (eq r :past-budget) (car cut)) effort :all)))
+                            (lane-whole-keep key (if (or (eq r :past-budget) (car cut)) effort :all)
+                                             (- *effort-used* start)))
                           (when (and *lane-whole-cut* (or (eq r :past-budget) (car cut)))
                             (setf (car *lane-whole-cut*) t))
                           (values nil nil (or (eq r :past-budget) (car cut)))))))))))
