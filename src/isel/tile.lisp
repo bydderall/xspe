@@ -4196,7 +4196,7 @@
            (lanes (lane-index-fields x))
            (fixed (remove-if-not (lambda (f) (assoc (car f) lanes)) fixed))
            (fields (remove-if (lambda (f) (assoc (car f) fixed)) lanes)))
-      (when (and lanes (<= (reduce #'+ fields :key #'cdr) *lane-split-bits*) (not (float-forms-p x)))
+      (when (and lanes (<= (reduce #'+ fields :key #'cdr) *lane-split-bits*))
         (labels ((split (y fs)
                    (if (null fs)
                        (simp y)
