@@ -3962,13 +3962,18 @@
     "-> cost and plan covering VMAP PARTS (w params body args) lane by lane via WIDTH-TILES-FN,
      LEAF-COST-FN, and ALTERNATIVES-FN (with optional 32->64 WIDENED-FN fallback), under the whole
      cover's effort budget (LANE-WHOLE-BUDGETED); when the lane has no cover so, the map cut at one of
-     its LET-bound lane values (LANE-CUT-COVER); nil if uncovered"
-    (multiple-value-bind (c p)
-        (lane-whole-budgeted parts leaves memo
-                             (lambda ()
-                               (vec-lane-cover-whole parts leaves memo width-tiles-fn leaf-cost-fn
-                                                     alternatives-fn widened-fn)))
-      (if c (values c p) (lane-cut-cover parts leaves memo))))
+     its LET-bound lane values (LANE-CUT-COVER); when the cut has none either and the budget ended the
+     whole cover, the whole cover with no budget of its own (a map the cut does not cover keeps the
+     cover it had: the SPU's FA, past the budget whole); nil if uncovered"
+    (flet ((whole ()
+             (vec-lane-cover-whole parts leaves memo width-tiles-fn leaf-cost-fn alternatives-fn widened-fn)))
+      (multiple-value-bind (c p budget-ended) (lane-whole-budgeted parts leaves memo #'whole)
+        (if c
+            (values c p)
+            (multiple-value-bind (c p) (lane-cut-cover parts leaves memo)
+              (if (or c (not budget-ended))
+                  (values c p)
+                  (let ((*lane-whole-effort* nil)) (lane-whole-budgeted parts leaves memo #'whole))))))))
 
   ;; ---- the search cache by content, within a search ----------------------------------------------
   ;; PAIR-SEARCH keeps a search's plans under the digest of what ctil read before it. Within a search,
@@ -4034,12 +4039,13 @@
   ;; met: COVER reads them), so a map that fails is covered the same whether it was tried or its
   ;; failure read.
 
-  (defvar *lane-whole-effort* 600000
+  (defvar *lane-whole-effort* 700000
     "the steps (core's EFFORT-CHECK) a lane map's cover whole may take (LANE-WHOLE-BUDGETED) before it
-     is cut (LANE-CUT-COVER); nil: no budget. Measured on the VU uppers onto x86-64 (MUL, ADD, SUB, MADD):
-     the heaviest whole covers that end take 523696 steps (a MADD's cut part) and 492001 (ADD); a VU
-     MADD's value map fails whole past 2000000 steps, at about 23500 steps a second (85 s), and its cut
-     costs about 21 s. So a failure costs about 25 s, as much as the cut, and no cover that ends is cut")
+     is cut (LANE-CUT-COVER); nil: no budget. Measured: the heaviest whole covers that end take 636089
+     steps (the SPU's FA onto x86-64), 525248 (a VU MADD's cut part) and 492001 (VU ADD); a VU MADD's
+     value map fails whole past 2000000 steps, at about 16000 to 23500 steps a second (85 s and more),
+     and its cut costs about 21 s. So a failure costs 30 to 45 s, about twice the cut and not four times,
+     and no cover that ends is cut")
 
   (defvar *lane-whole-keep-steps* 10000
     "the fewest steps a whole cover's failure took that LANE-WHOLE-KEEP keeps: one that took fewer costs
@@ -4101,7 +4107,8 @@
 
   (defun lane-whole-budgeted (parts leaves memo thunk)
     "THUNK's cost and plan, the whole cover of the map PARTS with LEAVES in MEMO, within *LANE-WHOLE-EFFORT*
-     steps; nil when it failed, or failed before at that effort (LANE-WHOLE-RECORD)"
+     steps; nil when it failed, or failed before at that effort (LANE-WHOLE-RECORD), with a third value
+     true when a budget ended it (its own or a part's), not every way tried"
     (if (null *lane-whole-effort*)
         (funcall thunk)
         (let* ((key (lane-whole-key parts leaves))
@@ -4112,7 +4119,7 @@
                    (format t "~&lane whole: known failed at ~(~A~), ~A~%" known
                            (lane-whole-file key)))
                  (when (and *lane-whole-cut* (not (eq known :all))) (setf (car *lane-whole-cut*) t))
-                 (values nil nil))
+                 (values nil nil (not (eq known :all))))
                 (t
                  (let* ((ties *length-tie-count*) (choices *local-choices*) (plans *local-choice-plans*)
                         (cycle *cover-cycle*) (cycle-keys *cover-cycle-keys*)
@@ -4147,7 +4154,7 @@
                             (lane-whole-keep key (if (or (eq r :past-budget) (car cut)) effort :all)))
                           (when (and *lane-whole-cut* (or (eq r :past-budget) (car cut)))
                             (setf (car *lane-whole-cut*) t))
-                          (values nil nil)))))))))
+                          (values nil nil (or (eq r :past-budget) (car cut)))))))))))
 
   ;; ---- a lane map cut at a LET-bound lane value --------------------------------------------------
   ;; A lane whose body has no cover whole can have one in two parts: the map of a value its body binds

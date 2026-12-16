@@ -661,7 +661,9 @@ the search or to anything it reads misses, and the search runs.
 The cache keeps a failure too: a lane map's cover whole
 (`LANE-WHOLE-BUDGETED`, `src/isel/tile.lisp`) runs under an effort budget
 (`*LANE-WHOLE-EFFORT*`, steps), and the map is cut (`LANE-CUT-COVER`) when
-it fails. A failure that took more than a few steps is kept under the
+it fails. When the cut has no cover either and the budget ended the whole
+cover, the whole cover runs again with no budget of its own, so a map that
+had a cover keeps it. A failure that took more than a few steps is kept under the
 digest and the map's content (`LANE-WHOLE-KEY`): for any budget when the
 cover tried every way, for its budget when the budget ended it. A cover of
 the same map later (another case, a worker, a search that runs again after
