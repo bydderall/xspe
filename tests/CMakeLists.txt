@@ -734,6 +734,26 @@ function(xspe_search_fixture fixture)
     endif()
 endfunction()
 
+# A search fixture cut in shards, as xspe_rec_sharded_search's (tests/rec/tests.cmake), for a search whose
+# instructions do not split (PAIR-SEARCH :sliced, src/isel/tile.lisp's SEARCH-SLICE-BEGIN):
+# xspe_search_sliced(fixture slices TESTS tests... INPUT files...) makes the fixtures <fixture>_<k>, each covering the
+# writes of slice k of SLICES (--set search-slice=k/SLICES) and keeping each write's cover in the search cache, and the
+# fixture <fixture> after them all, which reads the covers back and keeps the plans. Each slice is a fixture short
+# enough for a cold build; with no cache it is xspe_search_fixture.
+# The slices of the VU upper plans' searches (isel_vux86_search, rec_vu1_search, rec_bytes_vu1_search)
+set(xspe_vu_search_slices 16)
+function(xspe_search_sliced fixture slices)
+    cmake_parse_arguments(PARSE_ARGV 2 sl "" "" "TESTS;INPUT")
+    xspe_search_fixture(${fixture} TESTS ${sl_TESTS} INPUT ${sl_INPUT})
+    if(xspe_search_cache)
+        math(EXPR last "${slices} - 1")
+        foreach(k RANGE ${last})
+            xspe_search_fixture(${fixture}_${k} TESTS ${sl_TESTS} OPTS --set search-slice=${k}/${slices} INPUT ${sl_INPUT})
+            set_property(TEST ${fixture} APPEND PROPERTY FIXTURES_REQUIRED ${fixture}_${k})
+        endforeach()
+    endif()
+endfunction()
+
 # Lowering rejections: programs ctil must refuse to lower, each with the
 # error and exit status it gives (tests/reject/<name>.out).
 file(GLOB lower_rejects RELATIVE ${xspe_tests}/reject ${xspe_tests}/reject/*.lisp)

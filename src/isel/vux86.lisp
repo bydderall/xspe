@@ -36,7 +36,8 @@
   (defun vu-x86-tilings-of (names)
     "the plans of NAMES, through the build's search cache (PAIR-SEARCH): a test that runs again on the
      same inputs reads them back instead of searching again"
-    (pair-search (format nil "VU-UPPER -> x86-64:~{ ~(~A~)~}" names) (lambda () (vu-x86-search names))))
+    (pair-search (format nil "VU-UPPER -> x86-64:~{ ~(~A~)~}" names) (lambda () (vu-x86-search names))
+                 :sliced t))
 
   (defun vu-x86-tilings ()
     "the plans of *VU-X86-REC-GROUPS*, each group through the build's search cache (PAIR-SEARCH)"

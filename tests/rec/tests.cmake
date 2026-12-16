@@ -122,7 +122,7 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
     set_property(GLOBAL PROPERTY xspe_input_rec_vu1_x86 "${rec_vu1_x86_lisp};${CMAKE_CURRENT_LIST_DIR}/vudiff.lisp")
     # its VU plans' search (a MADD's takes most of an hour of CPU) once, in the fixture's workers, kept in the
     # search cache for each change of its inputs; the test reads the plans back
-    xspe_search_fixture(rec_vu1_search TESTS rec_vu1_x86 INPUT ${rec_vu1_isel})
+    xspe_search_sliced(rec_vu1_search ${xspe_vu_search_slices} TESTS rec_vu1_x86 INPUT ${rec_vu1_isel})
     if(xspe_search_cache)
         set_tests_properties(rec_vu1_search PROPERTIES TIMEOUT 7200)
     endif()
@@ -148,7 +148,7 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
         xspe_eval_test(rec_spillsat_vu1 ${rec_spillsat_vu1_lisp} ${CMAKE_CURRENT_LIST_DIR}/spillsatvu1.lisp)
         # the two's VU plans' search (the same files first, in the pinned selection), once in the fixture's workers
         xspe_x86_bytes(rec_vu1_bytes_isel ${rec_vu1_isel})
-        xspe_search_fixture(rec_bytes_vu1_search TESTS rec_bytes_vu1 rec_spillsat_vu1 INPUT ${rec_vu1_bytes_isel})
+        xspe_search_sliced(rec_bytes_vu1_search ${xspe_vu_search_slices} TESTS rec_bytes_vu1 rec_spillsat_vu1 INPUT ${rec_vu1_bytes_isel})
         if(xspe_search_cache)
             set_tests_properties(rec_bytes_vu1_search PROPERTIES TIMEOUT 7200)
         endif()
