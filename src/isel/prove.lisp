@@ -2315,8 +2315,10 @@
            (goal (aig-and differ context))
            ;; the lemma's question beside the miter's, on ctil's threads; its nodes undone when the
            ;; miter is not proved, so that the graph is the one AIG-SAT of the miter alone leaves
+           ;; (where the pool can run a batch at all: else as one after the other, nothing made ahead)
            (before (aig-nodes))
-           (lemma-goal (host-float-lemma-goal context))
+           (batch (= (aig-batch-able) 1))
+           (lemma-goal (and batch (host-float-lemma-goal context)))
            (rs (if lemma-goal
                    (aig-sat-batch (list goal lemma-goal) *prove-budget*
                                   :stop (lambda (i r) (or (= i 1) (not (eq r :unsat))))
@@ -2325,7 +2327,9 @@
            (r (first rs)))
       (unless (eq r :unsat) (aig-truncate before))
       (case r
-        (:unsat (let ((lemma (and lemma-goal (host-float-lemma-text (second rs))))
+        (:unsat (let ((lemma (if batch
+                                 (and lemma-goal (host-float-lemma-text (second rs)))
+                                 (host-float-lemma context)))
                       ;; each exact case the proof trusted, sampled in this run (fexact.lisp)
                       (failed (and *prove-exact*
                                    (let ((checked (fexact-check)))
@@ -2604,7 +2608,15 @@
                                            (if (and (eq sub :unsat) (< (+ at slice-w) total))
                                                (from (+ at slice-w))
                                                sub))))))))
-                   (if (< 0 total) (from 0) :unsat)))))
+                   (cond ((>= 0 total) :unsat)
+                         ((= (aig-batch-able) 1) (from 0))
+                         ;; the pool cannot run a batch: one after the other, nothing made ahead
+                         (t (let ((lo 0))
+                              (loop while (< lo total)
+                                    do (let ((sub (solve-range lo (min slice-w (- total lo)) slice-w)))
+                                         (unless (eq sub :unsat) (return-from prove-slices sub)))
+                                       (incf lo slice-w))
+                              :unsat)))))))
            (attempt (a b fields assume &optional abstract)
              ;; ABSTRACT: nil, :muls (products by congruence) or :divs (divisions by congruence)
              (with-prover (fields reg-width slots isa)

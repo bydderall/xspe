@@ -1082,6 +1082,11 @@
         (dotimes (i count) (setq sum (+ sum (satk-cone-cost (satg bgoal i)))))
         (if (> sum (+ +satp-start+ (floor sum +satp-threads+) (* count +satp-item+))) 1 0))))
 
+(sat-entry aig-batch-able "batch_able" ()
+  "1 when this machine's pool was measured (pool.lisp) and has two threads or more: a batch may pay;
+   0: AIG-BATCH-SOLVE runs none unforced, and a caller asks its questions one after the other"
+  (if (>= +satp-threads+ 2) 1 0))
+
 (sat-entry aig-batch-pays "batch_pays" (count)
   "1 when AIG-BATCH-SOLVE would run items 0 to COUNT - 1 on the pool (SATK-BATCH-PAYS), else 0"
   (declare (type u32 count))
