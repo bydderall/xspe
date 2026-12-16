@@ -1,4 +1,4 @@
-A64 tiles: 1707 total (397 int, 121 fp, 952 neon derived; 721 lane views), gpr-width 64
+A64 tiles: 1831 total (397 int, 121 fp, 1076 neon derived; 839 lane views), gpr-width 64
 soundness (int):  0 semantic mismatches, 0 encode/decode mismatches
 soundness (fp):   0 semantic mismatches, 0 encode/decode mismatches
 soundness (neon): 0 semantic mismatches, 0 encode/decode mismatches
