@@ -257,7 +257,9 @@
 
   (defun x86-tiles ()
     (or *x86-tiles*
-        (setq *x86-tiles* (append (x86-scalar-tiles)
+        ;; (built once: its steps are no cover's, WITH-UNCOUNTED-STEPS)
+        (with-uncounted-steps
+         (setq *x86-tiles* (append (x86-scalar-tiles)
                                   ;; the vector forms' tiles, each form's in WORKER-COUNT workers at once
                                   ;; (WORKER-MAP), as the flag pairs' are
                                   (loop for ts in (worker-map #'x86-tile
@@ -266,7 +268,7 @@
                                                               :name #'isa.x86:x86f-name)
                                         append ts)
                                   ;; the float forms under MXCSR's reset value (x86vec.lisp)
-                                  (x86-float-tiles)))))
+                                  (x86-float-tiles))))))
 
   (defun dump-x86-tiles ()
     "print the tiles as a file that sets *x86-tiles* (every symbol with its package)"

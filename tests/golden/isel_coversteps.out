@@ -1,0 +1,7 @@
+workers: 4
+steps with an empty memo and with one that holds its parts: 27 and 27
+static choice: 27 steps in one process, 27 in the workers; the same plan
+budget 5: the same (past the budget)
+budget 24: the same (past the budget)
+budget 27: the same (covered)
+[exit 0]

@@ -273,7 +273,10 @@
     (let ((*simp-memo* (list nil)) (*simp-lane-leaves* (list nil))
           (*static-memo* (make-hash-table :test 'eq)) (*uwidth-memo* (make-hash-table :test 'equal))
           (*const-range-memo* (make-hash-table :test 'equal)) (*mentions-memo* (make-hash-table :test 'eq))
-          (*port-cover-memo* (make-hash-table :test 'equal)) (*synth-cache* (make-hash-table :test 'equal)))
+          (*port-cover-memo* (make-hash-table :test 'equal)) (*synth-cache* (make-hash-table :test 'equal))
+          ;; and in it, each case of a static choice and each lane map's whole cover in memos of its own
+          ;; (tile.lisp, COVER-WITH-OWN-MEMOS), so they go to the workers under a budget too
+          (*cover-cases-own* t))
       (funcall thunk (make-hash-table :test 'equal))))
 
   (defun write-cover-cached (target e thunk memo)
@@ -288,14 +291,16 @@
                        (prin1-to-string
                         (list :write (car (rassoc *isel-host* *isel-hosts* :test #'eq))
                               (length (funcall *tile-source*)) *field-widths* *prove-isa*
-                              *p2-egraph-fuse-enabled* (isel-superopt-enabled-p) *lane-whole-effort* target e))))
+                              *p2-egraph-fuse-enabled* (isel-superopt-enabled-p) *lane-whole-effort*
+                              ;; (a gensym by its place, not its name: CONTENT-CANON)
+                              (content-canon (list target e))))))
                (hash (content-hash text))
                (file (content-cache-file hash))
                (kept (and file (%cache-read file)))
                (t0 (get-internal-real-time)))
           (flet ((log-it (what)
                    (when *write-cover-log*
-                     (format t "~&write ~S: ~A in ~,1F s~%" target what
+                     (format t "~&write ~S (~A): ~A in ~,1F s~%" target hash what
                              (/ (- (get-internal-real-time) t0) (float internal-time-units-per-second))))))
             (cond (kept (log-it "kept") (values-list (search-cache-plans kept)))
                   ((not (slice-mine-p hash))

@@ -185,6 +185,9 @@
     "an EQ table: an expression -> its DOUBLE-FACTS, while no LET binding is
      in effect (a cover asks for the same subexpressions again and again)")
 
+  ;; a cover in memos of its own (tile.lisp, COVER-WITH-OWN-MEMOS) has this one of its own too
+  (push (lambda (k) (let ((*double-facts-memo* (make-hash-table :test 'eq))) (funcall k))) *cover-own-binders*)
+
   (defun double-facts (x)
     "-> the trailing zero fraction bits and the lowest and highest biased
      exponent of the binary64 bit pattern X where it is not a zero (both nil
@@ -1348,13 +1351,13 @@
   (defun host-exact-fp-table ()
     "hash table mapping (op fmt mode) or (fcvt to from mode) -> tile entry for *TILE-SOURCE*"
     (let ((tiles (funcall *tile-source*)))
-      (unless (eq (car *host-exact-fp-cache*) tiles)
+      (with-uncounted-steps (unless (eq (car *host-exact-fp-cache*) tiles)
         (let ((ht (make-hash-table :test 'equal)))
           (dolist (tl tiles)
             (let ((e (host-exact-fp-entry tl)))
               (when (and e (null (gethash (car e) ht)))
                 (setf (gethash (car e) ht) (cdr e)))))
-          (setq *host-exact-fp-cache* (cons tiles ht))))
+          (setq *host-exact-fp-cache* (cons tiles ht)))))
       (cdr *host-exact-fp-cache*)))
 
   (defun host-exact-fp-inst (form mode)
@@ -1620,13 +1623,13 @@
     "a hash table: (OP FMT MODE) -> the first exact lane tile of *TILE-SOURCE* that computes it (its entry,
      HOST-EXACT-LANE-ENTRY)"
     (let ((tiles (funcall *tile-source*)))
-      (unless (eq (car *host-exact-lane-cache*) tiles)
+      (with-uncounted-steps (unless (eq (car *host-exact-lane-cache*) tiles)
         (let ((ht (make-hash-table :test 'equal)))
           (dolist (tl tiles)
             (let ((e (host-exact-lane-entry tl)))
               (when (and e (null (gethash (car e) ht)))
                 (setf (gethash (car e) ht) (cdr e)))))
-          (setq *host-exact-lane-cache* (cons tiles ht))))
+          (setq *host-exact-lane-cache* (cons tiles ht)))))
       (cdr *host-exact-lane-cache*)))
 
   (defun host-exact-lane-inst (op fmt mode args)

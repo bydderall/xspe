@@ -62,6 +62,23 @@
     (throw 'effort :past-budget))
   nil)
 
+(defmacro with-uncounted-steps (&body body)
+  "BODY's values, its steps not counted and no budget ending it: work done once for what does not
+   change in a search (a cache of the host's tiles built on first use), which would else count in
+   whichever cover asks first"
+  (let ((s (gensym "USED")))
+    `(let ((,s *effort-used*))
+       (multiple-value-prog1 (let ((*effort-limit* nil)) ,@body)
+         (setq *effort-used* ,s)))))
+
+(defun effort-charge (n)
+  "count N steps at once (the steps of work done elsewhere, a worker's), ending the work under way as
+   EFFORT-CHECK does past *EFFORT-LIMIT*"
+  (setq *effort-used* (+ *effort-used* n))
+  (when (and *effort-limit* (> *effort-used* *effort-limit*))
+    (throw 'effort :past-budget))
+  nil)
+
 (defmacro with-effort ((budget) &body body)
   "BODY's values with at most BUDGET steps (EFFORT-CHECK's; nil: no budget) in it, or :PAST-BUDGET when it
    took more. A budget inside another keeps the smaller limit"

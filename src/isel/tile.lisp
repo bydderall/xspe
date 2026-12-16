@@ -135,6 +135,11 @@
   (defvar *cover-cycle* nil
     "set when a cover met an expression whose own cover was under way")
 
+  (defvar *cover-cases-own* nil
+    "true in a write kept by content (search.lisp, WRITE-COVER-FRESH): each case of a static choice, and a
+     lane map's whole cover under its budget, covered in memos of their own (COVER-WITH-OWN-MEMOS), so the
+     steps a budget counts in it are a function of what it covers, in one process or in the workers")
+
   (defun cover-pending-p (v)
     "is V, a memo's value, the cycle guard of a cover under way (COVER-1's pending token), not a cover?
      Such a value is never shipped to another process (COVER-MEMO-ADDED) nor left when a budget ends its
@@ -709,12 +714,14 @@
      operands. A tile whose body is an operand's view matches more than its
      shape (the unify hook): those are kept with every head they can match"
     (let ((tiles (funcall *tile-source*)))
+      ;; (built once for a list of tiles: its steps are no cover's, WITH-UNCOUNTED-STEPS)
       (unless (and *tile-index* (eq (car *tile-index*) tiles))
-        (let ((table (make-hash-table :test 'equal)) (any nil))
-          (dolist (tl (reverse tiles))
-            (let ((k (tile-key (tile-defined-body tl))))
-              (if (eq k :any) (push tl any) (push tl (gethash k table)))))
-          (setq *tile-index* (list tiles table any))))
+        (with-uncounted-steps
+          (let ((table (make-hash-table :test 'equal)) (any nil))
+            (dolist (tl (reverse tiles))
+              (let ((k (tile-key (tile-defined-body tl))))
+                (if (eq k :any) (push tl any) (push tl (gethash k table)))))
+            (setq *tile-index* (list tiles table any)))))
       (let ((k (tile-key expr)) (table (second *tile-index*)))
         (if (eq k :any)
             (third *tile-index*)
@@ -917,10 +924,13 @@
      its five low bits, UNIFY), in a memo of its own when it says something, as a cover made under it is
      true only in that branch"
     (let ((facts (test-ranges test truth)))
-      (if facts
-          (let ((*range-facts* (append facts *range-facts*)))
-            (cover x kind leaves (make-hash-table :test 'equal)))
-          (cover x kind leaves memo))))
+      (cond (*cover-cases-own*
+             (let ((*range-facts* (append facts *range-facts*)))
+               (cover-with-own-memos (lambda (m) (cover x kind leaves m)))))
+            (facts
+             (let ((*range-facts* (append facts *range-facts*)))
+               (cover x kind leaves (make-hash-table :test 'equal))))
+            (t (cover x kind leaves memo)))))
 
   ;; ---- independent covers in ctil's workers -------------------------------------------------------
   ;; The branches of a static choice (the cases a write is split into: an operand that is vf0 or not, a
@@ -931,16 +941,18 @@
   ;; (*COVER-SCRATCH*), and what a cover from the top reads after it (*LENGTH-TIE-COUNT*,
   ;; NOTE-LOCAL-CHOICE's), and ctil adds them in the order one process covers the cases. The memo keeps
   ;; only the covers that are the same whatever was covered before, so the plans are the same with any
-  ;; count of workers. Not under an effort budget (WITH-EFFORT): the steps counted would depend on the
-  ;; count of workers.
+;; count of workers. Under an effort budget (WITH-EFFORT) only where each case has memos of its own
+  ;; (*COVER-CASES-OWN*): its steps are then the ones it counts in one process; each runs with what is
+  ;; left of the budget, and ctil adds their steps in the order one process covers them, ending the work
+  ;; where the sum passes the budget, as one process would.
 
   (defparameter *cover-apart-depth* 2
     "how many levels of nested static choices COVER-1 gives to the workers in one map: 2^N cases at most")
 
   (defun cover-apart-p ()
     "do a static choice's covers go to the workers? Not in a worker (there are none in it), not under an
-     effort budget"
-    (and (> (worker-count) 1) (null *effort-limit*)))
+     effort budget unless each case has memos of its own (*COVER-CASES-OWN*)"
+    (and (> (worker-count) 1) (or (null *effort-limit*) *cover-cases-own*)))
 
   (defun cover-memo-snapshot (table)
     "TABLE's keys (EQ) -> their values, to find what a cover adds to TABLE (COVER-MEMO-ADDED)"
@@ -963,8 +975,10 @@
   (defun cover-apart-one (x kind leaves memo facts)
     "in a worker: the cover of X under the range FACTS (COVER-BRANCH's) in MEMO, or in a memo of its own
      when MEMO is nil -> (cost plan cycle memo-added scratch-added length-ties local-choices local-plans
-     cycle-keys): CYCLE-KEYS the pending tokens of the covers under way it met (*COVER-CYCLE-KEYS*), as
-     copies (COVER-TOKEN-RELINK gives back the ones they stand for)"
+     cycle-keys steps past): CYCLE-KEYS the pending tokens of the covers under way it met
+     (*COVER-CYCLE-KEYS*), as copies (COVER-TOKEN-RELINK gives back the ones they stand for); STEPS the
+     steps it counted, PAST true when they passed the budget (the rest is then no cover). With MEMO nil
+     and *COVER-CASES-OWN*, its other memos its own too (COVER-WITH-OWN-MEMOS)"
     (let* ((own (null memo))
            (memo (or memo (make-hash-table :test 'equal)))
            (scratch-entry (and (not own) (assoc memo *cover-scratch* :test #'eq)))
@@ -974,16 +988,24 @@
            (choices *local-choices*)
            (plans *local-choice-plans*)
            (*cover-cycle* nil)
-           (*cover-cycle-keys* nil))
-      (multiple-value-bind (c p) (let ((*range-facts* (append facts *range-facts*)))
-                                   (cover x kind leaves memo))
-        (list c p *cover-cycle*
-              (and (not own) (cover-memo-added memo before))
-              (and scratch-entry (cover-memo-added (cdr scratch-entry) scratch-before))
-              (- *length-tie-count* ties)
-              (loop for x on *local-choices* until (eq x choices) collect (car x))
-              (loop for x on *local-choice-plans* until (eq x plans) collect (car x))
-              *cover-cycle-keys*))))
+           (*cover-cycle-keys* nil)
+           (start *effort-used*)
+           ;; (a budget's end caught here: a throw cannot leave a worker)
+           (r (with-effort (nil)
+                (multiple-value-list
+                 (let ((*range-facts* (append facts *range-facts*)))
+                   (if (and own *cover-cases-own*)
+                       (cover-with-own-memos (lambda (m) (cover x kind leaves m)))
+                       (cover x kind leaves memo))))))
+           (past (eq r :past-budget)))
+      (list (and (not past) (first r)) (and (not past) (second r)) *cover-cycle*
+            (and (not own) (cover-memo-added memo before))
+            (and scratch-entry (cover-memo-added (cdr scratch-entry) scratch-before))
+            (- *length-tie-count* ties)
+            (loop for x on *local-choices* until (eq x choices) collect (car x))
+            (loop for x on *local-choice-plans* until (eq x plans) collect (car x))
+            *cover-cycle-keys*
+            (- *effort-used* start) past)))
 
   (defun cover-token-relink (tok memo)
     "TOK, a pending token read back from a worker (a copy, so EQ to none), as the one it stands for: the
@@ -1016,7 +1038,7 @@
                (branch (y test truth depth facts memo)
                  (let* ((f (test-ranges test truth))
                         (facts (if f (append f facts) facts))
-                        (memo (if f nil memo)))
+                        (memo (if (or f *cover-cases-own*) nil memo)))
                    (if (and (< depth *cover-apart-depth*) (static-choice-p y) (not (funcall leaf-p y))
                             (not (held-p y memo)))
                        (node y (1+ depth) facts memo)
@@ -1030,11 +1052,20 @@
                              'vector))
                (cycle nil)
                (keys (make-array (length cases) :initial-element nil)))
+          ;; the steps of the cases, and one for each choice inside (its node, which COVER-1 counts), in the
+          ;; order one process counts them: past the budget, the work ends where one process ends it
+          (labels ((charge (tr root)
+                     (if (eq (first tr) :case)
+                         (effort-charge (nth 9 (aref done (second tr))))
+                         (progn (unless root (effort-charge 1))
+                                (charge (fourth tr) nil)
+                                (charge (fifth tr) nil)))))
+            (charge tree t))
           ;; what each worker's cover added, in the order one process covers the cases; the pending tokens
           ;; it met (and its scratch covers' own) relinked to this process's (COVER-TOKEN-RELINK)
           (loop for r across done for c in cases for i from 0
-                do (destructuring-bind (cc p cyc added scratch-added ties choices plans cycle-keys) r
-                     (declare (ignore cc p))
+                do (destructuring-bind (cc p cyc added scratch-added ties choices plans cycle-keys steps past) r
+                     (declare (ignore cc p past steps))
                      (when cyc (setq cycle t))
                      (let ((m (third c)))
                        (when m
@@ -2936,8 +2967,8 @@
   (defun host-fp-cmp-tiles ()
     "the parsed table-indexed scalar FP comparison tiles of *TILE-SOURCE*, memoized per tile list"
     (let ((tiles (funcall *tile-source*)))
-      (unless (eq (car *fp-cmp-tile-cache*) tiles)
-        (setq *fp-cmp-tile-cache* (cons tiles (loop for tl in tiles for info = (fp-cmp-tile-info tl) when info collect info))))
+      (with-uncounted-steps (unless (eq (car *fp-cmp-tile-cache*) tiles)
+        (setq *fp-cmp-tile-cache* (cons tiles (loop for tl in tiles for info = (fp-cmp-tile-info tl) when info collect info)))))
       (cdr *fp-cmp-tile-cache*)))
 
   (defun scalar-fp-cmp-alternatives (expr)
@@ -3000,8 +3031,8 @@
   (defun host-truncating-cvt-tiles ()
     "the parsed truncating float-to-int tiles of *TILE-SOURCE*, memoized per tile list"
     (let ((tiles (funcall *tile-source*)))
-      (unless (eq (car *trunc-cvt-tile-cache*) tiles)
-        (setq *trunc-cvt-tile-cache* (cons tiles (loop for tl in tiles for info = (truncating-cvt-tile-info tl) when info collect info))))
+      (with-uncounted-steps (unless (eq (car *trunc-cvt-tile-cache*) tiles)
+        (setq *trunc-cvt-tile-cache* (cons tiles (loop for tl in tiles for info = (truncating-cvt-tile-info tl) when info collect info)))))
       (cdr *trunc-cvt-tile-cache*)))
 
   (defun saturating-cvt-alternatives (expr)
@@ -3965,8 +3996,8 @@
      its LET-bound lane values (LANE-CUT-COVER); when the cut has none either and the budget ended the
      whole cover, the whole cover with no budget of its own (a map the cut does not cover keeps the
      cover it had: the SPU's FA, past the budget whole); nil if uncovered"
-    (flet ((whole ()
-             (vec-lane-cover-whole parts leaves memo width-tiles-fn leaf-cost-fn alternatives-fn widened-fn)))
+    (flet ((whole (m)
+             (vec-lane-cover-whole parts leaves m width-tiles-fn leaf-cost-fn alternatives-fn widened-fn)))
       (multiple-value-bind (c p budget-ended) (lane-whole-budgeted parts leaves memo #'whole)
         (if c
             (values c p)
@@ -3995,6 +4026,27 @@
     "set when WRITE-COVER-CACHED left a write to another slice: the case goes on to its next writes
      (SEARCH-VARIANTS), so each slice reaches its own, and gives no variant")
 
+  (defvar *cover-own-binders* nil
+    "functions (k) that call K under a fresh binding of a memo the cover reads, one each file after this
+     one that has such a memo pushes (fexact.lisp's DOUBLE-FACTS): COVER-WITH-OWN-MEMOS calls them all")
+
+  (defun cover-with-own-memos (fn)
+    "FN called with a cover memo of its own, and the memos the cover reads its own too (SIMP's, the static
+     split's, the widths', the ranges', MENTIONS-P's; nil stays nil): what it covers, and the steps an
+     effort budget counts in it, do not depend on what was covered before it (*COVER-CASES-OWN*)"
+    (let ((*simp-memo* (and *simp-memo* (list nil)))
+          (*simp-lane-leaves* (and *simp-lane-leaves* (list nil)))
+          (*static-memo* (and *static-memo* (make-hash-table :test 'eq)))
+          (*static-row-memo* (and *static-row-memo* (make-hash-table :test 'equal)))
+          (*uwidth-memo* (and *uwidth-memo* (make-hash-table :test 'equal)))
+          (*const-range-memo* (and *const-range-memo* (make-hash-table :test 'equal)))
+          (*mentions-memo* (and *mentions-memo* (make-hash-table :test 'eq))))
+      (let ((k (lambda () (funcall fn (make-hash-table :test 'equal)))))
+        (dolist (b *cover-own-binders*)
+          (let ((inner k) (bind b))
+            (setq k (lambda () (funcall bind inner)))))
+        (funcall k))))
+
   (defun search-slice-begin ()
     "take the search's digest, then read the search cache's folder and the slice, once in a process"
     (unless *search-base*
@@ -4007,6 +4059,25 @@
               (and slash (cons (parse-integer (subseq s 0 slash)) (parse-integer (subseq s (1+ slash)))))))
       (when (and *search-slice* (not (< -1 (car *search-slice*) (cdr *search-slice*))))
         (error "isel: search-slice ~D/~D is out of range" (car *search-slice*) (cdr *search-slice*)))))
+
+  (defun content-canon (x)
+    "X with each symbol of no package (a gensym) as %U0, %U1, ... in the order it is first met, its shared
+     parts kept shared, and the table gensym -> its name: a gensym's own name counts the gensyms made
+     before it in the process (in a worker, the parent's), which a key by content must not read"
+    (let ((names (make-hash-table :test 'eq)) (seen (make-hash-table :test 'eq)) (n 0))
+      (labels ((walk (y)
+                 (cond ((and y (symbolp y) (null (symbol-package y)))
+                        (or (gethash y names)
+                            (setf (gethash y names) (intern (format nil "%U~D" (prog1 n (setq n (1+ n)))) :isel))))
+                       ((consp y)
+                        (or (gethash y seen)
+                            (let ((c (cons nil nil)))
+                              (setf (gethash y seen) c)
+                              (setf (car c) (walk (car y)))
+                              (setf (cdr c) (walk (cdr y)))
+                              c)))
+                       (t y))))
+        (values (walk x) names))))
 
   (defun content-hash (text)
     "TEXT's hash: two FNV-1a hashes of 32 bits and its length, as hex digits"
@@ -4076,14 +4147,15 @@
         (walk parts (make-hash-table :test 'eq)))
       (let ((*package* (find-package :keyword)) (*print-pretty* nil) (*print-circle* t)
             (*print-readably* nil))
-        (prin1-to-string
-         (list (car (rassoc *isel-host* *isel-hosts* :test #'eq))
-               (length (funcall *tile-source*))
-               (lane-shared-form parts) leaves *range-facts*
-               (sort (loop for x in syms
-                           for u = (uwidth x)
-                           when u collect (cons (symbol-name x) u))
-                     #'string< :key #'car))))))
+        (multiple-value-bind (form names) (content-canon (list (lane-shared-form parts) leaves *range-facts*))
+          (prin1-to-string
+           (list (car (rassoc *isel-host* *isel-hosts* :test #'eq))
+                 (length (funcall *tile-source*))
+                 form
+                 (sort (loop for x in syms
+                             for u = (uwidth x)
+                             when u collect (cons (symbol-name (or (gethash x names) x)) u))
+                       #'string< :key #'car)))))))
 
   (defun lane-whole-file (key)
     "the search cache's file that keeps the failure of the whole cover of KEY's map (CONTENT-CACHE-FILE)"
@@ -4111,11 +4183,12 @@
             (%cache-write file (format nil "~(~A~) ~D" effort steps)))))))
 
   (defun lane-whole-budgeted (parts leaves memo thunk)
-    "THUNK's cost and plan, the whole cover of the map PARTS with LEAVES in MEMO, within *LANE-WHOLE-EFFORT*
+    "THUNK's cost and plan (THUNK called with the memo), the whole cover of the map PARTS with LEAVES in MEMO
+     (in memos of its own under *COVER-CASES-OWN*), within *LANE-WHOLE-EFFORT*
      steps; nil when it failed, or failed before at that effort (LANE-WHOLE-RECORD), with a third value
      true when a budget ended it (its own or a part's), not every way tried"
     (if (null *lane-whole-effort*)
-        (funcall thunk)
+        (funcall thunk memo)
         (let* ((key (lane-whole-key parts leaves))
                (record (lane-whole-record key))
                (known (car record))
@@ -4126,9 +4199,7 @@
                  (when *lane-whole-log*
                    (format t "~&lane whole: known failed at ~(~A~) after ~D steps, ~A~%" known (cdr record)
                            (lane-whole-file key)))
-                 (setq *effort-used* (+ *effort-used* (min (cdr record) (1+ effort))))
-                 (when (and *effort-limit* (> *effort-used* *effort-limit*))
-                   (throw 'effort :past-budget))
+                 (effort-charge (min (cdr record) (1+ effort)))
                  (when (and *lane-whole-cut* (not (eq known :all))) (setf (car *lane-whole-cut*) t))
                  (values nil nil (not (eq known :all))))
                 (t
@@ -4137,8 +4208,14 @@
                         (start *effort-used*) (mine (+ start effort)) (t0 (get-internal-real-time))
                         (outer *effort-limit*)
                         (cut (list nil)) (frame (list memo))
+                        ;; (in a write kept by content, in memos of its own: the steps it counts, and so a
+                        ;; failure's, are then a function of the map, *COVER-CASES-OWN*)
                         (r (let ((*lane-whole-cut* cut) (*cover-pending* (cons frame *cover-pending*)))
-                             (with-effort (effort) (multiple-value-list (funcall thunk))))))
+                             (with-effort (effort)
+                               (multiple-value-list
+                                (if *cover-cases-own*
+                                    (cover-with-own-memos thunk)
+                                    (funcall thunk memo)))))))
                    (when (eq r :past-budget)
                      ;; the covers the budget ended are not covers: their cycle guards go
                      ;; (each token no longer pending, so a failure kept in a cycle with it may be covered

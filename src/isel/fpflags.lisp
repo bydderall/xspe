@@ -271,8 +271,8 @@
   (defun host-flag-tiles ()
     "the flag tiles of *TILE-SOURCE* (a tile with :flags-of: x86flags.lisp's header)"
     (let ((tiles (funcall *tile-source*)))
-      (unless (eq (car *host-flag-tiles-cache*) tiles)
-        (setq *host-flag-tiles-cache* (cons tiles (remove-if-not (lambda (tl) (getf tl :flags-of)) tiles))))
+      (with-uncounted-steps (unless (eq (car *host-flag-tiles-cache*) tiles)
+        (setq *host-flag-tiles-cache* (cons tiles (remove-if-not (lambda (tl) (getf tl :flags-of)) tiles)))))
       (cdr *host-flag-tiles-cache*)))
 
   (defun fflags-moved (h layout bits)

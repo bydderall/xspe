@@ -71,12 +71,12 @@
   (defun host-exact-single-table ()
     "(op :f32 mode) -> the first exact binary32 tile of *TILE-SOURCE* that computes it"
     (let ((tiles (funcall *tile-source*)))
-      (unless (eq (car *host-exact-single-cache*) tiles)
+      (with-uncounted-steps (unless (eq (car *host-exact-single-cache*) tiles)
         (let ((ht (make-hash-table :test 'equal)))
           (dolist (tl tiles)
             (let ((e (host-exact-single-entry tl)))
               (when (and e (null (gethash (car e) ht))) (setf (gethash (car e) ht) (cdr e)))))
-          (setq *host-exact-single-cache* (cons tiles ht))))
+          (setq *host-exact-single-cache* (cons tiles ht)))))
       (cdr *host-exact-single-cache*)))
 
   (defun host-exact-fmt-inst (form)

@@ -601,8 +601,10 @@
     "the lane views of the :v128 tiles (X86-TILES): one tile per lane body,
      the same form, its result and operands lanes of that width"
     (let ((tiles (x86-tiles)))
+      ;; (built once: its steps are no cover's, WITH-UNCOUNTED-STEPS)
       (unless (eq (car *x86-vec-tiles*) tiles)
-        (setq *x86-vec-tiles*
+        (with-uncounted-steps
+         (setq *x86-vec-tiles*
               (cons tiles
                     (append
                      (loop for tl in tiles
@@ -616,7 +618,7 @@
                                         ;; :v128 tile's body, exact (X86-FLOAT-TILES)
                                         when exact
                                           collect (list :op (getf tl :op) :rkind (lane-kind w)
-                                                        :params params :okinds okinds :body exact :exact t)))))))
+                                                        :params params :okinds okinds :body exact :exact t))))))))
       (cdr *x86-vec-tiles*)))
 
   (defun x86-vec-width-tiles (w)
@@ -918,7 +920,7 @@
     "Discover word-shift, byte-bitgather (:k64/:i64), mask-to-GPR, byte-bitexpand, and GF(2)-affine
      tiles semantically from the active tile source (*TILE-SOURCE*), cached per tile list"
     (let ((tiles (funcall *tile-source*)))
-      (unless (eq (car *x86-vec-special-cache*) tiles)
+      (with-uncounted-steps (unless (eq (car *x86-vec-special-cache*) tiles)
         (let ((shl16 nil) (b2m nil) (mskb nil) (k2r nil) (m2b nil) (gf2 nil))
           (dolist (tl tiles)
             (let ((rk (getf tl :rkind)) (ok (getf tl :okinds)))
@@ -942,7 +944,7 @@
                                   :mskb (x86-pick-special mskb)
                                   :k2r (x86-pick-special k2r)
                                   :m2b (x86-pick-special m2b)
-                                  :gf2 (x86-pick-special gf2))))))
+                                  :gf2 (x86-pick-special gf2)))))))
       (cdr *x86-vec-special-cache*)))
 
   (defun x86-flatten-logior (expr)
