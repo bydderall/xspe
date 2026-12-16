@@ -83,13 +83,6 @@ set(ctil_engine_lisp_egcore
     ${PROJECT_SOURCE_DIR}/src/core/host.lisp
     ${PROJECT_SOURCE_DIR}/src/isel/package.lisp
     ${PROJECT_SOURCE_DIR}/src/isel/egcore.lisp)
-set(ctil_engine_lisp_satcore
-    ${PROJECT_SOURCE_DIR}/src/core/package.lisp
-    ${PROJECT_SOURCE_DIR}/src/core/types.lisp
-    ${PROJECT_SOURCE_DIR}/src/core/host.lisp
-    ${PROJECT_SOURCE_DIR}/src/core/par.lisp
-    ${PROJECT_SOURCE_DIR}/src/isel/package.lisp
-    ${PROJECT_SOURCE_DIR}/src/isel/satcore.lisp)
 set(ctil_engine_lisp_fegcore
     ${PROJECT_SOURCE_DIR}/src/core/package.lisp
     ${PROJECT_SOURCE_DIR}/src/core/types.lisp
@@ -154,6 +147,19 @@ set(ctil_engine_lisp_plancore
     ${PROJECT_SOURCE_DIR}/src/core/cost/pool.lisp
     ${PROJECT_SOURCE_DIR}/src/isel/package.lisp
     ${PROJECT_SOURCE_DIR}/src/isel/plancore.lisp)
+# satcore prices a batch of SAT questions on the pool as plancore prices a loop: the same model and pool costs
+set(ctil_engine_lisp_satcore
+    ${PROJECT_SOURCE_DIR}/src/core/package.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/types.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/host.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/par.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/model.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/regs.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/cost.lisp
+    ${ctil_plan_model}
+    ${PROJECT_SOURCE_DIR}/src/core/cost/pool.lisp
+    ${PROJECT_SOURCE_DIR}/src/isel/package.lisp
+    ${PROJECT_SOURCE_DIR}/src/isel/satcore.lisp)
 # ctil in Lisp (tools/ctil/src): its heap, its reader into it and its printer
 set(ctil_engine_lisp_ctilcore
     ${PROJECT_SOURCE_DIR}/src/core/package.lisp

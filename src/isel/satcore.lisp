@@ -91,6 +91,50 @@
 (defconstant +sati-lbds+ (* +sat-insts+ +sat-lbds+) "LBDN of each instance")
 (deftype sat-inst () `(integer 0 ,(- +sat-insts+ 1)))
 
+;;; ---- the price of a batch on the threads ------------------------------------------------------
+;;
+;; AIG-BATCH-SOLVE runs a batch on ctil's pool only when that pays: when the solves' least cost
+;; less its share on the threads is more than the pool's start (as plancore.lisp prices a loop's
+;; workers). The pool's costs are measured, by cost model (src/core/cost/pool.lisp); an operation's
+;; price is the build CPU's cost model's row (*COST-CPU* when ctil lowers this file: the model of
+;; cmake/hostcpu.cmake, tools/ctil/CMakeLists.txt). A solve costs at least its start and its cone:
+;; SATK-START's stores for each variable and SATK-CONE's work for each node and each clause, counted
+;; from the code below. A model with no pool costs never pays: the batch runs one after the other.
+;; Either way the answers are the same (the lanes').
+(defconstant +satp-var-stores+ 13 "SATK-START for a variable: AS LEV RSN PHASE ACT HPOS SEEN IN, 2 WHEAD, 2 WTAIL, and the loop")
+(defconstant +satp-node-ops+ 12 "SATK-CONE for a node: its pop, IN and its marks, SATK-HPUSH (HPOS, HEAP, HUP's first step)")
+(defconstant +satp-clause-ops+ 24 "SATK-CLAUSE-OF and SATK-CLAUSE for a clause: LEARNT, the checks, CST CLEN AR, two SATK-WATCHes")
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun satp-model ()
+    "the build CPU's cost model, or nil (no model is loaded)"
+    (and (boundp 'core::*cost-cpu*) core::*cost-cpu* (fboundp 'core::find-cost-model)
+         (core::find-cost-model core::*cost-cpu* nil)))
+
+  (defun satp-op-price ()
+    "an operation of the solve's start, in thousandths of a cycle: the model's load, store and branch
+     rows' mean; 0 with no model"
+    (let ((m (satp-model)) (sum 0) (n 0))
+      (when m
+        (dolist (rows '((:load) (:store) (:br :branch)))
+          (let ((e (some (lambda (r) (core::cost-class-entry m r)) rows)))
+            (when e (incf sum (core::cost-units e)) (incf n)))))
+      (if (> n 0) (round sum n) 0)))
+
+  (defun satp-pool (key)
+    "the pool's cost KEY on the model's machine (pool.lisp), in thousandths of a cycle (:threads as
+     it is); 0 when it was not measured"
+    (let* ((m (satp-model))
+           (p (and m (fboundp 'core::pool-costs) (core::pool-costs (core::costm-name m)))))
+      (cond ((null p) 0)
+            ((eq key :threads) (getf p :threads))
+            (t (round (* 1000 (getf p key))))))))
+
+(defconstant +satp-op+ (satp-op-price) "an operation's price, thousandths of a cycle")
+(defconstant +satp-threads+ (satp-pool :threads) "the pool's threads when measured; 0: not measured")
+(defconstant +satp-start+ (satp-pool :start) "a loop's start on the pool, thousandths of a cycle")
+(defconstant +satp-item+ (satp-pool :item) "each iteration more, thousandths of a cycle")
+
 ;;; ---- the store ----------------------------------------------------------------------------
 
 (defstore satg *satg*
@@ -1003,12 +1047,53 @@
 
 (sat-entry aig-batch-max "batch_max" () "the items of a batch at most: a lane each" (- +sat-insts+ 1))
 
-(sat-entry aig-batch-solve "batch_solve" (count)
-  "items 0 to COUNT - 1 of the batch, item I on lane I + 1, the lanes carved for them first; the
-   items are independent and run on ctil's threads. -> the lanes carved: an item past them is not
-   solved. Item I's answer is AIG-BATCH-ANSWER's, its counts and model lane I + 1's"
+(defun satk-cone-cost (goal)
+  "the least cost of a solve of GOAL, in thousandths of a cycle: its start for the graph's variables
+   and its cone's nodes and clauses (+SATP-...+). Instance 0's IN and TRAIL are its scratch, dead
+   between two solves: IN is all 0 before (SATK-BATCH-PAYS) and again after"
+  (declare (type u32 goal))
+  (let ((top 0) (seen 0) (gates 0))
+    (declare (type u32 top seen gates))
+    (when (/= (ash goal -1) 0)
+      (setf (satg stack 0) (ash goal -1) (satg in (ash goal -1)) 1 (satg trail 0) (ash goal -1) top 1 seen 1))
+    (loop while (> top 0)
+          do (setq top (- top 1))
+             (let* ((v (satg stack top)) (a (ash (satg f0 v) -1)) (b (ash (satg f1 v) -1)))
+               (declare (type u32 v a b))
+               (when (or (/= (satg f0 v) 0) (/= (satg f1 v) 0))
+                 (setq gates (+ gates 1))
+                 (when (and (/= a 0) (= (satg in a) 0))
+                   (setf (satg in a) 1 (satg stack top) a (satg trail seen) a top (+ top 1) seen (+ seen 1)))
+                 (when (and (/= b 0) (= (satg in b) 0))
+                   (setf (satg in b) 1 (satg stack top) b (satg trail seen) b top (+ top 1) seen (+ seen 1))))))
+    (dotimes (i seen) (setf (satg in (satg trail i)) 0))
+    (* +satp-op+ (+ (* +satp-var-stores+ (satg n)) (* +satp-node-ops+ seen) (* +satp-clause-ops+ 3 gates)))))
+
+(defun satk-batch-pays (count)
+  "1 when items 0 to COUNT - 1 of the batch are cheaper on the pool: the solves' least cost, less
+   their share on +SATP-THREADS+ threads and each item's cost there, is more than the pool's start"
   (declare (type u32 count))
-  (let ((k (satk-carve count)))
+  (if (or (< +satp-threads+ 2) (< count 2))
+      0
+      (let ((sum 0))
+        (declare (type u64 sum))
+        ;; instance 0's IN: its last solve's marks gone
+        (dotimes (v (satg n)) (setf (satg in v) 0))
+        (dotimes (i count) (setq sum (+ sum (satk-cone-cost (satg bgoal i)))))
+        (if (> sum (+ +satp-start+ (floor sum +satp-threads+) (* count +satp-item+))) 1 0))))
+
+(sat-entry aig-batch-pays "batch_pays" (count)
+  "1 when AIG-BATCH-SOLVE would run items 0 to COUNT - 1 on the pool (SATK-BATCH-PAYS), else 0"
+  (declare (type u32 count))
+  (satk-batch-pays count))
+
+(sat-entry aig-batch-solve "batch_solve" (count force)
+  "items 0 to COUNT - 1 of the batch, item I on lane I + 1, the lanes carved for them first; the
+   items are independent and run on ctil's threads, when that pays (SATK-BATCH-PAYS) or FORCE is 1.
+   -> the lanes carved, 0 when the batch is cheaper one after the other: an item past them is not
+   solved. Item I's answer is AIG-BATCH-ANSWER's, its counts and model lane I + 1's"
+  (declare (type u32 count force))
+  (let ((k (if (or (= force 1) (= (satk-batch-pays count) 1)) (satk-carve count) 0)))
     (declare (type u32 k))
     (dotimes (i k)
       (declare (independent))

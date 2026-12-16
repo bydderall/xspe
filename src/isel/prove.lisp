@@ -80,6 +80,9 @@
             (t (warn "prove: the AIG is full (satcore.lisp, cause ~D): unknown" (aig-failed))
                :unknown))))
 
+  (defvar *aig-batch-force* nil
+    "true: AIG-SAT-BATCH runs its goals on the lanes even where the price says one after the other (a test)")
+
   (defun aig-sat-batch (goals budget &key (stop (lambda (i r) (declare (ignore i)) (not (eq r :unsat)))) model)
     "AIG-SAT of each of GOALS (literals of the graph of now), one after the other, until (STOP index answer)
      -> the answers so far. The goals are solved at once first, on ctil's threads (satcore.lisp's lanes,
@@ -94,7 +97,7 @@
             do (let* ((m (min most (- n start)))
                       (k (if (and (> m 1) (= (aig-failed) 0))
                              (progn (dotimes (j m) (aig-batch-goal j (svref v (+ start j)) b))
-                                    (aig-batch-solve m))
+                                    (aig-batch-solve m (if *aig-batch-force* 1 0)))
                              0)))
                  (dotimes (j m)
                    (let* ((i (+ start j))

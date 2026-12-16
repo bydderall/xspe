@@ -3,6 +3,6 @@ a*b = b*a at 6 bits, room for 100 learnt clauses: instance 0 (0 9901 11747 573),
 carve 2 lanes: 2; lane 3 answers 3 (failed 7)
 a node after the carve: lane 1 answers 3 (failed 7)
 a conjunction of 400000 inputs: 0 lanes carved, lane 1 answers 3 (failed 7), the graph failed 0, instance 0 sat
-batch: 24 questions at once answer as AIG-SAT one after the other; one at a time the same
+batch: 24 questions at once on the lanes answer as AIG-SAT one after the other, and so do they as the price runs them: yes; one at a time the same
 truncate: 4 nodes, 8 after a gate, 4 after the cut; made again: the same literal
 [exit 0]

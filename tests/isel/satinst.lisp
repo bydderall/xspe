@@ -126,18 +126,21 @@
                instance 0 ~(~A~)~%"
             k (aig-solve-on 1 l 0) (aig-failed-on 1) (aig-failed) (aig-sat l 0))))
 
-;; a batch (AIG-SAT-BATCH): the 24 questions at once on ctil's threads give AIG-SAT's answers one after the
-;; other; and AIG-TRUNCATE undoes the nodes made after a point, so that the same gates made again are the
+;; a batch (AIG-SAT-BATCH): the 24 questions at once on ctil's threads (forced: their price may say one
+;; after the other on this machine) give AIG-SAT's answers one after the other, and so they do as priced; and AIG-TRUNCATE undoes the nodes made after a point, so that the same gates made again are the
 ;; same literals
 (destructuring-bind (lits qs) (si-graph)
   (declare (ignore lits))
   (let* ((seq (mapcar (lambda (q) (aig-sat (first q) (second q))) qs))
          (bat (mapcar (lambda (q) (first (aig-sat-batch (list (first q)) (second q)))) qs))
-         (all (aig-sat-batch (mapcar #'first qs) 200 :stop (lambda (i r) (declare (ignore i r)) nil)))
+         ;; on the lanes, whatever the price says; then as the price says (the pool, or one after the other)
+         (all (let ((*aig-batch-force* t))
+                (aig-sat-batch (mapcar #'first qs) 200 :stop (lambda (i r) (declare (ignore i r)) nil))))
+         (priced (aig-sat-batch (mapcar #'first qs) 200 :stop (lambda (i r) (declare (ignore i r)) nil)))
          (one (mapcar (lambda (q) (aig-sat (first q) 200)) qs)))
-    (format t "batch: ~D questions at once ~:[differ from~;answer as~] AIG-SAT one after the other; ~
-               one at a time ~:[differ~;the same~]~%"
-            (length qs) (equal all one) (equal seq bat))))
+    (format t "batch: ~D questions at once on the lanes ~:[differ from~;answer as~] AIG-SAT one after the ~
+               other, and so do they as the price runs them: ~:[no~;yes~]; one at a time ~:[differ~;the same~]~%"
+            (length qs) (equal all one) (equal priced one) (equal seq bat))))
 (progn
   (aig-reset)
   (let* ((a (aig-input)) (b (aig-input)) (c (aig-input)) (n (aig-nodes))
