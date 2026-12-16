@@ -57,3 +57,45 @@
 (defrewrite fquiet-64-is-quiet-bit (x)
   (fquiet :f64 x)
   (logior x #x0008000000000000))
+
+;; IEEE 754-2019's minimum and maximum (core's FMIN, FMAX: src/core/float.lisp's IEEE-MINMAX) are the default
+;; NaN (sign 0, the quiet bit alone) where an operand is a NaN, else the operand their order takes, -0 below
+;; +0: as compares and choices, which a host with an ordered compare and no NaN-propagating minimum covers
+;; (x86's MINSS gives its second operand for a NaN or two zeros). Two operands that compare equal are one
+;; value but for two zeros of different signs: the maximum's +0 is the and of their bits, the minimum's -0
+;; the or. For operands of the format's width (:widths): a wider one's bits past it would stay in the or.
+(defrewrite fmax-32-is-compare-select (a b)
+  (fmax :f32 a b)
+  (if (fnan-p :f32 a)
+      #x7FC00000
+      (if (fnan-p :f32 b)
+          #x7FC00000
+          (if (flt :f32 a b) b (if (flt :f32 b a) a (logand a b)))))
+  :widths ((a 32) (b 32)))
+
+(defrewrite fmin-32-is-compare-select (a b)
+  (fmin :f32 a b)
+  (if (fnan-p :f32 a)
+      #x7FC00000
+      (if (fnan-p :f32 b)
+          #x7FC00000
+          (if (flt :f32 a b) a (if (flt :f32 b a) b (logior a b)))))
+  :widths ((a 32) (b 32)))
+
+(defrewrite fmax-64-is-compare-select (a b)
+  (fmax :f64 a b)
+  (if (fnan-p :f64 a)
+      #x7FF8000000000000
+      (if (fnan-p :f64 b)
+          #x7FF8000000000000
+          (if (flt :f64 a b) b (if (flt :f64 b a) a (logand a b)))))
+  :widths ((a 64) (b 64)))
+
+(defrewrite fmin-64-is-compare-select (a b)
+  (fmin :f64 a b)
+  (if (fnan-p :f64 a)
+      #x7FF8000000000000
+      (if (fnan-p :f64 b)
+          #x7FF8000000000000
+          (if (flt :f64 a b) a (if (flt :f64 b a) b (logior a b)))))
+  :widths ((a 64) (b 64)))
