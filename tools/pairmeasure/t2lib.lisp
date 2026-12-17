@@ -1,0 +1,67 @@
+;;;; t2lib.lisp - measurement only (not for the tree): a hand pair's plans against the auto pair's.
+(in-package :isel)
+
+(defun t2-assume-key (assume)
+  (sort (mapcar (lambda (a) (format nil "~(~S~)" a)) assume) #'string<))
+
+(defun t2-min-cost (variants)
+  (if variants (reduce #'min variants :key #'first) nil))
+
+(defun t2-auto (title isa host-key &key names (part 0) (parts 1))
+  "the auto pair's (plans . refusals) of ISA on HOST-KEY, as DEFINE-AUTO-PAIR would search them"
+  (let ((what (format nil "~(~A~) -> ~(~A~), every instruction" (symbol-name isa) (symbol-name host-key))))
+    (multiple-value-bind (r us)
+        (timed (auto-pair-plans what isa (isel-host host-key) :part part :parts parts :names names))
+      (format t "~A: auto search ~D s~%" title (round us 1000000))
+      (print-auto-pair title isa (car r) (cdr r) :part part :parts parts)
+      r)))
+
+(defun t2-compare (title hand auto refusals &key (hand-key #'identity))
+  "HAND and AUTO ((name variant ...) ...), each variant (cost guards writes assume): which hand plans the
+   auto pair keeps, loses, prices dearer"
+  (let* ((hand (loop for x in hand for e = (funcall hand-key x) when (cdr e) collect e))
+         (auto (loop for x in auto when (cdr x) collect x))
+         (lost nil) (gained nil) (same 0) (cheaper nil) (dearer nil) (missing nil) (common 0)
+         (hmin-sum 0) (amin-sum 0) (insn-cheaper 0) (insn-dearer 0) (insn-same 0))
+    (dolist (h hand)
+      (let ((a (assoc (first h) auto)))
+        (if (null a)
+            (push (list (first h) (t2-min-cost (cdr h))
+                        (second (assoc (first h) refusals)))
+                  lost)
+            (let ((hm (t2-min-cost (cdr h))) (am (t2-min-cost (cdr a))))
+              (incf common)
+              (incf hmin-sum hm) (incf amin-sum am)
+              (cond ((< am hm) (incf insn-cheaper)) ((> am hm) (incf insn-dearer)) (t (incf insn-same)))
+              (dolist (hv (cdr h))
+                (let ((av (find (t2-assume-key (fourth hv)) (cdr a)
+                                :key (lambda (v) (t2-assume-key (fourth v))) :test #'equal)))
+                  (cond ((null av) (push (list (first h) (first hv) (fourth hv) am) missing))
+                        ((< (first av) (first hv)) (push (list (first h) (first hv) (first av)) cheaper))
+                        ((> (first av) (first hv)) (push (list (first h) (first hv) (first av)) dearer))
+                        (t (incf same)))))))))
+    (dolist (a auto)
+      (unless (assoc (first a) hand) (push (list (first a) (t2-min-cost (cdr a))) gained)))
+    (format t "~&== ~A~%" title)
+    (format t "hand: ~D instructions planned (~D variants); auto: ~D planned (~D variants)~%"
+            (length hand) (reduce #'+ hand :key (lambda (x) (length (cdr x))))
+            (length auto) (reduce #'+ auto :key (lambda (x) (length (cdr x)))))
+    (format t "hand instructions the auto pair plans: ~D of ~D; lost ~D; auto gains ~D~%"
+            common (length hand) (length lost) (length gained))
+    (format t "per instruction (cheapest variant): ~D same, ~D cheaper, ~D dearer; sum hand ~D auto ~D~%"
+            insn-same insn-cheaper insn-dearer hmin-sum amin-sum)
+    (format t "per hand variant (same assumption): ~D same cost, ~D cheaper, ~D dearer, ~D with no auto variant~%"
+            same (length cheaper) (length dearer) (length missing))
+    (format t "lost:~%")
+    (dolist (l (reverse lost))
+      (format t "  ~(~A~) [~A]: ~A~%" (first l) (second l) (or (third l) "(no refusal: searched by no part?)")))
+    (format t "dearer variants:~%")
+    (dolist (d (reverse dearer)) (format t "  ~(~A~) ~D -> ~D~%" (first d) (second d) (third d)))
+    (format t "cheaper variants:~%")
+    (dolist (d (reverse cheaper)) (format t "  ~(~A~) ~D -> ~D~%" (first d) (second d) (third d)))
+    (format t "hand variants with no auto variant of the same assumption:~%")
+    (dolist (m (reverse missing))
+      (format t "  ~(~A~) [~D] ~(~S~)~@[ (auto's cheapest ~D)~]~%" (first m) (second m) (third m) (fourth m)))
+    (format t "gained:~{ ~(~A~)~}~%" (mapcar #'first (reverse gained)))
+    (format t "== end ~A~%" title)
+    (finish-output)))
