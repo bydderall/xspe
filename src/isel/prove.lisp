@@ -80,40 +80,6 @@
             (t (warn "prove: the AIG is full (satcore.lisp, cause ~D): unknown" (aig-failed))
                :unknown))))
 
-  (defvar *aig-batch-force* nil
-    "true: AIG-SAT-BATCH runs its goals on the lanes even where the price says one after the other (a test)")
-
-  (defun aig-sat-batch (goals budget &key (stop (lambda (i r) (declare (ignore i)) (not (eq r :unsat)))) model)
-    "AIG-SAT of each of GOALS (literals of the graph of now), one after the other, until (STOP index answer)
-     -> the answers so far. The goals are solved at once first, on ctil's threads (satcore.lisp's lanes,
-     AIG-BATCH-SOLVE); a lane's answer is AIG-SAT's by construction, and a goal that a lane did not answer
-     cleanly (its room, a full capacity, an error) is asked of instance 0 in its turn, as AIG-SAT would. When
-     (MODEL index) and the last answer is :SAT, instance 0 then holds that goal's model, as after AIG-SAT.
-     Instance 0's counts (AIG-STATS) are not the last goal's"
-    (let* ((v (coerce goals 'vector)) (n (length v)) (most (aig-batch-max))
-           (b (if (and (integerp budget) (> budget 0)) budget 0))
-           (out nil) (start 0))
-      (loop while (< start n)
-            do (let* ((m (min most (- n start)))
-                      (k (if (and (> m 1) (= (aig-failed) 0))
-                             (progn (dotimes (j m) (aig-batch-goal j (svref v (+ start j)) b))
-                                    (aig-batch-solve m (if *aig-batch-force* 1 0)))
-                             0)))
-                 (dotimes (j m)
-                   (let* ((i (+ start j))
-                          (code (if (< j k) (aig-batch-answer j) +sat-failed+))
-                          (r (cond ((and (< j k) (= (aig-failed) 0) (= code +sat-unsat+)) :unsat)
-                                   ((and (< j k) (= (aig-failed) 0) (= code +sat-unknown+)) :unknown)
-                                   ((and (< j k) (= (aig-failed) 0) (= code +sat-sat+))
-                                    ;; the model where the caller reads it: instance 0's, the same
-                                    (if (and model (funcall model i)) (aig-sat (svref v i) budget) :sat))
-                                   (t (aig-sat (svref v i) budget)))))
-                     (push r out)
-                     (when (funcall stop i r)
-                       (return-from aig-sat-batch (nreverse out)))))
-                 (incf start m)))
-      (nreverse out)))
-
   (defun aig-stats ()
     "(nodes conflicts decisions): of the graph, and of the last AIG-SAT (or AIG-SAT-MEMO's, the solve it
      kept when the memo answered)"
@@ -215,14 +181,14 @@
     (unless (gethash hash *sat-memo*) (remhash hash *sat-memo*))
     (decf *sat-memo-words* (sat-memo-words e)))
 
-  (defun sat-memo-keep (key hash budget answer nodes)
-    "keep ANSWER (the solver's, its counts the last solve's) under HASH and BUDGET, with KEY (nil: only
-     noted), in place of the entry noted for its shape (NODES its cone's nodes); the entries used longest
-     ago leave past *SAT-MEMO-ROOM*"
+  (defun sat-memo-keep (key hash budget answer nodes &optional (conflicts (aig-conflicts)) (decisions (aig-decisions)))
+    "keep ANSWER (the solver's, its counts CONFLICTS and DECISIONS: the last solve's) under HASH and BUDGET,
+     with KEY (nil: only noted), in place of the entry noted for its shape (NODES its cone's nodes); the
+     entries used longest ago leave past *SAT-MEMO-ROOM*"
     (let ((noted (find-if (lambda (e) (and (null (svref e 0)) (eql (svref e 1) budget) (eql (svref e 5) nodes)))
                           (gethash hash *sat-memo*))))
       (when noted (sat-memo-drop hash noted)))
-    (let ((e (vector key budget answer (aig-conflicts) (aig-decisions) nodes)))
+    (let ((e (vector key budget answer conflicts decisions nodes)))
       (setq *sat-memo-room* (max *sat-memo-room* (* 8 (aig-nodes))))
       (loop while (and *sat-memo-order* (> (+ *sat-memo-words* (sat-memo-words e)) *sat-memo-room*))
             do (let ((old (car (last *sat-memo-order*)))) (sat-memo-drop (car old) (cdr old))))
@@ -230,6 +196,33 @@
       (push e (gethash hash *sat-memo*))
       (push (cons hash e) *sat-memo-order*)
       (incf *sat-memo-words* (sat-memo-words e))))
+
+  (defun sat-memo-look (l b &optional peek)
+    "the memo's part of AIG-SAT-MEMO before the solver, for L at budget B (a number): -> (values entry
+     state), ENTRY the kept one that answers L (it is then the last used, unless PEEK), or nil; STATE (hash
+     nodes near key) for SAT-MEMO-NOTE, nil when the memo is not asked (off, a constant, a failed graph)"
+    (if (or (not *prove-sat-memo*) (< l 2) (/= (aig-failed) 0))
+        (values nil nil)
+        (let* ((hash (aig-cone-hash l))
+               (nodes (aig-cone-size))
+               (near (remove-if-not (lambda (e) (and (eql (svref e 1) b) (eql (svref e 5) nodes)))
+                                    (gethash hash *sat-memo*)))
+               (key (and (some (lambda (e) (svref e 0)) near) (sat-cone-key l)))
+               (hit (and key (if peek
+                                 (find-if (lambda (e) (let ((k (svref e 0)))
+                                                        (and k (eql (svref e 1) b) (= (length k) (length key))
+                                                             (dotimes (i (length k) t)
+                                                               (unless (= (aref k i) (aref key i)) (return nil))))))
+                                          (gethash hash *sat-memo*))
+                                 (sat-memo-find key hash b)))))
+          (values hit (list hash nodes near key)))))
+
+  (defun sat-memo-note (l b r state &optional (conflicts (aig-conflicts)) (decisions (aig-decisions)))
+    "the memo's part of AIG-SAT-MEMO after the solver answered R to L at budget B (STATE: SAT-MEMO-LOOK's),
+     its counts CONFLICTS and DECISIONS"
+    (when (and state (member r '(:unsat :unknown)) (= (aig-failed) 0))
+      (destructuring-bind (hash nodes near key) state
+        (sat-memo-keep (and near (or key (sat-cone-key l))) hash b r nodes conflicts decisions))))
 
   (defun aig-sat-memo (l budget)
     "AIG-SAT's answer to L, from the memo when a question of the same shape (SAT-CONE-KEY) and budget was
@@ -239,19 +232,67 @@
      noted before"
     (if (or (not *prove-sat-memo*) (< l 2) (/= (aig-failed) 0))
         (aig-sat l budget)
-        (let* ((b (if (and (integerp budget) (> budget 0)) budget 0))
-               (hash (aig-cone-hash l))
-               (nodes (aig-cone-size))
-               (near (remove-if-not (lambda (e) (and (eql (svref e 1) b) (eql (svref e 5) nodes)))
-                                    (gethash hash *sat-memo*)))
-               (key (and (some (lambda (e) (svref e 0)) near) (sat-cone-key l)))
-               (hit (and key (sat-memo-find key hash b))))
-          (if hit
-              (progn (setq *sat-memo-last* hit) (incf *sat-memo-hits*) (svref hit 2))
-              (let ((r (aig-sat l b)))
-                (when (and (member r '(:unsat :unknown)) (= (aig-failed) 0))
-                  (sat-memo-keep (and near (or key (sat-cone-key l))) hash b r nodes))
-                r)))))
+        (let ((b (if (and (integerp budget) (> budget 0)) budget 0)))
+          (multiple-value-bind (hit state) (sat-memo-look l b)
+            (if hit
+                (progn (setq *sat-memo-last* hit) (incf *sat-memo-hits*) (svref hit 2))
+                (let ((r (aig-sat l b)))
+                  (sat-memo-note l b r state)
+                  r))))))
+
+  (defvar *aig-batch-force* nil
+    "true: AIG-SAT-BATCH runs its goals on the lanes even where the price says one after the other (a test)")
+
+  (defun aig-sat-batch (goals budget &key (stop (lambda (i r) (declare (ignore i)) (not (eq r :unsat)))) model)
+    "AIG-SAT-MEMO of each of GOALS (literals of the graph of now), one after the other, until (STOP index
+     answer) -> the answers so far. The memo first: the goals it would not answer (looked at, not used) are
+     solved at once on ctil's threads (satcore.lisp's lanes, AIG-BATCH-SOLVE) when their price pays. Then
+     each goal in its turn as AIG-SAT-MEMO asks it: the memo, else the lane's answer (AIG-SAT's, by
+     construction) with its counts, else (no lane, or not answered cleanly: its room, a full capacity, an
+     error) the solver of instance 0; the answer noted in the memo as AIG-SAT-MEMO notes it, so that the
+     memo is the one of the goals one after the other. When (MODEL index) and the answer is :SAT, instance 0
+     then holds that goal's model, as after AIG-SAT. AIG-STATS gives the last goal's counts"
+    (let* ((v (coerce goals 'vector)) (n (length v)) (most (aig-batch-max))
+           (b (if (and (integerp budget) (> budget 0)) budget 0))
+           (out nil) (start 0))
+      (loop while (< start n)
+            do (let* ((m (min most (- n start)))
+                      ;; the goals of this round that the memo would not answer now, by their index
+                      (send (if (= (aig-failed) 0)
+                                (loop for j below m
+                                      unless (sat-memo-look (svref v (+ start j)) b t) collect j)
+                                nil))
+                      (lane (make-array m :initial-element nil))
+                      (k (if (and (> (length send) 1) (= (aig-failed) 0))
+                             (progn (loop for j in send for at from 0
+                                          do (aig-batch-goal at (svref v (+ start j)) b) (setf (svref lane j) at))
+                                    (aig-batch-solve (length send) (if *aig-batch-force* 1 0)))
+                             0)))
+                 (dotimes (j m)
+                   (let* ((i (+ start j)) (l (svref v i)) (at (svref lane j))
+                          (r (multiple-value-bind (hit state) (sat-memo-look l b)
+                               (if hit
+                                   (progn (setq *sat-memo-last* hit) (incf *sat-memo-hits*) (svref hit 2))
+                                   (let ((code (if (and at (< at k) (= (aig-failed) 0)) (aig-batch-answer at) +sat-failed+)))
+                                     (cond ((and (= code +sat-sat+) (not (and model (funcall model i))))
+                                            (setq *sat-memo-last*
+                                                  (vector nil b :sat (aig-conflicts-on (+ at 1)) (aig-decisions-on (+ at 1)) nil))
+                                            :sat)
+                                           ((or (= code +sat-unsat+) (= code +sat-unknown+))
+                                            (let ((r (if (= code +sat-unsat+) :unsat :unknown))
+                                                  (c (aig-conflicts-on (+ at 1))) (d (aig-decisions-on (+ at 1))))
+                                              (setq *sat-memo-last* (vector nil b r c d nil))
+                                              (sat-memo-note l b r state c d)
+                                              r))
+                                           ;; no lane's clean answer, or the model asked: instance 0, as AIG-SAT-MEMO
+                                           (t (let ((r (aig-sat l b)))
+                                                (sat-memo-note l b r state)
+                                                r))))))))
+                     (push r out)
+                     (when (funcall stop i r)
+                       (return-from aig-sat-batch (nreverse out)))))
+                 (incf start m)))
+      (nreverse out)))
 
   ;; ---- bit vectors ------------------------------------------------------------
   ;; A vector of literals, least significant first, sign-extended: bit i of a
