@@ -126,6 +126,18 @@
       (format t "port test expression (an overflow test of two registers): searched=T cost=~A plan=~A~%"
               c (not (null p))))))
 
+;; OR and NOT are IF forms after expansion. An IF of tests is no value of a width either; the m68k
+;; register shifts test the top bits this way and the kit's plan search stopped with "T is not an
+;; integer" in bits.lisp's WRAP of the IF.
+(with-ppu-x86
+  (let* ((ra '(:reg isa.ppc::ra))
+         (test `(if (= ,ra 0) (= ,ra 0) (= ,ra -1))))
+    (multiple-value-bind (c p)
+        (let ((*isel-superopt-enabled* t))
+          (port-improve-cover test :i64 64 nil nil :reg-width 64 :allow-stoke t))
+      (format t "port expanded test expression (an IF of tests): searched=T cost=~A plan=~A~%"
+              c (not (null p))))))
+
 ;; What the snippet search and STOKE may evaluate is an integer expression of its leaves alone.
 ;; A field in a byte specifier ((byte 4 (- 28 (* 4 bf))), a CR field's place) and a float form
 ;; (its format is an operand) were passed as such, and STOKE ran the first with the field

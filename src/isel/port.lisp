@@ -331,10 +331,15 @@
             (values ls t)
             (values nil nil)))))
 
-  ;; a test is no integer: the snippet search and STOKE take a value of WIDTH bits, and (wrap W test) has none
+  ;; a test is no integer: the snippet search and STOKE take a value of WIDTH bits, and (wrap W test) has none.
+  ;; OR and NOT are IF forms once expanded, so an IF whose branches are tests or NIL/T is a test too.
   (defun port-test-p (expr)
     (and (consp expr)
-         (member (car expr) '(= /= < > <= >= and or not null logbitp logtest zerop plusp minusp oddp evenp eql))
+         (or (member (car expr) '(= /= < > <= >= and or not null logbitp logtest zerop plusp minusp oddp evenp eql))
+             (and (eq (car expr) 'if)
+                  (let ((then (third expr)) (else (fourth expr)))
+                    (and (or (member then '(t nil)) (port-test-p then))
+                         (or (member else '(t nil)) (port-test-p else))))))
          t))
 
   (defun port-collect-subterms (expr)
