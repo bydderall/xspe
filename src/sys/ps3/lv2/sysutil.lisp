@@ -172,7 +172,7 @@
       (#x0114 (setq v *sys-date-format*))
       (#x0115 (setq v *sys-time-format*))
       (#x0116 (setq v (lv2-timezone-now)))
-      (#x0117 (setq v (lv2-summertime-now)))
+      (#x0117 (setq v (if (/= (lv2-summertime-now) 0) 1 0)))
       (#x0121 (setq v *sys-parental-level*))
       (#x0122 (setq v *sys-license-area*))
       (#x0123 (setq v 0))
