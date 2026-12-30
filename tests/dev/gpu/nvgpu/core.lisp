@@ -175,3 +175,12 @@
 (mx-3d-derive-dirty 0 (gfx-code topology triangle-list))
 (unless (/= (logand *mx-3d-dyn-dirty* 32) 0)
   (error "FAIL nvgpu blend[1] write did not set blend dyn-dirty bit (got ~X)" *mx-3d-dyn-dirty*))
+
+;; 8. SET_ATTRIBUTE_DEFAULT (0x584): logged once per run with decoded fields (#3975)
+(maxwell-reset)
+(mx-3d-reset 0)
+(mx-3d-method 0 (mxr :3d set-attribute-default) #x15 1)
+(mx-3d-method 0 (mxr :3d set-attribute-default) #x2A 1)
+(unless (and (logbitp 31 *mx-said*)
+             (= (mx-r3d 0 (mxr :3d set-attribute-default)) #x2A))
+  (error "FAIL nvgpu SET_ATTRIBUTE_DEFAULT did not log once or store register"))

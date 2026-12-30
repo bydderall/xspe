@@ -348,6 +348,19 @@
     (mx-invalidate-shader-cache))
   nil)
 
+(defmethod-mx :3d set-attribute-default (ch v i last)
+  (declare (ignore ch i last))
+  (when (mx-say-once 31)
+    (say 0 "maxwell: SET_ATTRIBUTE_DEFAULT (0x584) set to 0x" (hex v 8)
+         " (diffuse=" (udec (mxf :3d set-attribute-default color-front-diffuse v))
+         " specular=" (udec (mxf :3d set-attribute-default color-front-specular v))
+         " generic=" (udec (mxf :3d set-attribute-default generic-vector v))
+         " tex=" (udec (mxf :3d set-attribute-default fixed-fnc-texture v))
+         " dx9c0=" (udec (mxf :3d set-attribute-default dx9-color0 v))
+         " dx9c1=" (udec (mxf :3d set-attribute-default dx9-color1-to-color15 v))
+         "): unwritten shader outputs ignore it"))
+  nil)
+
 ;; The GPU keeps the texture headers and samplers that it read until a program says that they changed, or sets another pool
 (defmacro define-mx-tex-units-forget (&rest methods)
   `(progn ,@(mapcar (lambda (m) `(defmethod-mx :3d ,m (ch v i last) (declare (ignore ch v i last)) (mx-tex-units-forget 0) nil)) methods)))
