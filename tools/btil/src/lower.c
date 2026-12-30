@@ -5561,7 +5561,7 @@ static cv lw_call(fctx *c, L fsym, L argforms, L form)
 			if (CAR(p) == S_OPTIONAL || CAR(p) == S_KEY || CAR(p) == S_REST || CAR(p) == S_AUX)
 				has_opt = 1;
 		if (has_opt && memo_get(form, 1) != ABSENT)
-			return lw(c, memo_get(form, 1), 1);
+			return lw_tail(c, memo_get(form, 1), 1);
 		if (has_opt) {
 			/* (let* ((g1 a1)...) (let* ((p1 g1) ... (pk default)) (f p1..pk))) */
 			L outer = NIL, inner = NIL, callargs = NIL, a = argforms;
@@ -5631,7 +5631,7 @@ static cv lw_call(fctx *c, L fsym, L argforms, L form)
 				OBJ_FILE(f2) = OBJ_FILE(form);
 				OBJ_LINE(f2) = OBJ_LINE(form);
 				memo_put(form, 1, f2);
-				return lw(c, f2, 1);
+				return lw_tail(c, f2, 1);
 			}
 		}
 	}
