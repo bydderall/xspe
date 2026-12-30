@@ -462,3 +462,37 @@
   "day of month (1..31) extracted from a DAYS-TO-CIVIL packed value"
   (declare (type (signed-byte 64) ymd))
   (logand ymd #xFF))
+
+;;; ---- host local time offset (#4166) --------------------------------------------------------
+
+;; Host local time offset at UTC-SEC (seconds since 1970-01-01 00:00:00 UTC) -> packed s64:
+;;   bits 0..31 (signed): total offset in seconds east of UTC, including summer time
+;;   bit 32: 1 when summer time (DST) is active at UTC-SEC, else 0
+(defhost host-local-offset ((utc-sec s64)) s64 0)
+
+(declaim (notinline local-time-offset)) ; tests may redefine to inject offsets/DST transitions
+
+(defun local-time-offset (utc-sec)
+  "packed host local-time offset at UTC-SEC (bits 0..31 signed seconds east of UTC, bit 32 DST)"
+  (declare (type (signed-byte 64) utc-sec))
+  (host-local-offset utc-sec))
+
+(defun local-offset-pack (sec dst)
+  "pack signed SEC (seconds east of UTC) and DST (0 or 1) into LOCAL-TIME-OFFSET's format"
+  (declare (type (signed-byte 64) sec) (type (unsigned-byte 8) dst))
+  (sext 64 (logior (logand (wrap 64 sec) #xFFFFFFFF) (if (/= dst 0) (ash 1 32) 0))))
+
+(defun local-offset-seconds (utc-sec)
+  "signed seconds east of UTC (including summer time) at UTC-SEC"
+  (declare (type (signed-byte 64) utc-sec))
+  (sext 32 (local-time-offset utc-sec)))
+
+(defun local-offset-dst-p (utc-sec)
+  "1 when summer time (DST) is active at UTC-SEC, else 0"
+  (declare (type (signed-byte 64) utc-sec))
+  (if (/= (logand (ash (local-time-offset utc-sec) -32) 1) 0) 1 0))
+
+(defun local-seconds (utc-sec)
+  "UTC-SEC shifted to the host's local time at UTC-SEC"
+  (declare (type (signed-byte 64) utc-sec))
+  (+ utc-sec (local-offset-seconds utc-sec)))

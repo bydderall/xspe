@@ -63,3 +63,4 @@
 (defhost-if "HOST-AUDIO-BLOCK" (port ea channels level) nil)
 (defhost-if "HOST-AUDIO-PERIOD" (counter) nil)
 (defhost-if "HOST-FMEM-DISPLAY" (from size) nil)
+(defhost-if "HOST-LOCAL-OFFSET" (utc-sec) 0)

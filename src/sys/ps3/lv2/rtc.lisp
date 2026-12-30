@@ -63,7 +63,7 @@
 
 (defhle "cellRtc" "cellRtcGetCurrentClockLocalTime" ((clock u32))
   (cond ((= clock 0) cell_rtc_error_invalid_pointer)
-        (t (rtc-set-tick clock (+ (rtc-now) (* (+ *lv2-timezone* *lv2-summertime*) 60000000))) cell_ok)))
+        (t (rtc-set-tick clock (+ (rtc-now) (* (lv2-total-tz-minutes) 60000000))) cell_ok)))
 
 (defhle "cellRtc" "cellRtcGetTick" ((time u32) (tick u32))
   (cond ((or (= time 0) (= tick 0)) cell_rtc_error_invalid_pointer)
@@ -222,10 +222,10 @@
   (rtc-add-ym dst src (sext 64 (wrap 64 (* n 12)))))
 
 (defhle "cellRtc" "cellRtcConvertUtcToLocalTime" ((utc u32) (local u32))
-  (rtc-add-delta local utc (sext 64 (wrap 64 (* (wrap 64 (+ *lv2-timezone* *lv2-summertime*)) 60000000)))))
+  (rtc-add-delta local utc (sext 64 (wrap 64 (* (wrap 64 (lv2-total-tz-minutes)) 60000000)))))
 
 (defhle "cellRtc" "cellRtcConvertLocalTimeToUtc" ((local u32) (utc u32))
-  (rtc-add-delta utc local (sext 64 (wrap 64 (- 0 (wrap 64 (* (wrap 64 (+ *lv2-timezone* *lv2-summertime*)) 60000000)))))))
+  (rtc-add-delta utc local (sext 64 (wrap 64 (- 0 (wrap 64 (* (wrap 64 (lv2-total-tz-minutes)) 60000000)))))))
 
 (defhle "cellRtc" "cellRtcGetCurrentSecureTick" ((tick u32))
   (if (= tick 0) cell_rtc_error_invalid_pointer (progn (mem-write 64 tick (rtc-now)) cell_ok)))
@@ -259,7 +259,7 @@
 
 (defhle "cellRtc" "cellRtcSetConf" ((a1 u32) (a2 u32) (tz s32) (st s32))
   (declare (ignorable a1 a2))
-  (setq *lv2-timezone* tz *lv2-summertime* st)
+  (setq *lv2-timezone* tz *lv2-summertime* st *lv2-tz-set* 1)
   cell_ok)
 
 (defhle "cellRtc" "cellRtcGetDosTime" ((dt u32) (dos u32))
@@ -416,7 +416,7 @@
 (defhle "cellRtc" "cellRtcFormatRfc3339LocalTime" ((buf u32) (tick u32))
   (if (or (= buf 0) (= tick 0))
       cell_rtc_error_invalid_pointer
-      (rtc-format-rfc3339 buf (mem-read 64 tick) (+ *lv2-timezone* *lv2-summertime*))))
+      (rtc-format-rfc3339 buf (mem-read 64 tick) (lv2-total-tz-minutes))))
 
 (defhle "cellRtc" "cellRtcFormatRfc2822" ((buf u32) (tick u32) (tz s32))
   (if (or (= buf 0) (= tick 0))
@@ -426,7 +426,7 @@
 (defhle "cellRtc" "cellRtcFormatRfc2822LocalTime" ((buf u32) (tick u32))
   (if (or (= buf 0) (= tick 0))
       cell_rtc_error_invalid_pointer
-      (rtc-format-rfc2822 buf (mem-read 64 tick) (+ *lv2-timezone* *lv2-summertime*))))
+      (rtc-format-rfc2822 buf (mem-read 64 tick) (lv2-total-tz-minutes))))
 
 ;; cellRtcAlarm: no wake alarms scheduled ([RPCS3] Modules/cellRtcAlarm.cpp, facts only).
 (defhle "cellRtcAlarm" "cellRtcAlarmRegister" ((id u32) (param u32))

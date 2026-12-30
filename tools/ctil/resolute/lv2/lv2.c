@@ -409,6 +409,15 @@ uint64_t CTIL_N(host_time_usec)(uint32_t clock)
 	return sec * 1000000u + nsec / 1000u;
 }
 
+int64_t CTIL_N(host_local_offset)(int64_t utc_sec)
+{
+	int32_t tz = 0, st = 0;
+	(void)utc_sec;
+	if (LV2_CALL(0, "the time zone", sys_time_get_timezone, lv2_ptr(&tz), lv2_ptr(&st)))
+		return 0;
+	return (int64_t)(uint32_t)((tz + st) * 60) | (st != 0 ? (INT64_C(1) << 32) : 0);
+}
+
 uint64_t CTIL_N(host_universal_time)(void)
 {
 	return (CTIL_N(host_time_usec)(1) / UINT64_C(1000000)) + UINT64_C(2208988800);

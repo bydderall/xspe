@@ -26,6 +26,7 @@
 #  endif
 #  include <stddef.h>
 #  include <stdint.h>
+#  include <time.h>
 #  include <errno.h>
 #  include <fcntl.h>
 #  include <poll.h>
@@ -603,6 +604,22 @@ XABIU(ur_cqe_res,     "ur-cqe-res",     offsetof(struct io_uring_cqe, res));
 #endif /* __linux__ */
 
 #endif /* _WIN32 */
+
+/* ---- local time / timezone ABI (src/hostisa/platform/{unix,win}body.lisp) -------------------- */
+#if defined(_WIN32)
+XABIU(st_size,      "st-size",      sizeof(SYSTEMTIME));
+XABIU(ft_size,      "ft-size",      sizeof(FILETIME));
+XABIU(tzi_size,     "tzi-size",     sizeof(TIME_ZONE_INFORMATION));
+XABIU(tzi_bias_off, "tzi-bias-off", offsetof(TIME_ZONE_INFORMATION, Bias));
+#else
+XABIU(time_t_size,  "time-t-size",  sizeof(time_t));
+XABIU(tm_size,      "tm-size",      sizeof(struct tm));
+XABIU(tm_isdst_off, "tm-isdst-off", offsetof(struct tm, tm_isdst));
+#  if !defined(__sun)
+XABIU(tm_gmtoff_off,  "tm-gmtoff-off",  offsetof(struct tm, tm_gmtoff));
+XABIU(tm_gmtoff_size, "tm-gmtoff-size", sizeof(((struct tm *)0)->tm_gmtoff));
+#  endif
+#endif
 
 #if defined(XSPE_PROBE_MAIN)
 int main(void) { return 0; }

@@ -3,8 +3,34 @@
 
 (in-package :lib)
 
-(declaim (type u32 *civil-fail*))
+(declaim (type u32 *civil-fail*) (type (signed-byte 64) *test-tz-sec*) (type (unsigned-byte 8) *test-tz-dst*))
 (defparameter *civil-fail* 0)
+(defparameter *test-tz-sec* 0)
+(defparameter *test-tz-dst* 0)
+(defparameter *test-tz-dst-at* 0) ; when non-zero: UTC >= this switches from (-5h, dst=0) to (-4h, dst=1)
+
+(defun local-time-offset (utc-sec)
+  (declare (type (signed-byte 64) utc-sec))
+  (if (/= *test-tz-dst-at* 0)
+      (if (>= utc-sec *test-tz-dst-at*)
+          (local-offset-pack -14400 1)
+          (local-offset-pack -18000 0))
+      (local-offset-pack *test-tz-sec* *test-tz-dst*)))
+
+(defun check-local (utc-sec want-y want-m want-d want-h want-mi want-dst)
+  (declare (type (signed-byte 64) utc-sec want-y want-m want-d want-h want-mi) (type (unsigned-byte 8) want-dst))
+  (let* ((loc (local-seconds utc-sec))
+         (days (floor loc 86400))
+         (tod (mod loc 86400))
+         (ymd (days-to-civil days +civil-epoch-1970+))
+         (dst (local-offset-dst-p utc-sec)))
+    (declare (type (signed-byte 64) loc days tod ymd) (type (unsigned-byte 8) dst))
+    (unless (and (= (civil-year ymd) want-y) (= (civil-month ymd) want-m) (= (civil-day ymd) want-d)
+                 (= (floor tod 3600) want-h) (= (floor (mod tod 3600) 60) want-mi) (= dst want-dst))
+      (setq *civil-fail* (+ *civil-fail* 1))
+      (say 0 "FAIL local " (dec (civil-year ymd)) "-" (dec (civil-month ymd)) "-" (dec (civil-day ymd))
+           " " (dec (floor tod 3600)) ":" (dec (floor (mod tod 3600) 60)) " dst=" (udec dst))))
+  nil)
 
 (defun check-date (y m d epoch want-days)
   (declare (type (signed-byte 64) y m d epoch want-days))
@@ -54,6 +80,23 @@
         (unless (= back d)
           (setq *civil-fail* (+ *civil-fail* 1))))
       (setq d (+ d 1))))
+  ;; Local-time offset tests (#4166):
+  ;; 1. Non-whole-hour offset (+05:30 = +19800 s): 2026-03-01 20:45 UTC -> 2026-03-02 02:15
+  (setq *test-tz-dst-at* 0 *test-tz-sec* 19800 *test-tz-dst* 0)
+  (check-local (+ (* (civil-to-days 2026 3 1 +civil-epoch-1970+) 86400) (* 20 3600) (* 45 60))
+               2026 3 2 2 15 0)
+  ;; 2. West of UTC crossing midnight to the day before (-05:00 = -18000 s): 2026-03-01 01:15 UTC -> 2026-02-28 20:15
+  (setq *test-tz-sec* -18000 *test-tz-dst* 0)
+  (check-local (+ (* (civil-to-days 2026 3 1 +civil-epoch-1970+) 86400) (* 1 3600) (* 15 60))
+               2026 2 28 20 15 0)
+  ;; 3. Negative non-whole-hour offset (-03:30 = -12600 s): 2026-01-01 01:00 UTC -> 2025-12-31 21:30
+  (setq *test-tz-sec* -12600 *test-tz-dst* 0)
+  (check-local (+ (* (civil-to-days 2026 1 1 +civil-epoch-1970+) 86400) (* 1 3600))
+               2025 12 31 21 30 0)
+  ;; 4. Mid-run change to summer time (2026-03-08 07:00 UTC): 06:59 UTC -> 01:59 dst=0, 07:01 UTC -> 03:01 dst=1
+  (setq *test-tz-dst-at* (+ (* (civil-to-days 2026 3 8 +civil-epoch-1970+) 86400) (* 7 3600)))
+  (check-local (- *test-tz-dst-at* 60) 2026 3 8 1 59 0)
+  (check-local (+ *test-tz-dst-at* 60) 2026 3 8 3 1 1)
   (say 0 "lib_civil: " (udec *civil-fail*) " failures")
   nil)
 

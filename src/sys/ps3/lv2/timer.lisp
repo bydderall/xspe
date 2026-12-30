@@ -20,9 +20,36 @@
         cell_ok)))
 
 ;; the console's time zone and summer time, minutes east of UTC
-(declaim (type (signed-byte 32) *lv2-timezone* *lv2-summertime*))
+(declaim (type (signed-byte 32) *lv2-timezone* *lv2-summertime*) (type (unsigned-byte 8) *lv2-tz-set*))
 (defparameter *lv2-timezone* 0)
 (defparameter *lv2-summertime* 0)
+(defparameter *lv2-tz-set* 0)
+
+(defun lv2-utc-now-sec ()
+  "current LV2 UTC time in seconds since 1970-01-01"
+  (sext 64 (floor (+ *clock-epoch* (clock-now)) 1000000)))
+
+(defun lv2-timezone-now ()
+  "standard time zone offset in minutes east of UTC (host's on host threads unless set by guest)"
+  (if (and (= *lv2-tz-set* 0) (sched-host-mode-p))
+      (let* ((r (lib:local-time-offset (lv2-utc-now-sec)))
+             (total (truncate (sext 32 r) 60))
+             (st (if (/= (logand (ash r -32) 1) 0) 60 0)))
+        (declare (type (signed-byte 64) r total st))
+        (sext 32 (- total st)))
+      *lv2-timezone*))
+
+(defun lv2-summertime-now ()
+  "summer time offset in minutes (0 or 60; host's on host threads unless set by guest)"
+  (if (and (= *lv2-tz-set* 0) (sched-host-mode-p))
+      (if (= (lib:local-offset-dst-p (lv2-utc-now-sec)) 1) 60 0)
+      *lv2-summertime*))
+
+(defun lv2-total-tz-minutes ()
+  "total time zone + summer time offset in minutes east of UTC"
+  (if (and (= *lv2-tz-set* 0) (sched-host-mode-p))
+      (sext 32 (truncate (lib:local-offset-seconds (lv2-utc-now-sec)) 60))
+      (sext 32 (+ *lv2-timezone* *lv2-summertime*))))
 
 (deflv2 119 "sys_time_get_rtc" ((rtc u32))
   (cond ((not (process-root-p)) cell_enosys)
@@ -33,13 +60,13 @@
 (deflv2 143 "sys_time_set_timezone" ((timezone s32) (summertime s32))
   (if (not (process-root-p))
       cell_enosys
-      (progn (setq *lv2-timezone* timezone *lv2-summertime* summertime)
+      (progn (setq *lv2-timezone* timezone *lv2-summertime* summertime *lv2-tz-set* 1)
              cell_ok)))
 
 (deflv2 144 "sys_time_get_timezone" ((timezone u32) (summertime u32))
   (cond ((or (= timezone 0) (= summertime 0)) cell_efault)
-        (t (mem-write 32 timezone (wrap 32 *lv2-timezone*))
-           (mem-write 32 summertime (wrap 32 *lv2-summertime*))
+        (t (mem-write 32 timezone (wrap 32 (lv2-timezone-now)))
+           (mem-write 32 summertime (wrap 32 (lv2-summertime-now)))
            cell_ok)))
 
 (deflv2 146 "sys_time_set_current_time" ((sec s64) (nsec s64))

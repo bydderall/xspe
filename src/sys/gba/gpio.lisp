@@ -57,10 +57,10 @@
 (defun bcd8 (v) (declare (type u32 v)) (logior (ash (mod (floor v 10) 10) 4) (mod v 10)))
 
 (defun rtc-latch ()
-  "the date and time now into *RTC-TIME*, BCD"
+  "the date and time now into *RTC-TIME*, BCD (host local time, or UTC with --deterministic)"
   (let* ((secs (if (= *board-deterministic* 1)
                    (+ 1767225600 (floor *cycles* +cpu-hz+))
-                   (floor (host-time-usec 1) 1000000)))
+                   (wrap 64 (local-seconds (sext 64 (floor (host-time-usec 1) 1000000))))))
          (days (floor secs 86400)) (tod (mod secs 86400))
          (ymd (days-to-civil days +civil-epoch-1970+))
          (y (civil-year ymd)) (m (civil-month ymd)) (d (civil-day ymd))

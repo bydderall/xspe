@@ -138,7 +138,7 @@ function(xspe_write_hostos out_path net_host_val)
     endif()
 
     set(_extra "")
-    if(NOT _nh STREQUAL "none")
+    if(NOT _nh STREQUAL "none" OR _sys MATCHES "^(linux|freebsd|darwin|dragonfly|openbsd|netbsd|sunos|windows)$")
         set(_need_uring 0)
         if(_nh STREQUAL "io-uring-raw")
             set(_need_uring 1)

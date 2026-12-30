@@ -129,10 +129,15 @@
 
 ;;; ---- Datetime ---------------------------------------------------------------------------
 
-(defun clock-seconds ()
+(defun clock-utc-seconds ()
   (if (= *deterministic* 1)
       (+ 1767225600 (floor *frames* 60))
       (floor (host-time-usec 1) 1000000)))
+
+(defun clock-seconds ()
+  (let ((u (clock-utc-seconds)))
+    (declare (type u64 u))
+    (if (= *deterministic* 1) u (wrap 64 (local-seconds (sext 64 u))))))
 
 (defun date-days ()
   "the days since 1970-01-01"
@@ -161,7 +166,8 @@
 (defdevreg vv-time weekday  #x7 :access :ro :moves t :read (mod (+ (date-days) 4) 7))   ; 1970-01-01 was a Thursday
 (defdevreg vv-time year-day #x8 :access :ro :read-acts t :moves t
   :read (let ((yd (date-year-day))) (uxn-set-dev8 #xc9 yd) (ash yd -8)))
-(defdevreg vv-time isdst    #xA :access :ro :read 0)
+(defdevreg vv-time isdst    #xA :access :ro :moves t
+  :read (if (= *deterministic* 1) 0 (local-offset-dst-p (sext 64 (clock-utc-seconds)))))
 (define-device-access vv-time)
 
 (defun datetime-in (port)

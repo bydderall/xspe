@@ -1266,7 +1266,7 @@
         *hid-next-handle* #x100 *hid-pad-report* 0
         *rsxaudio-init* 0 *rsxaudio-prepared* 0 *rsxaudio-shmem* 0
         *sys-sw-version* vsh-default-sw-ver
-        *lv2-timezone* 0 *lv2-summertime* 0
+        *lv2-timezone* 0 *lv2-summertime* 0 *lv2-tz-set* 0
         *stor-async-eq* obj-max)
   (eeprom-seed)
   (dotimes (i 3) (setf (aref *rsxaudio-eq* i) obj-max))

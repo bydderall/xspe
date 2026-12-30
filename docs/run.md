@@ -659,6 +659,16 @@ deterministic`:
   date and the virtual clock's on the deterministic scheduler
   (`src/sys/ps3/main.lisp`).
 
+**Wall-clock date and time zone:** in a paced (non-deterministic) run, consoles
+whose clock holds local time (DS, GBA, GameCube/Wii RTC, Varvara) apply the
+host's local UTC offset and summer time at the moment shown (`lib:local-time-offset`,
+queried via `defos-call` on Unix/Windows and `sys_time_get_timezone` on PS3 LV2;
+hosts that cannot report an offset log once and use 0). Systems that separate
+UTC from the time zone (PS3 LV2, Horizon) keep their clocks in UTC and expose
+the host's offset and summer time through their time-zone services. With
+`--deterministic`, every console starts at `2026-01-01 00:00:00` UTC with an
+offset of 0 and no summer time.
+
 ### The files a mode needs
 
 A path option names the modes that need it, after its words:

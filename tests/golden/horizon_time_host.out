@@ -28,5 +28,18 @@ ok: steady clock advances by 15 s
 ISystemClock GetCurrentTime, 15 s on: 0 6B1C4435 00000000
 ok: IPC user clock advances by 15 s
 ok: libnx shm GetCurrentTime advances by 15 s
+
+---- local time zone in host mode (#4166)
+time:u GetTimeZoneService: 0 handles 30005
+ITimeZoneService ToCalendarTimeWithMyRule (+05:30): 0 020307EA 00000F02 00000001 0000003C 3335302B 00000030 00000000 00004D58
+ok: IST date/time
+ok: IST dst and offset
+ITimeZoneService ToCalendarTimeWithMyRule (-05:00 day before): 0 1C0207EA 00000F14 00000006 0000003A 0035302D 00000000 00000000 FFFFB9B0
+ok: EST day-before date/time
+ok: EST dst and offset
+ITimeZoneService ToCalendarTimeWithMyRule (before DST): 0 080307EA 00003B01 00000000 00000042 0035302D 00000000 00000000 FFFFB9B0
+ok: before DST
+ITimeZoneService ToCalendarTimeWithMyRule (after DST): 0 080307EA 00000103 00000000 00000042 0034302D 00000000 00000001 FFFFC7C0
+ok: after DST
 requests with no body here: 0, to undeclared commands: 0
 [exit 0]

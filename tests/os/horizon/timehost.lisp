@@ -78,4 +78,49 @@
 (check "libnx shm GetCurrentTime advances by 15 s"
        (+ *shm-off* (floor (+ *shm-base* (counter-ns)) 1000000000))
        *wall-sec*)
+
+(format t "~%---- local time zone in host mode (#4166)~%")
+(defparameter *tz-mode* 0) ; 0: +05:30, 1: -05:00 west of UTC, 2: DST transition at 2026-03-08 07:00 UTC
+(defparameter *dst-at* (+ (* (lib:civil-to-days 2026 3 8 lib:+civil-epoch-1970+) 86400) (* 7 3600)))
+(defun lib:local-time-offset (utc-sec)
+  (case *tz-mode*
+    (0 (lib:local-offset-pack 19800 0))
+    (1 (lib:local-offset-pack -18000 0))
+    (otherwise (if (>= utc-sec *dst-at*) (lib:local-offset-pack -14400 1) (lib:local-offset-pack -18000 0)))))
+
+(defparameter *tz* (ask-h *tu* 3 '() "time:u GetTimeZoneService"))
+;; Non-whole-hour offset (+05:30): 2026-03-01 20:45 UTC -> 2026-03-02 02:15, dst=0, offset=19800
+(let ((t-ist (+ (* (lib:civil-to-days 2026 3 1 lib:+civil-epoch-1970+) 86400) (* 20 3600) (* 45 60))))
+  (request 4 101 (list (logand t-ist #xFFFFFFFF) (ash t-ist -32)))
+  (ask *tz* "ITimeZoneService ToCalendarTimeWithMyRule (+05:30)" 8)
+  (check "IST date/time" (list (logand (reply32 0) #xFFFF) (logand (ash (reply32 0) -16) #xFF)
+                               (logand (ash (reply32 0) -24) #xFF) (logand (reply32 1) #xFF)
+                               (logand (ash (reply32 1) -8) #xFF))
+         '(2026 3 2 2 15))
+  (check "IST dst and offset" (list (logand (reply32 6) #xFF) (sext 32 (reply32 7))) '(0 19800)))
+
+;; West of UTC crossing midnight to day before (-05:00): 2026-03-01 01:15 UTC -> 2026-02-28 20:15
+(setq *tz-mode* 1)
+(let ((t-est (+ (* (lib:civil-to-days 2026 3 1 lib:+civil-epoch-1970+) 86400) (* 1 3600) (* 15 60))))
+  (request 4 101 (list (logand t-est #xFFFFFFFF) (ash t-est -32)))
+  (ask *tz* "ITimeZoneService ToCalendarTimeWithMyRule (-05:00 day before)" 8)
+  (check "EST day-before date/time" (list (logand (reply32 0) #xFFFF) (logand (ash (reply32 0) -16) #xFF)
+                                          (logand (ash (reply32 0) -24) #xFF) (logand (reply32 1) #xFF)
+                                          (logand (ash (reply32 1) -8) #xFF))
+         '(2026 2 28 20 15))
+  (check "EST dst and offset" (list (logand (reply32 6) #xFF) (sext 32 (reply32 7))) '(0 -18000)))
+
+;; Summer time transition during the run: 06:59 UTC -> 01:59 dst=0, 07:01 UTC -> 03:01 dst=1
+(setq *tz-mode* 2)
+(let ((t-pre (- *dst-at* 60)) (t-post (+ *dst-at* 60)))
+  (request 4 101 (list (logand t-pre #xFFFFFFFF) (ash t-pre -32)))
+  (ask *tz* "ITimeZoneService ToCalendarTimeWithMyRule (before DST)" 8)
+  (check "before DST" (list (logand (reply32 1) #xFF) (logand (ash (reply32 1) -8) #xFF)
+                            (logand (reply32 6) #xFF) (sext 32 (reply32 7)))
+         '(1 59 0 -18000))
+  (request 4 101 (list (logand t-post #xFFFFFFFF) (ash t-post -32)))
+  (ask *tz* "ITimeZoneService ToCalendarTimeWithMyRule (after DST)" 8)
+  (check "after DST" (list (logand (reply32 1) #xFF) (logand (ash (reply32 1) -8) #xFF)
+                           (logand (reply32 6) #xFF) (sext 32 (reply32 7)))
+         '(3 1 1 -14400)))
 (format t "requests with no body here: ~D, to undeclared commands: ~D~%" *ipc-todo* *ipc-unknown*)

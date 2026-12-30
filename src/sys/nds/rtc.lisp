@@ -54,10 +54,10 @@
 (defparameter *clock-weekday* 0)         ; the days its day of the week adds, 0-6
 
 (defun clock-host-seconds ()
-  "the seconds since 1970-01-01 00:00:00 UTC: the host's, or with --deterministic 2026-01-01 and the guest's time"
+  "the seconds since 1970-01-01 00:00:00: the host's local time, or with --deterministic 2026-01-01 UTC and the guest's time"
   (if (= *board-deterministic* 1)
       (+ 1767225600 (floor (+ *cycles* *board-slept*) +bus-hz+))
-      (floor (host-time-usec 1) 1000000)))
+      (wrap 64 (local-seconds (sext 64 (floor (host-time-usec 1) 1000000))))))
 
 (defun clock-seconds ()
   "the clock's seconds since 1970-01-01 00:00:00: the host's and what the program set"

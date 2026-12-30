@@ -71,7 +71,9 @@
 (defconstant +time-source-hi+ #x6D1F0E54A9B3D284)
 (defconstant +time-rule-magic+ #x5A584E53)     ; "SNXZ"
 (defconstant +time-utc+ #x435455)              ; "UTC"
+(defconstant +time-local+ #x6C61636F4C)        ; "Local"
 (defconstant +time-no-rule+ #x7FFFFFFF)
+(defconstant +time-local-rule+ #x7FFFFFFE)
 (defconstant +time-shm-size+ #x1000)
 
 (declaim (type (signed-byte 64) *time-context-offset* *time-internal-offset*)
@@ -155,10 +157,15 @@
     (logior (ldb (byte 16 0) y) (ash m 16) (ash d 24) (ash (floor secs 3600) 32)
             (ash (mod (floor secs 60) 60) 40) (ash (mod secs 60) 48))))
 
-(defun time-put-calendar (calendar info tm offset &optional (abbrev +time-utc+))
+(defun time-local-offset (tm)
+  "packed host local-time offset at POSIX time TM in host mode, or 0 in deterministic mode"
+  (declare (type (signed-byte 64) tm))
+  (if (sched-host-mode-p) (local-time-offset tm) 0))
+
+(defun time-put-calendar (calendar info tm offset &optional (abbrev +time-utc+) (dst 0))
   "the CalendarTime and CalendarAdditionalInfo of posix time TM at the reply's offsets -> the result"
   (declare (type (unsigned-byte 32) calendar info) (type (signed-byte 64) tm offset)
-           (type (unsigned-byte 64) abbrev))
+           (type (unsigned-byte 64) abbrev) (type (unsigned-byte 8) dst))
   (let ((w (time-calendar tm offset)))
     (declare (type (unsigned-byte 64) w))
     (if (= *time-range* 1)
@@ -167,7 +174,7 @@
                (out-put info 4 *time-dow*)
                (out-put (+ info 4) 4 *time-doy*)
                (out-put (+ info 8) 8 abbrev)
-               (out-put (+ info 16) 1 0)
+               (out-put (+ info 16) 1 dst)
                (out-put (+ info 20) 4 (ldb (byte 32 0) offset))
                rc-ok))))
 
@@ -221,10 +228,11 @@
             w))))
 
 (defun time-find-rule-offset (a)
-  "UTC offset in seconds for the location name at A, or +TIME-NO-RULE+ when unknown"
+  "UTC offset in seconds for the location name at A, +TIME-LOCAL-RULE+ for Local, or +TIME-NO-RULE+ when unknown"
   (declare (type (unsigned-byte 64) a))
   (cond ((or (time-name-is a "UTC") (time-name-is a "Etc/UTC") (time-name-is a "GMT") (time-name-is a "Etc/GMT"))
          0)
+        ((time-name-is a "Local") +time-local-rule+)
         ((and (= (wr8 a) 69) (= (wr8 (+ a 1)) 116) (= (wr8 (+ a 2)) 99) (= (wr8 (+ a 3)) 47) ; "Etc/"
               (= (wr8 (+ a 4)) 71) (= (wr8 (+ a 5)) 77) (= (wr8 (+ a 6)) 84))                ; "GMT"
          (let ((sgn (wr8 (+ a 7))) (d0 (wr8 (+ a 8))) (d1 (wr8 (+ a 9))))
@@ -242,11 +250,34 @@
         (t +time-no-rule+)))
 
 (defun time-put-name (off)
-  "the location \"UTC\" at offset OFF of the reply's data, NUL-padded to 0x24 bytes"
+  "the device's location name (\"Local\" when the host has a non-zero offset in host mode, else \"UTC\") at OFF, NUL-padded to 0x24 bytes"
   (declare (type (unsigned-byte 32) off))
-  (out-put off 8 +time-utc+)
+  (let ((r (time-local-offset (time-wall-seconds))))
+    (declare (type (signed-byte 64) r))
+    (out-put off 8 (if (/= r 0) +time-local+ +time-utc+)))
   (dotimes (i 7) (out-put (+ off 8 (* 4 i)) 4 0))
   nil)
+
+(defun time-put-local-calendar (calendar info tm)
+  "CalendarTime and CalendarAdditionalInfo for POSIX time TM using the host's local offset at TM"
+  (declare (type (unsigned-byte 32) calendar info) (type (signed-byte 64) tm))
+  (let* ((r (time-local-offset tm))
+         (off (sext 32 r))
+         (dst (if (/= (logand (ash r -32) 1) 0) 1 0)))
+    (declare (type (signed-byte 64) r off) (type (unsigned-byte 8) dst))
+    (time-put-calendar calendar info tm off (time-rule-abbrev off) dst)))
+
+(defun time-from-local-calendar (cal)
+  "the POSIX time of local CalendarTime CAL using the host's local offset at that moment"
+  (declare (type (unsigned-byte 64) cal))
+  (let ((u0 (time-from-calendar cal 0)))
+    (declare (type (signed-byte 64) u0))
+    (if (= *time-range* 1)
+        0
+        (let* ((o0 (sext 32 (time-local-offset u0)))
+               (o1 (sext 32 (time-local-offset (- u0 o0)))))
+          (declare (type (signed-byte 64) o0 o1))
+          (time-from-calendar cal o1)))))
 
 (defun time-rule-ok (rule size)
   (declare (type (unsigned-byte 64) rule size))
@@ -526,11 +557,18 @@
   (let ((off (time-find-rule-offset name)))
     (declare (type (signed-byte 64) off))
     (cond ((= off +time-no-rule+) rc-time-not-found)
-          ((< rule-size 16) rc-time-invalid-pointer)
+          ((< rule-size 20) rc-time-invalid-pointer)
           (t (dotimes (i rule-size) (ww8 (+ rule i) 0))
              (ww32 rule +time-rule-magic+)
-             (ww32 (+ rule 4) (ldb (byte 32 0) off))
-             (ww64 (+ rule 8) (time-rule-abbrev off))
+             (if (= off +time-local-rule+)
+                 (let ((cur (sext 32 (time-local-offset (time-wall-seconds)))))
+                   (declare (type (signed-byte 64) cur))
+                   (ww32 (+ rule 4) (ldb (byte 32 0) cur))
+                   (ww64 (+ rule 8) (time-rule-abbrev cur))
+                   (ww32 (+ rule 16) 1))
+                 (progn (ww32 (+ rule 4) (ldb (byte 32 0) off))
+                        (ww64 (+ rule 8) (time-rule-abbrev off))
+                        (ww32 (+ rule 16) 0)))
              rc-ok))))
 
 (defipc-command "nn::timesrv::detail::service::ITimeZoneService" 5 "GetTimeZoneRuleVersion"
@@ -554,13 +592,15 @@
   :buffers ((rule #x15 (bytes #x4000)))
   :outs ((calendar "nn::time::CalendarTime") (info "nn::time::sf::CalendarAdditionalInfo"))
   (if (time-rule-ok rule rule-size)
-      (time-put-calendar calendar info time (sext 32 (wr32 (+ rule 4))) (wr64 (+ rule 8)))
+      (if (and (>= rule-size 20) (= (wr32 (+ rule 16)) 1))
+          (time-put-local-calendar calendar info time)
+          (time-put-calendar calendar info time (sext 32 (wr32 (+ rule 4))) (wr64 (+ rule 8))))
       rc-time-invalid-pointer))
 
 (defipc-command "nn::timesrv::detail::service::ITimeZoneService" 101 "ToCalendarTimeWithMyRule"
   :args ((time "nn::time::PosixTime"))
   :outs ((calendar "nn::time::CalendarTime") (info "nn::time::sf::CalendarAdditionalInfo"))
-  (time-put-calendar calendar info time 0))
+  (time-put-local-calendar calendar info time))
 
 (defipc-command "nn::timesrv::detail::service::ITimeZoneService" 201 "ToPosixTime"
   :args ((calendar "nn::time::CalendarTime"))
@@ -568,7 +608,9 @@
   :outs ((count i32))
   (if (not (time-rule-ok rule rule-size))
       rc-time-invalid-pointer
-      (let ((tm (time-from-calendar calendar (sext 32 (wr32 (+ rule 4))))))
+      (let ((tm (if (and (>= rule-size 20) (= (wr32 (+ rule 16)) 1))
+                    (time-from-local-calendar calendar)
+                    (time-from-calendar calendar (sext 32 (wr32 (+ rule 4)))))))
         (cond ((= *time-range* 1) rc-time-invalid-pointer)
               ((< times-size 8) rc-time-invalid-pointer)
               (t (ww64 times (ldb (byte 64 0) tm)) (setq count 1) rc-ok)))))
@@ -577,7 +619,7 @@
   :args ((calendar "nn::time::CalendarTime"))
   :buffers ((times #xA (bytes 8)))
   :outs ((count i32))
-  (let ((tm (time-from-calendar calendar 0)))
+  (let ((tm (time-from-local-calendar calendar)))
     (cond ((= *time-range* 1) rc-time-invalid-pointer)
           ((< times-size 8) rc-time-invalid-pointer)
           (t (ww64 times (ldb (byte 64 0) tm)) (setq count 1) rc-ok))))

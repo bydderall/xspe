@@ -117,8 +117,10 @@
       (floor (host-time-usec 1) 1000000)))
 
 (defun rtc-now ()
-  "the clock chip's count: the seconds since 2000-01-01"
-  (wrap 32 (- (utc-now) 946684800)))
+  "the clock chip's count: the seconds since 2000-01-01 (host local time, or UTC with --deterministic)"
+  (let ((u (utc-now)))
+    (declare (type u64 u))
+    (wrap 32 (- (if (= *gc-deterministic* 1) u (wrap 64 (local-seconds (sext 64 u)))) 946684800))))
 
 (defun uart-say ()
   "the UART's line so far, said, empty or not"
