@@ -175,6 +175,19 @@
       (setf (present:vgx-detile-pipe vx) (present:detile-pipeline-of p)))
     (present:vgx-detile-pipe vx)))
 
+(defun gpu-upload-swizzled (p code base pcols prows cols rows image level layer w h)
+  "unswizzle on the CPU a level too big for one detile block -> 0 ok, 1 full"
+  (declare (type present:present p) (type u32 code base pcols prows cols rows image level layer w h))
+  (let ((gbytes (gxm-format-bytes code)) (hbytes (isa.vk:vk-format-host-bytes code :texture)))
+    (declare (type u32 gbytes hbytes))
+    (if (present:present-with-image-upload (p at image level layer w h (* cols rows hbytes))
+          (dotimes (y rows)
+            (dotimes (x cols)
+              (present:present-vk-convert-le
+               :texture code (wrap 32 (+ base (* gbytes (gxm-swizzle-index x y pcols prows))))
+               (+ at (* hbytes (+ (* y cols) x))) 1 gbytes hbytes))))
+        0 1)))
+
 (defun gpu-upload-level (p g u image level layer base)
   (declare (type present:present p) (type gfx g) (type u8 u) (type u32 image level layer base))
   (let* ((vx present:*vkgfx*) (code (gfx-ref g texture u format)) (cls (gfx-ref g texture u tile-mode))
@@ -191,8 +204,14 @@
           ((/= cls +gxm-class-plain+) (setf (present:vgx-tex-yuv vx) (+ (present:vgx-tex-yuv vx) 1)) 2)
           ((= mode 2)
            (present:present-vkgfx-upload-tex-linear p code base pitch cols rows (gxm-format-bytes code) image level layer w h))
-          (t (present:present-vkgfx-upload-tex-detile
-              p vx (gpu-detile-pipe p) code base (gxm-format-bytes code) pcols prows cols rows mode w h image level layer ml2)))))
+          (t (let ((r (present:present-vkgfx-upload-tex-detile
+                       p vx (gpu-detile-pipe p) code base (gxm-format-bytes code) pcols prows cols rows mode w h image
+                       level layer ml2)))
+               (declare (type u32 r))
+               ;; a 4096x2048 BC3 level and its output are just over the 16 MiB a block may take
+               (if (and (= r 1) (= mode 0))
+                   (gpu-upload-swizzled p code base pcols prows cols rows image level layer w h)
+                   r))))))
 
 (defun gpu-upload-tex (p g u image)
   (declare (type present:present p) (type gfx g) (type u8 u) (type u32 image))
