@@ -148,14 +148,11 @@
 (defconstant cell_sysutil_systemparam_current_username_size #x40)
 
 (declaim (type (signed-byte 32) *sys-lang* *sys-enter-button* *sys-date-format* *sys-time-format*
-               *sys-timezone* *sys-summertime* *sys-parental-level* *sys-license-area*
-               *sys-pad-rumble*))
+               *sys-parental-level* *sys-license-area* *sys-pad-rumble*))
 (defparameter *sys-lang* 1)              ; CELL_SYSUTIL_LANG_ENGLISH_US
 (defparameter *sys-enter-button* 1)      ; CELL_SYSUTIL_ENTER_BUTTON_ASSIGN_CROSS
 (defparameter *sys-date-format* 0)       ; CELL_SYSUTIL_DATE_FMT_YYYYMMDD
 (defparameter *sys-time-format* 1)       ; CELL_SYSUTIL_TIME_FMT_CLOCK24
-(defparameter *sys-timezone* 0)          ; minutes from UTC
-(defparameter *sys-summertime* 0)
 (defparameter *sys-parental-level* 0)    ; no restriction
 (defparameter *sys-license-area* 1)      ; TODO: confirm the default area code
 (defparameter *sys-pad-rumble* 1)

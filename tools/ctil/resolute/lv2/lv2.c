@@ -415,7 +415,7 @@ int64_t CTIL_N(host_local_offset)(int64_t utc_sec)
 	(void)utc_sec;
 	if (LV2_CALL(0, "the time zone", sys_time_get_timezone, lv2_ptr(&tz), lv2_ptr(&st)))
 		return 0;
-	return (int64_t)(uint32_t)((tz + st) * 60) | (st != 0 ? (INT64_C(1) << 32) : 0);
+	return (int64_t)(uint32_t)(((int64_t)tz + (int64_t)st) * 60) | (st != 0 ? (INT64_C(1) << 32) : 0);
 }
 
 uint64_t CTIL_N(host_universal_time)(void)

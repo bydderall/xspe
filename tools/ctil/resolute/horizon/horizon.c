@@ -532,6 +532,14 @@ uint64_t CTIL_N(host_universal_time)(void)
 	return 0;
 }
 
+#ifndef CTIL_HOST_BODY_HOST_LOCAL_OFFSET
+int64_t CTIL_N(host_local_offset)(int64_t utc_sec)
+{
+	(void)utc_sec;
+	return 0;
+}
+#endif
+
 const char *CTIL_N(host_homedir)(void) { return "sdmc:/"; }
 
 void CTIL_N(host_sleep_usec)(uint64_t us)

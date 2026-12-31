@@ -606,6 +606,7 @@ XABIU(ur_cqe_res,     "ur-cqe-res",     offsetof(struct io_uring_cqe, res));
 #endif /* _WIN32 */
 
 /* ---- local time / timezone ABI (src/hostisa/platform/{unix,win}body.lisp) -------------------- */
+#if defined(XSPE_PROBE_TZ)
 #if defined(_WIN32)
 XABIU(tzi_size,         "tzi-size",         sizeof(TIME_ZONE_INFORMATION));
 XABIU(tzi_bias_off,     "tzi-bias-off",     offsetof(TIME_ZONE_INFORMATION, Bias));
@@ -620,6 +621,7 @@ XABIU(tm_gmtoff_off,  "tm-gmtoff-off",  offsetof(struct tm, tm_gmtoff));
 XABIU(tm_gmtoff_size, "tm-gmtoff-size", sizeof(((struct tm *)0)->tm_gmtoff));
 #  endif
 #endif
+#endif /* XSPE_PROBE_TZ */
 
 #if defined(XSPE_PROBE_MAIN)
 int main(void) { return 0; }

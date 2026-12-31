@@ -470,6 +470,13 @@ uint64_t CTIL_N(host_universal_time)(void)
 	time_t t = time(NULL);
 	return (t > 0 ? (uint64_t)t : UINT64_C(0)) + UINT64_C(2208988800);
 }
+#ifndef CTIL_HOST_BODY_HOST_LOCAL_OFFSET
+int64_t CTIL_N(host_local_offset)(int64_t utc_sec)
+{
+	(void)utc_sec;
+	return 0;
+}
+#endif
 const char *CTIL_N(host_homedir)(void)
 {
 	const char *h = getenv("HOME");

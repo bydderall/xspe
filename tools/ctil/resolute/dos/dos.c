@@ -220,6 +220,14 @@ uint64_t CTIL_N(host_universal_time)(void)
 	REFUSE("universal time (host_universal_time): DOS has no wall-clock date");
 	return 0;
 }
+
+#ifndef CTIL_HOST_BODY_HOST_LOCAL_OFFSET
+int64_t CTIL_N(host_local_offset)(int64_t utc_sec)
+{
+	(void)utc_sec;
+	return 0;
+}
+#endif
 const char *CTIL_N(host_homedir)(void) { return "/"; }
 
 uint64_t CTIL_N(host_sched_usec)(void) { return usec_now(); }

@@ -3,7 +3,7 @@
 
 (in-package :lib)
 
-(declaim (type u32 *civil-fail*) (type (signed-byte 64) *test-tz-sec*) (type (unsigned-byte 8) *test-tz-dst*))
+(declaim (type u32 *civil-fail*) (type (signed-byte 64) *test-tz-sec* *test-tz-dst-at*) (type (unsigned-byte 8) *test-tz-dst*))
 (defparameter *civil-fail* 0)
 (defparameter *test-tz-sec* 0)
 (defparameter *test-tz-dst* 0)

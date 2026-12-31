@@ -911,6 +911,14 @@ uint64_t CTIL_N(host_universal_time)(void)
 	return (epoch_usec() / UINT64_C(1000000)) + UINT64_C(2208988800);
 }
 
+#ifndef CTIL_HOST_BODY_HOST_LOCAL_OFFSET
+int64_t CTIL_N(host_local_offset)(int64_t utc_sec)
+{
+	(void)utc_sec;
+	return 0;
+}
+#endif
+
 const char *CTIL_N(host_homedir)(void)
 {
 	static char buf[4096];

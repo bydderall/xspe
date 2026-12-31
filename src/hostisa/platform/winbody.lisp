@@ -69,6 +69,7 @@
            (declaim (type (simple-array u8 (,tzi-sz)) *win-tz-buf*))
            (defvar *win-tz-buf* (make-array ,tzi-sz :element-type 'u8 :initial-element 0))
            (define-tls *win-tz-buf*)
+           (define-aligned *win-tz-buf* 8)
            (defhost-if "HOST-LOCAL-OFFSET" (utc-sec)
              (if (or (< utc-sec -11644473600) (> utc-sec 253402300799))
                  0

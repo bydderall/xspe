@@ -109,6 +109,7 @@ void CTIL_N(host_hle_log)(uint32_t what, const char *module, const char *name, u
 uint32_t CTIL_N(host_tty_write)(uint32_t ch, uint32_t ea, uint32_t len);
 uint64_t CTIL_N(host_time_usec)(uint32_t clock);
 uint64_t CTIL_N(host_universal_time)(void);
+int64_t CTIL_N(host_local_offset)(int64_t utc_sec);
 const char *CTIL_N(host_homedir)(void);
 void CTIL_N(host_process_exit)(int32_t status);
 int32_t CTIL_N(host_file_dirent)(uint32_t path, uint32_t len, uint32_t index, uint32_t name, uint32_t max);
