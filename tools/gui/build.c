@@ -1504,14 +1504,106 @@ static int xcc_id_check(const char *id, const char *tree, const char *to, char *
 	return r;
 }
 
-static void xcc_id_path(const char *cc, char *buf, size_t size)
+static void xcc_sibling_path(const char *cc, const char *name, char *buf, size_t size)
 {
 	size_t parent, last;
 	path_split(cc, GUI_PATH_DOS, &parent, &last);
 	if (parent > 0)
-		snprintf(buf, size, "%.*s%sxcc.srcid", (int)parent, cc, path_sep(cc[parent - 1], GUI_PATH_DOS) ? "" : "/");
+		snprintf(buf, size, "%.*s%s%s", (int)parent, cc, path_sep(cc[parent - 1], GUI_PATH_DOS) ? "" : "/", name);
 	else
-		snprintf(buf, size, "xcc.srcid");
+		snprintf(buf, size, "%s", name);
+}
+
+static void xcc_id_path(const char *cc, char *buf, size_t size)
+{
+	xcc_sibling_path(cc, "xcc.srcid", buf, size);
+}
+
+/* Read the first non-empty line of PATH, trim trailing CR, LF, space and tab, and store it in BUF. */
+static int read_trim_line(const char *path, char *buf, size_t sz)
+{
+	FILE *f = fopen(path, "r");
+	if (!f)
+		return 0;
+	char line[PATH_MAX + 16];
+	int ok = 0;
+	while (fgets(line, sizeof line, f)) {
+		size_t n = strcspn(line, "\r\n");
+		line[n] = 0;
+		while (n > 0 && (line[n - 1] == ' ' || line[n - 1] == '\t' || line[n - 1] == '\r' || line[n - 1] == '\n'))
+			line[--n] = 0;
+		if (n == 0)
+			continue;
+		snprintf(buf, sz, "%s", line);
+		ok = 1;
+		break;
+	}
+	fclose(f);
+	return ok;
+}
+
+/* Find the commit of the git tree at TREE, without getenv or subprocesses. */
+static void tree_git_commit(const char *tree, char *buf, size_t sz)
+{
+	char gitdir[PATH_MAX], p[PATH_MAX], line[PATH_MAX + 16];
+	int k = snprintf(p, sizeof p, "%s/.git", tree);
+	if (k < 0 || (size_t)k >= sizeof p)
+		goto unknown;
+	struct stat st;
+	if (stat(p, &st) != 0)
+		goto unknown;
+	if (S_ISDIR(st.st_mode)) {
+		k = snprintf(gitdir, sizeof gitdir, "%s/.git", tree);
+	} else if (S_ISREG(st.st_mode)) {
+		if (!read_trim_line(p, line, sizeof line) || strncmp(line, "gitdir: ", 8))
+			goto unknown;
+		const char *gd = line + 8;
+		if (path_sep(gd[0], GUI_PATH_DOS) || (isalpha((unsigned char)gd[0]) && gd[1] == ':')) {
+			k = snprintf(gitdir, sizeof gitdir, "%s", gd);
+		} else {
+			k = snprintf(gitdir, sizeof gitdir, "%s/%s", tree, gd);
+		}
+	} else {
+		goto unknown;
+	}
+	if (k < 0 || (size_t)k >= sizeof gitdir)
+		goto unknown;
+	k = snprintf(p, sizeof p, "%s/HEAD", gitdir);
+	if (k < 0 || (size_t)k >= sizeof p || !read_trim_line(p, line, sizeof line))
+		goto unknown;
+	if (!strncmp(line, "ref: ", 5)) {
+		const char *rf = line + 5;
+		k = snprintf(p, sizeof p, "%s/%s", gitdir, rf);
+		if (k > 0 && (size_t)k < sizeof p && read_trim_line(p, buf, sz))
+			return;
+		k = snprintf(p, sizeof p, "%s/packed-refs", gitdir);
+		if (k > 0 && (size_t)k < sizeof p) {
+			FILE *f = fopen(p, "r");
+			if (f) {
+				char pline[PATH_MAX + 16];
+				while (fgets(pline, sizeof pline, f)) {
+					pline[strcspn(pline, "\r\n")] = 0;
+					if (pline[0] == '#' || pline[0] == '^' || !pline[0])
+						continue;
+					char *sp = strchr(pline, ' ');
+					if (!sp)
+						continue;
+					*sp = 0;
+					if (!strcmp(sp + 1, rf)) {
+						snprintf(buf, sz, "%s", pline);
+						fclose(f);
+						return;
+					}
+				}
+				fclose(f);
+			}
+		}
+		goto unknown;
+	}
+	snprintf(buf, sz, "%s", line);
+	return;
+unknown:
+	snprintf(buf, sz, "unknown");
 }
 
 /* When O->src holds other sources of xcc than BUNDLED_CC was made from, reuse or rebuild xcc in a shared sibling tool
@@ -1598,6 +1690,19 @@ static int maybe_rebuild_xcc(const BuildOpts *o, const char *bundled_cc, int all
 	xcc_bootstrapping = 0;
 	if (rc == 0 && differs == 1)
 		xcc_id_check(id, o->src, reb_id, NULL, 0);
+	if (rc != 0) {
+		char commit_path[PATH_MAX], packaged[PATH_MAX], tree_commit[PATH_MAX];
+		xcc_sibling_path(bundled_cc, "xcc.commit", commit_path, sizeof commit_path);
+		if (!read_trim_line(commit_path, packaged, sizeof packaged))
+			snprintf(packaged, sizeof packaged, "unknown");
+		tree_git_commit(o->src, tree_commit, sizeof tree_commit);
+		if (strcmp(packaged, "unknown"))
+			printf("error: xcc rebuild failed (packaged xcc commit: %s, tree commit: %s); the tree at commit %s builds with the packaged xcc\n",
+			       packaged, tree_commit, packaged);
+		else
+			printf("error: xcc rebuild failed (packaged xcc commit: unknown, tree commit: %s); a tree matching the packaged xcc builds\n",
+			       tree_commit);
+	}
 	return rc == 0 ? 1 : -1;
 }
 

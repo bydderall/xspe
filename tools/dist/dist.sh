@@ -501,6 +501,7 @@ cmake -DSRC="$tree" -DXCC_TARGETS_LISP="$work/xccgen/targets.lisp" -DXCC_CPUMODE
 xcc_lisp_srcs=$(cat "$work/xccgen/srcs.txt")
 # beside xcc in the package: what it was made from (the GUI's build makes it again only for a tree that differs)
 cmake -DSRC="$tree" -DOUT="$stage/xcc.srcid" -P "$tree/tools/xcc/srcid.cmake"
+printf '%s\n' "$full" >"$stage/xcc.commit"
 {
 	echo "target $target"
 	echo "cc $cc $xcc_flags $xcc_extra_flags $xcc_ctil_set"

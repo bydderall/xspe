@@ -209,6 +209,33 @@ else
 	echo "xcc_rebuild.sh: 3e is not run: no cmake"
 fi
 
+# 3f. When the xcc rebuild fails, the error names the packaged commit, the tree commit and the tree that builds.
+rm -rf "$tmp/src_fail"
+mkdir -p "$tmp/src_fail/src/sys/t1" "$tmp/src_fail/tools/xcc/src" "$tmp/src_fail/tools/xcc/libc"
+cp "$tmp/src/CMakeLists.txt" "$tmp/src_fail/CMakeLists.txt"
+cp "$tmp/src/kit.c" "$tmp/src_fail/kit.c"
+cp -R "$tmp/src/src/sys/t1/." "$tmp/src_fail/src/sys/t1/"
+cp "$tmp/src/tools/xcc/CMakeLists.txt" "$tmp/src_fail/tools/xcc/CMakeLists.txt"
+cp "$tmp/src/tools/xcc/src/main.lisp" "$tmp/src_fail/tools/xcc/src/main.lisp"
+cp -R "$tmp/src/tools/xcc/libc/." "$tmp/src_fail/tools/xcc/libc/"
+printf 'this is not valid C\n' > "$tmp/src_fail/tools/xcc/rebuilt_xcc.c"
+mkdir -p "$tmp/src_fail/.git/refs/heads"
+printf 'bbbb111122223333444455556666777788889999\n' > "$tmp/src_fail/.git/refs/heads/main"
+printf 'ref: refs/heads/main\n' > "$tmp/src_fail/.git/HEAD"
+printf 'aaaa111122223333444455556666777788889999\n' > "$tmp/dist/xcc.commit"
+printf '%064d  %s\n' 0 "tools/xcc/CMakeLists.txt" > "$tmp/dist/xcc.srcid"
+rm -rf "$tmp/build/.xcc-host"
+if "$builder" --src "$tmp/src_fail" --build t1 hle --out "$tmp/build/t3f.hle" \
+		-D "CMAKE_C_COMPILER=$tmp/dist/xcc" > "$tmp/log3f" 2>&1; then
+	cat "$tmp/log3f"
+	echo "FAIL: 3f: rebuild failure exited zero"
+	exit 1
+fi
+grep -q "aaaa111122223333444455556666777788889999" "$tmp/log3f" || { cat "$tmp/log3f"; echo "FAIL: 3f: missing packaged commit"; exit 1; }
+grep -q "bbbb111122223333444455556666777788889999" "$tmp/log3f" || { cat "$tmp/log3f"; echo "FAIL: 3f: missing tree commit"; exit 1; }
+grep -q "builds with the packaged xcc" "$tmp/log3f" || { cat "$tmp/log3f"; echo "FAIL: 3f: missing hint"; exit 1; }
+rm -f "$tmp/dist/xcc.srcid" "$tmp/dist/xcc.commit"
+
 # 4. cmk.c execute_process wrapping with __gui_cc_runkit=1 + __gui_xcc_libc + __gui_xcc_cbcaot
 cat > "$tmp/echo_self" <<'EOF'
 #!/bin/sh
