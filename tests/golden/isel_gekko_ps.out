@@ -12,21 +12,21 @@ proved: 58 / 58
   fnabs: 5
   fsel: 5
   fadd: 8
-  fadds: 8
+  fadds: 12, 4 with a test and cheap
   fsub: 8
-  fsubs: 8
+  fsubs: 12, 4 with a test and cheap
   fmul: 8
-  fmuls: 8
+  fmuls: 12, 4 with a test and cheap
   fdiv: 8
-  fdivs: 8
+  fdivs: 12, 4 with a test and cheap
   fmadd: 8
-  fmadds: 8
+  fmadds: 12, 4 with a test and cheap
   fmsub: 8
-  fmsubs: 8
+  fmsubs: 12, 4 with a test and cheap
   fnmadd: 8
-  fnmadds: 8
+  fnmadds: 12, 4 with a test and cheap
   fnmsub: 8
-  fnmsubs: 8
+  fnmsubs: 12, 4 with a test and cheap
   frsp: 8
   fctiwz: 5
   fcmpu: 1
@@ -40,20 +40,20 @@ proved: 58 / 58
   ps_merge10: 5
   ps_merge11: 5
   ps_sel: 5
-  ps_add: 8
-  ps_sub: 8
-  ps_mul: 8
-  ps_muls0: 8
-  ps_muls1: 8
-  ps_div: 8
-  ps_madd: 8
-  ps_msub: 8
-  ps_nmadd: 8
-  ps_nmsub: 8
-  ps_madds0: 8
-  ps_madds1: 8
-  ps_sum0: 8
-  ps_sum1: 8
+  ps_add: 12, 4 with a test and cheap
+  ps_sub: 12, 4 with a test and cheap
+  ps_mul: 12, 4 with a test and cheap
+  ps_muls0: 12, 4 with a test and cheap
+  ps_muls1: 12, 4 with a test and cheap
+  ps_div: 12, 4 with a test
+  ps_madd: 12, 4 with a test and cheap
+  ps_msub: 12, 4 with a test and cheap
+  ps_nmadd: 12, 4 with a test and cheap
+  ps_nmsub: 12, 4 with a test and cheap
+  ps_madds0: 12, 4 with a test and cheap
+  ps_madds1: 12, 4 with a test and cheap
+  ps_sum0: 12, 4 with a test
+  ps_sum1: 12, 4 with a test
   ps_cmpu0: 1
   ps_cmpo0: 1
   ps_cmpu1: 1

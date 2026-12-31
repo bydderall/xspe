@@ -123,13 +123,15 @@
         (*pure-fns* (guest-readers 'isa.ppc::ppu))
         (*prove-isa* 'isa.ppc::ppu)
         (*trap-guests* (adjoin 'isa.ppc::ppu *trap-guests*))
-        (v (first (rest (first (auto-pair-search 'isa.ppc::ppu :x86 :names (list 'isa.ppc::fadds)))))))
-    (format t "fadds' plan with its sum toward zero rounded to nearest even (wrong): ~(~A~)~%"
-            (if v
-                (first (prove-guest-variant 'isa.ppc::ppu (isel-host :x86) 'isa.ppc::fadds
-                                            (ppuf-swap-op 'isa.x86::vaddsd.xmm.xmm.xmm.rz-sae
-                                                          'isa.x86::vaddsd.xmm.xmm.xmm.rn-sae v)))
-                "no plan"))))
+        (plans (rest (first (auto-pair-search 'isa.ppc::ppu :x86 :names (list 'isa.ppc::fadds))))))
+    (flet ((proof (v) (if v (first (prove-guest-variant 'isa.ppc::ppu (isel-host :x86) 'isa.ppc::fadds v)) "no plan"))
+           (swapped (v) (ppuf-swap-op 'isa.x86::vaddsd.xmm.xmm.xmm.rz-sae 'isa.x86::vaddsd.xmm.xmm.xmm.rn-sae v)))
+      (format t "fadds' plan with its sum toward zero rounded to nearest even (wrong): ~(~A~)~%"
+              (proof (loop for v in plans for w = (swapped v) unless (equal v w) return w)))
+      ;; the plan before that one narrows the sum to nearest where its test says that this is right
+      (format t "fadds' plan from its sum to nearest without the test (wrong): ~(~A~)~%"
+              (let ((v (find-if (lambda (v) (assoc '(:trap) (third v) :test #'equal)) plans)))
+                (proof (and v (list* (first v) (second v) (remove '(:trap) (third v) :key #'car :test #'equal) (cdddr v)))))))))
 
 ;; the VMX float instructions: their VSCR reads (NJ, bit 16) under its seed (1, denormals flushed, as lv2
 ;; starts every thread: src/sys/ps3/start.lisp, which this test loads), and whether the pair has a plan for them

@@ -8,16 +8,16 @@ fmsub: proved, partial: no covering of one of its cases: a write to (:RF FPR ISA
 fnmadd: proved, partial: no covering of one of its cases: a write to (:RF FPR ISA.PPC::FRT)
 fnmsub: proved, partial: no covering of one of its cases: a write to (:RF FPR ISA.PPC::FRT)
 frsp: proved, partial: no covering of one of its cases: a write to (:RF FPR ISA.PPC::FRT)
-fadds: proved given a directed result from the result to nearest and its residual's sign; inexact as two directed results, partial: no covering of one of its cases: a write to (:RF FPR ISA.PPC::FRT)
-fsubs: proved given a directed result from the result to nearest and its residual's sign; inexact as two directed results, partial: no covering of one of its cases: a write to (:RF FPR ISA.PPC::FRT)
-fmuls: proved given a directed result from the result to nearest and its residual's sign; inexact as two directed results, partial: no covering of one of its cases: a write to (:RF FPR ISA.PPC::FRT)
-fdivs: proved given a directed result from the result to nearest and its residual's sign; inexact as two directed results, partial: no covering of one of its cases: a write to (:RF FPR ISA.PPC::FRT)
-fsqrts: none, no covering: the host's tiles cover none of its cases
-fmadds: proved given a fused result rounded to odd and narrowed to a single, from the result to nearest and its exact error; inexact as two directed results, partial: no covering of one of its cases: a write to (:RF FPR ISA.PPC::FRT)
-fmsubs: proved given a fused result rounded to odd and narrowed to a single, from the result to nearest and its exact error; inexact as two directed results, partial: no covering of one of its cases: a write to (:RF FPR ISA.PPC::FRT)
-fnmadds: proved given a fused result rounded to odd and narrowed to a single, from the result to nearest and its exact error; inexact as two directed results, partial: no covering of one of its cases: a write to (:RF FPR ISA.PPC::FRT)
-fnmsubs: proved given a fused result rounded to odd and narrowed to a single, from the result to nearest and its exact error; inexact as two directed results, partial: no covering of one of its cases: a write to (:RF FPR ISA.PPC::FRT)
-the PPU's scalar floats: 18 of 19 with a proved A64 plan
+fadds: proved given a directed result from the result to nearest and its residual's sign; a result toward zero and its inexact flag from the result to nearest; inexact as two directed results, partial: no covering of one of its cases: a write to (:RF FPR ISA.PPC::FRT)
+fsubs: proved given a directed result from the result to nearest and its residual's sign; a result toward zero and its inexact flag from the result to nearest; inexact as two directed results, partial: no covering of one of its cases: a write to (:RF FPR ISA.PPC::FRT)
+fmuls: proved given a directed result from the result to nearest and its residual's sign; a result toward zero and its inexact flag from the result to nearest; inexact as two directed results, partial: no covering of one of its cases: a write to (:RF FPR ISA.PPC::FRT)
+fdivs: proved given a directed result from the result to nearest and its residual's sign; a result toward zero and its inexact flag from the result to nearest; inexact as two directed results, partial: no covering of one of its cases: a write to (:RF FPR ISA.PPC::FRT)
+fsqrts: proved given a directed result from the result to nearest and its residual's sign; a result toward zero and its inexact flag from the result to nearest; inexact as two directed results, partial: no covering of one of its cases: a write to (:RF FPR ISA.PPC::FRT)
+fmadds: proved given a fused result rounded to odd and narrowed to a single, from the result to nearest and its exact error; a result toward zero and its inexact flag from the result to nearest; inexact as two directed results, partial: no covering of one of its cases: a write to (:RF FPR ISA.PPC::FRT)
+fmsubs: proved given a fused result rounded to odd and narrowed to a single, from the result to nearest and its exact error; a result toward zero and its inexact flag from the result to nearest; inexact as two directed results, partial: no covering of one of its cases: a write to (:RF FPR ISA.PPC::FRT)
+fnmadds: proved given a fused result rounded to odd and narrowed to a single, from the result to nearest and its exact error; a result toward zero and its inexact flag from the result to nearest; inexact as two directed results, partial: no covering of one of its cases: a write to (:RF FPR ISA.PPC::FRT)
+fnmsubs: proved given a fused result rounded to odd and narrowed to a single, from the result to nearest and its exact error; a result toward zero and its inexact flag from the result to nearest; inexact as two directed results, partial: no covering of one of its cases: a write to (:RF FPR ISA.PPC::FRT)
+the PPU's scalar floats: 19 of 19 with a proved A64 plan
 vaddfp: proved
 vsubfp: proved
 vmaddfp: proved

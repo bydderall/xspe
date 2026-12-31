@@ -18,12 +18,18 @@
 ;;;; prover, FP-NEAREST-FACTS, sampled on the primitives. A zero has no such exponent; where the operands say that it is
 ;;;; exact (FP-NEAREST-NO-ZERO), it is the one toward zero as well, sign and all. Only to nearest: another rounding mode
 ;;;; of the guest keeps the plan that sets the host's.
+;;;;
+;;;; Where nothing but the single is written (a build that keeps no float flags), less is asked (FP-NEAREST-VALUE-WRITES).
+;;;; Of the points at which x and d may round apart only those halfway between two singles are left, and no operand is
+;;;; read: at a single both give that single. The exponent has no upper bound but the infinities, since a single's overflow
+;;;; to nearest begins at such a halfway point too, and a zero is the zero of x's sign, exact or not.
 
 (in-package :core)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (export '(fp-nearest-inexact fp-nearest-inexact-halfway fp-nearest-no-zero fp-nearest-facts fp-nearest-operations
-            fp-nearest-pairs *fp-nearest-case* *fp-directed-case* fp-directed-op-p fp-directed-from-nearest))
+            fp-nearest-pairs fp-nearest-value-writes fp-single-operands *fp-nearest-case* *fp-directed-case*
+            fp-directed-op-p fp-directed-from-nearest))
 
   (defparameter *fp-nearest-case* "a result toward zero and its inexact flag from the result to nearest"
     "FP-NEAREST-FACTS' name where a proof cites it")
@@ -78,16 +84,78 @@
                (t nil))))))
 
   (defun fp-nearest-facts (op)
-    "tests that are true of OP, (name :f64 :rtz . ARGS), and its inexact flag. Where its result to nearest d has a field of
-     897 to 1149: it is d, or the number next to d toward zero and inexact; and it is exact where FP-NEAREST-INEXACT
-     is 0. Where FP-NEAREST-NO-ZERO is 0: it is d and exact. nil for another operation"
+    "tests that are true of OP, (name :f64 :rtz . ARGS), and its inexact flag. Where its result to nearest d is a normal
+     number: it is d, or the number next to d toward zero and inexact; with a field of 897 to 1149 it is exact where
+     FP-NEAREST-INEXACT is 0. Where d is a zero it is d, and exact where FP-NEAREST-NO-ZERO is 0. nil for another operation"
     (when (and (member (car op) '(fadd fsub fmul fdiv fsqrt ffma)) (eq (second op) :f64) (eq (third op) :rtz))
       (let* ((d `(,(car op) :f64 :rne ,@(cdddr op)))
              (out `(<= 253 (wrap 11 (- (bit-field ,d 52 11) 897))))
              (exact `(= (logand (fflags ,@op) +fflag-inexact+) 0)))
-        (list `(or ,out (= ,op ,d) (and (not ,exact) (= ,op (wrap 64 (- ,d 1)))))
+        (list `(or (<= 2046 (wrap 11 (- (bit-field ,d 52 11) 1))) (= ,op ,d) (and (not ,exact) (= ,op (wrap 64 (- ,d 1)))))
+              `(or (/= (wrap 63 ,d) 0) (= ,op ,d))
               `(or ,out (/= (logand ,d #x0FFFFFFF) 0) (/= ,(fp-nearest-inexact op d) 0) ,exact)
               `(or (/= ,(fp-nearest-no-zero op d) 0) (and ,exact (= ,op ,d)))))))
+
+  (defun fp-nearest-value-writes (writes value-fn simp-fn &optional zero)
+    "WRITES, ((place . value) ...), of an instruction that keeps no float flag: each single among the values from its
+     operation to nearest, on the host's operations (FP-ORDINARY-SPELL's VALUE-FN), with the (:trap) write that is 0 where
+     that is right for all of them (the header; ZERO: where each is a zero or as without it, since a pair is often of one
+     zero and one number). nil where none is such a single"
+    (let ((tests nil) (zeros nil) (out nil))
+      (dolist (e writes)
+        (let ((*fp-nearest* t) (form (fp-ordinary-form (cdr e) nil '(64 . 0)))) ; no sticky flag and no enable to read
+          (multiple-value-bind (d single least greatest map) (fp-ordinary-result form)
+            (declare (ignore least greatest))
+            (let ((near (and (eq *fp-nearest* :taken) (eq (car single) 'fcvt)))) ; no conversion from an integer
+              (dolist (m (and near map)) (setq form (subst (cdr m) (car m) form :test #'equal)))
+              (when near
+                (pushnew `(b2i (= (feq :f64 ,d 0) 0)) zeros :test #'equal)
+                (pushnew `(logior (b2i (<= 1150 (wrap 11 (- (bit-field ,d 52 11) 897))))
+                                  (b2i (= (logand ,d #x1FFFFFFF) #x10000000)))
+                         tests :test #'equal))
+              (push (cons (car e) (if near (funcall simp-fn (fp-ordinary-spell form value-fn)) (cdr e))) out)))))
+      (when tests
+        ;; a single alone that is as without ZERO has left by the plan before
+        (when zero (setq tests (if (rest tests) (mapcar (lambda (z test) `(logand ,z ,test)) zeros tests) zeros)))
+        (append (nreverse out)
+                (let ((test (if (rest tests) (cons 'logior tests) (first tests))))
+                  (list (cons '(:trap) (funcall simp-fn (fp-ordinary-spell test value-fn)))))))))
+
+  (defun fp-single-operand (x)
+    "the register that X, an operand of a binary64 operation, is a function of, where X is that register itself for a single
+     and not for each double: a factor rounded to 25 bits before the product. nil for another X"
+    (let ((leaves nil))
+      (labels ((walk (x)
+                 (cond ((atom x) (when (and x (symbolp x) (not (eq x t))) (pushnew x leaves))) ; an instruction's field
+                       ((keywordp (car x)) (pushnew x leaves :test #'equal))
+                       (t (mapc #'walk (cdr x)))))
+               (same-p (v) (= (eval (subst v (first leaves) x :test #'equal)) v)))
+        (when (and (consp x) (not (keywordp (car x))) (not (has-float-call-p x)))
+          (walk x)
+          (and (consp (first leaves)) (null (rest leaves))
+               ;; one, the largest and the least single, the zeros, an infinity
+               (every #'same-p '(#x3FF0000000000000 #xC7EFFFFFE0000000 #x36A0000000000000 0 #x8000000000000000
+                                 #x7FF0000000000000))
+               (not (same-p #x3FF555555FFFFFFF))
+               (first leaves))))))
+
+  (defun fp-single-operands (writes)
+    "WRITES, ((place . value) ...), with each operand of FP-SINGLE-OPERAND's as its register -> (values writes tests), TESTS
+     the 0 or 1 of each: is the register no single, for which this may be another value? The prover holds the plan to it"
+    (let ((seen (make-hash-table :test 'eq)) (found nil))
+      (labels ((walk (x)
+                 (when (and (consp x) (not (gethash x seen)))
+                   (setf (gethash x seen) t)
+                   (when (and (member (car x) '(fadd fsub fmul fdiv fsqrt ffma)) (eq (second x) :f64))
+                     (dolist (a (cdddr x))
+                       (unless (assoc a found :test #'equal)
+                         (let ((r (fp-single-operand a))) (when r (push (cons a r) found))))))
+                   (mapc #'walk (cdr x)))))
+        (dolist (e writes) (walk (cdr e))))
+      (dolist (f found)
+        (setq writes (mapcar (lambda (e) (cons (car e) (subst (cdr f) (car f) (cdr e) :test #'equal))) writes)))
+      (values writes (mapcar (lambda (r) `(b2i (/= (logand ,r #x1FFFFFFF) 0)))
+                             (remove-duplicates (mapcar #'cdr found) :test #'equal)))))
 
   (defun fp-nearest-operations (x y z)
     "the operations (name :f64 :rtz . ARGS) of a sampler, X, Y and Z its variables of 32 bits: on numbers of few bits near

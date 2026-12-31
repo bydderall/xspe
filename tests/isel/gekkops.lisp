@@ -30,4 +30,8 @@
     (format t "proved: ~D / ~D~%" (length plans) (length names))
     (dolist (n names)
       (let ((p (assoc n plans)))
-        (format t "  ~(~A~): ~D~%" n (if p (length (cdr p)) 0))))))
+        ;; a build of the PowerPC that keeps no float flags has, for a single, a plan of one operation behind a test (the
+        ;; (:trap) write), one for a zero, and those of every case; the first's price is a third of the last's at most
+        (format t "  ~(~A~): ~D~@[, ~{~D with a test~:[~; and cheap~]~}~]~%" n (length (cdr p))
+                (let ((n (count '(:trap) (cdr p) :test (lambda (w v) (assoc w (third v) :test #'equal)))))
+                  (and (plusp n) (list n (< (* 3 (caadr p)) (caar (last p)))))))))))

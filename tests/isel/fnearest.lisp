@@ -5,7 +5,8 @@
 ;;;; the step of a double, and what rounding it to odd says of the single (its value, whether it is inexact, whether it
 ;;;; was rounded away from zero) is what d alone says. Then the same without each part of the guard, which must not hold.
 ;;;; Then the facts of the prover, FP-NEAREST-FACTS, on samples of the primitives, and how many of the samples meet
-;;;; each side of them: a fact whose case no sample meets would hold for nothing.
+;;;; each side of them: a fact whose case no sample meets would hold for nothing. Between them the single alone, for a build
+;;;; that keeps no float flags, over all of its wider guard, and the operands that are their register for a single.
 
 (in-package :isel)
 
@@ -27,6 +28,28 @@
     (ask "a single or halfway, not exact" (field 897 1149))
     (ask "field 896" `(and ,(field 896 896) (or (/= (logand ,d #x0FFFFFFF) 0) (= s 0))))
     (ask "field 1150" `(and ,(field 1150 1150) (or (/= (logand ,d #x0FFFFFFF) 0) (= s 0))))))
+
+;; the value alone (FP-NEAREST-VALUE-WRITES): no upper bound but the infinities, and only a halfway point left out
+(let* ((d '(:reg d)) (odd `(if (= s 0) ,d (if (= s 1) (logior ,d 1) (logior (wrap 64 (- ,d 1)) 1)))))
+  (flet ((ask (title assume)
+           (format t " ~A: ~(~A~)" title
+                   (first (prove-same `(fcvt :f32 :f64 :rne ,odd) `(fcvt :f32 :f64 :rne ,d) :fields '((s . 2)) :assume assume))))
+         (halfway (test) `(,test (logand ,d #x1FFFFFFF) #x10000000)))
+    (format t "the single alone:")
+    (ask "fields 897 to 2046, not halfway" `(and (<= 897 (bit-field ,d 52 11) 2046) ,(halfway '/=)))
+    (ask "halfway" `(and (<= 897 (bit-field ,d 52 11) 2046) ,(halfway '=)))
+    (ask "field 896, not halfway" `(and (= (bit-field ,d 52 11) 896) ,(halfway '/=)))
+    (terpri)))
+
+;; an operand that is its register for a single (FP-SINGLE-OPERANDS): a factor rounded to 25 bits, also where a choice
+;; stands before it, whose test may hold NIL as an instruction's own has; not the lower half of a register, which is that for a double too, not a magnitude, and not a function of two registers or of a field too
+(let* ((c '(:reg c)) (cut `(wrap 64 (+ (logand ,c #xFFFFFFFFF8000000) (logand ,c #x8000000)))))
+  (flet ((of (x) (multiple-value-list (fp-single-operands `(((:reg r) . (fmul :f64 :rtz (:reg a) ,x)))))))
+    (let ((*print-pretty* nil))
+      (format t "a factor of 25 bits: ~(~S~), for a single: ~(~A~), for each double: ~(~A~)~%" (of cut)
+              (first (prove-same cut c :assume `(= (logand ,c #x1FFFFFFF) 0))) (first (prove-same cut c))))
+    (format t "another operand is its register: ~{~:[no~;yes~]~^, ~}~%"
+            (mapcar (lambda (x) (second (of x))) `((if (if (= (bit-field ,c 52 11) 0) (/= (bit-field ,c 0 52) 0) nil) ,c ,cut) ,c (wrap 64 ,c) (wrap 63 ,c) (logxor ,cut (logand (:reg b) 1)) (wrap 64 (ash ,cut (- h))))))))
 
 ;; an integer of 64 bits as a double: what FP-ORDINARY-RESULT says of it, from the number converted back, is what the
 ;; conversion's own flags say, for every integer whose number is not 2^63; without that bound, and with the direction

@@ -2193,16 +2193,26 @@
 
   (defun fp-ordinary-items (items isa value-fn simp-fn &optional zero)
     "ITEMS, an instruction's cases ((assume writes stores guards) ...), those of ordinary results (ZERO: of exact
-     zeros): the writes of each (FP-ORDINARY-WRITES), the enables' seed among its guards; a case without them is left out.
-     A second value: those of ITEMS where a result to nearest is taken for the one toward zero (*FP-NEAREST*)"
-    (let ((near nil))
+     zeros): the writes of each (FP-ORDINARY-WRITES), the enables' seed among its guards, or where it keeps no float flags
+     those of its singles alone (FP-NEAREST-VALUE-WRITES); a case without either is left out. An operand that is its
+     register for a single is that, and a double there one more test of the (:trap) write (FP-SINGLE-OPERANDS). A second
+     value: those of ITEMS where a result to nearest is taken for the one toward zero (*FP-NEAREST*); a third: does any
+     keep no float flags?"
+    (let ((near nil) (value-p nil))
       (values (loop for item in items
-                    for (assume writes stores guards) = item
+                    for (assume all stores guards) = item
+                    for (writes doubles) = (multiple-value-list (fp-single-operands all))
                     for (ordinary seed) = (let ((*fp-nearest* *fp-nearest*))
                                             (prog1 (multiple-value-list (fp-ordinary-writes writes isa value-fn simp-fn zero))
                                               (when (eq *fp-nearest* :taken) (push item near))))
-                    when ordinary collect (list assume ordinary stores (append guards (and seed (list (cons 'seed seed))))))
-              (nreverse near))))
+                    for value = (and (null ordinary) (fp-nearest-value-writes writes value-fn simp-fn zero))
+                    for new = (loop for e in (or ordinary value)
+                                    collect (if (and doubles (equal (car e) '(:trap)))
+                                                (cons (car e) (funcall simp-fn `(logior ,(cdr e) ,@doubles)))
+                                                e))
+                    when value do (setq value-p t)
+                    when new collect (list assume new stores (append guards (and seed (list (cons 'seed seed))))))
+              (nreverse near) value-p)))
 
   (defun fp-ordinary-plans (search-fn items isa value-fn simp-fn &optional (exact (list (funcall search-fn items))))
     "the plans ((cost ...) ...) of ITEMS, an instruction's cases, SEARCH-FN's (cases) of each set: those of ordinary
@@ -2211,8 +2221,8 @@
      of a result to nearest, those of the one toward zero. These are the first, and alone, on a host for which a rounding
      mode of an operation's own costs no more. EXACT: (the plans of every case) where the caller has them"
     (flet ((ordinary (items zero)
-             (multiple-value-bind (cases near) (fp-ordinary-items items isa value-fn simp-fn zero)
-               (values (and cases (funcall search-fn cases)) near)))
+             (multiple-value-bind (cases near value-p) (fp-ordinary-items items isa value-fn simp-fn zero)
+               (values (and cases (funcall search-fn cases)) near value-p)))
            (exact-zero ()
              ;; both spellings of it (FP-ZERO-WRITES), the cheaper one
              (flet ((cases () (values (fp-ordinary-items items isa value-fn simp-fn t))))
@@ -2221,14 +2231,14 @@
                    (let ((plans (and cases (funcall search-fn cases))))
                      (when (and plans (or (null best) (< (caar plans) (caar best)))) (setq best plans))))))))
       (let ((*fp-nearest* t) (exact (first exact)))
-        (multiple-value-bind (fast near) (ordinary items nil)
+        (multiple-value-bind (fast near value-p) (ordinary items nil)
           (let ((toward-zero (and near (let ((*fp-nearest* nil)) (values (ordinary near nil))))))
             (when (and toward-zero (or (null fast) (<= (caar toward-zero) (caar fast))))
               (setq *fp-nearest* nil toward-zero nil fast (values (ordinary items nil))))
             (cond ((and fast (null exact)) (append fast (exact-zero) toward-zero))
-                  ;; with no enables (core/fsticky.lisp) an exact zero has its own before the plans of every case
+                  ;; with no enables (core/fsticky.lisp) or no flags a zero has its own before the plans of every case
                   ((and fast (< (caar fast) (caar exact)))
-                   (append fast (and (null (getf (float-mode-key isa :exceptions) :traps))
+                   (append fast (and (or value-p (null (getf (float-mode-key isa :exceptions) :traps)))
                                      (let ((zero (exact-zero))) (and zero (< (caar zero) (caar exact)) zero)))
                            exact))
                   ;; what computes nothing, a number moved into another format (core/fcopy.lisp)

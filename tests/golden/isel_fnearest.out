@@ -2,8 +2,11 @@ every d of the fields 897 to 1149 that is neither a single nor halfway, or exact
 a single or halfway, not exact: the single: refuted, is it inexact: refuted, is it rounded away from zero: refuted, no overflow and no underflow: refuted
 field 896: the single: proved, is it inexact: proved, is it rounded away from zero: proved, no overflow and no underflow: refuted
 field 1150: the single: proved, is it inexact: proved, is it rounded away from zero: proved, no overflow and no underflow: refuted
+the single alone: fields 897 to 2046, not halfway: proved halfway: refuted field 896, not halfway: refuted
+a factor of 25 bits: ((((:reg r) fmul :f64 :rtz (:reg a) (:reg c))) ((b2i (/= (logand (:reg c) 536870911) 0)))), for a single: proved, for each double: refuted
+another operand is its register: yes, no, no, no, no, no
 an integer as a double: is it inexact: proved is it rounded away from zero: proved the same where it is 2^63: refuted the integers' order alone: refuted
-the prover's facts: 0 of 52800 samples differ
+the prover's facts: 0 of 70400 samples differ
 fadd: a single or halfway, exact yes, said so yes, inexact yes; toward zero another yes; an exact zero yes, a zero of another never
 fsub: a single or halfway, exact yes, said so yes, inexact yes; toward zero another yes; an exact zero yes, a zero of another never
 fmul: a single or halfway, exact yes, said so yes, inexact never; toward zero another yes; an exact zero yes, a zero of another yes
