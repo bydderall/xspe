@@ -42,14 +42,15 @@ f64 rdn u32: the last 41EFFFFFFFFFFFFF and 8000000000000000; proved
   as (wrap 64 (ash (sext 64 (wrap 64 (:reg a))) (- (min 63 (- 64 n))))): proved at 64 of the 64 counts
 (wrap 64 (ash (+ (sext 64 (wrap 64 (:reg a))) (ash 1 (- (- 64 n) 1))) (- (- 64 n))))
   as (wrap 64 (+ (wrap 64 (ash (sext 64 (wrap 64 (ash (sext 64 (wrap 64 (:reg a))) (- (- (- 64 n) 1))))) -1)) (logand (wrap 64 (ash (sext 64 (wrap 64 (:reg a))) (- (- (- 64 n) 1)))) 1))): proved at 64 of the 64 counts
-a64 conversions and 64-bit shifts -> x86-64 without AVX-512: 10 of 847 instructions with a proved plan (16 variants), 0 of them partial; 0 with only plans that write nothing (0 variants); 0 refused
-fcvtms-advsimd: 28809, 26690
-fcvtps-advsimd-bulk-simd: 45552, 83877
-fcvtmu-advsimd: 28809, 35218
-fcvtpu-advsimd-bulk-simd: 50568, 88727
+a64 conversions and 64-bit shifts -> x86-64 without AVX-512: 10 of 849 instructions with a proved plan (29 variants), 0 of them partial; 0 with only plans that write nothing (0 variants); 0 refused
+fcvtms-advsimd: 5206, 5514, 28809, 26690
+fcvtps-advsimd-bulk-simd: 3782, 2947, 16359, 45550, 83875, 54942
+fcvtmu-advsimd: 4853, 4853, 28809, 35218
+fcvtpu-advsimd-bulk-simd: 3451, 2616, 14455, 50561, 88720, 71621
 fcvtas-float-64: 37327, 0
-fcvtzu-float-int-32: 26829, 0
+fcvtzu-float-int-32: 4208, 26829, 0
 sshr-advsimd: 1010
 ssra-advsimd: 2013
 srshr-advsimd: 1515
 srsra-advsimd: 2018
+[exit 0]

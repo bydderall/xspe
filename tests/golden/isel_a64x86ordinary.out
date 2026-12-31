@@ -46,7 +46,7 @@ scvtf-float-int-32:
   20958 when (seed isel::fpcr 22 2 0) writes (:rf isel::vreg rd) (:slot isel::fpsr 32)
 fcvtzs-float-int-32:
   4462 when (seed isel::fpcr 24 1 0) (seed isel::fpsr 4 1 1) writes (:gpr rd) (:slot isel::fpsr 32) (:trap)
-  27102 when (seed isel::fpcr 24 1 0) writes (:gpr rd) (:slot isel::fpsr 32)
+  27081 when (seed isel::fpcr 24 1 0) writes (:gpr rd) (:slot isel::fpsr 32)
   0 when writes
 fadd-advsimd:
   2933 when (seed isel::fpcr 24 1 0) (seed isel::fpcr 25 1 0) (seed isel::fpcr 22 2 0) (seed isel::fpsr 4 1 1) writes (:slot isel::fpsr 32) (:rf isel::vreg rd) (:trap)

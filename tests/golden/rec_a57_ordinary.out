@@ -25,6 +25,18 @@ fcvtzs s to w: cases 320, another flag 128, interpreted 0 and 0, differ 0
 fcvtzs d to w: cases 320, another flag 128, interpreted 0 and 0, differ 0
 fcvtzs d to x: cases 320, another flag 128, interpreted 0 and 0, differ 0
 fcvtzu s to w: cases 320, another flag 108, interpreted 0 and 0, differ 0
+fcvtms d to x: cases 320, another flag 128, interpreted 0 and 0, differ 0
+fcvtps s to w: cases 320, another flag 128, interpreted 0 and 0, differ 0
+fcvtzs s to s: cases 320, another flag 128, interpreted 0 and 0, differ 0
+fcvtzs 4s: cases 320, another flag 224, interpreted 0 and 0, differ 0
+fcvtzu 2s: cases 320, another flag 148, interpreted 0 and 0, differ 0
+fcvtps 4s: cases 320, another flag 224, interpreted 0 and 0, differ 0
+fcvtmu 4s: cases 320, another flag 234, interpreted 0 and 0, differ 0
+ucvtf 4s: cases 320, another flag 0, interpreted 0 and 0, differ 0
+fcvtzs 2d: cases 320, another flag 184, interpreted 0 and 0, differ 0
+fcvtmu 2d: cases 320, another flag 196, interpreted 0 and 0, differ 0
+scvtf 2d: cases 320, another flag 0, interpreted 0 and 0, differ 0
+ucvtf 2d: cases 320, another flag 0, interpreted 0 and 0, differ 0
 fadd 4s: cases 5120, another flag 1912, interpreted 0 and 0, differ 0
 fmul 4s: cases 5120, another flag 2924, interpreted 0 and 0, differ 0
 fadd 2s: cases 5120, another flag 1324, interpreted 0 and 0, differ 0

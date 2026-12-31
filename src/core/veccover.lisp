@@ -637,6 +637,18 @@
                       (loop for x in products for h in '((:reg %product-x) (:reg %product-y))
                             collect (cons h (list 'vmap 32 (list 'lambda (list i) (list 'wrap 32 x)) (fourth expr)))))))))))
 
+  (defvar *vec-doubleword-split* t "nil within a half of such a map, whose own forms may be a map again")
+
+  (defun vec-doubleword-split (expr)
+    "a map of two 64-bit lanes as the register whose halves are its body's two values, each a scalar's (a conversion from
+     or to a 64-bit integer, which a host may have for one alone); nil for any other"
+    (when (and *vec-doubleword-split* (consp expr) (eq (car expr) 'vmap) (eql (second expr) 64) (consp (third expr)) (eq (car (third expr)) 'lambda))
+      (flet ((half (k)
+               (list 'wrap 64 (sublis (loop for p in (second (third expr)) for a in (cdddr expr)
+                                            collect (cons p (if (integerp a) (ldb (byte 64 (* 64 k)) a) (list 'lane-le 64 a k))))
+                                      (third (third expr))))))
+        (list 'logior (half 0) (list 'ash (half 1) 64)))))
+
   (defun vec-held-cover (ops whole maps leaves memo)
     "-> cost and plan of WHOLE over the holes of MAPS ((hole . expr) ...), each map covered by itself and put where
      WHOLE's plan reads its hole; nil when one has no cover"
@@ -726,8 +738,13 @@
                     (multiple-value-bind (lc lp) (vec-nibble-cover ops look oob parts leaves memo)
                       (when (and lc (or (null best-c) (< lc best-c))) (setq best-c lc best-p lp)))))
                 (unless best-c
-                  ;; last: the lane sums what only a map of its own computes
+                  ;; last: the lane sums what only a map of its own computes, or each of two is a scalar's
                   (multiple-value-bind (sum maps) (vec-product-split expr)
                     (when sum
-                      (multiple-value-setq (best-c best-p) (vec-held-cover ops sum maps leaves memo)))))
+                      (multiple-value-setq (best-c best-p) (vec-held-cover ops sum maps leaves memo))))
+                  (let ((halves (and (null best-c) (vec-doubleword-split expr))))
+                    (when halves
+                      (let ((*vec-doubleword-split* nil))
+                        (multiple-value-setq (best-c best-p)
+                          (funcall (getf ops :cover) (funcall (getf ops :simp) halves) :v128 leaves memo))))))
                 (if best-c (values best-c best-p) (values nil nil))))))))))
