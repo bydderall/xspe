@@ -4,6 +4,7 @@
 ;;;; Pure integer-arithmetic identities and Ackermann congruence helpers with zero ISA, host,
 ;;;; or selector-IR coupling:
 ;;;;   - SEXT-SHIFT-ALTERNATIVE: arbitrary-width (wrap 64 (sext k x)) via left/arithmetic-right shift.
+;;;;   - SAR-ALTERNATIVES: a 64-bit arithmetic right shift by more than a machine's count holds, and a rounded one.
 ;;;;   - SDIV64-TOTAL-ALT: bridge zero-on-overflow 64-bit signed division to neg-on-minus-one total form.
 ;;;;   - DIVISION-ALTERNATIVES: narrow signed promotion, guarded unsigned/signed division and remainder
 ;;;;     rewritten onto total 64-bit division plus a - q * b remainder.
@@ -13,7 +14,7 @@
 (in-package :core)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (export '(sext-shift-alternative sdiv64-total-alt division-alternatives
+  (export '(sext-shift-alternative sar-alternatives register-shift-alternatives sdiv64-total-alt division-alternatives
             div-ackermann-lit mul-ackermann-lit mul-find-congruent))
 
   (defun sext-shift-alternative (expr static-p-fn)
@@ -25,6 +26,31 @@
                (not (funcall static-p-fn (third (third expr)))))
       (let* ((k (second (third expr))) (x (third (third expr))) (sh (- 64 k)))
         `(wrap 64 (ash (sext 64 (wrap 64 (ash ,x ,sh))) ,(- sh))))))
+
+  (defun sar-alternatives (expr range-fn)
+    "(wrap 64 (ash S M)), S a signed 64-bit value and M from -1 to -64 or less by RANGE-FN, as the shift right by at most
+     63: past the last place only the sign is left. And the rounded one, (wrap 64 (ash (+ S (ash 1 (- (- M) 1))) M)), as V
+     shifted by one more and V's last bit added, V = S shifted by one less: (V + 1) >> 1 with no carry out of 64 bits. A
+     list"
+    (when (and (consp expr) (eq (car expr) 'wrap) (eql (second expr) 64) (= (length expr) 3)
+               (consp (third expr)) (eq (car (third expr)) 'ash) (= (length (third expr)) 3))
+      (destructuring-bind (x m) (cdr (third expr))
+        (let ((n (if (and (consp m) (eq (car m) '-) (= (length m) 2)) (second m) `(- ,m))))
+          (flet ((signed-p (y) (and (consp y) (eq (car y) 'sext) (eql (second y) 64))))
+            (multiple-value-bind (lo hi) (funcall range-fn m)
+              (when (and lo (<= hi -1))
+                (cond ((signed-p x) (when (< lo -63) (list `(wrap 64 (ash ,x (- (min 63 ,n)))))))
+                      ((and (consp x) (eq (car x) '+) (= (length x) 3) (signed-p (second x))
+                            (member (third x) `((ash 1 (- ,n 1)) (ash 1 (- -1 ,m))) :test #'equal))
+                       (let ((v `(wrap 64 (ash ,(second x) (- (- ,n 1))))))
+                         (list `(wrap 64 (+ (wrap 64 (ash (sext 64 ,v) -1)) (logand ,v 1))))))))))))))
+
+  (defun register-shift-alternatives (expr uwidth-fn static-p-fn range-fn)
+    "the spellings of EXPR, a shift or a sign extension in a 64-bit register, by other shifts: SHIFT-WRAP-ALTERNATIVES
+     (unalign.lisp), SAR-ALTERNATIVES, SEXT-SHIFT-ALTERNATIVE. A list"
+    (let ((extended (sext-shift-alternative expr static-p-fn)))
+      (append (shift-wrap-alternatives expr uwidth-fn static-p-fn) (sar-alternatives expr range-fn)
+              (and extended (list extended)))))
 
   (defun sdiv64-total-alt (expr)
     "Bridge zero-on-overflow signed 64-bit total division to the neg-on-minus-one total form."

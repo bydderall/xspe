@@ -1509,10 +1509,11 @@
                      (fsqrt (bounded 0 (if (>= la 1) (+ 1022 (floor (- la 1023) 2)) 0) (+ 1024 (ceiling (- ha 1023) 2)))))))))))
 
   (defun fcvt-as-rtz (x)
-    "(fcvt-to-int FMT RM A LO HI), RM :rne, :rdn or :rup, as the truncation of A rounded in RM: a list of it"
-    (when (and (consp x) (eq (car x) 'fcvt-to-int) (= (length x) 6) (member (second x) '(:f32 :f64))
-               (member (third x) '(:rne :rdn :rup)) (integerp (fifth x)) (integerp (sixth x)))
-      (list `(fcvt-to-int ,(second x) :rtz (fround-int ,@(subseq x 1 4)) ,@(cddddr x)))))
+    "(fcvt-to-int FMT RM A LO HI), RM :rne, :rdn or :rup, or its wrap, as the truncation of A rounded in RM: a list of it"
+    (cond ((and (consp x) (eq (car x) 'wrap)) (mapcar (lambda (y) `(wrap ,(second x) ,y)) (fcvt-as-rtz (third x))))
+          ((and (consp x) (eq (car x) 'fcvt-to-int) (= (length x) 6) (member (second x) '(:f32 :f64))
+                (member (third x) '(:rne :rdn :rup)) (integerp (fifth x)) (integerp (sixth x)))
+           (list `(fcvt-to-int ,(second x) :rtz (fround-int ,@(subseq x 1 4)) ,@(cddddr x))))))
 
   (defparameter *fflag-bits* '((:invalid . 0) (:divzero . 1) (:overflow . 2) (:underflow . 3) (:inexact . 4))
     "each IEEE flag's bit in core's flags word (src/core/float.lisp, +FFLAG-INVALID+ ...)")

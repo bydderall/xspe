@@ -2,11 +2,19 @@ f16 to 32 bits with a sign on A64: 420 asked, 60 leave, 0 flags lost
 f16 to 32 bits with a sign on RV64: 420 asked, 60 leave, 0 flags lost
 f16 to 32 bits with a sign on PowerPC: 420 asked, 60 leave, 0 flags lost
 f16 to 32 bits with a sign on x86-64: 420 asked, 60 leave, 0 flags lost
+f16 to 32 bits with a sign on A64, in lanes: 420 asked, 60 leave, 0 flags lost
+f16 to 32 bits with a sign on RV64, in lanes: 420 asked, 60 leave, 0 flags lost
+f16 to 32 bits with a sign on PowerPC, in lanes: 420 asked, 60 leave, 0 flags lost
+f16 to 32 bits with a sign on x86-64, in lanes: 420 asked, 60 leave, 0 flags lost
 f16 to 32 bits with a sign, the prover's facts: 420 asked, 60 leave, 0 flags lost
 f16 to 32 bits on A64: 420 asked, 186 leave, 0 flags lost
 f16 to 32 bits on RV64: 420 asked, 186 leave, 0 flags lost
 f16 to 32 bits on PowerPC: 420 asked, 186 leave, 0 flags lost
 f16 to 32 bits on x86-64: 420 asked, 186 leave, 0 flags lost
+f16 to 32 bits on A64, in lanes: 420 asked, 186 leave, 0 flags lost
+f16 to 32 bits on RV64, in lanes: 420 asked, 186 leave, 0 flags lost
+f16 to 32 bits on PowerPC, in lanes: 420 asked, 186 leave, 0 flags lost
+f16 to 32 bits on x86-64, in lanes: 420 asked, 186 leave, 0 flags lost
 f16 to 32 bits, the prover's facts: 420 asked, 186 leave, 0 flags lost
 f16 to 64 bits with a sign on A64: 420 asked, 60 leave, 0 flags lost
 f16 to 64 bits with a sign on RV64: 420 asked, 60 leave, 0 flags lost
@@ -31,11 +39,19 @@ f32 to 32 bits with a sign on A64: 1260 asked, 730 leave, 0 flags lost
 f32 to 32 bits with a sign on RV64: 1260 asked, 730 leave, 0 flags lost
 f32 to 32 bits with a sign on PowerPC: 1260 asked, 730 leave, 0 flags lost
 f32 to 32 bits with a sign on x86-64: 1260 asked, 730 leave, 0 flags lost
+f32 to 32 bits with a sign on A64, in lanes: 1260 asked, 740 leave, 0 flags lost
+f32 to 32 bits with a sign on RV64, in lanes: 1260 asked, 740 leave, 0 flags lost
+f32 to 32 bits with a sign on PowerPC, in lanes: 1260 asked, 740 leave, 0 flags lost
+f32 to 32 bits with a sign on x86-64, in lanes: 1260 asked, 740 leave, 0 flags lost
 f32 to 32 bits with a sign, the prover's facts: 1260 asked, 730 leave, 0 flags lost
 f32 to 32 bits on A64: 1260 asked, 896 leave, 0 flags lost
 f32 to 32 bits on RV64: 1260 asked, 896 leave, 0 flags lost
 f32 to 32 bits on PowerPC: 1260 asked, 896 leave, 0 flags lost
 f32 to 32 bits on x86-64: 1260 asked, 896 leave, 0 flags lost
+f32 to 32 bits on A64, in lanes: 1260 asked, 946 leave, 0 flags lost
+f32 to 32 bits on RV64, in lanes: 1260 asked, 946 leave, 0 flags lost
+f32 to 32 bits on PowerPC, in lanes: 1260 asked, 946 leave, 0 flags lost
+f32 to 32 bits on x86-64, in lanes: 1260 asked, 946 leave, 0 flags lost
 f32 to 32 bits, the prover's facts: 1260 asked, 896 leave, 0 flags lost
 f32 to 64 bits with a sign on A64: 1260 asked, 240 leave, 0 flags lost
 f32 to 64 bits with a sign on RV64: 1260 asked, 240 leave, 0 flags lost

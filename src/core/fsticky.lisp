@@ -41,8 +41,8 @@
     (let ((op (if (eq (car op) 'fcvt) (list* 'fcvt (second op) (cdddr op)) op)))
       (and (member (second op) '(:f16 :f32 :f64)) (keywordp (third op)) (values (first op) (second op) (third op) (cdddr op)))))
 
-  (defun fp-result-tests (op r &optional zero whole)
-    "((test . mask) ...) of the operation OP and R, its value or of a conversion to an integer FP-WIDE-CONVERSION's:
+  (defun fp-result-tests (op r &optional zero whole (w 64))
+    "((test . mask) ...) of the operation OP and R, its value or of a conversion to an integer FP-WIDE-CONVERSION's in W bits:
      where TEST is false OP raised none of the flags MASK, all but inexact in all (the header). A test nil is false.
      ZERO: with that no factor is zero beside the least normal number (FP-ZERO-TESTS). WHOLE: FP-MAGNITUDE's. nil for
      another operation"
@@ -53,9 +53,13 @@
         ((nil) nil)
         (fcvt-to-int
          ;; a range that R has too, its least and its greatest number left out: what a host gives for one past R's range,
-         ;; the one or the other. No number of a format here is that greatest one
-         (let ((lo (max (second args) (- 1 (ash 1 63)))) (hi (min (third args) (- (ash 1 63) 2))))
-           (list (cons `(< ,(- hi lo) (wrap 64 (- ,r ,lo))) 15))))
+         ;; the one or the other. No number of a format here is that greatest one. A vector's lanes compare with a sign:
+         ;; one more than R, that the greatest is the least, under one more than the range's first
+         (let* ((half (ash 1 (1- w))) (lo (max (second args) (- 1 half))) (hi (min (third args) (- half 2))))
+           (list (cons (if (and (< w 64) (= hi (- half 2)))
+                           `(< (sext ,w (wrap ,w (+ ,r 1))) ,(1+ lo))
+                           `(< ,(- hi lo) (wrap ,w (- ,r ,lo))))
+                       15))))
         ((fadd fsub fmul fdiv fsqrt ffma fcvt int-to-f)
          (multiple-value-bind (m below) (fp-magnitude r fmt whole)
            (multiple-value-bind (w mag inf frac) (ieee-float-bits fmt)
@@ -80,23 +84,32 @@
         (loop for x in (case name ((fmul ffma) (subseq args 0 2)) ((fdiv fcvt) (subseq args 0 1)) (t nil))
               collect `(/= ,(if whole `(logand ,x ,mag) `(bit-field ,x 0 ,(1- w))) 0)))))
 
-  (defun fp-wide-conversion (op)
-    "the conversion OP to an integer in 64 bits with a sign, whose range has OP's own where that has no more bits"
-    `(,@(subseq op 0 4) ,(- (ash 1 63)) ,(1- (ash 1 63))))
+  (defun fp-wide-conversion (op &optional (w 64))
+    "the conversion OP to an integer in W bits with a sign, whose range has OP's own where that has no more bits: 64, or
+     a vector's lane"
+    `(,@(subseq op 0 4) ,(- (ash 1 (1- w))) ,(1- (ash 1 (1- w)))))
 
-  (defun fp-sticky-value (op value-fn)
-    "the host's value of OP that FP-RESULT-TESTS reads: VALUE-FN's, a conversion's in FP-WIDE-CONVERSION's range; nil
-     where it has none. Of an integer's conversion nothing is read where it cannot overflow (FP-RESULT-TESTS)"
-    (if (equal (fp-result-tests op 'r) '((nil . 15))) op (funcall value-fn (if (eq (car op) 'fcvt-to-int) (fp-wide-conversion op) op))))
+  (defun fp-sticky-value (op value-fn &optional (w 64))
+    "the host's value of OP that FP-RESULT-TESTS reads: VALUE-FN's, a conversion's in FP-WIDE-CONVERSION's range in W bits,
+     or its operand's rounded first and then cut (FCVT-AS-RTZ); nil where it has none. Of an integer's conversion nothing
+     is read where it cannot overflow (FP-RESULT-TESTS)"
+    (cond ((equal (fp-result-tests op 'r) '((nil . 15))) op)
+          ((eq (car op) 'fcvt-to-int)
+           (let ((wide (fp-wide-conversion op w)))
+             (or (funcall value-fn wide)
+                 (loop for (name fmt rm rounded . range) in (fcvt-as-rtz wide)
+                       thereis (funcall value-fn `(,name ,fmt ,rm ,(or (funcall value-fn rounded) rounded) ,@range))))))
+          (t (funcall value-fn op))))
 
-  (defun fp-sticky-tests (op r zero)
-    "the tests that OP, whose value on the host is R, may have raised another flag than inexact (ZERO: FP-RESULT-TESTS');
-     a NaN's own where R is an integer in the range there"
-    (let ((tests (loop for (test) in (fp-result-tests op r zero) when test collect test)))
-      (if (and tests (eq (car op) 'fcvt-to-int)
-               (not (eq (eval (subst (nth-value 6 (ieee-float-bits (second op))) (fourth op) (first tests) :test #'equal)) t)))
-          (cons `(fnan-p ,(second op) ,(fourth op)) tests)
-          tests)))
+  (defun fp-sticky-tests (op r zero &optional (place r) whole (w 64))
+    "the tests that OP, whose value on the host is R, may have raised another flag than inexact (ZERO, WHOLE, W:
+     FP-RESULT-TESTS'), which read R at PLACE; a NaN's own where R is an integer in the range there"
+    (flet ((tests (r) (loop for (test) in (fp-result-tests op r zero whole w) when test collect test)))
+      (let ((tests (tests place)))
+        (if (and tests (eq (car op) 'fcvt-to-int)
+                 (not (eq (eval (subst (nth-value 6 (ieee-float-bits (second op))) (fourth op) (first (tests r)) :test #'equal)) t)))
+            (cons `(fnan-p ,(second op) ,(fourth op)) tests)
+            tests))))
 
   (defun fp-nan-tests (x)
     "the tests of one operand each that X, a test, is the OR of; nil where X is another"
@@ -158,26 +171,30 @@
              (if (equal a b) a `(if ,(second x) ,a ,b))))
           (t (if (some (lambda (y) (eql (fp-lost-cases y value-fn) 1)) (cdr x)) 1 0))))
 
-  (defun fp-host-conversions (x value-fn)
-    "X with each conversion to an integer as FP-STICKY-VALUE's, its lower bits by a mask: a wrap would go into its arms;
-     with 0 for one that is lost (FP-LOST-CASES)"
+  (defun fp-host-conversions (x value-fn &optional (w 64))
+    "X with each conversion to an integer as FP-STICKY-VALUE's in W bits, its lower bits by a mask: a wrap would go into its
+     arms; with 0 for one that is lost (FP-LOST-CASES)"
     (cond ((or (atom x) (eq (car x) 'quote)) x)
           ((fp-lost-p x value-fn) 0)
-          ((and (eq (car x) 'wrap) (< (second x) 64) (consp (third x)) (eq (car (third x)) 'fcvt-to-int) (fp-sticky-value (third x) value-fn))
-           `(logand ,(fp-sticky-value (third x) value-fn) ,(1- (ash 1 (second x)))))
-          ((and (eq (car x) 'fcvt-to-int) (= (length x) 6)) (or (fp-sticky-value x value-fn) x))
-          (t (mapcar (lambda (y) (fp-host-conversions y value-fn)) x))))
+          ((and (eq (car x) 'wrap) (<= (second x) (min w 63)) (consp (third x)) (eq (car (third x)) 'fcvt-to-int) (fp-sticky-value (third x) value-fn w))
+           (let ((v (fp-sticky-value (third x) value-fn w))) (if (< (second x) w) `(logand ,v ,(1- (ash 1 (second x)))) v)))
+          ((and (eq (car x) 'fcvt-to-int) (= (length x) 6)) (or (fp-sticky-value x value-fn w) x))
+          (t (mapcar (lambda (y) (fp-host-conversions y value-fn w)) x))))
 
   (defun fp-lane-flags (flags place value)
     "where VALUE, (vmap W (lambda (L) OP) lanes) or its low 64 bits, has one operation OP a lane and FLAGS, the flags'
-     register at PLACE behind it, those of each lane's: -> (W L OP low), LOW true for the low 64 bits; else nil"
+     register at PLACE behind it, those of each lane's: -> (W L OP low), LOW true for the low 64 bits; else nil. OP may be
+     a conversion to an integer cut to W bits, or from one"
     (let* ((low (and (consp value) (eq (car value) 'wrap) (eql (second value) 64))) (map (if low (third value) value)))
       (when (and (consp map) (eq (car map) 'vmap) (= (length map) 4) (consp (third map)) (= (length (second (third map))) 1))
         (destructuring-bind (w ((l) op) lanes) (list (second map) (cdr (third map)) (fourth map))
           (declare (ignore lanes))
+          (when (and (consp op) (eq (car op) 'wrap) (eql (second op) w) (consp (third op)) (eq (car (third op)) 'fcvt-to-int))
+            (setq op (third op)))
           (labels ((lane-p (x)
-                     ;; an operand of the map's own lane, its sign changed or not
-                     (cond ((atom x) nil) ((eq (car x) 'lane-le) (and (eql (second x) w) (eq (fourth x) l)))
+                     ;; an operand of the map's own lane, its sign changed or not, an integer's with its sign, or a range's end
+                     (cond ((atom x) (integerp x)) ((eq (car x) 'lane-le) (and (eql (second x) w) (eq (fourth x) l)))
+                           ((eq (car x) 'sext) (and (eql (second x) w) (lane-p (third x))))
                            (t (and (eq (car x) 'logxor) (lane-p (second x)) (integerp (third x))))))
                    (at (x j)
                      (cond ((eq x l) j)
@@ -201,8 +218,8 @@
                         (loop for j below (floor (if low 64 128) w) collect (top (at op j))))
                  (list w l op low)))))))
 
-  (defun fp-lane-leaves (lanes value zero simp-fn)
-    "the vector whose lanes are all ones where FP-RESULT-TESTS of LANES (FP-LANE-FLAGS') are true of VALUE's, else 0; the
+  (defun fp-lane-leaves (lanes value zero simp-fn value-fn)
+    "the vector whose lanes are all ones where FP-STICKY-TESTS of LANES (FP-LANE-FLAGS') are true of VALUE's, else 0; the
      high half of a result of 64 bits is 0, and a test that is true of that has no say there"
     (destructuring-bind (w l op low) lanes
       (let ((vecs nil))
@@ -213,7 +230,7 @@
                           (car (or (rassoc (third x) vecs :test #'equal)
                                    (first (push (cons (intern (format nil "%A~D" (length vecs)) :core) (third x)) vecs)))))
                          (t (mapcar #'params x)))))
-          (let* ((tests (loop for (test) in (fp-result-tests (params op) '%r zero t) when test collect test))
+          (let* ((tests (params (fp-sticky-tests op (fp-sticky-value op value-fn w) zero '%r t w)))
                  (test (if (cdr tests) (cons 'or tests) (first tests)))
                  (used (append (remove-if-not (lambda (v) (free-mention-p tests (list (car v)))) (reverse vecs))
                                (and low (funcall simp-fn (subst 0 '%r test)) (list (cons '%m (1- (ash 1 64))))))))
@@ -237,9 +254,12 @@
                    (lost (mapcar (lambda (e) (fp-lost-cases (cdr e) value-fn)) forms))
                    (lanes (and (= (length forms) 1) (fp-lane-flags (fp-ordinary-form (cdr w) bit none) place (cdr (first forms)))))
                    (host (loop for (p . form) in forms
-                               collect (cons p (fp-host-conversions (funcall simp-fn (fp-ordinary-spell form value-fn)) value-fn)))))
-              (unless (member 1 lost)
-                (setq word (cond (lanes (fp-lane-leaves lanes (cdr (first host)) zero simp-fn)) (t (fp-or-tests (cons word lost)))))
+                               collect (cons p (fp-host-conversions (funcall simp-fn (fp-ordinary-spell form value-fn)) value-fn
+                                                                    (if lanes (first lanes) 64))))))
+              (unless (or (member 1 lost)
+                          (and lanes (eq (car (third lanes)) 'fcvt-to-int)
+                               (null (fp-sticky-value (third lanes) value-fn (first lanes)))))
+                (setq word (cond ((and lanes (not (eql word 0))) (fp-lane-leaves lanes (cdr (first host)) zero simp-fn value-fn)) (t (fp-or-tests (cons word lost)))))
                 (values (append (loop for (p) in writes collect (or (assoc p host :test #'equal) (cons p place)))
                                 (and (not (eql word 0)) (list (cons '(:trap) (funcall simp-fn word)))))
                         (and inexact (list (second place) bit 1 1))))))))))

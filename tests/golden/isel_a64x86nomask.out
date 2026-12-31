@@ -1,0 +1,55 @@
+f32 rne s64: the last 5EFFFFFF and DF000000; proved
+f32 rne u64: the last 5F7FFFFF and BF000000; proved
+f32 rne s32: the last 4EFFFFFF and CF000000; proved
+f32 rne u32: the last 4F7FFFFF and BF000000; proved
+f32 rna s64: the last 5EFFFFFF and DF000000; proved
+f32 rna u64: the last 5F7FFFFF and BEFFFFFF; proved
+f32 rna s32: the last 4EFFFFFF and CF000000; proved
+f32 rna u32: the last 4F7FFFFF and BEFFFFFF; proved
+f32 rtz s64: the last 5EFFFFFF and DF000000; the host's own
+f32 rtz u64: the last 5F7FFFFF and BF7FFFFF; proved
+f32 rtz s32: the last 4EFFFFFF and CF000000; proved
+f32 rtz u32: the last 4F7FFFFF and BF7FFFFF; proved
+f32 rup s64: the last 5EFFFFFF and DF000000; proved
+f32 rup u64: the last 5F7FFFFF and BF7FFFFF; proved
+f32 rup s32: the last 4EFFFFFF and CF000000; proved
+f32 rup u32: the last 4F7FFFFF and BF7FFFFF; proved
+f32 rdn s64: the last 5EFFFFFF and DF000000; proved
+f32 rdn u64: the last 5F7FFFFF and 80000000; proved
+f32 rdn s32: the last 4EFFFFFF and CF000000; proved
+f32 rdn u32: the last 4F7FFFFF and 80000000; proved
+f64 rne s64: the last 43DFFFFFFFFFFFFF and C3E0000000000000; proved
+f64 rne u64: the last 43EFFFFFFFFFFFFF and BFE0000000000000; proved
+f64 rne s32: the last 41DFFFFFFFDFFFFF and C1E0000000100000; proved
+f64 rne u32: the last 41EFFFFFFFEFFFFF and BFE0000000000000; proved
+f64 rna s64: the last 43DFFFFFFFFFFFFF and C3E0000000000000; proved
+f64 rna u64: the last 43EFFFFFFFFFFFFF and BFDFFFFFFFFFFFFF; proved
+f64 rna s32: the last 41DFFFFFFFDFFFFF and C1E00000000FFFFF; proved
+f64 rna u32: the last 41EFFFFFFFEFFFFF and BFDFFFFFFFFFFFFF; proved
+f64 rtz s64: the last 43DFFFFFFFFFFFFF and C3E0000000000000; the host's own
+f64 rtz u64: the last 43EFFFFFFFFFFFFF and BFEFFFFFFFFFFFFF; proved
+f64 rtz s32: the last 41DFFFFFFFFFFFFF and C1E00000001FFFFF; proved
+f64 rtz u32: the last 41EFFFFFFFFFFFFF and BFEFFFFFFFFFFFFF; proved
+f64 rup s64: the last 43DFFFFFFFFFFFFF and C3E0000000000000; proved
+f64 rup u64: the last 43EFFFFFFFFFFFFF and BFEFFFFFFFFFFFFF; proved
+f64 rup s32: the last 41DFFFFFFFC00000 and C1E00000001FFFFF; proved
+f64 rup u32: the last 41EFFFFFFFE00000 and BFEFFFFFFFFFFFFF; proved
+f64 rdn s64: the last 43DFFFFFFFFFFFFF and C3E0000000000000; proved
+f64 rdn u64: the last 43EFFFFFFFFFFFFF and 8000000000000000; proved
+f64 rdn s32: the last 41DFFFFFFFFFFFFF and C1E0000000000000; proved
+f64 rdn u32: the last 41EFFFFFFFFFFFFF and 8000000000000000; proved
+(wrap 64 (ash (sext 64 (wrap 64 (:reg a))) (- (- 64 n))))
+  as (wrap 64 (ash (sext 64 (wrap 64 (:reg a))) (- (min 63 (- 64 n))))): proved at 64 of the 64 counts
+(wrap 64 (ash (+ (sext 64 (wrap 64 (:reg a))) (ash 1 (- (- 64 n) 1))) (- (- 64 n))))
+  as (wrap 64 (+ (wrap 64 (ash (sext 64 (wrap 64 (ash (sext 64 (wrap 64 (:reg a))) (- (- (- 64 n) 1))))) -1)) (logand (wrap 64 (ash (sext 64 (wrap 64 (:reg a))) (- (- (- 64 n) 1)))) 1))): proved at 64 of the 64 counts
+a64 conversions and 64-bit shifts -> x86-64 without AVX-512: 10 of 847 instructions with a proved plan (16 variants), 0 of them partial; 0 with only plans that write nothing (0 variants); 0 refused
+fcvtms-advsimd: 28809, 26690
+fcvtps-advsimd-bulk-simd: 45552, 83877
+fcvtmu-advsimd: 28809, 35218
+fcvtpu-advsimd-bulk-simd: 50568, 88727
+fcvtas-float-64: 37327, 0
+fcvtzu-float-int-32: 26829, 0
+sshr-advsimd: 1010
+ssra-advsimd: 2013
+srshr-advsimd: 1515
+srsra-advsimd: 2018

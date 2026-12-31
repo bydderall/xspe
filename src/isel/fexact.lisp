@@ -719,14 +719,14 @@
   (defun fexact-nan-blind (expr &optional w)
     "EXPR with each operation it reads with no NaN told apart (core's FNAN-BLIND-READS) as the host's exact
      tile, of a lane of W bits when W, its conversion in a mode then also as FCVT-AS-RTZ: a list"
-    (let* ((wr (and w (consp expr) (eq (car expr) 'wrap) (eql (second expr) w))) (r (and w (car (core::fcvt-as-rtz (if wr (third expr) expr))))))
+    (let ((r (and w (core::fcvt-as-rtz expr))))
       (append (loop for (op . rebuild) in (core::fnan-blind-reads expr (lambda (x fmt &optional need)
                                                                       (and (or (and (eq fmt :f64) (fexact-finite-p x)) (core::ffinite-operand-p x fmt #'uwidth #'const-range))
                                                                            (case need (:nonzero (fexact-nonzero-p x)) (:nonneg (fnonneg-finite-p x)) (t t)))))
                     for tile = (and (fp-mode-operands op) (if (null w) (host-exact-fmt-inst op)
                                     (and (= w (if (eq (second op) :f32) 32 64)) (host-exact-lane-inst (car op) (second op) (third op) (cdddr op)))))
                     when tile collect (funcall rebuild tile))
-              (and r (= w (if (eq (second r) :f32) 32 64)) (list (if wr (list 'wrap w r) r))))))
+              (and r (= w (float-width (second (if (eq (car expr) 'wrap) (third expr) expr)))) r))))
 
   (defun fexact-alternatives (expr)
     "other spellings of EXPR by the exact cases (the header), where their
@@ -1160,8 +1160,8 @@
   (defun host-exact-fp-entry (tl)
     "when TL is an :exact :i64 tile for binary64 fadd/fsub/fmul/fdiv/fsqrt/ffma (first NaN quieted,
      constant indefinite NaN IND on invalid) or fcvt between :f32 and :f64, return (key . info), and
-     FP-CONVERSION-ENTRY of any; else nil"
-    (when (eq (getf tl :rkind) :i64)
+     FP-CONVERSION-ENTRY of any and of a vector's lanes; else nil"
+    (when (member (getf tl :rkind) '(:i64 :v128))
       (let ((b (getf tl :body)) (params (getf tl :params)))
         (labels ((nan-arm-p (x)
                    (and (consp x) (eq (car x) 'if) (= (length x) 4)
@@ -1169,7 +1169,7 @@
                         (member (third (second x)) params)
                         (equal (third x) `(fquiet :f64 ,(third (second x)))))))
           (cond
-            ((not (getf tl :exact)) (fp-conversion-entry b params))
+            ((or (eq (getf tl :rkind) :v128) (not (getf tl :exact))) (fp-conversion-entry b params))
             ;; fcvt :f32 :f64 or :f64 :f32 (1 parameter)
             ((and (= (length params) 1) (consp b) (eq (car b) 'if) (= (length b) 4)
                   (consp (second b)) (eq (car (second b)) 'fnan-p) (= (length (second b)) 3)
@@ -1237,7 +1237,7 @@
   (defun host-exact-fp-inst (form mode)
     "instantiate the host's exact :f64 tile body in MODE for FORM's operation and operands;
      returns (values body ind nan-order), or nil when the host has no matching exact tile"
-    (let ((entry (gethash (list (car form) (second form) mode) (host-exact-fp-table))))
+    (let ((entry (gethash (list* (car form) (second form) mode (and (eq (car form) 'fcvt-to-int) (last form))) (host-exact-fp-table))))
       (if entry
           (values (sublis (mapcar #'cons (getf entry :params) (cdddr form)) (getf entry :body))
                   (getf entry :ind)
@@ -1474,8 +1474,8 @@
             (fp-flag-word-alternatives expr)
             ;; a choice on one flag, from its bit of the host's status word (fpflags.lisp)
             (fp-flag-test-alternatives expr)
-            ;; a conversion's flags from its values and the inexact flag of one toward zero (fpflags.lisp)
-            (conversion-flags expr #'simp #'host-cvt-values)
+            ;; a conversion's flags from its value or operand and the inexact flag of one toward zero (core/fflagform.lisp)
+            (conversion-flags expr #'simp (lambda (fmt rm a) (host-cvt-values fmt :signed rm a)))
             (int-conversion-flags expr #'uwidth)
             ;; an underflow before rounding from round-to-nearest tiles (fpflags.lisp)
             (fp-flag-residual-alternatives expr)

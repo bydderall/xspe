@@ -4,8 +4,8 @@
 ;;;; (fflags OP FMT RM . ARGS [:tiny WHEN]) (float.lisp) is the five IEEE flags of an operation. A machine that has not
 ;;;; that word itself may have what gives one of its bits:
 ;;;;  - underflow with tininess before rounding, from the flags of the same operation rounded toward zero (TINY-TOWARD-ZERO);
-;;;;  - a conversion's to an integer, from its operand, its value and the inexact flag of a conversion toward zero
-;;;;    (CONVERSION-FLAGS), and one's from an integer (INT-CONVERSION-FLAGS).
+;;;;  - a conversion's to an integer, from its value or its operand's pattern, and the inexact flag of a conversion toward
+;;;;    zero (CONVERSION-FLAGS), and one's from an integer (INT-CONVERSION-FLAGS).
 ;;;; Each is true on any guest and host. What a machine has, the caller says by a function; the selector prices the
 ;;;; spellings and proves what it takes (src/isel/fpflags.lisp).
 
@@ -49,51 +49,51 @@
           (let ((flag (funcall flag-of (subseq op 0 3) (cdddr op))))
             (and flag (list `(if (,(if negated '= '/=) ,flag 0) ,(third expr) ,(fourth expr)))))))))
 
-  ;; ---- a conversion's flags, from its values --------------------------------------------------------
+  ;; ---- a conversion's flags, from its operand -------------------------------------------------------
+
+  (defvar *conversion-last* (make-hash-table :test #'equal) "(FMT RM LO HI) -> CONVERSION-LAST's two patterns")
+
+  (defun conversion-last (fmt rm lo hi)
+    "the last patterns of FMT (:f32 or :f64), a positive value's and a negative one's, that convert in RM into [LO, HI],
+     LO <= 0 <= HI: a list. A greater magnitude rounds to one no smaller, so past the first that is outside none comes
+     back, and the primitive itself (IEEE-TO-INT) says of a pattern on which side it is"
+    (let ((key (list fmt rm lo hi)))
+      (or (gethash key *conversion-last*)
+          (setf (gethash key *conversion-last*)
+                (multiple-value-bind (w mag inf frac quiet sign) (ieee-float-bits fmt)
+                  (declare (ignore w mag frac quiet))
+                  (loop for s in (list 0 sign)
+                        collect (let ((in s) (out (logior s inf)))
+                                  (loop while (> (- out in) 1)
+                                        do (let ((p (ash (+ in out) -1)))
+                                             (if (= (ieee-to-int (float-desc fmt) (rounding-form rm) p lo hi 1) +fflag-invalid+)
+                                                 (setq out p)
+                                                 (setq in p))))
+                                  in)))))))
 
   (defun conversion-flags (expr simp-fn values-of)
-    "EXPR, the flags of a FMT value converted to an integer in a mode RM and saturated to [LO, HI],
-     (fflags fcvt-to-int FMT RM A LO HI) (core's IEEE-TO-INT: invalid for a NaN or a value out of range,
-     else inexact where A has a fraction), as 1 where it is invalid, else INEXACT, a list:
-     - INEXACT, 16 where A has a fraction, is the inexact flag of A converted toward zero to the signed
-       64-bit range in any mode: a value with a fraction is below 2^53 in magnitude, in that range;
-     - INVALID of a range strictly inside the signed 64-bit one (a word's, an unsigned word's):
-       A a NaN, or its conversion in RM saturated to the 64-bit range below LO or above HI (that
-       saturation keeps every value the test tells apart);
-     - INVALID of the signed or the unsigned 64-bit range: a machine's own conversion to that range in RM, one of
-       VALUES-OF (FMT :signed|:unsigned RM A), gives its indefinite value, which no value in range gives but the
-       signed bound -2^63, A's own pattern then.
-     Nil for another form, and for the toward-zero conversion to the signed 64-bit range itself"
+    "EXPR, the flags of a FMT value converted to an integer in a mode RM and saturated to [LO, HI], LO <= 0 <= HI,
+     (fflags fcvt-to-int FMT RM A LO HI) (IEEE-TO-INT: invalid for a NaN or a value out of range, else inexact where A
+     has a fraction), as 1 where it is invalid, else the inexact flag of A converted toward zero to the signed 64-bit
+     range: a value with a fraction is below 2^53 in magnitude, in that range. A list. It is invalid
+     - for a range within the signed 64-bit one, where a machine's conversion to that one is out of it: VALUES-OF
+       (FMT RM A) lists those it has, the least integer where there is no value. The result is made of it too;
+     - where a machine has none, where A's pattern is past its sign's last (CONVERSION-LAST), as a NaN's and an
+       infinity's are.
+     Nil for another form, and for that conversion toward zero itself"
     (when (and (consp expr) (eq (car expr) 'fflags) (eq (second expr) 'fcvt-to-int))
-      (let ((parts (fflags-parts expr)))
+      (let ((parts (fflags-parts expr)) (min64 (- (ash 1 63))) (max64 (1- (ash 1 63))))
         (when parts
           (destructuring-bind (fmt rm lo hi) (cdr (second parts))
-            (let* ((a (first (third parts)))
-                   (w (fp-format-width fmt))
-                   (min64 (- (ash 1 63))) (max64 (1- (ash 1 63)))
-                   (bits (funcall simp-fn `(wrap ,w ,a)))
-                   (nan `(> (logand ,bits ,(1- (ash 1 (1- w)))) ,(if (= w 64) #x7FF0000000000000 #x7F800000)))
-                   (rtz64 (and (eq rm :rtz) (eql lo min64) (eql hi max64)))
-                   (inexact `(logand (fflags fcvt-to-int ,fmt :rtz ,a ,min64 ,max64) 16))
-                   (pat (lambda (k) (ldb (byte 64 0) k)))
-                   (alts
-                     (cond ((and (< min64 lo) (<= lo hi) (< hi max64))
-                            (let ((v `(wrap 64 (fcvt-to-int ,fmt ,rm ,a ,min64 ,max64))))
-                              (list `(if ,nan 1 (if (< (sext 64 ,v) (sext 64 ,(funcall pat lo))) 1
-                                                    (if (> (sext 64 ,v) (sext 64 ,(funcall pat hi))) 1 ,inexact))))))
-                           ((or (and (eql lo min64) (eql hi max64)) (and (eql lo 0) (eql hi (1- (ash 1 64)))))
-                            (if (eq rm :rna)
-                                (list `(if (/= (logand (fflags fcvt-to-int ,fmt :rtz (fround-int ,fmt :rna ,a) ,lo ,hi) 1) 0)
-                                           1 ,inexact))
-                                (let ((signed (eql lo min64)))
-                                  (loop for v in (funcall values-of fmt (if signed :signed :unsigned) rm a)
-                                        collect (if signed
-                                                    `(if (= ,v ,(ash 1 63))
-                                                         (if (= ,bits ,(if (= w 64) #xC3E0000000000000 #xDF000000)) ,inexact 1)
-                                                         ,inexact)
-                                                    `(if (= ,v ,(1- (ash 1 64))) 1 ,inexact))))))
-                           (t nil))))
-              (unless rtz64 alts)))))))
+            (when (and (member fmt '(:f32 :f64)) (keywordp rm) (<= lo 0 hi)
+                       (not (and (eq rm :rtz) (eql lo min64) (eql hi max64))))
+              (let* ((a (first (third parts))) (w (fp-format-width fmt)) (bits (funcall simp-fn `(wrap ,w ,a)))
+                     (inexact `(logand (fflags fcvt-to-int ,fmt :rtz ,a ,min64 ,max64) 16)))
+                (or (when (< (- hi lo) max64)
+                      (loop for v in (funcall values-of fmt rm a)
+                            collect `(if (> (wrap 64 (- ,v ,lo)) ,(- hi lo)) 1 ,inexact)))
+                    (destructuring-bind (positive negative) (conversion-last fmt rm lo hi)
+                      (list `(if (> ,bits (if (< ,bits ,(ash 1 (1- w))) ,positive ,negative)) 1 ,inexact)))))))))))
 
   (defun int-conversion-flags (expr uwidth-fn)
     "EXPR, (fflags int-to-f FMT RM I), as the same to nearest, and of an unsigned 64-bit I (UWIDTH-FN gives a width) as

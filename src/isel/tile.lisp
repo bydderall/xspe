@@ -3424,10 +3424,7 @@
          (when (and (eq (car expr) 'clz) (= (length expr) 3) (integerp (second expr)) (not (static-p (third expr)))
                     (not (let ((w (uwidth (third expr)))) (and w (<= w (second expr))))))
            (push `(clz ,(second expr) (wrap ,(second expr) ,(third expr))) out))
-         (dolist (r (shift-wrap-alternatives expr #'uwidth #'static-p)) (push r out))
-         ;; arbitrary-width sign extension (wrap 64 (sext k x)), 0 < k < 64 not byte/half/word:
-         ;; shift left by (64 - k), then arithmetic right shift by (64 - k)
-         (let ((sx (sext-shift-alternative expr #'static-p))) (when sx (push sx out)))
+         (dolist (r (register-shift-alternatives expr #'uwidth #'static-p #'const-range)) (push r out))
          (dolist (r (unaligned-mem-alternatives expr #'uwidth #'const-range #'simp #'static-p)) (push r out))
          ;; a rotate takes its count modulo its width n (core's ROTL and ROTR): a static count wider than a
          ;; width 2^k needs (A64's 32-bit SBFM and UBFM rotate by immr, a 6-bit field) as its low k bits, the

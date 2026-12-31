@@ -2144,16 +2144,20 @@
                   (list :ind (if minmax nil ind) :params args :nan-order :own :body b)))))))
 
   (defun fp-conversion-entry (body params)
-    "((fcvt-to-int format mode) :params PARAMS :body BODY') of a host's BODY, a conversion of its one parameter to 64 bits
-     with a sign, whatever it gives for a NaN and past the range; nil for another"
+    "((fcvt-to-int format mode hi) :params PARAMS :body BODY') of a host's BODY, a conversion of its one parameter to 64
+     or 32 bits with a sign, HI their largest number, whatever it gives for a NaN and past the range, or of the lanes of
+     such a map; nil for another"
+    (when (and (consp body) (eq (car body) 'vmap) (= (length body) 4) (= (length (second (third body))) 1))
+      (return-from fp-conversion-entry (fp-conversion-entry (third (third body)) (second (third body)))))
     (let ((x body))
       (loop while (and (consp x) (eq (car x) 'if) (integerp (third x))) do (setq x (fourth x)))
-      (let ((c (and (consp x) (eq (car x) 'wrap) (eql (second x) 64) (third x))) (p (first params)))
+      (let* ((c (and (consp x) (eq (car x) 'wrap) (member (second x) '(32 64)) (third x))) (p (first params))
+             (half (and c (ash 1 (1- (second x))))))
         (when (and (consp c) (eq (car c) 'fcvt-to-int) (keywordp (third c)) (null (rest params))
                    (member (fourth c) `(,p (wrap ,(if (eq (second c) :f32) 32 64) ,p)) :test #'equal)
-                   (<= (fifth c) (- (ash 1 63))) (>= (sixth c) (1- (ash 1 63))))
+                   (<= (fifth c) (- half)) (>= (sixth c) (1- half)))
           ;; its parameter in the format's width already, as FP-ORDINARY-SPELL's operands are
-          (list (subseq c 0 3) :params params :body (subst p (fourth c) body :test #'equal))))))
+          (list (list (first c) (second c) (third c) (1- half)) :params params :body (subst p (fourth c) body :test #'equal))))))
 
   (defun fp-ordinary-writes (writes isa value-fn simp-fn &optional zero)
     "WRITES, an instruction's ((place . value) ...), as they are where its result is ordinary (above; ZERO: where

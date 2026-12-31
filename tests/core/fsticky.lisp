@@ -9,9 +9,10 @@
 
 (in-package :core)
 
-(defparameter *fs-hosts* ; (host, its integer for a NaN, and for a number past its range, nil: the nearer end)
-  (let ((least (ash 1 63)) (most (1- (ash 1 63))))
-    `(("A64" 0 nil) ("RV64" ,most nil) ("PowerPC" ,least nil) ("x86-64" ,least ,least))))
+(defun fs-hosts (w)
+  "(host, its integer of W bits for a NaN, and for a number past its range, nil: the nearer end) each"
+  (let ((least (ash 1 (1- w))) (most (1- (ash 1 (1- w)))))
+    `(("A64" 0 nil) ("RV64" ,most nil) ("PowerPC" ,(if (= w 64) least 0) nil) ("x86-64" ,least ,least))))
 
 (defun fs-numbers (fmt)
   "the numbers of FMT at its ends and at those of the integers, either sign"
@@ -41,9 +42,9 @@
 (defun fs-line (what rows)
   (format t "~A: ~:{~D asked, ~D leave, ~D flags lost~}~%" what (list (apply #'mapcar #'+ rows))))
 
-(defun fs-tests (op r zero)
+(defun fs-tests (op r zero &optional (w 64))
   "what a plan tests of OP and its host's value R, as FS-LOST's: any of them, for all flags but inexact"
-  (let ((tests (fp-sticky-tests op r zero))) (list (cons (if tests `(or ,@tests) nil) 15))))
+  (let ((tests (fp-sticky-tests op r zero r nil w))) (list (cons (if tests `(or ,@tests) nil) 15))))
 
 (defparameter *fs-modes* '(:rne :rtz :rup :rdn :rna))
 
@@ -52,15 +53,16 @@
     ;; to an integer
     (loop for (name lo hi) in `(("32 bits with a sign" ,(- (ash 1 31)) ,(1- (ash 1 31))) ("32 bits" 0 ,(1- (ash 1 32)))
                                 ("64 bits with a sign" ,(- (ash 1 63)) ,(1- (ash 1 63))) ("64 bits" 0 ,(1- (ash 1 64))))
-          do (loop for (host nan past) in *fs-hosts*
-                   do (fs-line (format nil "~(~A~) to ~A on ~A" fmt name host)
-                               (loop for rm in *fs-modes*
-                                     collect (let* ((op `(fcvt-to-int ,fmt ,rm x ,lo ,hi)) (wide (fp-wide-conversion op)))
-                                               (fs-lost op '(x) (mapcar #'list xs)
-                                                        (fs-tests op `(cond ((fnan-p ,fmt x) ,nan)
-                                                                            ,@(and past `(((/= (logand (fflags ,@wide) 1) 0) ,past)))
-                                                                            (t (wrap 64 ,wide)))
-                                                                  nil))))))
+          do (loop for w in (if (and (not (eq fmt :f64)) (< hi (ash 1 32))) '(64 32) '(64)) ; 32: a vector's lanes
+                   do (loop for (host nan past) in (fs-hosts w)
+                            do (fs-line (format nil "~(~A~) to ~A on ~A~@[, in lanes~]" fmt name host (= w 32))
+                                        (loop for rm in *fs-modes*
+                                              collect (let* ((op `(fcvt-to-int ,fmt ,rm x ,lo ,hi)) (wide (fp-wide-conversion op w)))
+                                                        (fs-lost op '(x) (mapcar #'list xs)
+                                                                 (fs-tests op `(cond ((fnan-p ,fmt x) ,nan)
+                                                                                            ,@(and past `(((/= (logand (fflags ,@wide) 1) 0) ,past)))
+                                                                                            (t (wrap ,w ,wide)))
+                                                                                  nil w)))))))
              (fs-line (format nil "~(~A~) to ~A, the prover's facts" fmt name)
                       (loop for rm in *fs-modes*
                             collect (let ((op `(fcvt-to-int ,fmt ,rm x ,lo ,hi)))

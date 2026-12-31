@@ -1657,6 +1657,11 @@ xspe_eval_test(isel_a64x86fused ${XSPE_CORE} ${XSPE_A64_EL0} ${xspe_x86_zen3}
     ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_A64X86} ${CMAKE_CURRENT_LIST_DIR}/a64x86fused.lisp)
 set_tests_properties(isel_a64x86fused PROPERTIES PROCESSORS ${XSPE_CTIL_WORKERS})
 xspe_ctil_opts(TESTS isel_a64x86fused OPTS --workers ${XSPE_CTIL_WORKERS})
+# what else of the A64 rested on AVX-512: conversions to an integer with their flags, 64-bit shifts
+xspe_eval_test(isel_a64x86nomask ${XSPE_CORE} ${XSPE_A64_EL0} ${xspe_x86_zen3}
+    ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_A64X86} ${CMAKE_CURRENT_LIST_DIR}/a64x86nomask.lisp)
+set_tests_properties(isel_a64x86nomask PROPERTIES PROCESSORS ${XSPE_CTIL_WORKERS})
+xspe_ctil_opts(TESTS isel_a64x86nomask OPTS --workers ${XSPE_CTIL_WORKERS})
 # and its floats there where FPSR's inexact bit is set: an ordinary result is the host's operation and one test
 xspe_eval_test(isel_a64x86ordinary ${XSPE_CORE} ${XSPE_A64_EL0} ${xspe_x86_zen3}
     ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_A64X86} ${CMAKE_CURRENT_LIST_DIR}/a64x86ordinary.lisp)
