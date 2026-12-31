@@ -227,9 +227,13 @@
          (defparameter *rec-counts* (make-array 16 :element-type '(unsigned-byte 64) :initial-element 0))
          (defun rec-counter-add (k n)
            (declare (type u32 k) (type u64 n))
-           (setf (aref *rec-counts* k) (wrap 64 (+ (aref *rec-counts* k) n)))
+           (if (rec-main-p)
+               (host-rec-count-add k n)
+               (setf (aref *rec-counts* k) (wrap 64 (+ (aref *rec-counts* k) n))))
            nil)
-         (defun rec-counter (k) (declare (type u32 k)) (aref *rec-counts* k)))
+         (defun rec-counter (k)
+           (declare (type u32 k))
+           (if (rec-main-p) (host-rec-count k) (aref *rec-counts* k))))
       '(progn
          (defmacro rec-counter-add (k n) `(host-rec-count-add ,k ,n))
          (defmacro rec-counter (k) `(host-rec-count ,k)))))
@@ -274,6 +278,13 @@
 
 (declaim (notinline rec-stop-world rec-resume-world)) ; a machine's glue defines them again (n64.lisp)
 (define-rec-world)
+
+(defmacro rec-host-threads-p ()
+  "true when guest threads may run on several host threads at once (sched:sched-host-mode-p)"
+  (let ((p (find-package :sched)))
+    (if (and p (find-symbol "SCHED-HOST-MODE-P" p))
+        `(,(find-symbol "SCHED-HOST-MODE-P" p))
+        nil)))
 
 ;; the other tables of blocks in the region (lcode.lisp's) drop theirs with
 ;; this one's, in the same pause of the other threads
@@ -1652,11 +1663,23 @@
   "the slot of the block at PC in the guest's mode KEY, translated if need be"
   (declare (type u64 pc key))
   (rec-region-following)
-  (let ((slot (rec-slot key)))
-    (if (= (aref *rec-tag* slot) (wrap 64 (+ key 1)))
+  (let ((slot (rec-slot key)) (tag (wrap 64 (+ key 1))))
+    (declare (type u32 slot) (type u64 tag))
+    (if (= (host-rec-tag *rec-tag* slot) tag)
         slot
-        (progn (rec-region-waiting rec-lookup-key key)
-               (rec-with-translate-bucket (rec-translate-key pc key))))))
+        (loop
+          (rec-region-waiting rec-lookup-key key)
+          (rec-lock)
+          (let* ((s (rec-slot key))
+                 (r (if (= (aref *rec-tag* s) tag)
+                        s
+                        (rec-with-translate-bucket (rec-translate-key pc key 0))))
+                 (gen *rec-gen*) (cause *rec-room-cause*))
+            (declare (type u32 s r gen) (type u8 cause))
+            (host-rec-unlock)
+            (if (= r +rec-no-room+)
+                (rec-room gen cause)
+                (return r)))))))
 
 (declaim (notinline rec-lookup)) ; a define-rec-guest guest makes its own (ppcx86.lisp)
 (defun rec-lookup (pc)
@@ -1750,6 +1773,7 @@
             (host-code-link cell (aref *rec-entry* slot) pc need))
           (progn
             (unless (= to 0)
+              (when (rec-host-threads-p) (return-from rec-link-fill nil))
               (host-code-link cell +code-full+ 0 0)
               (rec-cell-detach cell))
             (host-code-link cell (aref *rec-entry* slot) pc need)
@@ -2186,9 +2210,9 @@
           (when (= n 0) (return)))))
     total))
 
-;; the exit the last run returned from, which the next run's block fills: one host thread runs a hook guest's
-;; blocks, so it is kept here, where a define-rec-guest guest keeps it per host thread (host-rec-pending-set)
+;; the exit the last run returned from, which the next run's block fills: per host thread via DEFINE-TLS
 (declaim (type u32 *rec-pend-cell* *rec-pend-gen*) (type u64 *rec-pend-pc*))
+(define-tls *rec-pend-cell* *rec-pend-pc* *rec-pend-gen*)
 (defparameter *rec-pend-cell* +code-full+ "the cell of the exit the last run returned from, +code-full+ for none")
 (defparameter *rec-pend-pc* 0 "the guest's pc (key) that exit left it at")
 (defparameter *rec-pend-gen* 0 "the drops of every block so far then (*rec-gen*)")
@@ -2199,9 +2223,16 @@
    was dropped in between. The exit is the one rec-count-chain kept (with KEY, where the block's key is more than
    its PC), used once"
   (declare (type u64 pc key) (type u32 slot need))
-  (let ((cell *rec-pend-cell*))
-    (when (and (/= cell +code-full+) (= key *rec-pend-pc*) (= *rec-pend-gen* *rec-gen*))
-      (rec-link-fill cell slot pc need)))
+  (let ((cell *rec-pend-cell*) (gen *rec-pend-gen*))
+    (declare (type u32 cell gen))
+    (when (and (/= cell +code-full+) (= key *rec-pend-pc*) (= gen *rec-gen*))
+      (if (rec-host-threads-p)
+          (progn
+            (rec-lock)
+            (when (and (= gen *rec-gen*) (= (aref *rec-tag* slot) (wrap 64 (+ key 1))))
+              (rec-link-fill cell slot pc need))
+            (host-rec-unlock))
+          (rec-link-fill cell slot pc need))))
   (setq *rec-pend-cell* +code-full+)
   nil)
 

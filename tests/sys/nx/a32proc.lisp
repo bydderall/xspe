@@ -74,6 +74,9 @@
 
 ;;; ---- Part 1: 32-bit Horizon process execution & SVCs ----------------------------------------
 
+(declaim (type u8 *a32proc-host-threads*))
+(defparameter *a32proc-host-threads* 0)
+
 (defun test-a32-process ()
   (host-wmem-reserve +aspace-bits+)
   (module-reset)
@@ -235,9 +238,9 @@
     (emit16 #x6001) ; STR r1, [r0, #0]
     (emit16 #xDF0A) ; SVC #0x0A (ExitThread)
 
-    ;; Boot and run on deterministic scheduler
+    ;; Boot and run (deterministic by default, or on host threads when *a32proc-host-threads* is 1)
     (setq *fmt-verbose* 0)
-    (horizon-threads 1)
+    (horizon-threads (if (= *a32proc-host-threads* 0) 1 0))
     (kernel-reset)
     (vm-boot +code-base+)
     (chk "kernel-boot" (if (/= (kernel-boot base 0 +code-base+ 44 0) 0) 1 0) 1)

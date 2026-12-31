@@ -218,14 +218,12 @@
     (if en `(/= ,en 0) nil)))
 
 (defmacro nx-apply-a32-main ()
-  "a 32-bit program's recompiler is the kit's main one (rec-kit:*main*, src/rec/second.lisp) once its header is read: it
-   goes through block.lisp's hooks, which one host thread runs, so the cores run in turns"
+  "a 32-bit program's recompiler is the kit's main one (rec-kit:*main*, src/rec/second.lisp) once its header is read"
   (let ((main (and (find-package :rec-kit) (find-symbol "*MAIN*" :rec-kit))))
     (when (and main (boundp main))
       `(when (and (= *npdm-is64* 0) (nx-rec-active-p))
          (setq ,main 1)
-         (horizon-threads 1)
-         (say 0 "nx: a 32-bit program: A32's recompiler is the main one, and the cores run in turns on one host thread")))))
+         (say 0 "nx: a 32-bit program: A32's recompiler is the main one")))))
 
 (defun apply-options ()
   (setq *fmt-verbose* (min *opt-log* 3))

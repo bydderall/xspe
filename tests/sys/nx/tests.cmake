@@ -405,6 +405,13 @@ if(XSPE_A32 AND XSPE_DEV_GPU_NVGPU_GM20B)
         endforeach()
         list(APPEND nx_a32rec_lisp ${PROJECT_SOURCE_DIR}/src/sys/nx/a32rec.lisp)
         xspe_lower_run(nx_a32proc_rec nx_a32proc_rec NO_ECL ${nx_a32rec_lisp} ${CMAKE_CURRENT_LIST_DIR}/a32procrec.lisp)
+        if(XSPE_THREADS_HOST)
+            set(nx_a32rec_host_lisp ${nx_a32rec_lisp})
+            list(TRANSFORM nx_a32rec_host_lisp REPLACE "${CMAKE_CURRENT_LIST_DIR}/a32build\\.lisp$"
+                "${CMAKE_CURRENT_LIST_DIR}/a32buildhost.lisp")
+            xspe_lower_run(nx_a32proc_rec_host nx_a32proc_rec_host NO_ECL ${nx_a32rec_host_lisp}
+                ${CMAKE_CURRENT_LIST_DIR}/a32procrechost.lisp)
+        endif()
     endif()
 endif()
 set(XSPE_LISP)
