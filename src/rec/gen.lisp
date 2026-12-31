@@ -4101,7 +4101,7 @@
            (slow2 (and trap *rec-gen-store-watch* (find :store writes :key #'caar) (gensym "SLOW2")))
            (use-cold (and trap (gensym "TCOLD")))
            ;; the queue's kind: the cold end's first case, those behind a next case, or the interpreter
-           (cold-kind (case cold-exact-p ((nil) 0) (:behind 3) (t 1)))
+           (cold-kind (cond ((null cold-exact-p) 0) ((integerp cold-exact-p) (+ 1 (* 8 cold-exact-p))) (t 1)))
            (pre-dirty (and trap (gensym "PD")))
            (pre-vdirty (and trap (gensym "PVD")))
            (pre-fp (and trap (gensym "PFP")))
@@ -7167,9 +7167,11 @@
              (t nil))))))
 
   (defun variant-next-case-p (v fit)
-    "does V, a trapped variant of FIT, stand behind another of the same guards: the next case, for what that one leaves?"
+    "how many of the same guards V, a trapped variant of FIT, stands behind: the next case, for what the last of them
+     leaves. nil for the first, and for one that leaves nothing"
     (and (variant-traps-p v)
-         (some (lambda (e) (and (variant-traps-p e) (equal (second e) (second v)))) (ldiff fit (member v fit)))))
+         (let ((n (count-if (lambda (e) (and (variant-traps-p e) (equal (second e) (second v)))) (ldiff fit (member v fit)))))
+           (and (> n 0) n))))
 
   (defun variants-emitted-first (fit)
     "those of FIT that the emitter chooses among, by VARIANT-COND-GUARDS: a next case stands behind one of the same guards"
@@ -7367,8 +7369,8 @@
   (defun gen-cold-emitter (fn insn variants)
     "(FN insn past) for INSN's variants emitted in the block's cold end (VARIANT-COLD-CASES) -> t, or nil. A next case
      tests no seed, the variant that left for it did: so it is for that one's leaves alone, not for those of one that the
-     emitter chooses before it. What it leaves itself is queued for the cases behind it, written with PAST 1: those alone.
-     PAST 0: from the emitter's code"
+     emitter chooses before it. What it leaves itself is queued for the cases behind it, written with PAST one more: how
+     many next cases have left already. PAST 0: from the emitter's code"
     (let* ((fields (insn-fields insn)) (isel::*prove-isa* (insn-isa insn))
            (*rec-gen-cur-insn* insn)
            (ordered (mapcar (lambda (m) (and (/= m 0) `((rec-emit-order ,m)))) (multiple-value-list (insn-ordering insn))))
@@ -7380,7 +7382,7 @@
                                                when (variants-in-one-mode-p (insn-isa insn) e v) collect (variant-cond-guards e)))
                        unless (or (and (variant-traps-p v) (not (variant-next-case-p v fit)))
                                   (some (lambda (g) (subsetp g (variant-cond-guards v) :test #'equal)) before))
-                         collect (cons v (append (list (if (variant-traps-p v) '(/= past 1) '(= *rec-cold-exact* 1)))
+                         collect (cons v (append (list (if (variant-traps-p v) `(= past ,(1- (variant-next-case-p v fit))) '(= *rec-cold-exact* 1)))
                                                  (mapcar (lambda (g) `(not (and ,@g))) before))))))
       `(defun ,fn (insn past)
          (declare (type ,*rec-gen-word-type* insn) (type u8 past) (ignorable insn past))
@@ -7391,7 +7393,7 @@
            (cond
              ,@(mode-clauses (insn-isa insn) (mapcar #'car cold) (loop for (v . others) in cold
                      for behind = (and (variant-cold-cases v fit) t)
-                     collect (multiple-value-bind (emit count vars) (gen-variant (third v) (and behind :behind))
+                     collect (multiple-value-bind (emit count vars) (gen-variant (third v) (and behind (variant-next-case-p v fit)))
                                (let* ((t-form (find 'rec-need-temps count :key (lambda (x) (and (consp x) (car x)))))
                                       (vt-form (find 'rec-need-vtemps count :key (lambda (x) (and (consp x) (car x)))))
                                       (t-need (and t-form (second t-form)))
@@ -7419,7 +7421,7 @@
                                      (rec-begin-insn)
                                      ,@(first ordered)
                                      ,@(and (variant-vec-p v) '((rec-vec-begin)))
-                                     ,@(and behind '((when (= past 0) (setq *rec-tcold-on* 1))))
+                                     ,@(and behind '((setq *rec-tcold-on* 1)))
                                      ,@body
                                      ,@(and behind '((setq *rec-tcold-on* 0)))
                                      ,@(second ordered))

@@ -1119,124 +1119,15 @@
                            collect (let ((sp (fexact-flag-test test)))
                                      (list `(b2i ,test) (and sp `(b2i ,(first sp))))))))))
 
-;; ---- a directed result from the result to nearest and its residual -----------------------------
-  ;; A host with no rounding in the form (x86 without AVX-512's {rz-sae}, {ru-sae}, {rd-sae}) has the
-  ;; directed results all the same. Let r be the result to nearest of the exact x. A directed rounding of
-  ;; x is r or a neighbour of r (IEEE 754-2019 4.3: r and the directed result both lie within one unit of
-  ;; x, on the grid of the format), so it follows from where x lies against r:
-  ;;  - r a NaN: the NaN (no rule reads the mode);
-  ;;  - r an infinity: of an infinite operand (or a finite quotient by zero) it is exact. Of finite
-  ;;    operands it is an overflow: toward zero the largest finite value of r's sign, upward +inf for a
-  ;;    positive r and -max for a negative one, downward the other way (7.4);
-  ;;  - r exact (no inexact flag): r. A sum that is an exact zero is -0 downward unless both operands are
-  ;;    +0, and +0 in the other modes unless both are -0 (6.3): r has the latter already;
-  ;;  - else x - r is not zero, and its sign says the side: toward zero, the pattern one less where x is
-  ;;    on r's zero side; upward, one step toward +inf where x > r; downward, toward -inf where x < r.
-  ;;    One step is the pattern one more in magnitude or one less: past the largest finite value it is
-  ;;    the infinity, under the least normal a subnormal, from a zero the least subnormal of x's sign.
-  ;; The sign of x - r is FEXACT-RESIDUAL-UNDERFLOW's residual: fma(a, b, -r) for a product, fma(-r, b,
-  ;; a) and b's sign for a quotient, fma(-r, r, a) for a root (x - r has the sign of a - r^2, x + r > 0),
-  ;; a binary32 operation's in binary64. A sum's is Fast2Sum's error, exact in the format with the
-  ;; operand of the larger magnitude first (Dekker; FDIR-SUM32 above). A fused multiply-add has no
-  ;; residual from one more operation (core's FP-FUSED-ODD-STEPS, for a reader of single precision).
-  ;; tests/isel/fexact.lisp samples the rule in each mode on operands of every class, at the least
-  ;; normal, past the largest finite value and on exact zero sums.
-
-  (defparameter *fexact-directed-case* "a directed result from the result to nearest and its residual's sign")
-
-  (defun fexact-directed-op-p (op)
-    "is OP (fadd|fsub|fmul|fdiv|fsqrt FMT RM . ARGS) in :f32 or :f64 and :rtz, :rup or :rdn?"
-    (and (consp op) (member (car op) '(fadd fsub fmul fdiv fsqrt)) (member (second op) '(:f32 :f64))
-         (member (third op) '(:rtz :rup :rdn)) (= (length (cdddr op)) (if (eq (car op) 'fsqrt) 1 2))))
-
-  (defun fexact-directed-from-nearest (op &key nearest widen fma)
-    "OP, (fadd|fsub|fmul|fdiv|fsqrt FMT RM . ARGS) in :f32 or :f64, RM :rtz, :rup or :rdn -> its value
-     from the result to nearest and the signs of its residuals (the rule above): NEAREST (o x y) the value
-     of (o FMT :rne x y) (o fsqrt: y nil; fsub for Fast2Sum), FMA (a b c) binary64's fused multiply-add
-     to nearest, WIDEN (x) the binary64 of an operand of FMT. The defaults are core's forms (the guest's
-     spelling); the cover gives the host's tiles. Nil for another OP, or where a builder gives nil"
-    (when (fexact-directed-op-p op)
-      (destructuring-bind (o fmt rm a &optional b) op
-        (let* ((f32 (eq fmt :f32)) (w (if f32 32 64))
-               (mag (if f32 #x7FFFFFFF #x7FFFFFFFFFFFFFFF)) (inf (if f32 #x7F800000 #x7FF0000000000000))
-               (top (ash 1 (1- w))) (top64 (ash 1 63))
-               (nearest (or nearest (lambda (o x y) (if y `(,o ,fmt :rne ,x ,y) `(,o ,fmt :rne ,x)))))
-               (widen (or widen (if f32 (lambda (x) `(fcvt :f64 :f32 :rne ,x)) #'identity)))
-               (fma (or fma (lambda (x y z) `(ffma :f64 :rne ,x ,y ,z))))
-               (r (funcall nearest o a b))
-               (b2 (if (eq o 'fsub) `(logxor ,b ,top) b))
-               (neg-p (lambda (x bit) `(/= (logand ,x ,(ash 1 bit)) 0)))
-               ;; (below . inexact): x < r, and x /= r
-               (side
-                 (and r
-                      (case o
-                        ((fadd fsub)
-                         ;; Fast2Sum's error is exact: its sign, and whether it is zero
-                         (let* ((ge `(>= (logand ,a ,mag) (logand ,b2 ,mag)))
-                                (big `(if ,ge ,a ,b2)) (small `(if ,ge ,b2 ,a))
-                                (z (funcall nearest 'fsub r big))
-                                (e (and z (funcall nearest 'fsub small z))))
-                           (and e (cons (funcall neg-p e (1- w)) `(/= (logand ,e ,mag) 0)))))
-                        (t
-                         ;; the residual both ways: a nonzero one keeps its sign rounded, also as a zero, and
-                         ;; an exact one is +0 both ways (6.3), so x = r exactly when both are +0
-                         (let* ((wa (funcall widen a)) (wb (and b (funcall widen b))) (wr (funcall widen r))
-                                (nr `(logxor ,wr ,top64)))
-                           (multiple-value-bind (e e2)
-                               (and wa wr (or (eq o 'fsqrt) wb)
-                                    (ecase o
-                                      (fmul (values (funcall fma wa wb nr) (funcall fma `(logxor ,wa ,top64) wb wr)))
-                                      (fdiv (values (funcall fma nr wb wa) (funcall fma wr wb `(logxor ,wa ,top64))))
-                                      (fsqrt (values (funcall fma nr wr wa) (funcall fma wr wr `(logxor ,wa ,top64))))))
-                             (and e e2
-                                  (cons (if (eq o 'fdiv)
-                                            `(/= (logand (logxor ,e ,(if f32 `(ash ,b 32) b)) ,top64) 0)
-                                            (funcall neg-p e 63))
-                                        `(/= (logior ,e ,e2) 0))))))))))
-          (when side
-            (let* ((below (car side))
-                   (inexact (cdr side))
-                   (neg (funcall neg-p r (1- w)))
-                   (less `(wrap ,w (- ,r 1))) (more `(wrap ,w (+ ,r 1)))
-                   (step (ecase rm
-                           ;; x on r's zero side: below a positive r, above a negative one
-                           (:rtz `(if ,below (if ,neg ,r ,less) (if ,neg ,less ,r)))
-                           (:rup `(if ,below ,r (if ,neg ,less ,more)))
-                           (:rdn `(if ,below (if ,neg ,more ,less) ,r))))
-                   (exact (if (and (eq rm :rdn) (member o '(fadd fsub)))
-                              `(if (= (logand ,r ,mag) 0) (logand (logior ,a ,b2) ,top) ,r)
-                              r))
-                   (overflow (ecase rm
-                               (:rtz less)
-                               (:rup `(if ,neg ,less ,r))
-                               (:rdn `(if ,neg ,r ,less))))
-                   ;; finite operands, and for a quotient a divisor no zero, are an infinite r's overflow
-                   ;; (nested choices on simple tests, as the cover reads them)
-                   (overflowed (reduce (lambda (test rest) `(if ,test ,rest ,r))
-                                       (append (mapcar (lambda (v) `(< (logand ,v ,mag) ,inf)) (if b (list a b) (list a)))
-                                               (and (eq o 'fdiv) (list `(/= (logand ,b ,mag) 0))))
-                                       :from-end t :initial-value overflow))
-                   ;; exact whatever the residuals say: a quotient by an infinity (a zero), a root of a zero
-                   (exact-case (case o
-                                 (fdiv `(= (logand ,b ,mag) ,inf))
-                                 (fsqrt `(= (logand ,a ,mag) 0))
-                                 (t nil))))
-              `(if (> (logand ,r ,mag) ,inf) ,r
-                   (if (= (logand ,r ,mag) ,inf)
-                       ,overflowed
-                       ,(if exact-case
-                            `(if ,exact-case ,exact (if ,inexact ,step ,exact))
-                            `(if ,inexact ,step ,exact))))))))))
-
   (defun fexact-directed-pairs ()
-    "the pairs FEXACT-DIFFERENCES takes for FEXACT-DIRECTED-FROM-NEAREST: each operation in each directed
+    "the pairs FEXACT-DIFFERENCES takes for FP-DIRECTED-FROM-NEAREST: each operation in each directed
      mode against its spelling, on doubles of every class (FEXACT-FLAG-PAIRS'), on singles, on operands
      whose product or quotient is at the least normal (FEXACT-RESIDUAL-PAIRS'), and on a value less itself"
     (let ((ops nil))
       (dolist (p (fexact-residual-pairs '(:rtz :rup :rdn)))
         ;; the operation inside the flags test: (b2i (/= (logand (fflags OP ... :tiny :before) 8) 0))
         (let* ((fl (second (second (second (first p))))) (op (butlast (cdr fl) 2)))
-          (when (fexact-directed-op-p op) (push op ops))))
+          (when (fp-directed-op-p op) (push op ops))))
       (dolist (rm '(:rtz :rup :rdn))
         (push `(fsub :f64 ,rm ,(fexact-wide 'x) ,(fexact-wide 'x)) ops)
         (push `(fadd :f32 ,rm x (logxor x #x80000000)) ops)
@@ -1251,7 +1142,7 @@
           (push `(fmul :f32 ,rm ,z32 y) ops)
           (push `(fdiv :f32 ,rm y ,i32) ops)))
       (loop for e in (nreverse ops)
-            collect (list e (fexact-directed-from-nearest e)))))
+            collect (list e (fp-directed-from-nearest e)))))
 
   ;; ---- host-neutral exact-FP scalar alternatives (tile-driven) ----------------------------
   ;; A guest's binary64 operation with its own NaN rule (first NaN quieted, invalid giving a
@@ -1915,9 +1806,9 @@
                        (fexact-differences (loop for (test) in (fexact-flag-pairs 8 '(:rtz))
                                                  when (mentions-p test '(:rtz))
                                                    collect (list test (subst :after :before test)))))
-                 ;; a directed result from the result to nearest (FEXACT-DIRECTED-FROM-NEAREST), the same
+                 ;; a directed result from the result to nearest (FP-DIRECTED-FROM-NEAREST), the same
                  ;; operands and more (the last: its samples drawn after the others')
-                 (cons *fexact-directed-case* (fexact-differences (fexact-directed-pairs)))
+                 (cons *fp-directed-case* (fexact-differences (fexact-directed-pairs)))
                  (cons *fexact-fused-odd-case*
                        (let ((d (fp-fused-odd-differences
                                  (loop repeat 300
@@ -1928,5 +1819,6 @@
                  (cons core::*fscale-case* (fexact-differences (core::fscale-fact-pairs 'x wx 'y)))
                  (cons core::*fdirected-overflow-case*
                        (fexact-differences (core::fdirected-overflow-pairs (fexact-flag-pairs 8 '(:rtz :rup :rdn)))))
-                 (cons *fflags-result-case* (fexact-differences (fflags-result-pairs (fexact-flag-pairs 8 '(:rne :rtz :rup :rdn))))))))))
+                 (cons *fflags-result-case* (fexact-differences (fflags-result-pairs (fexact-flag-pairs 8 '(:rne :rtz :rup :rdn)))))
+                 (cons *fp-nearest-case* (fexact-differences (fp-nearest-pairs 'x 'y 'z))))))))
 )

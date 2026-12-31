@@ -19,6 +19,8 @@
                               (if (and (eq (caar w) :slot) (eq (second (car w)) slot)) (cons (car w) `(:leaf (:slot ,slot))) w))
                             (third v))
                     (cdddr v)))
+           (unguarded (v) ; the variant that takes every result
+             (list* (first v) (second v) (remove '(:trap) (third v) :key #'car :test #'equal) (cdddr v)))
            (wrong (name what v changed)
              ;; a changed plan is not to be proved; and it is to be another one
              (format t "  ~A: ~A~%" what
@@ -36,14 +38,17 @@
           (when vs
             (let ((v (first vs)))
               (wrong name "the FPSCR not written" v (without 'fpscr v))
-              (wrong name "never left for the interpreter" v
-                     (list* (first v) (second v) (remove '(:trap) (third v) :key #'car :test #'equal) (cdddr v)))
+              (wrong name "never left for the interpreter" v (unguarded v))
               (when (eq name 'isa.ppc::fmuls)
-                (flet ((tile (mode) (find-symbol (format nil "VMULSD.XMM.XMM.XMM.~A-SAE" mode) :isa.x86)))
-                  (wrong name "inexact told by one direction" v (swap (tile "RU") (tile "RD") v))
-                  ;; its next case, an exact zero: a product under the least number rounds up to -0
-                  (let ((z (third vs)))
-                    (when z (wrong name "a zero told by one direction" z (swap (tile "RD") (tile "RU") z)))))))))))
+                (flet ((tile (mode) (find-symbol (format nil "VMULSD.XMM.XMM.XMM.~A-SAE" mode) :isa.x86))
+                       ;; the Nth plan with FPSCR[RN] = RN, Rc = 0: an ordinary result's, an exact zero's and, behind the
+                       ;; ordinary one that is of the product to nearest, the one of the product toward zero
+                       (of (rn n)
+                         (nth n (remove (second (nth (* 2 rn) vs)) vs :key #'second :test-not #'equal))))
+                  (wrong name "a zero never left for what follows" (of 0 1) (unguarded (of 0 1)))
+                  (wrong name "inexact told by one direction" (of 0 2) (swap (tile "RU") (tile "RD") (of 0 2)))
+                  ;; a product under the least number rounds up to -0
+                  (wrong name "a zero told by one direction" (of 2 1) (swap (tile "RD") (tile "RU") (of 2 1))))))))))
     ;; the FPSCR's own moves keep the plan that they have in every build: their field's place is the instruction's
     (dolist (name '(isa.ppc::mtfsb0 isa.ppc::mtfsfi))
       (multiple-value-bind (vs refusal) (built name)

@@ -646,9 +646,9 @@
     (let* ((*seed* 20261213)
            (r (fexact-differences (fexact-residual-pairs '(:rne :rtz :rup :rdn) :edge nil))))
       (format t "  without the clause at the least normal: ~D of ~D differ~%" (car r) (cdr r)))
-    ;; a directed result from the result to nearest (FEXACT-DIRECTED-FROM-NEAREST): its samples of the run, and
+    ;; a directed result from the result to nearest (FP-DIRECTED-FROM-NEAREST): its samples of the run, and
     ;; the rule with no step (the result to nearest itself) differs on the same operands
-    (let ((c (assoc *fexact-directed-case* (fexact-check) :test #'string=)))
+    (let ((c (assoc *fp-directed-case* (fexact-check) :test #'string=)))
       (format t "~A, sampled by the run: ~D of ~D differ~%" (car c) (cadr c) (cddr c)))
     (let* ((*seed* 20261214)
            (r (fexact-differences (mapcar (lambda (p) (list (first p) (fexact-in-mode (first p) 2 :rne)))

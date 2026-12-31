@@ -8,9 +8,10 @@
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defparameter *fpcold-floats*
-    '((isa.ppc::fadd 2) (isa.ppc::fmul 2) (isa.ppc::fadds 2) (isa.ppc::fmuls 2) (isa.ppc::fnmsubs 3) (isa.ppc::frsp 1)
-      (isa.ppc::fcfid 1))
-    "the floats under test, each with the number of its operands")
+    '((isa.ppc::fadd 2) (isa.ppc::fmul 2) (isa.ppc::fadds 2 3) (isa.ppc::fmuls 2 1) (isa.ppc::fdivs 2 1) (isa.ppc::fsqrts 1 1)
+      (isa.ppc::fmadds 3 2) (isa.ppc::fnmsubs 3 2) (isa.ppc::frsp 1) (isa.ppc::fcfid 1 4))
+    "the floats under test, each with the number of its operands and, of a single whose plan is of its result to nearest,
+     what that leaves where no third case takes it (tests/rec/fpcold.lisp, FC-HALFWAY-P)")
   (defparameter *fpcold-plans*
     (car (auto-pair-plans "isa.ppc::ppu -> x86-64, rec_fpcold's instructions" 'isa.ppc::ppu (isel-host :x86)
                           :names (append (mapcar #'first *fpcold-floats*) '(isa.ppc::vmaddfp isa.ppc::addi isa.ppc::lfd isa.ppc::stfd isa.ppc::mffs))
@@ -19,7 +20,8 @@
 
   (defun fpcold-cases (name)
     "for each value of RN, the trapped variants of NAME's plans that stand under one's guards: 2 where exact zeros have a
-     case of their own. 0 for a value with fewer than to nearest: which of the two it has is not known here"
+     case of their own, 3 where the results that a plan to nearest leaves have one too. 0 for a value without them where to
+     nearest has: which of the two it has is not known here"
     (flet ((under (rn)
              (let ((traps (remove-if-not (lambda (v)
                                            (and (assoc '(:trap) (third v) :test #'equal)
@@ -27,7 +29,7 @@
                                                         (second v))))
                                          (rest (assoc name *fpcold-plans*)))))
                (reduce #'max (mapcar (lambda (v) (count (second v) traps :key #'second :test #'equal)) traps) :initial-value 0))))
-      (loop with nearest = (under 0) for rn below 4 for n = (under rn) collect (if (< n nearest) 0 n))))
+      (loop with nearest = (under 0) for rn below 4 for n = (under rn) collect (if (< n (min 2 nearest)) 0 n))))
 
   (defun fpcold-whole-p (name)
     "has NAME a trapped plan and behind it, under the same guards, one that leaves nothing?"

@@ -1956,6 +1956,10 @@
                  (cond ((null c) q) ((eq c t) p) ((equal p q) p) ((and (eq p t) (null q)) c)
                        ((and (null p) (rounded-p c q)) q)
                        (t (list 'if c p q))))
+               (under-zero-p (neg other)
+                 ;; NEG that a value has its sign, OTHER that it is no zero
+                 (and (consp neg) (eq (car neg) '=) (eql (third neg) 1) (consp (second neg)) (eq (car (second neg)) 'fsign)
+                      (equal other `(not (fzero-p ,@(cdr (second neg)))))))
                (test (x)
                  (cond ((atom x) x)
                        ;; of no operand and no result, but that a zero is one
@@ -1968,6 +1972,9 @@
                              (equal (cddr (second x)) '(52 11)))
                         nil)
                        ((clear-p x) nil)
+                       ;; an operand under zero, which has no root: its result is a NaN
+                       ((and (eq (car x) 'if) (= (length x) 4) (null (fourth x)) (under-zero-p (second x) (third x))) nil)
+                       ((eq (car x) 'not) (let ((v (test (second x)))) (if (member v '(nil t)) (not v) `(not ,v))))
                        ((and (eq (car x) 'if) (= (length x) 4))
                         (let ((c (test (second x))))
                           (case c ((nil) (test (fourth x))) ((t) (test (third x)))
@@ -2018,18 +2025,25 @@
             do (setq v (if (member (car v) '(fneg wrap)) (third v) (if (eql (second v) sign) (third v) (second v)))))
       v))
 
+  (defvar *fp-nearest* t
+    "may an ordinary result (FP-ORDINARY-RESULT, FP-ZERO-WRITES) take an operation's result to nearest for the one toward
+     zero (core/fnearest.lisp)? It is :taken where the first did")
+
   (defun fp-zero-writes (writes spell-fn)
     "WRITES of an instruction whose result is an exact zero (FP-ORDINARY-FORM), with the (:trap) write that is 0
-     there: the operation's results rounded up and down are zeros, of either sign. SPELL-FN (value) on the host's
+     there: the result to nearest is a zero and the operands say that it is exact (FP-NEAREST-NO-ZERO), or in a directed
+     mode the results rounded up and down are zeros, of either sign. SPELL-FN (value) on the host's
      operations. nil where no operation's result is written"
     (dolist (e writes nil)
       (let* ((v (fp-unsigned-value (cdr e))) (op v))
         ;; a zero narrows to itself
         (loop while (and (consp op) (eq (car op) 'fcvt)) do (setq op (fifth op)))
-        (when (and (consp op) (member (car op) '(fadd fsub fmul fdiv ffma)) (eq (second op) :f64))
+        (when (and (consp op) (member (car op) '(fadd fsub fmul fdiv fsqrt ffma int-to-f)) (eq (second op) :f64))
           (flet ((under (mode) `(,(car op) :f64 ,mode ,@(cdddr op))))
-            (return (append (mapcar (lambda (e) (cons (car e) (funcall spell-fn (subst op v (cdr e) :test #'equal)))) writes)
-                            (list (cons '(:trap) (funcall spell-fn `(b2i (/= (wrap 63 (logior ,(under :rup) ,(under :rdn))) 0))))))))))))
+            (let* ((near (and *fp-nearest* (member (fp-rm-keyword (third op)) '(:rne :rtz)) (under :rne))) (zero (or near op))
+                   (other (if near (fp-nearest-no-zero near near) `(b2i (/= (wrap 63 (logior ,(under :rup) ,(under :rdn))) 0)))))
+              (return (append (mapcar (lambda (e) (cons (car e) (funcall spell-fn (subst zero v (cdr e) :test #'equal)))) writes)
+                              (list (cons '(:trap) (funcall spell-fn other)))))))))))
 
   (defun fp-ordinary-result (value)
     "VALUE, a float instruction's result in an ordinary case -> (values odd result least greatest map not): ODD the
@@ -2038,21 +2052,37 @@
      which ODD is ordinary (GREATEST not); MAP ((form . form) ...): what the instruction says of the narrowing, as
      comparisons of ODD and RESULT, two patterns of one sign. Of a conversion to an integer ODD is the operand,
      the fields those of the integer's range, RESULT the conversion to 64 bits: inexact where the integer as a
-     number is another, and NOT the test of -0, which is not ordinary: the integer has no sign to keep. nil for a value of another form"
+     number is another. NOT is 1 where ODD is not ordinary all the same, else 0: a -0 to convert, since the integer has
+     no sign to keep, and FP-NEAREST-INEXACT-HALFWAY. nil for a value of another form"
     (let ((v (fp-unsigned-value value)) (sign (ash 1 63)))
       (when (consp v)
         (let ((n (and (eq (car v) 'fcvt) (eq (second v) :f64) (eq (third v) :f32) (fifth v))))
           (cond ((and (consp n) (eq (car n) 'fcvt) (eq (second n) :f32) (eq (third n) :f64))
                  (let* ((x (fifth n)) (mode (fourth n))
                         (last (and (consp x) (eq (car x) 'if) (equal (third x) `(logior ,(fourth x) 1))))
-                        (odd (if last `(logior ,(fourth x) (b2i ,(second x))) x))
+                        ;; to nearest the operation's own result to nearest says the same (core/fnearest.lisp)
+                        (op (and last *fp-nearest* (eq (fp-rm-keyword mode) :rne) (consp (fourth x)) (eq (third (fourth x)) :rtz)
+                                 `(,(car (fourth x)) ,(second (fourth x)) :rne ,@(cdddr (fourth x)))))
+                        (odd (cond (op) (last `(logior ,(fourth x) (b2i ,(second x)))) (t x)))
                         (d `(fcvt :f64 :f32 ,(fourth v) (fcvt :f32 :f64 ,mode ,odd)))
                         (word `(fflags fcvt :f32 :f64 ,mode ,x)))
+                   (when op (setq *fp-nearest* :taken))
                    (values odd d 897 1150
                            (list (cons `(/= (logand ,word +fflag-inexact+) 0) `(/= ,odd ,d))
                                  (cons `(/= (logand (,@word :tiny :before) +fflag-inexact+) 0) `(/= ,odd ,d))
                                  (cons `(/= (fcvt :f32 :f64 ,mode ,x) (fcvt :f32 :f64 :rtz ,x)) `(< ,odd ,d))
-                                 (cons v d)))))
+                                 (cons v d))
+                           (and op (fp-nearest-inexact-halfway op op)))))
+                ;; to nearest the number says it, converted back: 2^63 and past it, where that has no integer, is not ordinary
+                ((and *fp-nearest* (eq (car v) 'int-to-f) (eq (second v) :f64) (eq (fp-rm-keyword (third v)) :rne))
+                 (setq *fp-nearest* :taken)
+                 (let* ((x (fourth v)) (i `(wrap 64 ,x)) (word `(fflags ,@v))
+                        (back `(wrap 64 (fcvt-to-int :f64 :rtz ,v ,(- (ash 1 63)) ,(1- (ash 1 63))))) (inexact `(/= ,back ,i)))
+                   (values v v 1 1086
+                           (list (cons `(/= (logand ,word +fflag-inexact+) 0) inexact)
+                                 (cons `(/= (logand (,@word :tiny :before) +fflag-inexact+) 0) inexact)
+                                 (cons `(/= ,v (int-to-f :f64 :rtz ,x))
+                                       `(and ,inexact (/= (b2i (> ,back ,i)) (bit-at ,i 63))))))))
                 ((and (member (car v) '(fadd fsub fmul fdiv fsqrt ffma int-to-f)) (eq (second v) :f64))
                  (values `(,(car v) :f64 :rtz ,@(cdddr v)) v 1 2046 nil))
                 ((and (eq (car v) 'fcvt-to-int) (eq (second v) :f64) (= (length v) 6) (eql (fifth v) (lognot (sixth v))))
@@ -2062,7 +2092,7 @@
                      (values x (long mode) 0 (+ 1023 (if (or (eq mode :rtz) (> k 53)) k (1- k)))
                              (list (cons `(/= (logand (fflags ,@v) +fflag-inexact+) 0) `(/= (int-to-f :f64 :rne (sext 64 ,(long mode))) ,x))
                                    (cons v (long mode)) (cons `(fcvt-to-int :f64 :rtz ,@(cdddr v)) (long :rtz)))
-                             `(= ,x ,sign)))))
+                             `(b2i (= ,x ,sign))))))
                 (t nil))))))
 
   (defun fp-ordinary-spell (x value-fn)
@@ -2153,33 +2183,53 @@
                                   (list (cons '(:trap)
                                               (spelled `(logior (b2i (<= ,(- greatest least)
                                                                          (wrap 11 (- (bit-field ,odd 52 11) ,least))))
-                                                                ,@(and not `((b2i ,not)))
+                                                                ,@(and not (list not))
                                                                 (logand (b2i ,inexact)
                                                                         (b2i (= (bit-at (:slot ,(second (car w))) ,bit) 0))))))))
                           enables)))))))))
 
   (defun fp-ordinary-items (items isa value-fn simp-fn &optional zero)
     "ITEMS, an instruction's cases ((assume writes stores guards) ...), those of ordinary results (ZERO: of exact
-     zeros): the writes of each (FP-ORDINARY-WRITES), the enables' seed among its guards; a case without them is left out"
-    (loop for (assume writes stores guards) in items
-          for (ordinary seed) = (multiple-value-list (fp-ordinary-writes writes isa value-fn simp-fn zero))
-          when ordinary collect (list assume ordinary stores (append guards (and seed (list (cons 'seed seed)))))))
+     zeros): the writes of each (FP-ORDINARY-WRITES), the enables' seed among its guards; a case without them is left out.
+     A second value: those of ITEMS where a result to nearest is taken for the one toward zero (*FP-NEAREST*)"
+    (let ((near nil))
+      (values (loop for item in items
+                    for (assume writes stores guards) = item
+                    for (ordinary seed) = (let ((*fp-nearest* *fp-nearest*))
+                                            (prog1 (multiple-value-list (fp-ordinary-writes writes isa value-fn simp-fn zero))
+                                              (when (eq *fp-nearest* :taken) (push item near))))
+                    when ordinary collect (list assume ordinary stores (append guards (and seed (list (cons 'seed seed))))))
+              (nreverse near))))
 
   (defun fp-ordinary-plans (search-fn items isa value-fn simp-fn &optional (exact (list (funcall search-fn items))))
     "the plans ((cost ...) ...) of ITEMS, an instruction's cases, SEARCH-FN's (cases) of each set: those of ordinary
      results (FP-ORDINARY-ITEMS) stand first where they are the cheaper, and behind them what takes the results
-     that they leave: the plans of every case, or where there are none those of an exact zero. EXACT: (the plans of
-     every case) where the caller has them"
-    (flet ((ordinary (zero)
-             (let ((cases (fp-ordinary-items items isa value-fn simp-fn zero))) (and cases (funcall search-fn cases)))))
-      (let* ((exact (first exact)) (fast (ordinary nil)) (cheap (and fast exact (< (caar fast) (caar exact)))))
-        (cond ((and fast (null exact)) (append fast (ordinary t)))
-              ;; with no enables (core/fsticky.lisp) an exact zero has its own before the plans of every case
-              (cheap (append fast (and (null (getf (float-mode-key isa :exceptions) :traps))
-                                       (let ((zero (ordinary t))) (and zero (< (caar zero) (caar exact)) zero)))
-                             exact))
-              ;; what computes nothing, a number moved into another format (core/fcopy.lisp)
-              (t (fp-copy-plans search-fn items value-fn simp-fn exact))))))
+     that they leave: the plans of every case, or where there are none those of an exact zero and, for each case that is
+     of a result to nearest, those of the one toward zero. These are the first, and alone, on a host for which a rounding
+     mode of an operation's own costs no more. EXACT: (the plans of every case) where the caller has them"
+    (flet ((ordinary (items zero)
+             (multiple-value-bind (cases near) (fp-ordinary-items items isa value-fn simp-fn zero)
+               (values (and cases (funcall search-fn cases)) near)))
+           (exact-zero ()
+             ;; both spellings of it (FP-ZERO-WRITES), the cheaper one
+             (flet ((cases () (values (fp-ordinary-items items isa value-fn simp-fn t))))
+               (let ((best nil))
+                 (dolist (cases (remove-duplicates (list (cases) (let ((*fp-nearest* nil)) (cases))) :test #'equal) best)
+                   (let ((plans (and cases (funcall search-fn cases))))
+                     (when (and plans (or (null best) (< (caar plans) (caar best)))) (setq best plans))))))))
+      (let ((*fp-nearest* t) (exact (first exact)))
+        (multiple-value-bind (fast near) (ordinary items nil)
+          (let ((toward-zero (and near (let ((*fp-nearest* nil)) (values (ordinary near nil))))))
+            (when (and toward-zero (or (null fast) (<= (caar toward-zero) (caar fast))))
+              (setq *fp-nearest* nil toward-zero nil fast (values (ordinary items nil))))
+            (cond ((and fast (null exact)) (append fast (exact-zero) toward-zero))
+                  ;; with no enables (core/fsticky.lisp) an exact zero has its own before the plans of every case
+                  ((and fast (< (caar fast) (caar exact)))
+                   (append fast (and (null (getf (float-mode-key isa :exceptions) :traps))
+                                     (let ((zero (exact-zero))) (and zero (< (caar zero) (caar exact)) zero)))
+                           exact))
+                  ;; what computes nothing, a number moved into another format (core/fcopy.lisp)
+                  (t (fp-copy-plans search-fn items value-fn simp-fn exact))))))))
 
   (defun fp-prune-unused-seeds (isa insn seeds guards writes &optional body-override)
     "Prune DEFFLOAT-MODE :control seed guards from SEEDS whose bits are never read by INSN's body

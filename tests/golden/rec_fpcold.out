@@ -2,8 +2,11 @@ fadd: 14113 runs, 819 exact zeros, 1393 ordinary results, 0 wrong, interpreted 0
 fmul: 14113 runs, 1908 exact zeros, 557 ordinary results, 0 wrong, interpreted 0 and 0, loops 0
 fadds: 14113 runs, 478 exact zeros, 1241 ordinary results, 0 wrong, interpreted 0 and 0, loops 0
 fmuls: 14113 runs, 1548 exact zeros, 469 ordinary results, 0 wrong, interpreted 0 and 0, loops 0
-fnmsubs: 332065 runs, 7601 exact zeros, 18118 ordinary results, 0 wrong, interpreted 0 and 0, loops 0
+fdivs: 14113 runs, 936 exact zeros, 437 ordinary results, 0 wrong, interpreted 0 and 0, loops 0
+fsqrts: 865 runs, 63 exact zeros, 49 ordinary results, 0 wrong, interpreted 0 and 0, loops 0
+fmadds: 332065 runs, 5474 exact zeros, 11617 ordinary results, 0 wrong, interpreted 0 and 0, loops 0
+fnmsubs: 332065 runs, 5564 exact zeros, 11651 ordinary results, 0 wrong, interpreted 0 and 0, loops 0
 frsp: 865 runs, 72 exact zeros, 61 ordinary results, 0 wrong, interpreted 0 and 0, loops 0
-fcfid: 865 runs, 135 exact zeros, 147 ordinary results, 0 wrong, interpreted 0 and 0, loops 0
+fcfid: 865 runs, 126 exact zeros, 138 ordinary results, 0 wrong, interpreted 0 and 0, loops 0
 vmaddfp: 6750 runs, 0 wrong, interpreted 0
 ok

@@ -1947,6 +1947,8 @@ xspe_eval_test(isel_fexact ${XSPE_CORE} ${XSPE_SPU} ${XSPE_X86} ${XSPE_ISEL_CORE
 # formal IEEE 754 SAT bit-blasting (src/core/floatprove.lisp): all 4 interchange formats (:f16/:bf16/:f32/:f64),
 # valid equivalences (:proved, zero sampling) and exact bit-pattern counterexamples (:refuted)
 xspe_eval_test(isel_floatprove ${XSPE_CORE} ${XSPE_ISEL_CORE} ${CMAKE_CURRENT_LIST_DIR}/floatprove.lisp)
+# a result rounded once to binary32, from the binary64 result to nearest (src/core/fnearest.lisp): SAT for every double
+xspe_eval_test(isel_fnearest ${XSPE_CORE} ${XSPE_ISEL_CORE} ${CMAKE_CURRENT_LIST_DIR}/fnearest.lisp)
 # A64's scalar FP on x86-64 through the NaN rule its float mode declares (src/isel/fnan.lisp), in an hle build
 xspe_eval_test(isel_fnan ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/tests/isa/spu/hlebuild.lisp ${XSPE_A64_EL0} ${XSPE_X86}
     ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${CMAKE_CURRENT_LIST_DIR}/fnan.lisp)

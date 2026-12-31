@@ -1,0 +1,13 @@
+every d of the fields 897 to 1149 that is neither a single nor halfway, or exact: the single: proved, is it inexact: proved, is it rounded away from zero: proved, no overflow and no underflow: proved
+a single or halfway, not exact: the single: refuted, is it inexact: refuted, is it rounded away from zero: refuted, no overflow and no underflow: refuted
+field 896: the single: proved, is it inexact: proved, is it rounded away from zero: proved, no overflow and no underflow: refuted
+field 1150: the single: proved, is it inexact: proved, is it rounded away from zero: proved, no overflow and no underflow: refuted
+an integer as a double: is it inexact: proved is it rounded away from zero: proved the same where it is 2^63: refuted the integers' order alone: refuted
+the prover's facts: 0 of 52800 samples differ
+fadd: a single or halfway, exact yes, said so yes, inexact yes; toward zero another yes; an exact zero yes, a zero of another never
+fsub: a single or halfway, exact yes, said so yes, inexact yes; toward zero another yes; an exact zero yes, a zero of another never
+fmul: a single or halfway, exact yes, said so yes, inexact never; toward zero another yes; an exact zero yes, a zero of another yes
+fdiv: a single or halfway, exact yes, said so yes, inexact never; toward zero another yes; an exact zero yes, a zero of another yes
+fsqrt: a single or halfway, exact yes, said so yes, inexact never; toward zero another yes; an exact zero yes, a zero of another never
+ffma: a single or halfway, exact yes, said so yes, inexact yes; toward zero another yes; an exact zero yes, a zero of another yes
+[exit 0]

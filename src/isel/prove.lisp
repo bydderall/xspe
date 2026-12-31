@@ -1898,7 +1898,7 @@
                                    (bv-mux other any result nil)))
                                 (t (bv-mux other (bv-input w) result nil)))))
                  (push (list key operands result *prove-host* out other) *prove-floats*)
-                 (when (and (not *prove-host*) (fboundp 'fflags-residual-facts) (fexact-directed-op-p x))
+                 (when (and (not *prove-host*) (fboundp 'fflags-residual-facts) (or (fp-directed-op-p x) (equal key '(ffma :f64 :rtz))))
                    (push (list key x env result w) *prove-directed*))
                  out))))))))
 

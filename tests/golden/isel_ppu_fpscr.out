@@ -1,4 +1,4 @@
-fmuls: 16 plans, warning: proved given a directed result from the result to nearest and its residual's sign; inexact as two directed results
+fmuls: 18 plans, warning: proved given a directed result from the result to nearest and its residual's sign; a result toward zero and its inexact flag from the result to nearest; inexact as two directed results
   when (= rc 0) (seed isel::fpscr 0 2 0) (seed isel::fpscr 3 5 0): writes (:slot isel::fpscr 32) (:rf isel::fpr frt) (:trap)
   when (= rc 1) (seed isel::fpscr 0 2 0) (seed isel::fpscr 3 5 0): writes (:slot isel::fpscr 32) (:rf isel::fpr frt) (:slot isel::cr 32) (:trap)
   when (= rc 0) (seed isel::fpscr 0 2 1) (seed isel::fpscr 3 5 0): writes (:slot isel::fpscr 32) (:rf isel::fpr frt) (:trap)
@@ -15,8 +15,11 @@ fmuls: 16 plans, warning: proved given a directed result from the result to near
   when (= rc 1) (seed isel::fpscr 0 2 2) (seed isel::fpscr 3 5 0): writes (:slot isel::fpscr 32) (:rf isel::fpr frt) (:slot isel::cr 32) (:trap)
   when (= rc 0) (seed isel::fpscr 0 2 3) (seed isel::fpscr 3 5 0): writes (:slot isel::fpscr 32) (:rf isel::fpr frt) (:trap)
   when (= rc 1) (seed isel::fpscr 0 2 3) (seed isel::fpscr 3 5 0): writes (:slot isel::fpscr 32) (:rf isel::fpr frt) (:slot isel::cr 32) (:trap)
+  when (= rc 0) (seed isel::fpscr 0 2 0) (seed isel::fpscr 3 5 0): writes (:slot isel::fpscr 32) (:rf isel::fpr frt) (:trap)
+  when (= rc 1) (seed isel::fpscr 0 2 0) (seed isel::fpscr 3 5 0): writes (:slot isel::fpscr 32) (:rf isel::fpr frt) (:slot isel::cr 32) (:trap)
   the FPSCR not written: not proved
   never left for the interpreter: not proved
+  a zero never left for what follows: not proved
   inexact told by one direction: not proved
   a zero told by one direction: not proved
 frsp: 12 plans

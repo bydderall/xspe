@@ -298,8 +298,9 @@
   (defun rec-flush-tcold-defun (fn cold-exact ib)
     "shared generator for a guest's deferred cold trap stub flusher: tries COLD-EXACT when room permits,
      else falls back to the interpreter's step that the emitter queued, preserving per-instruction metadata around the
-     stubs. A next case written here queues what it leaves behind the others (kind 3; with 4 in it, 7, where the case was
-     written with the block's vector aliases away: they are stored then, and loaded where the stub goes back to)"
+     stubs. A next case written here queues what it leaves behind the others (its kind has how many have left, from bit 3
+     on, and bit 2 where the case was written with the block's vector aliases away: they are stored then, and loaded where
+     the stub goes back to)"
     (let ((cword-form (if (eql ib 8) 'c-insn '(wrap 32 c-insn))))
       `(defun ,fn ()
          "emit this guest's deferred cold trap stubs (exact unconditional variant when available, else interpreter)"
@@ -327,7 +328,7 @@
                      *rec-insn-index* (aref *rec-tcold-idx* k)
                      *rec-native-before* (aref *rec-tcold-nbefore* k)
                      *rec-insn-word* (aref *rec-tcold-insn* k))
-               (let ((c-insn (aref *rec-tcold-insn* k)) (past (logand (ash (aref *rec-tcold-kind* k) -1) 1)))
+               (let ((c-insn (aref *rec-tcold-insn* k)) (past (ash (aref *rec-tcold-kind* k) -3)))
                  (declare (type u64 c-insn) (type u8 past))
                  (if (and (logbitp 0 (aref *rec-tcold-kind* k))
                           (rec-tcold-room-p (+ (- *rec-tcold-n* k 1) +rec-insn-tcolds+))

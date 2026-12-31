@@ -178,7 +178,7 @@
 
   (defun fflags-residual-facts ()
     "each guest result in a directed mode that this question read, equal to its spelling from the result to
-     nearest (fexact.lisp's FEXACT-DIRECTED-FROM-NEAREST), where the plan has no result of that operation
+     nearest (core's FP-DIRECTED-FROM-NEAREST), where the plan has no result of that operation
      and mode: such a plan takes it from the tiles to nearest (HOST-DIRECTED-INST). And
      each underflow flag with tininess before rounding that this question read, equal to its spelling from
      the result, inexact and a residual (fexact.lisp's FEXACT-RESIDUAL-UNDERFLOW), an IEEE fact sampled in
@@ -212,7 +212,7 @@
                    (let ((v (let ((*prove-host* host)) (blast-bool (fexact-residual-underflow form) env))))
                      (push (logxor 1 (aig-xor uf v)) *prove-float-facts*))))))
     ;; a guest's directed result where the plan has no directed result of that operation: its spelling from the
-    ;; result to nearest (fexact.lisp's FEXACT-DIRECTED-FROM-NEAREST), sampled in the run
+    ;; result to nearest (core's FP-DIRECTED-FROM-NEAREST), sampled in the run
     (loop while *prove-directed*
           do (destructuring-bind (key form env result w) (pop *prove-directed*)
                ;; a plan from the tiles to nearest has the host's result to nearest of the operation and no
@@ -222,10 +222,14 @@
                                                         (eq (second (first a)) (second key)) (member (third (first a)) modes)))
                                        *prove-floats*)))
                        (and (host-in '(:rne)) (not (host-in '(:rtz :rup :rdn)))))
+                 (when *prove-leaving*
+                   (dolist (f (fp-nearest-facts form))
+                     (pushnew *fp-nearest-case* *prove-exact* :test #'string=)
+                     (push (let ((*prove-host* nil)) (blast-bool f env)) *prove-float-facts*)))
                  (let* ((fused (eq (car form) 'fcvt))
-                        (sp (if fused (fp-fused-single form #'simp) (fexact-directed-from-nearest form))))
+                        (sp (if fused (fp-fused-single form #'simp) (fp-directed-from-nearest form))))
                    (when sp
-                     (pushnew (if fused *fexact-fused-odd-case* *fexact-directed-case*) *prove-exact* :test #'string=)
+                     (pushnew (if fused *fexact-fused-odd-case* *fp-directed-case*) *prove-exact* :test #'string=)
                      (push (bv-eq (bv-low result w) (let ((*prove-host* nil)) (bv-low (blast sp env w) w)))
                            *prove-float-facts*)))))))
 
@@ -435,10 +439,10 @@
   ;; ---- the cover: a directed result from a host's round-to-nearest tiles ------------------------------
 
   (defun host-directed-inst (form)
-    "cover directed-rounding FORM (:rtz/:rup/:rdn) from host :rne tiles via FEXACT-DIRECTED-FROM-NEAREST"
-    (when (fexact-directed-op-p form)
+    "cover directed-rounding FORM (:rtz/:rup/:rdn) from host :rne tiles via FP-DIRECTED-FROM-NEAREST"
+    (when (fp-directed-op-p form)
       (let ((fmt (second form)))
-        (fexact-directed-from-nearest
+        (fp-directed-from-nearest
          form
          :nearest (lambda (op x y) (values (host-exact-fmt-inst (if y (list op fmt :rne x y) (list op fmt :rne x)))))
          :widen (if (eq fmt :f32) (lambda (x) (host-exact-fcvt-inst :f64 :f32 :rne x)) #'identity)

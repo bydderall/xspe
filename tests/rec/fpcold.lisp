@@ -82,32 +82,59 @@
     (host-newline))
   nil)
 
-(defun fc-case (r before after)
-  "R, a result, with the FPSCR BEFORE and AFTER it: 1 an exact zero, 2 an ordinary result, else 0. An inexact result is
-   the interpreter's until XX (bit 25) is set, which it then stays; so is each one with NI or an enable set"
-  (declare (type u64 r) (type u32 before after))
+(defun fc-near-p (x y z)
+  "has the sum or the difference of X Y and Z, to nearest in binary64, no bit under those of a number halfway between two
+   singles?"
+  (declare (type u64 x y z))
+  (let ((d (ffma :f64 :rne x y z)) (e (ffma :f64 :rne x y (fneg :f64 z))))
+    (or (= (logand d #x0FFFFFFF) 0) (= (logand e #x0FFFFFFF) 0))))
+
+(defun fc-halfway-p (kind inexact a b c)
+  "may a single of A, B and C, INEXACT where that is so, be one whose plan to nearest leaves it (src/core/fnearest.lisp)?
+   By KIND, *FPCOLD-FLOATS*'s: 1 where a double is among the operands, 2 the same and where the fused sum is inexact and
+   its double is a single or halfway between two, 3 the same of a sum of two, 4 of an integer FC-CASE, 0 never"
+  (declare (type u8 kind) (type (member t nil) inexact) (type u64 a b c))
+  (or (and (or (= kind 1) (= kind 2)) (/= (logand (logior a b c) #x1FFFFFFF) 0))
+      (and (= kind 2) inexact (fc-near-p a b c))
+      (and (= kind 3) inexact (fc-near-p a #x3FF0000000000000 b))))
+
+(defun fc-zero-left-p (kind a b c)
+  "may the exact zero A B + C or A B - C of KIND be one that its case leaves? The product may have lost bits as far as its
+   plan knows (FP-NEAREST-NO-ZERO): a factor is a double, or C is no number to speak of, and neither factor is a zero"
+  (declare (type u8 kind) (type u64 a b c))
+  (and (= kind 2) (/= (wrap 63 a) 0) (/= (wrap 63 b) 0)
+       (or (/= (logand (logior a b) #x1FFFFFFF) 0) (= (ldb (byte 5 58) c) 0))))
+
+(defun fc-case (r before after kind a b c)
+  "R, a result of A, B and C, with the FPSCR BEFORE and AFTER it: 1 an exact zero, 2 an ordinary result, else 0. An inexact
+   result is the interpreter's until XX (bit 25) is set, which it then stays; so is each one with NI or an enable set, and
+   to nearest FC-HALFWAY-P's of KIND, FC-ZERO-LEFT-P's, and an integer as 2^63 of either sign"
+  (declare (type u64 r a b c) (type u32 before after) (type u8 kind))
   (cond ((/= (logand before #x7C) 0) 0)
-        ((and (= (logand r #x7FFFFFFFFFFFFFFF) 0) (not (logbitp 17 after))) 1)
+        ((and (= (logand r #x7FFFFFFFFFFFFFFF) 0) (not (logbitp 17 after))) (if (fc-zero-left-p kind a b c) 0 1))
+        ((and (= kind 4) (= (ldb (byte 11 52) r) #x43E)) 0)
+        ((and (= (logand before 3) 0) (fc-halfway-p kind (logbitp 17 after) a b c)) 0)
         ((and (< #x3A0 (ldb (byte 11 52) r) #x460) (or (logbitp 25 before) (not (logbitp 17 after)))) 2)
         (t 0)))
 
 (defun fc-cases (cases fpscr)
-  "how many trapped cases the plans have under FPSCR's RN; CASES: two bits for each value of it"
-  (declare (type u8 cases) (type u32 fpscr))
+  "how many trapped cases the plans have under FPSCR's RN; CASES: two bits for each value of it, then FC-CASE's KIND"
+  (declare (type u16 cases) (type u32 fpscr))
   (logand (ash cases (- (* 2 (logand fpscr 3)))) 3))
 
 (defun fc-check (name index cases fpscr a b c)
   "the loaded program from this state both ways; INDEX: the float's number, CASES: its plans' trapped cases (FC-CASES)"
-  (declare (type string name) (type u32 index fpscr) (type u8 cases) (type u64 a b c))
+  (declare (type string name) (type u32 index fpscr) (type u16 cases) (type u64 a b c))
   (fc-init *fc-a* fpscr a b c)
   (fc-init *fc-b* fpscr a b c)
   (let* ((s0 (aref *rec-interp-counts* index))
          (na (ppu-run *fc-a* +none+ 1000)) (nb (rec-run *fc-b* +none+ 1000))
          (steps (- (aref *rec-interp-counts* index) s0))
          (mid (ldb (byte 32 0) (aref (ppu-fpr *fc-a*) 5)))                        ; the FPSCR between the two floats
-         (first (fc-case (aref (ppu-fpr *fc-a*) 4) fpscr mid))
-         (second (fc-case (aref (ppu-fpr *fc-a*) 6) mid (ppu-fpscr *fc-a*))))
-    (declare (type u32 na nb mid) (type u64 s0 steps) (type u8 first second))
+         (kind (ash cases -8)) (first (fc-case (aref (ppu-fpr *fc-a*) 4) fpscr mid kind a b c))
+         ;; the second one reads the first's result in A's place
+         (second (fc-case (aref (ppu-fpr *fc-a*) 6) mid (ppu-fpscr *fc-a*) kind (aref (ppu-fpr *fc-a*) 4) b c)))
+    (declare (type u32 na nb mid) (type u64 s0 steps) (type u8 kind first second))
     (setf (aref *fc-n* 0) (wrap 64 (+ (aref *fc-n* 0) 1)))
     (unless (and (= na nb) (fc-same-p *fc-a* *fc-b*)) (fc-wrong name 3 a b c fpscr))
     (when (and (> first 0) (> second 0) (fc-finite-p a) (fc-finite-p b) (fc-finite-p c))
@@ -117,7 +144,7 @@
     nil))
 
 (defun fc-values-loop (name index cases operands)
-  (declare (type string name) (type u32 index) (type u8 cases operands))
+  (declare (type string name) (type u32 index) (type u16 cases) (type u8 operands))
   (let ((n (length *fc-values*)))
     (dotimes (s (length *fc-fpscrs*))
       (dotimes (i n)
@@ -131,7 +158,7 @@
 (defun fc-loop-check (name index cases fpscr)
   "the loaded loop both ways: each value beside every other, a third one fixed, the results and their FPSCRs to memory.
    The interpreter takes no more steps than there are results that are neither exact zeros nor ordinary"
-  (declare (type string name) (type u32 index fpscr) (type u8 cases))
+  (declare (type string name) (type u32 index fpscr) (type u16 cases))
   (let ((n (length *fc-values*)))
     (dotimes (first n)
       (dotimes (i n)
@@ -157,7 +184,9 @@
             (dotimes (i n)
               (let ((after (ldb (byte 32 0) (aref *fc-out* (+ (* 2 i) 1)))))
                 (declare (type u32 after))
-                (when (or (= (fc-case (aref *fc-out* (* 2 i)) before after) 0)
+                (when (or (= (fc-case (aref *fc-out* (* 2 i)) before after (ash cases -8)
+                                        (aref *fc-values* i) (aref *fc-values* (mod (+ i first) n)) c)
+                               0)
                           (not (fc-finite-p (aref *fc-values* i))) (not (fc-finite-p (aref *fc-values* (mod (+ i first) n))))
                           (not (fc-finite-p c)))
                   (setq left (+ left 1)))
@@ -166,8 +195,8 @@
     nil))
 
 (defun fc-long-check (name index cases)
-  "the loaded block of nothing but the one float, on zeros: a zero each time, and no step of the interpreter"
-  (declare (type string name) (type u32 index) (type u8 cases))
+  "the loaded block of nothing but the one float, on zeros: no step of the interpreter where that is a zero each time"
+  (declare (type string name) (type u32 index) (type u16 cases))
   (fc-init *fc-a* 0 0 0 0)
   (fc-init *fc-b* 0 0 0 0)
   (let* ((s0 (aref *rec-interp-counts* index)) (na (ppu-run *fc-a* +none+ 1000)) (nb (rec-run *fc-b* +none+ 1000))
@@ -175,7 +204,7 @@
     (declare (type u32 na nb) (type u64 s0 steps))
     (setf (aref *fc-n* 0) (wrap 64 (+ (aref *fc-n* 0) 1)))
     (unless (and (= na nb) (fc-same-p *fc-a* *fc-b*)) (fc-wrong name 3 0 0 0 0))
-    (when (and (>= (fc-cases cases 0) 2) (> steps 0)) (fc-wrong name 6 steps 0 0 0)))
+    (when (and (>= (fc-cases cases 0) 2) (> steps 0) (= (wrap 63 (aref (ppu-fpr *fc-a*) 4)) 0)) (fc-wrong name 6 steps 0 0 0)))
   nil)
 
 (fc-table *fv-values* u32
@@ -241,12 +270,13 @@
 
 (defmacro fc-all ()
   `(progn
-     ,@(loop for (insn operands) in isel::*fpcold-floats*
+     ,@(loop for (insn operands kind) in isel::*fpcold-floats*
              for name = (string-downcase (symbol-name insn))
              for args = (loop for f from 1 to operands collect f)
              for index = (insn-index (find-insn 'isa.ppc::ppu insn))
              for each = (isel::fpcold-cases insn)
-             for cases = (loop for c in each for rn from 0 sum (ash c (* 2 rn)))
+             for cases = (loop for c in each for rn from 0 sum (ash c (* 2 rn)) into all
+                              finally (return (+ all (if (>= (first each) 3) 0 (ash (or kind 0) 8)))))
              collect `(progn
                         ;; the plain form over its first operand, its FPSCR kept, a pointer moved around it, then over its
                         ;; last one with that result as an operand: a plan that loads a source again reads the old value
