@@ -41,6 +41,7 @@
 (defsvc-decl 130 sys-event-queue-receive "sys_event_queue_receive" :ret s32
   :args ((equeue-id u32) (event u32) (timeout u64)))
 (defsvc-decl 141 sys-timer-usleep "sys_timer_usleep" :ret s32 :args ((usec u64)))
+(defsvc-decl 144 sys-time-get-timezone "sys_time_get_timezone" :ret s32 :args ((timezone u32) (summertime u32)))
 (defsvc-decl 145 sys-time-get-current-time "sys_time_get_current_time" :ret s32 :args ((sec u32) (nsec u32)))
 (defsvc-decl 147 sys-time-get-timebase-frequency "sys_time_get_timebase_frequency" :ret u64)
 (defsvc-decl 165 sys-spu-thread-get-exit-status "sys_spu_thread_get_exit_status" :ret s32 :args ((id u32) (status u32)))

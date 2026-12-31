@@ -137,7 +137,11 @@
 (defun clock-seconds ()
   (let ((u (clock-utc-seconds)))
     (declare (type u64 u))
-    (if (= *deterministic* 1) u (wrap 64 (local-seconds (sext 64 u))))))
+    (if (= *deterministic* 1)
+        u
+        (let ((s (local-seconds (sext 64 u))))
+          (declare (type (signed-byte 64) s))
+          (wrap 64 (if (< s 0) 0 s))))))
 
 (defun date-days ()
   "the days since 1970-01-01"

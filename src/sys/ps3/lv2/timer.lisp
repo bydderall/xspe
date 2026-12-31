@@ -63,7 +63,7 @@
       (progn (setq *lv2-timezone* timezone *lv2-summertime* summertime *lv2-tz-set* 1)
              cell_ok)))
 
-(deflv2 144 "sys_time_get_timezone" ((timezone u32) (summertime u32))
+(deflv2 "sys_time_get_timezone" ; timezone summertime
   (cond ((or (= timezone 0) (= summertime 0)) cell_efault)
         (t (mem-write 32 timezone (wrap 32 (lv2-timezone-now)))
            (mem-write 32 summertime (wrap 32 (lv2-summertime-now)))

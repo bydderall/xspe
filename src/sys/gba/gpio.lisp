@@ -60,7 +60,9 @@
   "the date and time now into *RTC-TIME*, BCD (host local time, or UTC with --deterministic)"
   (let* ((secs (if (= *board-deterministic* 1)
                    (+ 1767225600 (floor *cycles* +cpu-hz+))
-                   (wrap 64 (local-seconds (sext 64 (floor (host-time-usec 1) 1000000))))))
+                   (let ((s (local-seconds (sext 64 (floor (host-time-usec 1) 1000000)))))
+                     (declare (type (signed-byte 64) s))
+                     (wrap 64 (if (< s 0) 0 s)))))
          (days (floor secs 86400)) (tod (mod secs 86400))
          (ymd (days-to-civil days +civil-epoch-1970+))
          (y (civil-year ymd)) (m (civil-month ymd)) (d (civil-day ymd))

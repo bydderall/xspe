@@ -57,7 +57,9 @@
   "the seconds since 1970-01-01 00:00:00: the host's local time, or with --deterministic 2026-01-01 UTC and the guest's time"
   (if (= *board-deterministic* 1)
       (+ 1767225600 (floor (+ *cycles* *board-slept*) +bus-hz+))
-      (wrap 64 (local-seconds (sext 64 (floor (host-time-usec 1) 1000000))))))
+      (let ((s (local-seconds (sext 64 (floor (host-time-usec 1) 1000000)))))
+        (declare (type (signed-byte 64) s))
+        (wrap 64 (if (< s 0) 0 s)))))
 
 (defun clock-seconds ()
   "the clock's seconds since 1970-01-01 00:00:00: the host's and what the program set"
