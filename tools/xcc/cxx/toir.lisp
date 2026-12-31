@@ -1406,7 +1406,7 @@
              (xcc::ir-move 1 (lw-r 0))
              (lw-get 0 buf)
              (xcc::ir-move 2 (lw-r 0))
-             (xcc::ir-sys 84)
+             (xcc::ir-sys 85)
              (loop for oi from 2 below n
                    do (let ((reg (ldb (byte 2 (* 2 (- oi 2))) mask)))
                         (declare (type (unsigned-byte 32) reg))
@@ -1420,7 +1420,7 @@
       ((= k +bi-xgetbv+)
        (cx-expr (xk x 0))
        (xcc::ir-move 0 (lw-r 0))
-       (xcc::ir-sys 85)
+       (xcc::ir-sys 86)
        (xcc::ir-move (lw-r 0) 0)
        (let ((xv (keep-r 0)))
          (declare (type (unsigned-byte 32) xv))

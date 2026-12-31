@@ -116,8 +116,8 @@
       (81 :pause         0  nil       nil)           ; wait-line -> pause / yield
       (82 :rdtsc         0  nil       nil)           ; rdtsc -> rdtsc / mrs cntvct_el0
       (83 :itimer        3 (38 . 36) (103 . 102))    ; setitimer / getitimer
-      (84 :cpuid         3  nil       nil)           ; cpuid(leaf, subleaf, u32 out[4]) -> 1 on x86, 0 elsewhere
-      (85 :xgetbv        1  nil       nil)))         ; xgetbv(xcr_index) -> 64-bit XCR on x86, 0 elsewhere
+      (85 :cpuid         3  nil       nil)           ; cpuid(leaf, subleaf, u32 out[4]) -> 1 on x86, 0 elsewhere
+      (86 :xgetbv        1  nil       nil)))         ; xgetbv(xcr_index) -> 64-bit XCR on x86, 0 elsewhere
 
   ;; Linux x86-64 syscall argument register numbers: rdi(7) rsi(6) rdx(2) r10(10) r8(8) r9(9)
   ;; Note: :context is r10 and :membase is r9, so we load r3->r10 LAST after saving r9/r10!
@@ -503,7 +503,7 @@
       (t
        `(defun rec-aot-sys-native (k)
           (declare (type u32 k))
-          (cond ((or (= k 81) (= k 82) (= k 84) (= k 85))
+          (cond ((or (= k 81) (= k 82) (= k 85) (= k 86))
                  (rec-flush-dirty)
                  (rec-mov-imm 0 0)
                  (rec-store-gpr 0 0)

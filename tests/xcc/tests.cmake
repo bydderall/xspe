@@ -805,6 +805,9 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
         add_test(NAME xcc_tls_align
             COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DSRC=${cc_t}/tls_align.c
                 -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_tls_align -P ${cc_t}/tls_align.cmake)
+        add_test(NAME xcc_rlimit_cpuid
+            COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DSRC=${cc_t}/rlimit_cpuid.c
+                -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_rlimit_cpuid -P ${cc_t}/rlimit_cpuid.cmake)
         add_test(NAME xcc_weak
             COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DSRC=${cc_t}
                 -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_weak -P ${cc_t}/weak.cmake)

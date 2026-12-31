@@ -399,7 +399,7 @@
                (ir-move 0 (rr db))
                (ir-move 1 (rr (+ db 1)))
                (ir-move 2 (rr (+ db 2)))
-               (ir-sys 84)
+               (ir-sys 85)
                (dotimes (ri 4)
                  (let ((dst (ca lst (+ a 2 ri))))
                    (declare (type (unsigned-byte 32) dst))
