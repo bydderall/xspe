@@ -292,6 +292,20 @@
         0
         (progn (setf (aref *thr-state* best) +thr-run+ (aref *thr-wake-at* best) 0 (aref *thr-signaled* best) 1) 1))))
 
+(defun thread-wake-first (kind obj)
+  "wake the thread blocked longest on (KIND OBJ) -> its index, or +max-threads+ when none is"
+  (declare (type u32 kind obj))
+  (let ((best +max-threads+))
+    (declare (type u32 best))
+    (dotimes (i *thr-count*)
+      (when (and (= (aref *thr-state* i) +thr-blocked+) (= (aref *thr-wait-kind* i) kind)
+                 (= (aref *thr-wait-obj* i) obj)
+                 (or (= best +max-threads+) (< (aref *thr-seq* i) (aref *thr-seq* best))))
+        (setq best i)))
+    (when (< best +max-threads+)
+      (setf (aref *thr-state* best) +thr-run+ (aref *thr-wake-at* best) 0))
+    best))
+
 (defun timeout-usec (p)
   "the microseconds of the guest timeout at P (0: none), at least 1"
   (declare (type u32 p))
@@ -515,11 +529,23 @@
 
 ;;; ---- mutexes: a the owner (thread + 1, 0 none), b the lock count, c the attributes (2: recursive) ------
 
+(declaim (type (simple-array u32 (1024)) *obj-resv*))
+(defparameter *obj-resv* (make-array 1024 :element-type 'u32 :initial-element 0))   ; thread + 1 the unlock handed the mutex to
+
+(defun lock-reserved-p (o me)
+  "1 when mutex O was handed to another thread that is woken and has not yet taken it"
+  (declare (type u32 o me))
+  (let ((r (aref *obj-resv* o)))
+    (declare (type u32 r))
+    (if (and (/= r 0) (/= r me) (= (aref *thr-state* (- r 1)) +thr-run+)) 1 0)))
+
 (defun mutex-lock (o kind key count timeout)
   "lock mutex O (waiting as (KIND KEY)) COUNT times"
   (declare (type u32 o kind key count timeout))
   (let ((me (+ *cur-thread* 1)))
-    (cond ((= (aref *obj-a* o) 0) (setf (aref *obj-a* o) me (aref *obj-b* o) count) 0)
+    (cond ((and (= (aref *obj-a* o) 0) (= (lock-reserved-p o me) 0))
+           (setf (aref *obj-a* o) me (aref *obj-b* o) count (aref *obj-resv* o) 0)
+           0)
           ((= (aref *obj-a* o) me)
            (if (logbitp 1 (aref *obj-c* o))
                (progn (setf (aref *obj-b* o) (+ (aref *obj-b* o) count)) 0)
@@ -529,20 +555,24 @@
           (t (thread-block kind key (timeout-usec timeout)) 0))))
 
 (defun mutex-unlock (o kind key count)
+  "unlock mutex O COUNT times; the last unlock hands it to the thread that has waited longest, as the kernel
+   does, so the unlocking thread cannot take it back before that thread runs"
   (declare (type u32 o kind key count))
   (cond ((/= (aref *obj-a* o) (+ *cur-thread* 1)) (if (= kind +w-mutex+) +kerr-mutex-not-owned+ +kerr-lwmutex-not-owned+))
         ((< (aref *obj-b* o) count) (if (= kind +w-mutex+) +kerr-mutex-unlocked+ +kerr-lwmutex-unlocked+))
         (t (setf (aref *obj-b* o) (- (aref *obj-b* o) count))
            (when (= (aref *obj-b* o) 0)
-             (setf (aref *obj-a* o) 0)
-             (thread-wake kind key))
+             (setf (aref *obj-a* o) 0 (aref *obj-resv* o) 0)
+             (let ((w (thread-wake-first kind key)))
+               (declare (type u32 w))
+               (when (< w +max-threads+) (setf (aref *obj-resv* o) (+ w 1)))))
            0)))
 
 (defvhle "sceKernelCreateMutex" :ret :u32 :args ((name :addr) (attr :u32) (count :i32))
   (let ((o (obj-new +obj-mutex+ name)))
     (if (= o +max-objects+)
         +kerr-no-memory+
-        (progn (setf (aref *obj-a* o) (if (> count 0) (+ *cur-thread* 1) 0) (aref *obj-b* o) count (aref *obj-c* o) attr)
+        (progn (setf (aref *obj-a* o) (if (> count 0) (+ *cur-thread* 1) 0) (aref *obj-b* o) count (aref *obj-c* o) attr (aref *obj-resv* o) 0)
                (obj-uid o)))))
 
 (defmacro with-mutex ((o uid) &body body)
@@ -552,7 +582,7 @@
 (defvhle "sceKernelLockMutexCB" :ret :u32 :args ((uid :u32) (count :i32) (timeout :addr)) (with-mutex (o uid) (mutex-lock o +w-mutex+ uid count timeout)))
 (defvhle "sceKernelTryLockMutex" :ret :u32 :args ((uid :u32) (count :i32))
   (with-mutex (o uid)
-    (if (or (= (aref *obj-a* o) 0) (= (aref *obj-a* o) (+ *cur-thread* 1)))
+    (if (or (and (= (aref *obj-a* o) 0) (= (lock-reserved-p o (+ *cur-thread* 1)) 0)) (= (aref *obj-a* o) (+ *cur-thread* 1)))
         (mutex-lock o +w-mutex+ uid count 0)
         #x80028145)))                                        ; SCE_KERNEL_ERROR_MUTEX_FAILED_TO_OWN
 (defvhle "sceKernelUnlockMutex" :ret :u32 :args ((uid :u32) (count :i32)) (with-mutex (o uid) (mutex-unlock o +w-mutex+ uid count)))
@@ -565,7 +595,7 @@
     (if (= o +max-objects+)
         +kerr-no-memory+
         (progn (setf (aref *obj-a* o) (if (> count 0) (+ *cur-thread* 1) 0) (aref *obj-b* o) count (aref *obj-c* o) attr
-                     (aref *obj-d* o) work)
+                     (aref *obj-d* o) work (aref *obj-resv* o) 0)
                (guest-zero work 32)
                (mem-write 32 work (obj-uid o) :le)
                0))))
@@ -580,7 +610,7 @@
   (with-lwmutex (o work) (mutex-lock o +w-lwmutex+ work count timeout)))
 (defvhle "sceKernelTryLockLwMutex" :ret :u32 :args ((work :u32) (count :i32))
   (with-lwmutex (o work)
-    (if (or (= (aref *obj-a* o) 0) (= (aref *obj-a* o) (+ *cur-thread* 1)))
+    (if (or (and (= (aref *obj-a* o) 0) (= (lock-reserved-p o (+ *cur-thread* 1)) 0)) (= (aref *obj-a* o) (+ *cur-thread* 1)))
         (mutex-lock o +w-lwmutex+ work count 0)
         #x80028185)))                                        ; SCE_KERNEL_ERROR_LW_MUTEX_FAILED_TO_OWN
 (defvhle "sceKernelUnlockLwMutex" :ret :u32 :args ((work :u32) (count :i32)) (with-lwmutex (o work) (mutex-unlock o +w-lwmutex+ work count)))
