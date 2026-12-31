@@ -23,5 +23,6 @@
     #:x360-size #:x360-pixel #:x360-frame-hash #:x360-show #:x360-frame
     ;; loader (loader.lisp)
     #:*x360-entry* #:*x360-image-base* #:*x360-image-kind* #:*x360-imports-bound*
+    #:*x360-title-id*
     #:*x360-stack-size* #:*x360-module-flags* #:*x360-last-error*
     #:x360-load-bytes #:x360-load-file #:x360-boot))

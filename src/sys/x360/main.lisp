@@ -22,6 +22,8 @@
 
 (defun virtual-usec () (x360-clock-usec))
 (defun machine-size () (x360-size))
+(defun machine-title-id ()
+  (and (/= *x360-title-id* 0) (title-hex *x360-title-id* 8)))
 (define-machine-counters :frames *frames* :insns *insns* :clock (virtual-usec)
                          :loaded ((apply-options) (rec-reset-if-any)))
 

@@ -28,6 +28,7 @@
 (defconstant +xex-hdr-image-base+     #x00010201)
 (defconstant +xex-hdr-import-libs+    #x000103FF)
 (defconstant +xex-hdr-default-stack+  #x00020200)
+(defconstant +xex-hdr-execution-info+ #x00040006)
 
 ;; XEX2 encryption / compression types
 (defconstant +xex-enc-none+           0)
@@ -37,7 +38,7 @@
 (defconstant +max-imp-libs+           16)
 
 (declaim (type u32 *x360-entry* *x360-image-base* *x360-image-kind* *x360-imports-bound*
-                   *x360-stack-size* *x360-module-flags* *x360-last-error*)
+                   *x360-stack-size* *x360-module-flags* *x360-last-error* *x360-title-id*)
          (type (simple-array (unsigned-byte 8) (16)) *imp-lib-kind*))
 (defparameter *x360-entry* +image-base+)
 (defparameter *x360-image-base* +image-base+)
@@ -46,6 +47,7 @@
 (defparameter *x360-stack-size* #x00040000)
 (defparameter *x360-module-flags* 0)
 (defparameter *x360-last-error* 0)      ; 0: ok, 1: encrypted XEX2, 2: compressed XEX2
+(defparameter *x360-title-id* 0)        ; XEX2 ExecutionInfo title_id (0 for raw/ELF or absent)
 (defparameter *imp-lib-kind* (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0))
 
 (defun stg-r8 (base off)
@@ -217,12 +219,14 @@
          (hdr-cnt (stg-r32 base 20))
          (fmt-off 0)
          (imp-off 0)
+         (exec-off 0)
          (img-base +image-base+)
          (entry +image-base+)
          (stk-sz #x00040000)
+         (title-id 0)
          (enc-type +xex-enc-none+)
          (comp-type +xex-comp-none+))
-    (declare (type u32 flags pe-off hdr-cnt fmt-off imp-off img-base entry stk-sz)
+    (declare (type u32 flags pe-off hdr-cnt fmt-off imp-off exec-off img-base entry stk-sz title-id)
              (type u16 enc-type comp-type))
     (when (or (> hdr-cnt 256) (> (+ 24 (* hdr-cnt 8)) size) (> pe-off size))
       (return-from load-xex2 fmt-e-format))
@@ -235,7 +239,10 @@
               ((= key +xex-hdr-entry-point+) (setq entry val))
               ((= key +xex-hdr-image-base+) (setq img-base val))
               ((= key +xex-hdr-import-libs+) (setq imp-off val))
-              ((= key +xex-hdr-default-stack+) (when (> val 0) (setq stk-sz val))))))
+              ((= key +xex-hdr-default-stack+) (when (> val 0) (setq stk-sz val)))
+              ((= key +xex-hdr-execution-info+) (setq exec-off val)))))
+    (when (and (/= exec-off 0) (<= exec-off (- size 16)))
+      (setq title-id (stg-r32 base (+ exec-off 12))))
     (when (and (/= fmt-off 0) (<= (+ fmt-off 8) size))
       (setq enc-type (stg-r16 base (+ fmt-off 4))
             comp-type (stg-r16 base (+ fmt-off 6))))
@@ -258,6 +265,7 @@
           *x360-image-base* img-base
           *x360-entry* entry
           *x360-stack-size* stk-sz
+          *x360-title-id* title-id
           *x360-image-kind* 3
           *x360-last-error* 0)
     fmt-ok))
@@ -299,7 +307,8 @@
   "Load an XEX2 image, big-endian PPC64 ELF64 or flat PPC64 binary from staging BASE."
   (declare (type u32 base size))
   (setq *x360-imports-bound* 0
-        *x360-last-error* 0)
+        *x360-last-error* 0
+        *x360-title-id* 0)
   (cond ((< size 4) fmt-e-format)
         ((and (>= size 24) (= (stg-r32 base 0) +xex2-magic+))
          (load-xex2 base size))

@@ -54,6 +54,12 @@
 (defun virtual-usec () (gb-clock-usec))
 
 (defun machine-size () +screen-size+)
+(defun machine-title-id ()
+  "the cartridge header's 4-byte CGB manufacturer code ($013F..$0142) or title ($0134..$0142)"
+  (and (>= sys.gb::*cart-rom-size* #x150)
+       (let ((cgb (logbitp 7 (mem-read 8 (+ sys.gb::+cart-rom+ #x143)))))
+         (or (and cgb (title-word-code (mem-read 32 (+ sys.gb::+cart-rom+ #x13F) :le)))
+             (title-bytes (+ sys.gb::+cart-rom+ #x134) (if cgb 11 16))))))
 (define-machine-counters :frames *frames* :insns *insns* :clock (virtual-usec) :loaded ((apply-options) (sys.gb::saves-loaded)))
 (defun machine-peek (address) (declare (type u32 address)) (gb-peek8 (logand address #xFFFF)))
 

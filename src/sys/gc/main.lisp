@@ -87,6 +87,12 @@
 ;;; ---- the run interface's hooks (src/run/machine.lisp) ----------------------------------------
 
 (defun machine-size () (+ 640 (* 65536 480)))
+(defun machine-title-id ()
+  "the 6-byte GameCube/Wii disc ID at *DI-HDR-BUF* (4-byte game code + 2-byte maker code), or NIL for a standalone DOL"
+  (and (/= *di-hdr-buf* 0)
+       (or (= (mem-read 32 (+ *di-hdr-buf* #x1C)) sys.gc::+gcm-magic+)
+           (= (mem-read 32 (+ *di-hdr-buf* #x18)) sys.gc::+wii-magic+))
+       (title-bytes *di-hdr-buf* 6)))
 (define-machine-counters :frames *frames* :insns *insns* :clock (virtual-usec)
                          :loaded ((apply-options) (state-loaded) (rec-reset-if-any) (guest-prof-ext-change gekko)))
 (defun machine-peek (address)

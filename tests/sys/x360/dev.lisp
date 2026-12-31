@@ -115,6 +115,27 @@
     (chk "xex-refuse-lzx" (if (/= (x360-load-bytes b 48) 0) 1 0) 1)
     (chk "xex-err-lzx" *x360-last-error* 2))
 
+  ;; 6. XEX2 loader reads ExecutionInfo title_id (#256) and clears it on raw loads
+  (let ((b #xE8000000))
+    (mem-write 32 (+ b 0) #x58455832)  ; "XEX2"
+    (mem-write 32 (+ b 4) 1)           ; flags
+    (mem-write 32 (+ b 8) 48)          ; pe_data_offset
+    (mem-write 32 (+ b 12) 0)
+    (mem-write 32 (+ b 16) 0)
+    (mem-write 32 (+ b 20) 1)          ; header_count = 1
+    (mem-write 32 (+ b 24) #x00040006) ; XEX_HEADER_EXECUTION_INFO
+    (mem-write 32 (+ b 28) 32)         ; offset = 32
+    (mem-write 32 (+ b 32) 0)          ; media_id
+    (mem-write 32 (+ b 36) 0)          ; version
+    (mem-write 32 (+ b 40) 0)          ; base_version
+    (mem-write 32 (+ b 44) #x4D414B45) ; made-up title_id ("MAKE")
+    (mem-write 32 (+ b 48) #x60000000) ; nop
+    (chk "xex-load-ok" (x360-load-bytes b 52) 0)
+    (chk "xex-title-id" *x360-title-id* #x4D414B45)
+    (mem-write 32 (+ b 0) #x60000000)  ; raw PPC nop
+    (chk "raw-load-ok" (x360-load-bytes b 4) 0)
+    (chk "raw-clears-title-id" *x360-title-id* 0))
+
   (format t "x360_dev: ~D failures~%" *fail*))
 
 (run-dev-tests)

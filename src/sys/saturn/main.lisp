@@ -35,6 +35,10 @@
 
 (defun virtual-usec () (saturn-clock-usec))
 (defun machine-size () (saturn-size))
+(defun machine-title-id ()
+  "the 10-byte Saturn IP.BIN product number (06002020h..06002029h) when a disc booted"
+  (and (= sys.saturn::*sat-image-kind* 3)
+       (title-bytes (+ sys.saturn::+wramh-base+ #x2020) 10)))
 (define-machine-counters :frames *frames* :insns *insns* :clock (virtual-usec)
   :loaded ((saturn-units-sync) (apply-options) (saturn-units-start)))
 
