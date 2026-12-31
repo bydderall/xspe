@@ -172,6 +172,11 @@
   (defun lcg (n)
     (setq *seed* (ldb (byte 64 0) (+ (* *seed* 6364136223846793005) 1442695040888963407)))
     (mod (ash *seed* -24) n))
+  (defun name-seed (name)
+    "a 64-bit FNV-1a seed from instruction NAME's symbol name, so adding or removing another instruction in *tilings* does not shift this instruction's samples"
+    (let ((s (symbol-name name)) (h (logxor #xCBF29CE484222325 20261203)))
+      (dotimes (i (length s) h)
+        (setq h (ldb (byte 64 0) (* (logxor h (char-code (char s i))) #x100000001B3))))))
   ;; fields of an instruction's first sample that are not random: the
   ;; indirect branches without their D and E bits, the form that has native
   ;; code (with one of them the branch changes the interrupt enable, through
@@ -197,6 +202,7 @@
 (defmacro check-covered ()
   `(progn
      ,@(loop for x in (if *real-store* *tilings* (remove 'isa.spu::stqd *tilings* :key #'car))
+             do (setq *seed* (name-seed (car x)))
              collect `(let ((ok 0) (guarded 0))
                         (declare (type u32 ok guarded))
                         ,@(loop for k below 3
