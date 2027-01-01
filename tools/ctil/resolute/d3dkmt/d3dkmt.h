@@ -78,7 +78,7 @@ int32_t CTIL_N(host_d3dkmt_wait_from_gpu)(uint32_t h_context, uint32_t h_sync, u
 int32_t CTIL_N(host_d3dkmt_reserve_gpu_va)(uint32_t h_paging_or_adapter, uint64_t base_va, uint64_t min_va,
 					     uint64_t max_va, uint64_t size, uint32_t out_off);
 int32_t CTIL_N(host_d3dkmt_map_gpu_va)(uint32_t h_paging_queue, uint32_t h_alloc, uint64_t offset_pages,
-					 uint64_t size_pages, uint64_t protection, uint32_t out_off);
+					 uint64_t size_pages, uint64_t protection, uint64_t min_va, uint32_t out_off);
 int32_t CTIL_N(host_d3dkmt_free_gpu_va)(uint32_t h_adapter, uint64_t base_va, uint64_t size);
 uint32_t CTIL_N(host_d3dkmt_create_alloc_sysmem)(uint32_t h_device, uint64_t size_bytes, uint32_t out_cpu_va_off);
 uint32_t CTIL_N(host_d3dkmt_create_alloc2_pdd)(uint32_t h_device, uint32_t flags, uint32_t pdd_off, uint32_t pdd_size);

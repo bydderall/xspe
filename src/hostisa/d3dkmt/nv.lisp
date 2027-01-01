@@ -1063,10 +1063,10 @@
     (d3dkmt-destroy-alloc-sysmem a halloc 0))
   nil)
 
-(defun d3dkmt-nv-alloc-nvdx (a hpq hpsync size-bytes out-off)
+(defun d3dkmt-nv-alloc-nvdx (a hpq hpsync size-bytes out-off &optional (min-va 0))
   "Create a ZEROED NVDX allocation (size 0x24A PDD), Lock2 CPU VA, and map GPU VA -> 1 or 0.
 Writes (halloc:u32, pad:u32, cpu_va:u64, gpu_va:u64) at OUT-OFF (24 bytes)."
-  (declare (type d3dkmt-adapter a) (type u32 hpq hpsync size-bytes out-off))
+  (declare (type d3dkmt-adapter a) (type u32 hpq hpsync size-bytes out-off) (type u64 min-va))
   (let ((pages (wrap 32 (ash (+ (wrap 64 size-bytes) 4095) -12)))
         (pdd-off (+ out-off 64))
         (st 0))
@@ -1102,7 +1102,7 @@ Writes (halloc:u32, pad:u32, cpu_va:u64, gpu_va:u64) at OUT-OFF (24 bytes)."
         (return-from d3dkmt-nv-alloc-nvdx 0))
       (setq cpu-va (host-d3dkmt-arg-get64 0))
       (setq st (d3dkmt-map-gpu-va hpq ha 0 (wrap 64 pages)
-                                  (wrap 64 (d3dkmt-const "D3DDDI_ALLOCATION_PROTECTION_WRITE")) 8))
+                                  (wrap 64 (d3dkmt-const "D3DDDI_ALLOCATION_PROTECTION_WRITE")) 8 min-va))
       (when (and (/= st 0) (/= st (d3dkmt-const "NT_STATUS_PENDING")))
         (d3dkmt-nv-free-mapped-alloc a ha cpu-va 0 (* pages 4096))
         (return-from d3dkmt-nv-alloc-nvdx 0))
@@ -1382,9 +1382,9 @@ Writes (halloc:u32, pad:u32, cpu_va:u64, gpu_va:u64) at OUT-OFF (24 bytes)."
     (setf (d3dnvb-halloc b) 0 (d3dnvb-cpu-va b) 0 (d3dnvb-gpu-va b) 0 (d3dnvb-bytes b) 0 (d3dnvb-alloc-bytes b) 0))
   nil)
 
-(defun d3dkmt-nv-buf-open (b e g size-bytes)
-  "Allocate, map CPU/GPU VAs, and pin resident a ZEROED NVDX staging/upload buffer B -> 1 or 0."
-  (declare (type d3dkmt-nv-buf b) (type d3dkmt-nv-exec e) (type d3dkmt-nv g) (type u32 size-bytes))
+(defun d3dkmt-nv-buf-open (b e g size-bytes &optional (min-va 0))
+  "Allocate, map CPU/GPU VAs, and pin resident a ZEROED NVDX staging/upload buffer B at or above MIN-VA -> 1 or 0."
+  (declare (type d3dkmt-nv-buf b) (type d3dkmt-nv-exec e) (type d3dkmt-nv g) (type u32 size-bytes) (type u64 min-va))
   (d3dkmt-nv-buf-close b e g)
   (let ((a (d3dnv-adapter g))
         (sz (* (wrap 32 (ash (+ (wrap 64 size-bytes) 4095) -12)) 4096))
@@ -1394,7 +1394,7 @@ Writes (halloc:u32, pad:u32, cpu_va:u64, gpu_va:u64) at OUT-OFF (24 bytes)."
     (when (or (= sz 0) (= (d3dnvx-hpaging-queue e) 0)) (return-from d3dkmt-nv-buf-open 0))
     ;; NVDX 0x24A PDD locks 64 KiB (#x10000 via +0x90) inside >=128 KiB (#x20000 via +0x70..+0x78) alloc
     (setq alloc-sz (if (< sz #x20000) #x20000 sz))
-    (when (= (d3dkmt-nv-alloc-nvdx a (d3dnvx-hpaging-queue e) (d3dnvx-hpaging-sync e) alloc-sz 1024) 0)
+    (when (= (d3dkmt-nv-alloc-nvdx a (d3dnvx-hpaging-queue e) (d3dnvx-hpaging-sync e) alloc-sz 1024 min-va) 0)
       (return-from d3dkmt-nv-buf-open 0))
     (setf (d3dnvb-halloc b) (host-d3dkmt-arg-get32 1024)
           (d3dnvb-cpu-va b) (host-d3dkmt-arg-get64 1032)

@@ -483,16 +483,16 @@
         (d3dkmt-ref-set (+ out-off (d3dkmt-off "d3dddi_reservegpuvirtualaddress" "paging_fence_value")) 8 0)
         0)))
 (defhost host-d3dkmt-map-gpu-va ((hpaging-queue u32) (halloc u32) (offset-pages u64) (size-pages u64)
-                                 (protection u64) (out-off u32)) s32
-  (declare (ignore hpaging-queue halloc offset-pages protection))
+                                 (protection u64) (min-va u64) (out-off u32)) s32
+  (declare (ignore offset-pages protection))
   (if (eq *d3dkmt-ref-mode* :none)
       (sext 32 #xC00000BB)
-      (let* ((va *d3dkmt-ref-gpu-va*)
+      (let* ((va (max *d3dkmt-ref-gpu-va* min-va))
              (sz (* (max 1 size-pages) 4096))
              (psync (cdr (assoc hpaging-queue *d3dkmt-ref-paging-syncs* :test #'=)))
              (fe (and psync (d3dkmt-ref-fence-entry psync)))
              (pf (if fe (incf (third fe)) 1)))
-        (incf *d3dkmt-ref-gpu-va* sz)
+        (setq *d3dkmt-ref-gpu-va* (+ va sz))
         (push (list va sz halloc) *d3dkmt-ref-gpu-maps*)
         (d3dkmt-ref-set (+ out-off (d3dkmt-off "d3dddi_mapgpuvirtualaddress" "virtual_address")) 8 va)
         (d3dkmt-ref-set (+ out-off (d3dkmt-off "d3dddi_mapgpuvirtualaddress" "paging_fence_value")) 8 pf)
@@ -809,10 +809,10 @@
   (declare (type u32 hpaging-or-adapter out-off) (type u64 base-va min-va max-va size))
   (host-d3dkmt-reserve-gpu-va hpaging-or-adapter base-va min-va max-va size out-off))
 
-(defun d3dkmt-map-gpu-va (hpaging-queue halloc offset-pages size-pages protection out-off)
-  "Map allocation HALLOC into GPU VA space, writing d3dddi_mapgpuvirtualaddress at OUT-OFF -> NTSTATUS."
-  (declare (type u32 hpaging-queue halloc out-off) (type u64 offset-pages size-pages protection))
-  (host-d3dkmt-map-gpu-va hpaging-queue halloc offset-pages size-pages protection out-off))
+(defun d3dkmt-map-gpu-va (hpaging-queue halloc offset-pages size-pages protection out-off &optional (min-va 0))
+  "Map allocation HALLOC at or above MIN-VA, writing d3dddi_mapgpuvirtualaddress at OUT-OFF -> NTSTATUS."
+  (declare (type u32 hpaging-queue halloc out-off) (type u64 offset-pages size-pages protection min-va))
+  (host-d3dkmt-map-gpu-va hpaging-queue halloc offset-pages size-pages protection min-va out-off))
 
 (defun d3dkmt-free-gpu-va (a base-va size)
   "Release GPU VA range BASE-VA..(+ BASE-VA SIZE) on adapter A -> NTSTATUS."

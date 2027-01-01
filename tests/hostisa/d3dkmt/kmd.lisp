@@ -589,7 +589,8 @@
         (check-eq "exec-fill-postwrap" (host-d3dkmt-read-u32 fb-cpu) #x0D00F00D)
         ;; Wave 2 reusable resident upload/staging buffer lifecycle + BLIT & TRI SM89 kernels
         (let ((stg (make-d3dkmt-nv-buf)))
-          (check-eq "nv-buf-open" (d3dkmt-nv-buf-open stg ex g #x10000) 1)
+          (check-eq "nv-buf-open" (d3dkmt-nv-buf-open stg ex g #x10000 #x100000000) 1)
+          (check-eq "nv-buf-min-va" (d3dnvb-gpu-va stg) #x100000000)
           (check-eq "nv-buf-res" (d3dnvb-resident stg) 1)
           (check-eq "nv-buf-w" (d3dkmt-nv-buf-write-u32 stg 0 #x12345678) 1)
           (check-eq "nv-buf-r" (d3dkmt-nv-buf-read-u32 stg 0) #x12345678)

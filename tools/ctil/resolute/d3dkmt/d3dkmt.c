@@ -1004,7 +1004,7 @@ int32_t CTIL_N(host_d3dkmt_reserve_gpu_va)(uint32_t h_paging_or_adapter, uint64_
 }
 
 int32_t CTIL_N(host_d3dkmt_map_gpu_va)(uint32_t h_paging_queue, uint32_t h_alloc, uint64_t offset_pages,
-					 uint64_t size_pages, uint64_t protection, uint32_t out_off)
+					 uint64_t size_pages, uint64_t protection, uint64_t min_va, uint32_t out_off)
 {
 	struct wddm_d3dddi_map_gpu_va mva;
 	unsigned char *out = CTIL_N(d3dkmt_arg_at)(out_off, (uint32_t)sizeof mva);
@@ -1022,6 +1022,7 @@ int32_t CTIL_N(host_d3dkmt_map_gpu_va)(uint32_t h_paging_queue, uint32_t h_alloc
 	mva.offset_in_pages = offset_pages;
 	mva.size_in_pages = size_pages;
 	mva.protection = protection;
+	mva.minimum_address = min_va;
 	last_nt_status = p_map_gpu_va(&mva);
 	memcpy(out, &mva, sizeof mva);
 	return last_nt_status;
@@ -1555,13 +1556,14 @@ int32_t CTIL_N(host_d3dkmt_reserve_gpu_va)(uint32_t h_paging_or_adapter, uint64_
 	return last_nt_status;
 }
 int32_t CTIL_N(host_d3dkmt_map_gpu_va)(uint32_t h_paging_queue, uint32_t h_alloc, uint64_t offset_pages,
-					 uint64_t size_pages, uint64_t protection, uint32_t out_off)
+					 uint64_t size_pages, uint64_t protection, uint64_t min_va, uint32_t out_off)
 {
 	(void)h_paging_queue;
 	(void)h_alloc;
 	(void)offset_pages;
 	(void)size_pages;
 	(void)protection;
+	(void)min_va;
 	(void)CTIL_N(d3dkmt_arg_at)(out_off, 104u);
 	last_nt_status = D3DKMT_STATUS_NOT_SUPPORTED;
 	return last_nt_status;

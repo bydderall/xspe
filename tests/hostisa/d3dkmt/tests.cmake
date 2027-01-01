@@ -65,8 +65,8 @@ foreach(sm 86 89 120)
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/d3dkmt_nv_probe.rsp
             -DCTIL_GEN_OPTS=@${xspe_ctil_optdir}/sm89_grv.rsp ${XSPE_CC_ARG} -DPREFIX=${XSPE_PREFIX}
             -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute
-            "-DGEN_INPUT=${XSPE_CORE};${XSPE_NVSASS_SM${sm}};${XSPE_ISEL_CORE};${XSPE_ISEL_SM89};${XSPE_ISEL_GRV};${PROJECT_SOURCE_DIR}/src/isel/grvnv.lisp;${grvnv_plans};${d3dkmt_t}/grv_hw_gen.lisp"
-            "-DINPUT=${XSPE_CORE};${XSPE_HOSTISA_D3DKMT_NV}" -DRUNNER=${d3dkmt_t}/grv_hw.lisp
+            "-DGEN_INPUT=${XSPE_CORE};${XSPE_NVSASS_SM${sm}};${XSPE_ISEL_CORE};${XSPE_ISEL_SM89};${XSPE_ISEL_GRV};${PROJECT_SOURCE_DIR}/src/isel/grvnv.lisp;${grvnv_plans};${d3dkmt_t}/grv_hw_gen.lisp;${d3dkmt_t}/grv_addr_gen.lisp"
+            "-DINPUT=${XSPE_CORE};${XSPE_HOSTISA_D3DKMT_NV};${d3dkmt_t}/grv_addr.lisp" -DRUNNER=${d3dkmt_t}/grv_hw.lisp
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/${name} -P ${d3dkmt_t}/grv_hw.cmake)
     set_tests_properties(${name} PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
 endforeach()

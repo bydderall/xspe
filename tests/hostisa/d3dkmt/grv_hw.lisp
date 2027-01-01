@@ -17,13 +17,17 @@
     (when (= bytes 0) (return-from grv-hw-launch 0))
     (host-d3dkmt-write-mem qmd-cpu 0 bytes))
   (host-d3dkmt-arg-clear)
-  (let* ((n (d3dkmt-nv-grid-pb (d3dnv-sm g) qmd-gpu (d3dnvx-hw-fence-gpu-va ex) fid))
+  ;; A case can submit more than one grid. Keep the packet's fence in
+  ;; step with the hardware queue even when cases are skipped.
+  (let* ((fence (+ (d3dnvx-progress-id ex) 1))
+         (n (d3dkmt-nv-grid-pb (d3dnv-sm g) qmd-gpu (d3dnvx-hw-fence-gpu-va ex) fence))
          (st (progn (host-d3dkmt-write-mem (+ (d3dnvx-cmd-cpu-va ex) cmd-off) 0 n)
                     (d3dkmt-nv-exec-submit-pb ex cmd-off n)))
-         (wf (if (= st 0) (d3dkmt-nv-exec-wait-hw-fence ex g fid 3000) 0))
+         (wf (if (= st 0) (d3dkmt-nv-exec-wait-hw-fence ex g fence 3000) 0))
          (qs (host-d3dkmt-read-u64 qsem-cpu)))
     (unless (and (= st 0) (/= wf 0) (= qs #x00000000C0DE4090))
-      (host-write-string "  launch fid=") (host-write-udec fid)
+      (host-write-string "  launch case=") (host-write-udec fid)
+      (host-write-string " fence=") (host-write-udec fence)
       (host-write-string " st=") (host-write-hex (wrap 32 st) 8)
       (host-write-string " wf=") (host-write-udec wf)
       (host-write-string " hw=") (host-write-udec (host-d3dkmt-read-u64 (d3dnvx-hw-fence-cpu-va ex)))
@@ -101,6 +105,16 @@
                 (host-write-string "k1 lane ") (host-write-udec lane)
                 (host-write-string " got ") (host-write-hex got 16)
                 (host-write-string " want ") (host-write-hex want 16) (host-newline))))
+
+          ;; Reuse K1's storage after its fence.
+          (when (and (= ok 1) (= (d3dnv-sm g) (grv-hw-sm)))
+            (setq ok (grv-addr-run ex g cb-cpu cb-gpu qm-cpu qm-gpu qs-cpu qs-gpu))
+            (d3dkmt-nv-buf-close *grv-addr-hi* ex g)
+            (d3dkmt-nv-buf-close *grv-addr-lo* ex g)
+            (when (= ok 0)
+              (host-write-string "d3dkmt_nv_grv_hw: FAIL") (host-newline)
+              (d3dkmt-nv-exec-close ex g) (d3dkmt-nv-close g)
+              (return-from main nil)))
 
           ;; --- Kernel 2: FP32 + MUFU (fdiv/fpow) + FP64 + F2I64.S32.F64 (8 lanes) ---
           (grv-hw-write-k2 k2-cpu)
