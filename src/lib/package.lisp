@@ -204,7 +204,8 @@
     #:*png-ctype* #:*png-interlace* #:*png-idat-size* #:*png-chunks-head* #:*png-chunks* #:*png-text*
     #:*png-unknown*
     ;; TrueType fonts (truetype.lisp)
-    #:ttf #:make-ttf #:ttf-named #:ttf-open #:ttf-glyph #:ttf-advance #:ttf-pixels #:ttf-draw #:ttf-upem #:ttf-ascent #:ttf-descent
+    #:ttf #:make-ttf #:ttf-named #:ttf-open #:ttf-glyph #:ttf-advance #:ttf-pixels #:ttf-draw #:ttf-measure #:ttf-table #:ttf-u8 #:ttf-u16 #:ttf-s16 #:ttf-u32 #:ttf-glyphs
+     #:ttf-upem #:ttf-ascent #:ttf-descent
     #:ttf-gap #:*ttf-w* #:*ttf-h* #:*ttf-left* #:*ttf-top*
     ;; SHA-1, at compile time (core/crypto/sha1.lisp) and run time (sha1blocks.lisp)
     #:sha1-bytes #:string-octets #:sha1-hex

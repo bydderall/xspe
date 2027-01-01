@@ -5,7 +5,8 @@
 ;;;; (ttf-glyph f code) is the glyph of a Unicode character (cmap formats 4 and 12), 0 when the font has none, and
 ;;;; (ttf-advance f glyph px) the pixels to the next one, for letters of PX pixels to the em. (ttf-draw f glyph px dst
 ;;;; cap) draws the glyph as a picture of one byte a pixel, 0 to 255 of it covered, *TTF-W* by *TTF-H* at DST; its
-;;;; first pixel is *TTF-LEFT* right of the pen and *TTF-TOP* below the base line (so mostly negative).
+;;;; first pixel is *TTF-LEFT* right of the pen and *TTF-TOP* below the base line (so mostly negative). (ttf-measure f
+;;;; glyph px) says these four and draws nothing.
 ;;;;
 ;;;; The outlines are glyf's: straight lines and quadratic curves, alone or put together from other glyphs. Those of
 ;;;; an OpenType file with a CFF table are not read. No hinting programs are run and nothing is moved to the pixel
@@ -376,10 +377,29 @@
 (defun ttf-lines (f glyph px draws)
   "GLYPH's lines at PX pixels to the em, measured or drawn"
   (declare (type ttf f) (type u32 glyph px draws))
-  (let ((scale (floor (* px 16777216) (ttf-upem f))))
+  (let ((scale (floor (+ (* 2 px 16777216) (ttf-upem f)) (* 2 (ttf-upem f)))))
     (declare (type s64 scale))
     (setq *ttf-draws* draws *ttf-parts* 0 *ttf-work* ttf-max-work)
-    (ttf-part f glyph 0 scale 0 0 (- scale) 0 0)))
+    (ttf-part f glyph 0 scale 0 0 (- scale) 32768 32768))) ; each point to the nearest 1/256 of a pixel
+
+(defun ttf-measure (f glyph px)
+  "GLYPH's box at PX pixels to the em, which may be more than a picture's -> 0, or FMT-E-FORMAT with a line and an
+   empty box"
+  (declare (type ttf f) (type u32 glyph px))
+  (setq *ttf-w* 0 *ttf-h* 0 *ttf-left* 0 *ttf-top* 0
+        *ttf-x0* (ash 1 60) *ttf-y0* (ash 1 60) *ttf-x1* (- (ash 1 60)) *ttf-y1* (- (ash 1 60)))
+  (when (or (= px 0) (> px 65536))
+    (return-from ttf-measure (ttf-fail f "letters of " (udec px) " pixels, not 1 to 65536")))
+  (let ((r (ttf-lines f glyph px 0)))
+    (declare (type s32 r))
+    (when (and (= r 0) (<= *ttf-x0* *ttf-x1*))
+      (let* ((left (ash *ttf-x0* -8)) (top (ash *ttf-y0* -8)) (w (- (ash (+ *ttf-x1* 255) -8) left))
+             (h (- (ash (+ *ttf-y1* 255) -8) top)))
+        (declare (type s64 left top w h))
+        (if (or (> (abs left) 16000000) (> (abs top) 16000000) (> w 16000000) (> h 16000000))
+            (setq r (ttf-fail f "glyph " (udec glyph) " at " (udec px) " pixels is 16 million pixels away"))
+            (setq *ttf-left* left *ttf-top* top *ttf-w* w *ttf-h* h))))
+    r))
 
 (defun ttf-draw (f glyph px dst cap)
   "GLYPH's picture at DST, whose CAP bytes hold the work too: 4 (W + 2) H -> 0, or FMT-E-FORMAT with a line and an
