@@ -6,8 +6,9 @@
 ;;;; execute) and the address ([WINESRC] dlls/ntdll/unix/signal_x86_64.c, segv_handler, TRAP_x86_PAGEFLT: the error
 ;;;; code's (err >> 1) & 9, and si_addr; facts only). The machine sets XSPE_X86_BUS (src/sys/win32/machine.cmake), so
 ;;;; every load, store and fetch of the guest's forms comes here (src/isa/x86/bus.lisp): the same check for every page.
-;;;; The ISA's bus is defined again in bus-x64.lisp; arm64 has none yet (src/isa/arm/a64's el0 model reads the flat memory): its pages
-;;;; have no rights, and a bad access reads what is there *(a gap)*.
+;;;; The ISA's bus is defined again in bus-x64.lisp; arm64 has none yet (src/isa/arm/a64's el0 model reads the
+;;;; flat memory): its pages have the right to run (fetch.lisp) and no other, and a bad load reads what is there *(a
+;;;; gap)*.
 ;;;;
 ;;;; A page's rights are its region's state and protection ([WINESRC] include/winnt.h, PAGE_*; dlls/ntdll/unix/
 ;;;; virtual.c, get_unix_prot: read for every PAGE_ but NOACCESS, write for READWRITE, WRITECOPY and their EXECUTE_

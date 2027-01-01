@@ -35,7 +35,11 @@
           ((= pc +syscall-thunk+) (syscall-call))
           ((= pc +unixcall-thunk+) (unixcall-call))
           ((< k w32-function-count) (hle-call (wrap 32 k)))
-          ((and (>= k +hle-max+) (< (- k +hle-max+) *unk-count*)) (unknown-call (wrap 32 (- k +hle-max+))))
+          ((and (>= k +hle-max+) (< (- k +hle-max+) *unk-count*)) (unknown-call (wrap 32 (- k +hle-max+)))
+           ;; IA-32: what a function nothing describes takes off the stack is not known
+           (nt-case (:x86 (say 0 "win32: an unknown import of an IA-32 program: the run stops")
+                          (setq *cpu-stopped* 1 *exit-code* 1))
+                    (t nil)))
           (t (say 0 "win32: a call of the unbound thunk " (hex pc 8))
              (setq *cpu-stopped* 1 *exit-code* 1)))
     (thread-switch-pending)

@@ -190,7 +190,7 @@
              ;; its registers: those of a fresh CPU, then the start CONTEXT
              (dotimes (r +cpu-gprs+) (setf (thr-reg i r) 0))
              (nt-case (:x64 (dotimes (r 16) (setf (aref *thr-ymmh* (+ (* i 16) r)) 0))) (t nil))
-             (guest-zero (+ teb +fx-offset+) 512)
+             (guest-zero (+ teb +fx-offset+) (nt-case (:arm64 520) (t 512)))      ; arm64: FPCR and FPSR after V0-V31
              (nt-case ((:x64 :x86)
                        (mem-write 16 (+ teb +fx-offset+) #x27F :le)
                        (mem-write 32 (+ teb +fx-offset+ #x18) #x1F80 :le)

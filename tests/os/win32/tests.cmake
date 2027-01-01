@@ -321,3 +321,40 @@ add_test(NAME win32_5176_p4 COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/win
          ${PROJECT_SOURCE_DIR}/src/os/win32/dll/shell32.lisp
          ${CMAKE_CURRENT_LIST_DIR}/w32p4.lisp)
 set_tests_properties(win32_5176_p4 PROPERTIES PASS_REGULAR_EXPRESSION "PASS: win32 stubs, mutex, share modes" FAIL_REGULAR_EXPRESSION "FAIL:")
+# - win32_hello_x86, win32_hello_arm64: a program made by the test, run on the NT target's CPU (src/sys/x64/cpu-i386.lisp,
+#   cpu-a64.lisp) through the virtual kernel32.dll by the target's calling convention (hello.lisp)
+set(win32_i386 ${XSPE_I386})
+set(win32_i386_dir ${PROJECT_SOURCE_DIR}/src/isa/x86/ia32)
+list(TRANSFORM win32_i386 REPLACE "/model/[a-z0-9]+\\.lisp$" "/model/i686.lisp")
+list(TRANSFORM win32_i386 REPLACE "^.*/i386feat\\.lisp$" "${PROJECT_SOURCE_DIR}/tests/isa/x86/ia32/feat0.lisp")
+if(NOT "${win32_i386_dir}/bus.lisp" IN_LIST win32_i386)
+    list(FIND win32_i386 ${win32_i386_dir}/state.lisp win32_state_at)
+    math(EXPR win32_state_at "${win32_state_at} + 1")
+    list(INSERT win32_i386 ${win32_state_at} ${win32_i386_dir}/bus.lisp)
+endif()
+if(NOT "${win32_i386_dir}/guest.lisp" IN_LIST win32_i386)
+    list(APPEND win32_i386 ${win32_i386_dir}/guest.lisp)
+endif()
+set(win32_nt ${PROJECT_SOURCE_DIR}/src/os/win32/nt)
+function(win32_hello_test target cpu seg bus)
+    set(w ${PROJECT_SOURCE_DIR}/src/os/win32)
+    set(x ${PROJECT_SOURCE_DIR}/src/sys/x64)
+    add_test(NAME win32_hello_${target} COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/win32_decls.rsp --eval ${xspe_ctil_cache_args}
+             ${XSPE_CORE} ${ARGN} ${XSPE_CORE_ADDRSPACE}
+             ${PROJECT_SOURCE_DIR}/src/lib/package.lisp ${PROJECT_SOURCE_DIR}/src/lib/util.lisp
+             ${PROJECT_SOURCE_DIR}/src/lib/hosts.lisp ${PROJECT_SOURCE_DIR}/src/lib/gstruct.lisp
+             ${x}/package.lisp ${w}/target.lisp ${w}/model/${target}.lisp ${PROJECT_SOURCE_DIR}/src/sys/win32/params.lisp
+             ${x}/${cpu} ${x}/cpurun.lisp ${x}/pe.lisp
+             ${w}/package.lisp ${w}/abi.lisp ${w}/win32.lisp ${w}/types.lisp
+             ${win32_nt}/layout.lisp ${win32_nt}/object.lisp ${win32_nt}/thread.lisp ${win32_nt}/context.lisp ${seg}
+             ${win32_nt}/vm.lisp ${win32_nt}/vmpage.lisp ${bus} ${win32_nt}/sync.lisp ${win32_nt}/file.lisp
+             ${win32_nt}/pipe.lisp ${win32_nt}/reg.lisp ${win32_nt}/sysinfo.lisp ${win32_nt}/dlls.lisp ${win32_nt}/process.lisp
+             ${w}/dll/ntdll.lisp ${w}/dll/kernelbase.lisp ${w}/dll/kernel32.lisp
+             ${win32_nt}/dispatch.lisp ${CMAKE_CURRENT_LIST_DIR}/hello.lisp)
+    set_tests_properties(win32_hello_${target} PROPERTIES PASS_REGULAR_EXPRESSION "PASS: a program of ${target}"
+        FAIL_REGULAR_EXPRESSION "FAIL:")
+endfunction()
+if(NOT XSPE_I386_SYSTEM)
+    win32_hello_test(x86 cpu-i386.lisp ${win32_nt}/seg-i386.lisp "${win32_nt}/bus-i386.lisp;${win32_nt}/fetch.lisp" ${win32_i386})
+endif()
+win32_hello_test(arm64 cpu-a64.lisp "" ${win32_nt}/fetch.lisp ${XSPE_A64_EL0})

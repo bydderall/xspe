@@ -12,8 +12,8 @@
 ;;;;     BODY...)
 ;;;;
 ;;;; and the same with defwin32-cdecl (also winebuild's varargs, :variadic 1), defwin32-thiscall and
-;;;; defwin32-fastcall: the convention the 32-bit build would use, kept for it; on x86-64 every one
-;;;; is the Windows x64 convention (:win64, src/core/hook.lisp). The prototype is the shared grammar's
+;;;; defwin32-fastcall: the convention is the NT target's for that word (target.lisp's :abi): on x86-64
+;;;; every one is the Windows x64 convention (:win64, src/core/hook.lisp), on IA-32 each its own. The prototype is the shared grammar's
 ;;;; (:ret, :args, :variadic, :effects); a function is installed by :import (an import of the DLL,
 ;;;; or what GetProcAddress gives, bound to its thunk) as :thunk by default, :inline allowed where a
 ;;;; compiler would expand the function in place (memcpy, memset, strlen: the Orbis libc's marking),
@@ -21,7 +21,9 @@
 ;;;; (long :i64, ptr str wstr :addr, ...) and :ret :u64, which Wine's spec does not give: the whole
 ;;;; RAX; filling a function gives its documented prototype. :ordinal is the export's ordinal, :noname
 ;;;; an export by ordinal only (its name "#ORDINAL" when it has none), :private one an import library
-;;;; leaves out, :forward the export another DLL's ("DLL.name", or "DLL.#ORDINAL").
+;;;; leaves out, :forward the export another DLL's ("DLL.name", or "DLL.#ORDINAL"). :arch (TARGET ...)
+;;;; names the NT targets that have the export (of any form); a build of another one skips the form, and
+;;;; one without it is every target's.
 ;;;;
 ;;;;   (defwin32-stub "NAME" [:ordinal N] ...)            a function Wine knows no prototype of
 ;;;;   (defwin32-extern "NAME" [:forward "dll.name"])     a data export
@@ -39,7 +41,7 @@
 ;;;; described in its file too, by forms of their own (none yet; README.md).
 ;;;;
 ;;;; The forms fill tables at transpile time (*WIN32-DLLS*, *WIN32-EXPORTS*, *WIN32-APISETS*) and
-;;;; declare each function in core's *HOOK-DECLS* with :abi :win64 and :dll; a body is kept with its
+;;;; declare each function in core's *HOOK-DECLS* with its :abi and :dll; a body is kept with its
 ;;;; export. A machine's DLL manager (to come, with the Xbox Series' loader: README.md) makes the
 ;;;; modules, the thunks and the dispatch from them. A name defined twice in a DLL is an error.
 
@@ -66,10 +68,18 @@
       (push key *win32-export-order*)
       nil))
 
+  (defun win32-arch-p (form name plist)
+    "the export is one of the build's NT target's: no :arch, or the target in it"
+    (let ((l (getf plist :arch)))
+      (dolist (a l) (unless (member a '(:x64 :x86 :arm64 :ia64 :mips :powerpc)) (error "~A ~S: no NT target ~S" form name a)))
+      (or (null l) (and (member (nt-target-name) l) t))))
+
   (defun win32-def-function (conv form name items)
     "the function NAME of the current DLL, by the convention CONV: declared as a hook and recorded"
     (let ((dll (win32-current form name)))
       (multiple-value-bind (plist body) (hook-split items)
+        (unless (win32-arch-p form name plist) (return-from win32-def-function nil))
+        (remf plist :arch)
         (let ((where (format nil "~A!~A" dll name)))
           (unless (getf plist :ret)
             (if (eq conv :stub)
@@ -78,7 +88,7 @@
           (hook-check-proto where plist)
           (hook-check-via where plist '(:import) :import)
           (let ((install (hook-check-install where plist '(:thunk :inline) :thunk)))
-            (hook-declare name (list :abi :win64 :dll dll :conv conv
+            (hook-declare name (list :abi (nt-abi conv) :dll dll :conv conv
                                      :ret (getf plist :ret) :args (getf plist :args)
                                      :variadic (or (getf plist :variadic) 0)
                                      :effects (or (getf plist :effects) :any)
@@ -90,8 +100,10 @@
                                          :proto plist :install install :body body)))))))
 
   (defun win32-def-data (kind form name plist)
-    (let ((dll (win32-current form name)))
-      (win32-record dll name (list* :dll dll :name name :kind kind plist))))
+    (let ((dll (win32-current form name)) (plist (copy-list plist)))
+      (when (win32-arch-p form name plist)
+        (remf plist :arch)
+        (win32-record dll name (list* :dll dll :name name :kind kind plist)))))
 
   (defun win32-find-export (dll name) (gethash (win32-key dll name) *win32-exports*))
 

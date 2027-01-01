@@ -235,6 +235,23 @@
   (:information #x14 #x20)
   (:end #x50 #x98))
 
+;; OVERLAPPED ([WINESRC] include/winbase.h: two ULONG_PTRs, two DWORDs, a HANDLE)
+(define-nt-struct :overlapped
+  (:internal #x0 #x0)
+  (:internal-high #x4 #x8)
+  (:offset #x8 #x10)
+  (:offset-high #xC #x14)
+  (:event #x10 #x18))
+
+;; STARTUPINFOW and STARTUPINFOA ([WINESRC] include/winbase.h: the size, three pointers, eight DWORDs, two
+;; WORDs, a pointer, three HANDLEs)
+(define-nt-struct :startup
+  (:size #x0 #x0)
+  (:std-input #x38 #x50)
+  (:std-output #x3C #x58)
+  (:std-error #x40 #x60)
+  (:end #x44 #x68))
+
 ;; the optional header of PE32 and of PE32+ where they part ([PECOFF], "Optional Header"; [WINESRC] include/winnt.h,
 ;; IMAGE_OPTIONAL_HEADER): PE32 has a BaseOfData, and five of its fields are 32 bits
 (define-nt-struct :opt

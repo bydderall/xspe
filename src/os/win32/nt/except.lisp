@@ -19,7 +19,7 @@
 ;;;; A CPU fault (src/sys/x64/cpu.lisp's hook CPU-FAULT) is a signal to Wine: the record its handlers make of the
 ;;;; trap (segv_handler, trap_handler, fpe_handler). The x86 description leaves RIP at the faulting instruction,
 ;;;; INT3 too: that is the address Wine reports after it backs up over the int3. A page fault is the bus's
-;;;; (vmpage.lisp); arm64 has none.
+;;;; (vmpage.lisp, fetch.lisp); arm64's are of fetches alone.
 
 (in-package :os.win32)
 
@@ -142,6 +142,27 @@
            (hex (mem-read 64 (+ (cpu-sp) 16) :le) 16) " " (hex (mem-read 64 (+ (cpu-sp) 24) :le) 16))))
   nil)
 
+;; #PF (vmpage.lisp): the access (0 read, 1 write, 8 execute) and the address; a guard page's first access is
+;; STATUS_GUARD_PAGE_VIOLATION, the guard taken off its page ([WINESRC] dlls/ntdll/unix/virtual.c, virtual_handle_fault;
+;; the thread stack's growth is not made: the stacks are committed whole)
+(defun exc-page-fault ()
+  (let ((i (vm-find *vm-pf-addr*)))
+    (declare (type (signed-byte 32) i))
+    (if (and (>= i 0) (= (aref *vm-state* i) +vm-committed+) (/= (logand (aref *vm-prot* i) #x100) 0))
+        (progn (vm-set-range (logand *vm-pf-addr* (lognot #xFFF)) #x1000 0
+                             (logand (aref *vm-prot* i) (lognot #x100)))
+               (exc-raise-cpu +exc-guard-page+ 2 *vm-pf-kind* *vm-pf-addr*))
+        (progn (say 2 "win32: access violation (" (udec *vm-pf-kind*) ") at " (hex *vm-pf-addr* 8))
+               (exc-say-regs)
+               (let ((i (vm-find *vm-pf-addr*)))
+                 (declare (type (signed-byte 32) i))
+                 (if (< i 0)
+                     (say 2 "win32: no region holds it")
+                     (say 2 "win32: its region " (hex (aref *vm-base* i) 8) ", " (hex (aref *vm-size* i) 1)
+                          " pages, state " (hex (aref *vm-state* i) 1) ", protect " (hex (aref *vm-prot* i) 1))))
+               (exc-raise-cpu +exc-access-violation+ 2 *vm-pf-kind* *vm-pf-addr*))))
+  nil)
+
 (defun cpu-fault ()
   (when (not (wine-ntdll-p)) (return-from cpu-fault 0))
   (nt-case
@@ -157,24 +178,7 @@
       ;; #GP: no error code is kept, so the address is unknown (ExceptionInformation[1] all ones, as for an
       ;; error code of no LDT selector); is_privileged_instr's check of a privileged instruction is not made (gap)
       ((12 14) (exc-raise-cpu +exc-access-violation+ 2 0 #xFFFFFFFFFFFFFFFF))
-      ;; #PF (vmpage.lisp): the access (0 read, 1 write, 8 execute) and the address; a guard page's first access
-      ;; is STATUS_GUARD_PAGE_VIOLATION, the guard taken off its page ([WINESRC] dlls/ntdll/unix/virtual.c,
-      ;; virtual_handle_fault; the thread stack's growth is not made: the stacks are committed whole)
-      (15 (let ((i (vm-find *vm-pf-addr*)))
-            (declare (type (signed-byte 32) i))
-            (if (and (>= i 0) (= (aref *vm-state* i) +vm-committed+) (/= (logand (aref *vm-prot* i) #x100) 0))
-                (progn (vm-set-range (logand *vm-pf-addr* (lognot #xFFF)) #x1000 0
-                                     (logand (aref *vm-prot* i) (lognot #x100)))
-                       (exc-raise-cpu +exc-guard-page+ 2 *vm-pf-kind* *vm-pf-addr*))
-                (progn (say 2 "win32: access violation (" (udec *vm-pf-kind*) ") at " (hex *vm-pf-addr* 8))
-                       (exc-say-regs)
-                       (let ((i (vm-find *vm-pf-addr*)))
-                         (declare (type (signed-byte 32) i))
-                         (if (< i 0)
-                             (say 2 "win32: no region holds it")
-                             (say 2 "win32: its region " (hex (aref *vm-base* i) 8) ", " (hex (aref *vm-size* i) 1)
-                                  " pages, state " (hex (aref *vm-state* i) 1) ", protect " (hex (aref *vm-prot* i) 1))))
-                       (exc-raise-cpu +exc-access-violation+ 2 *vm-pf-kind* *vm-pf-addr*)))))
+      (15 (exc-page-fault))
       (18 (exc-raise-cpu +exc-misalignment+ 0 0 0))
       ;; #MF: the x87's unmasked exception (its control word masks)
       (17 (exc-raise-cpu (exc-flt-code (cpu-fsw) (cpu-fcw)) 0 0 0))
@@ -186,9 +190,10 @@
    ;; the AArch64 description's kinds (src/isa/arm/a64/state.lisp); BRK's immediates as [WINESRC] dlls/ntdll/unix/
    ;; signal_arm64.c, trap_handler gives them: F000h a breakpoint (one parameter), F001h STATUS_ASSERTION_FAILURE. Its
    ;; other ones (F003h __fastfail among them) and SVC (Windows' own ntdll's system calls) are refused by name
-   (t (let* ((kind (cpu-fault-kind)) (insn (mem-read 32 (cpu-pc) :le)) (imm (ldb (byte 16 5) insn)))
+   (t (let* ((kind (cpu-fault-kind)) (insn (if (= kind 15) 0 (mem-read 32 (cpu-pc) :le))) (imm (ldb (byte 16 5) insn)))
         (declare (type u32 kind insn imm))
-        (cond ((and (= kind 3) (= imm #xF000)) (exc-raise-cpu +exc-breakpoint+ 1 0 0))
+        (cond ((= kind 15) (exc-page-fault))
+              ((and (= kind 3) (= imm #xF000)) (exc-raise-cpu +exc-breakpoint+ 1 0 0))
               ((and (= kind 3) (= imm #xF001)) (exc-raise-cpu #xC0000420 0 0 0))
               ((= kind 3) (say 0 "win32: BRK #" (hex imm 4) " is not described") (return-from cpu-fault 0))
               ((= kind 2)

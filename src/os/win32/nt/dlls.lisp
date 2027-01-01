@@ -13,10 +13,23 @@
 ;;;;   function, sorted: HLE-RESOLVE is a binary search. A data export (defwin32-extern,
 ;;;;   -variable, -equate) has no key yet: an import of one binds to an unknown thunk and is
 ;;;;   said by name (README.md, "What is missing").
-;;;; - HLE-CALL: a body runs with its arguments where the Windows x64 ABI passes them
-;;;;   ([MSX64ABI]: the first four in RCX, RDX, R8, R9 or XMM0-XMM3, then the stack above the
-;;;;   home space), as src/sys/xsx/hle's defxhle binds them; a stub says its DLL and name at its
-;;;;   first call (the names the import that bound it gave: HLE-BOUND) and returns 0 in RAX.
+;;;; - HLE-CALL: a body runs with its arguments where the function's ABI passes them (target.lisp's
+;;;;   :abi, core's HOOK-LAYOUT; x64's, [MSX64ABI]: the first four in RCX, RDX, R8, R9 or XMM0-XMM3,
+;;;;   then the stack above the home space), as src/sys/xsx/hle's defxhle binds them; a stub says its
+;;;;   DLL and name at its first call (the names the import that bound it gave: HLE-BOUND) and returns
+;;;;   0 in RAX (X0, EAX).
+;;;;
+;;;; A 32-bit target. The bodies were written for 64-bit programs: most of them read and write
+;;;; structures at 64-bit offsets. One is bound only when W32-FITS-P reads in its forms that it does
+;;;; no such thing: it computes, asks the target's offsets (NT-AT), or calls a function of
+;;;; *W32-WIDTH-CLEAN*. The others are refused: a call says the name and stops the process, since a
+;;;; wrong structure would go on unseen. Two more things are asked there:
+;;;; - an argument's width: a stub's prototype gives a 64-bit integer and a pointer-sized one alike
+;;;;   (:i64). The name tools/winspec gave it says which (longN a word of the stack, int64-N two), or its
+;;;;   Windows type does (:win-args); with neither it is not known. Nor is a structure passed by value;
+;;;; - the argument bytes a stdcall, thiscall or fastcall function takes off the stack
+;;;;   (*CPU-CALLEE-POP*). When an argument is not known they are not either, and a call says so and
+;;;;   stops: the stack would be wrong after it. A cdecl function takes none ([MSX86ABI]).
 ;;;;
 ;;;; The API-set map (dll/apisetschema.lisp): an import of an API set (a name that starts with
 ;;;; "api-" or "ext-") is an import of its first host DLL. The name is compared without its
@@ -88,33 +101,144 @@
   (defun w32-names-p (sym form)
     (cond ((eq form sym) t) ((consp form) (or (w32-names-p sym (car form)) (w32-names-p sym (cdr form)))) (t nil)))
 
-  (defun w32-arg-at (type place)
-    "the form that reads an argument of TYPE at PLACE (HOOK-LAYOUT :win64) as a u64"
-    (ecase (first place)
-      (:gpr (hook-u64-arg type `(gpr ,(x64-reg-of-place place))))
-      (:xmm `(wrap ,(if (eq type :f32) 32 64) (xmm ,(second place))))
-      (:stack (let ((x `(mem-read 64 (+ (gpr 4) ,(+ 8 (* 8 (second place)))) :le)))
-                (if (hook-float-p type) `(wrap ,(if (eq type :f32) 32 64) ,x) (hook-u64-arg type x))))))
+  (defun w32-wide-p (type) (and (member type '(:u64 :i64 :f64)) t))
+
+  (defun w32-arg-at (type place abi)
+    "the form that reads an argument of TYPE at PLACE (HOOK-LAYOUT of ABI) as a u64"
+    (let ((fbits (if (eq type :f32) 32 64)))
+      (flet ((slot (ea) (let ((x `(mem-read 64 ,ea :le)))
+                          (if (hook-float-p type) `(wrap ,fbits ,x) (hook-u64-arg type x))))
+             (reg (n) `(cpu-reg ,n)))
+        (ecase (nt-target-name)
+          (:x64 (ecase (first place)
+                  (:gpr (hook-u64-arg type (reg (x64-reg-of-place place))))
+                  (:xmm `(wrap ,fbits (xmm ,(second place))))
+                  (:stack (slot `(+ (cpu-sp) ,(+ 8 (* 8 (second place))))))))
+          (:arm64 (ecase (first place)
+                    (:r (hook-u64-arg type (reg (abi-reg-number abi (nth (second place) (abi-args abi :int))))))
+                    (:f `(wrap ,fbits (cpu-vec ,(second place))))
+                    (:stack (slot `(+ (cpu-sp) ,(second place))))))
+          ;; 32-bit registers and stack words; the stack's are above the return address
+          (:x86 (flet ((word (x) (if (eq type :isize) `(wrap 64 (sext 32 ,x)) (hook-u64-arg type x))))
+                  (ecase (first place)
+                    (:gpr (word (reg (abi-reg-number abi (nth (second place) (abi-args abi :int))))))
+                    (:stack (let ((ea `(+ (cpu-sp) ,(+ 4 (second place)))))
+                              (if (w32-wide-p type) `(mem-read 64 ,ea :le) (word `(mem-read 32 ,ea :le))))))))))))
+
+  ;; ---- a 32-bit target: the arguments' widths, the bytes a callee pops, the bodies that fit
+
+  ;; the Windows types behind :u64 and :i64 that are as wide as a pointer ([WINESRC] include/basetsd.h, windef.h,
+  ;; winsock2.h: SOCKET, wincrypt.h: the HCRYPT handles), a signed one apart, and the ones of 64 bits
+  (defparameter *w32-pointer-wide*
+    '("DWORD_PTR" "UINT_PTR" "UINTPTR_T" "ULONG_PTR" "SIZE_T" "RSIZE_T" "KAFFINITY" "WPARAM" "SOCKET"
+      "HCRYPTPROV" "HCRYPTKEY" "HCRYPTHASH"))
+  (defparameter *w32-pointer-wide-signed* '("INT_PTR" "INTPTR_T" "LONG_PTR" "LPARAM" "LRESULT" "PTRDIFF_T" "SSIZE_T"))
+  (defparameter *w32-64-wide*
+    '("__INT64" "INT64" "UINT64" "LONGLONG" "ULONGLONG" "DWORD64" "DWORDLONG" "LONG64" "ULONG64" "INTMAX_T" "UINTMAX_T"
+      "INT64_T" "UINT64_T" "LARGE_INTEGER" "ULARGE_INTEGER" "FILETIME" "LUID" "POINT" "SIZE"))
+
+  (defun w32-spec-arg-p (name kind)
+    "NAME is the one tools/winspec makes for an argument of Wine's spec kind KIND: KIND, then its number"
+    (let ((s (symbol-name name)) (n (length kind)))
+      (and (> (length s) n) (string= kind s :end2 n) (every #'digit-char-p (subseq s n)))))
+
+  (defun w32-args32 (entry)
+    "ENTRY's ((NAME TYPE) ...) in a 32-bit process, :UNKNOWN when one's width is not said"
+    (let ((win (getf entry :win-args)) (out nil))
+      (when (eq (getf entry :conv) :stub) (return-from w32-args32 :unknown))
+      (loop for (name type) in (getf (getf entry :proto) :args) for i from 0
+            do (cond
+                 ((w32-spec-arg-p name "INT128-") (return-from w32-args32 :unknown))
+                 ((w32-spec-arg-p name "INT64-") (push (list name :u64) out))
+                 ((and (w32-spec-arg-p name "LONG") (member type '(:u64 :i64))) (push (list name :usize) out))
+                 ((member type '(:u64 :i64))
+                   (let* ((w (nth i win)) (s (if w (string-upcase (symbol-name w)) ""))
+                          (s (if (and (> (length s) 4) (string= "WIN-" s :end2 4)) (subseq s 4) s)))
+                     (flet ((in (l) (member s l :test #'string=)))
+                       (cond ((in *w32-pointer-wide*) (push (list name :usize) out))
+                             ((in *w32-pointer-wide-signed*) (push (list name :isize) out))
+                             ((in *w32-64-wide*) (push (list name type) out))
+                             (t (return-from w32-args32 :unknown))))))
+                 ;; a structure by value: x64 passes its address, IA-32 the whole of it on the stack
+                 ((and (eq type :addr) (not (w32-spec-arg-p name "PTR"))
+                       (member (getf (gethash (nth i win) *win32-types*) :kind) '(:struct :union :unknown)))
+                  (return-from w32-args32 :unknown))
+                 (t (push (list name type) out))))
+      (nreverse out)))
+
+  (defun w32-args (entry) (if (= (nt-word) 64) (getf (getf entry :proto) :args) (w32-args32 entry)))
+
+  (defconstant +w32-pop-unknown+ #xFFFF)
+  (defun w32-pop-bytes (entry)
+    "the argument bytes the function ENTRY takes off an IA-32 stack, +W32-POP-UNKNOWN+ when not known"
+    (let ((args (w32-args32 entry)) (conv (getf entry :conv)))
+      (cond ((eq conv :cdecl) 0)
+            ((eq args :unknown) +w32-pop-unknown+)
+            ;; where fastcall puts an argument of 64 bits is not said ([MSX86ABI] speaks of 32 bits or less)
+            ((and (member conv '(:fastcall :thiscall)) (find-if #'w32-wide-p args :key #'second)) +w32-pop-unknown+)
+            (t (loop for a in args for place in (hook-layout (nt-abi conv) args)
+                     when (eq (first place) :stack) maximize (+ (second place) (if (w32-wide-p (second a)) 8 4)) into n
+                     finally (return (or n 0)))))))
+
+  ;; BY HAND (the issue of the multi-target win32): the functions of this area read and found to touch no structure of a 64-bit layout (their own
+  ;; tables and blocks are not the program's to read). Wanted: every structure of the bodies a DEFINE-NT-STRUCT, and
+  ;; this list gone
+  (defparameter *w32-width-clean*
+    '(w32-exit w32-get-last-error w32-set-last-error w32-get-last-status w32-set-last-status w32-set-ntstatus
+      w32-ntstatus-to-dos w32-process-heap w32-heap-create w32-heap-destroy w32-heap-alloc w32-heap-free w32-heap-realloc
+      w32-heap-size w32-heap-validate w32-heap-slot w32-teb thread-current thread-yield put-u32
+      kb-get-std-handle kb-set-std-handle kb-console-idx kb-read-file kb-write-file kb-write-console-a kb-write-console-w
+      kb-tls-alloc kb-tls-free kb-tls-get kb-tls-set kb-get-startup-info kb-galloc kb-gfree kb-grealloc kb-gsize
+      kb-get-cmdline-a kb-sleep-ex))
+  (defparameter *w32-plain-ops*
+    '(+ - * = /= < > <= >= logand logior logxor lognot ash ldb byte wrap sext min max if when unless progn not and or
+      setq nt-ptr nt-set-ptr nt-fact nt-fact-word-bytes cpu-teb cpu-pc cpu-return-address))
+
+  (defun w32-fits-p (form)
+    "FORM, a body's, does nothing that depends on a 64-bit layout"
+    (cond ((atom form) t)
+          ((not (symbolp (first form))) nil)
+          ((member (first form) '(quote declare nt-at)) t)
+          ((member (first form) '(let let*))
+           (and (every (lambda (b) (or (atom b) (every #'w32-fits-p (rest b)))) (second form)) (every #'w32-fits-p (cddr form))))
+          ((eq (first form) 'cond) (every (lambda (c) (every #'w32-fits-p c)) (rest form)))
+          ;; an access at an offset the target gives
+          ((member (first form) '(mem-read mem-write)) (and (w32-names-p 'nt-at form) (every #'w32-fits-p (rest form))))
+          ((or (member (first form) *w32-plain-ops*) (member (first form) *w32-width-clean*)) (every #'w32-fits-p (rest form)))
+          (t nil)))
+
+  (defun w32-bound-p (entry)
+    "ENTRY has a body that runs on the build's target"
+    (and (getf entry :body)
+         (or (= (nt-word) 64)
+             (and (not (eq (w32-args32 entry) :unknown))
+                  (/= (w32-pop-bytes entry) +w32-pop-unknown+)
+                  (not (hook-float-p (getf (getf entry :proto) :ret)))       ; ST0: the x87's stack is not pushed here
+                  (every #'w32-fits-p (getf entry :body))))))
 
   (defun w32-body-defun (sym entry)
-    "the DEFUN of the function ENTRY's body: its arguments bound, its result in RAX or XMM0"
-    (let* ((proto (getf entry :proto)) (args (getf proto :args)) (ret (getf proto :ret))
+    "the DEFUN of the function ENTRY's body: its arguments bound, its result in the integer or the vector result register"
+    (let* ((proto (getf entry :proto)) (args (w32-args entry)) (ret (getf proto :ret)) (abi (nt-abi (getf entry :conv)))
            (raw-body (getf entry :body))
            (body (loop for tail on raw-body
                        unless (and (consp (car tail)) (eq (caar tail) 'declare))
                          return tail))
-           (bound (loop for a in args for place in (hook-layout :win64 args)
+           (bound (loop for a in args for place in (hook-layout abi args)
                         unless (and (eq (first place) :stack) (not (w32-names-p (first a) body)))
-                          collect (list (first a) (w32-arg-at (second a) place))))
+                          collect (list (first a) (w32-arg-at (second a) place abi))))
            (vars (mapcar #'first bound)))
       `(defun ,sym ()
          (let ,bound
            (declare (type u64 ,@vars) (ignorable ,@vars))
-           ,(cond ((eq ret :f32) `(setf (xmm 0) (wrap 32 (progn ,@body))))
-                  ((eq ret :f64) `(setf (xmm 0) (wrap 64 (progn ,@body))))
+           ,(cond ((member ret '(:f32 :f64))
+                   (let ((v `(wrap ,(if (eq ret :f32) 32 64) (progn ,@body))))
+                     (if (eq (nt-target-name) :x64) `(setf (xmm 0) ,v) `(cpu-set-vec 0 ,v))))
                   ((eq ret :void) `(progn ,@body nil))
                   (t `(let ((v (wrap 64 (progn ,@body))))
-                        (when (= *cpu-rip-set* 0) (setf (gpr 0) v)))))
+                        (when (= *cpu-rip-set* 0)
+                          (cpu-set-ret v)
+                          ;; [MSX86ABI]: a result of 64 bits is in EDX:EAX
+                          ,@(when (and (eq (nt-target-name) :x86) (w32-wide-p ret)) `((cpu-set-reg 2 (ash v -32))))))))
            nil))))
 
   (defun w32-fnv-string (s) (fnv-of +fnv-basis+ (map 'list #'char-code (string-downcase s)))))
@@ -147,11 +271,11 @@
   nil)
 
 (defmacro w32-say-call (what index)
-  "a line: WHAT (a literal), the function INDEX's name, its four register arguments and its return address"
+  "a line: WHAT (a literal), the function INDEX's name, its first four arguments (words) and its return address"
   `(progn
      (host-write-string ,what) (hle-name ,index)
-     (say 0 " (" (hex (gpr 1) 1) ", " (hex (gpr 2) 1) ", " (hex (gpr 8) 1) ", " (hex (gpr 9) 1) ") from "
-          (hex (mem-read 64 (gpr 4) :le) 1))))
+     (say 0 " (" (hex (cpu-arg 0) 1) ", " (hex (cpu-arg 1) 1) ", " (hex (cpu-arg 2) 1) ", " (hex (cpu-arg 3) 1) ") from "
+          (hex (cpu-return-address) 1))))
 
 ;;; ---- the dispatch ---------------------------------------------------------------------------------
 
@@ -159,7 +283,7 @@
   (defun w32-function-order ()
     "the virtual DLLs' functions -> (values FUNCS TARGETS ORDERED INDEX): every function export in the order
      read, the entry each one's forward chain ends at, the targets that get a thunk (the ones with a body
-     first) and a table from a target to its thunk's index. The dispatch and the DLL images (vdll.lisp) share it"
+     first, then on a 32-bit target the ones whose body does not fit it) and a table from a target to its thunk's index. The dispatch and the DLL images (vdll.lisp) share it"
     (let* ((entries (mapcar (lambda (k) (gethash k *win32-exports*)) (reverse *win32-export-order*)))
            (apiset-tab (w32-apiset-table))
            (ord-tab (let ((tab (make-hash-table :test #'equal)))
@@ -176,8 +300,9 @@
                     (unless (gethash e seen)
                       (setf (gethash e seen) t)
                       (push e out)))))
-           (bodied (remove-if-not (lambda (e) (getf e :body)) own))
-           (ordered (append bodied (remove-if (lambda (e) (getf e :body)) own)))
+           (bodied (remove-if-not #'w32-bound-p own))
+           (ordered (append bodied (remove-if (lambda (e) (or (null (getf e :body)) (w32-bound-p e))) own)
+                            (remove-if (lambda (e) (getf e :body)) own)))
            (index (make-hash-table :test #'eq)))
       (when (> (length ordered) +hle-max+)
         (error "~D functions of the virtual DLLs: more than the ~D thunks (params.lisp's +hle-max+)"
@@ -187,7 +312,8 @@
 
 (defmacro define-win32-dispatch ()
   (multiple-value-bind (funcs targets ordered index) (w32-function-order)
-  (let* ((bodied (remove-if-not (lambda (e) (getf e :body)) ordered))
+  (let* ((bodied (remove-if-not #'w32-bound-p ordered))
+         (refused (- (count-if (lambda (e) (getf e :body)) ordered) (length bodied)))
          (keys nil) (dll-keys nil) (sets nil) (hosts nil))
     (loop for e in funcs for target in targets
           do (let ((i (gethash target index)) (dll (getf e :dll)))
@@ -238,6 +364,11 @@
          ,@(loop for e in bodied for s in syms collect (w32-body-defun s e))
          (defconstant w32-function-count ,(length ordered))
          (defconstant w32-body-count ,(length bodied))
+         (defconstant w32-refused-end ,(+ (length bodied) refused))      ; bodies of another width: none at 64 bits
+         ,@(when (eq (nt-target-name) :x86)
+             `((declaim (type (simple-array (unsigned-byte 16) (,(length ordered))) *w32-fn-pop*))
+               (defparameter *w32-fn-pop* (make-array ,(length ordered) :element-type '(unsigned-byte 16)
+                                                      :initial-contents ',(mapcar #'w32-pop-bytes ordered)))))
          (defconstant w32-key-count ,(length keys))
          (declaim (type (simple-array u64 (,(length keys))) *w32-key-sorted*)
                   (type (simple-array u32 (,(length keys))) *w32-key-index*)
@@ -296,14 +427,26 @@
            (declare (type u32 index))
            (setf (aref *w32-fn-calls* index) (wrap 64 (+ (aref *w32-fn-calls* index) 1)))
            (when (or (= *w32-log* 1) (>= *fmt-verbose* 3)) (w32-say-call "win32: " index))
+           ,@(when (> refused 0)
+               `((when (and (>= index w32-body-count) (< index w32-refused-end))
+                   (w32-say-call "win32: written for 64-bit programs only: " index)
+                   (setq *cpu-stopped* 1 *exit-code* 1)
+                   (return-from hle-call nil))))
            (if (>= index w32-body-count)
                (progn
                  (setq *hle-todo-calls* (+ *hle-todo-calls* 1))
                  (when (and (= (aref *w32-fn-calls* index) 1) (>= *fmt-verbose* 1)) (w32-say-call "win32: stub " index))
-                 (setf (gpr 0) 0))
+                 (cpu-set-ret 0))
                (case index
                  ,@(loop for s in syms for i from 0 collect `(,i (,s)))
                  (otherwise nil)))
+           (nt-case (:x86 (let ((n (aref *w32-fn-pop* index)))
+                            (declare (type (unsigned-byte 16) n))
+                            (when (= n +w32-pop-unknown+)
+                              (w32-say-call "win32: its argument bytes are not known: " index)
+                              (setq *cpu-stopped* 1 *exit-code* 1))
+                            (setq *cpu-callee-pop* n)))
+                    (t nil))
            nil))))))
 
 ;;; ---- the API-set map and the DLL names ---------------------------------------------------------------

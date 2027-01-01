@@ -31,20 +31,26 @@ each of `win32.lisp`'s forms, the CONTEXT's layout, a thread's first CONTEXT, th
 system call stub, the `.pdata` entry. `target.lisp` gives the code `nt-fact`, `nt-case`, `nt-at` (a TEB, PEB or
 parameter block's field at the target's width) and `nt-ptr`. The process (`nt/`) and the DLLs' bodies name no register
 of an ISA: they ask `src/sys/x64`'s `cpu-*` names (`cpu-sp`, `cpu-arg`, `cpu-teb`, `cpu-return-address`, ...). What an
-ISA's package must be told is in `nt/seg-x64.lisp` (segment registers) and `nt/bus-x64.lisp` (the pages' rights).
+ISA's package must be told is in `nt/seg-*.lisp` (segment registers), `nt/bus-*.lisp` (the pages' rights) and `nt/fetch.lisp` (the right to run).
+
+A function's arguments are read where its convention has them (`nt/dlls.lisp`, from `:abi` and core's `hook-layout`),
+and on IA-32 a `stdcall` function takes them off the stack. An export or body written for 64-bit programs only is not
+run on a 32-bit target: `w32-fits-p` reads each body's forms and binds the ones that compute, ask `nt-at` for their
+offsets, or call a function of `*w32-width-clean*`. A call of another says the name and stops the process, as does
+a call whose argument bytes are not known (a `:i64` with no Windows type, a structure by value).
 
 | Target | CPU | State |
 | --- | --- | --- |
 | `x64` | `src/isa/x86` | as before |
-| `x86` | `src/isa/x86/ia32` | declared; 32-bit, no WoW64 |
-| `arm64` | `src/isa/arm/a64` | declared; no ARM64EC |
+| `x86` | `src/isa/x86/ia32` | written, not run yet; 32-bit, no WoW64; the DLL bodies that fit 32 bits (files, the heap, TLS, the console, errors) |
+| `arm64` | `src/isa/arm/a64` | written, not run yet; every DLL body but `setjmp`'s; loads and stores not checked against the pages' rights; no ARM64EC |
 | `ia64` | none | declared; refused: no file puts `src/isa/ia64` under the process |
 | `mips` | none | declared; refused: no little-endian R4000 in `src/isa/mips` |
 | `powerpc` | none | declared; refused: no 32-bit little-endian model in `src/isa/ppc` |
 
 Not sourced, so refused by name and not guessed: the system call traps of Windows NT on MIPS, PowerPC and Itanium, and
 the `.pdata` entry of Windows NT on PowerPC ([PECOFF] gives Windows CE's). The test `win32_targets` checks every
-declaration.
+declaration, `win32_hello_x86` and `win32_hello_arm64` run a program.
 
 ## The stubs and tools/winspec
 
