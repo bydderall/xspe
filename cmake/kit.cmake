@@ -719,8 +719,8 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
         set(xspe_os_rt ${xspe_rt}/win32/win32.c ${xspe_rt}/unix/media.c)
     else()
         set(xspe_os_rt ${xspe_rt}/unix/unix.c ${xspe_rt}/unix/media.c)
-        # the audio host's one file (XSPE_AUDIO_HOST, cmake/switch.cmake): oss.c, alsa.c, pulse.c, pipewire.c, menuaud.c or coreaud.c
-        if(XSPE_AUDIO_HOST_IS MATCHES "^(audio4|sndio|oss|alsa|pulse|pipewire|tinyalsa)$")
+        # the audio host's one file (XSPE_AUDIO_HOST, cmake/switch.cmake): oss.c, alsa.c, pulse.c, pulse_raw.c, pipewire.c, menuaud.c or coreaud.c
+        if(XSPE_AUDIO_HOST_IS MATCHES "^(audio4|sndio|oss|alsa|pulse|pulse_raw|pipewire|tinyalsa)$")
             list(APPEND xspe_os_rt ${xspe_rt}/unix/${XSPE_AUDIO_HOST_IS}.c)
         elseif(XSPE_AUDIO_HOST_IS STREQUAL "coreaudio")
             list(APPEND xspe_os_rt ${xspe_rt}/unix/coreaud.c)

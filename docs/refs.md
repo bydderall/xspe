@@ -5962,6 +5962,20 @@ and 10 to 13 (1.0 to 1.3). Read for facts, nothing copied.
   sizing the sink's buffer to it; minreq, prebuf (the default: tlength);
   pa_stream_writable_size, pa_stream_get_latency, the underflow callback;
   PA_CONTEXT_NOAUTOSPAWN. tools/ctil/resolute/unix/pulse.c.
+- **[PA-NATIVE]** PulseAudio 17.0's native protocol, LGPL-2.1-or-later,
+  read for the commands, their fields by version and the numbers, no code
+  taken: `PROTOCOL` (SHA-256
+  `c84919fbecf455e50e6efc33a6c62c02f9d5ee880d29893796a62407adad0a22`),
+  `src/pulsecore/native-common.h` (the commands' numbers,
+  `17b6f9d79667bc47e13110b6bee20f3d8507a5e3f565c2b52a0e47246d587844`),
+  `tagstruct.h` (the values' tags,
+  `f6eeb000bc01f12f8d67cc010ef280b68dc328b985fec8ce4552b97e2afa318c`) and
+  `protocol-native.c` (the order of each command's fields,
+  `534873cd74a3697ed18507b4fa3f002af690d35561a5560698bdbd12d1871b25`); and
+  PipeWire 1.6.9's server of the same protocol, MIT,
+  `src/modules/module-protocol-pulse/pulse-server.c`
+  (`368a19e492187ba7902178d789ebb370e49212be6c09870159ca634cd6841727`).
+  tools/ctil/resolute/unix/pulse_raw.c.
 - **[PW-STREAM]** PipeWire 1.6.9 (FreeBSD's pipewire-1.6.9), MIT: the
   documentation's "Streams" page and the API of pw_stream and
   pw_thread_loop (docs.pipewire.org, that release), and the headers as

@@ -1,7 +1,7 @@
 /* pcmhost.h - the unix resolute's audio device host, chosen when the kit is built (XSPE_AUDIO_HOST,
- * cmake/switch.cmake; docs/audio.md, "Hosts"): one of oss.c, alsa.c, pulse.c, pipewire.c, tinyalsa.c, menuaud.c or (Android)
- * android/aaudio.c is compiled, and
- * PCM(name) is its function. No pointer to a function, no switch at run time: the build has one host.
+ * cmake/switch.cmake; docs/audio.md, "Hosts"): one of oss.c, alsa.c, pulse.c, pulse_raw.c, pipewire.c, tinyalsa.c,
+ * menuaud.c or (Android) android/aaudio.c is compiled, and PCM(name) is its function. No pointer to a function, no
+ * switch at run time: the build has one host.
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * Each host gives the same functions over its own structure, whose common fields are
@@ -35,7 +35,7 @@
  *                                               calls block")
  *   wait_fds(o, pollfd, max)                    the descriptors that wait blocks on (ALSA's poll descriptors, OSS's
  *                                               when written), for one multiplexed wait of the frame loop; 0: a
- *                                               timer (PulseAudio, PipeWire, OSS mapped)
+ *                                               timer (PulseAudio by its library, PipeWire, OSS mapped)
  *   write(o, p, n)                              N bytes given, blocking (the device paces): one copy, for the
  *                                               machines not on the audio state and where no period is begun
  *   delay(o)                                    the bytes the device and its server still hold, -1
@@ -80,6 +80,14 @@ typedef struct alsa_out pcm_out;
 #define PCM_STORE 1
 #define PCM_DELAY_HOLDS_RING 1   /* pa_stream_get_latency counts the stream's buffer, the ring */
 typedef struct pulse_out pcm_out;
+#elif defined(CTIL_AUDIO_PULSE_RAW)
+#include "pulse_raw.h"
+#define PCM(f) pulse_raw_##f
+#define PCM_HOST "pulse_raw"
+#define PCM_WRITTEN_INTO "a period sent by the server's socket"
+#define PCM_STORE 1
+#define PCM_DELAY_HOLDS_RING 1   /* the server's latency counts the stream's buffer, the ring */
+typedef struct pulse_raw_out pcm_out;
 #elif defined(CTIL_AUDIO_PIPEWIRE)
 #include "pipewire.h"
 #define PCM(f) pwo_##f

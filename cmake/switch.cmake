@@ -707,7 +707,7 @@ endif()
 if(CMAKE_C_COMPILER_ID STREQUAL "XCC")
     foreach(xspe_ah sdl3 sndio audio4 alsa pulse pipewire coreaudio)
         set(XSPE_HOST_AVAIL_XSPE_AUDIO_HOST_${xspe_ah} OFF)
-        set(XSPE_HOST_WHY_XSPE_AUDIO_HOST_${xspe_ah} "a system audio library (not available with xcc; use tinyalsa, oss, or none)")
+        set(XSPE_HOST_WHY_XSPE_AUDIO_HOST_${xspe_ah} "a system audio library (not available with xcc; use pulse_raw, tinyalsa, oss, or none)")
     endforeach()
 endif()
 # auto (the default): raw/lightweight first on native builds, widest coverage on CI/non-native builds, falling back to none
@@ -726,25 +726,26 @@ elseif(XSPE_PLATFORM STREQUAL "horizon")
     set(xspe_pcm_plats =horizon_audout,none)
     set(xspe_audio_auto =horizon_audout,none)
 elseif(CMAKE_SYSTEM_NAME MATCHES "^(FreeBSD|DragonFly)$")
-    set(xspe_pcm_plats =oss,pipewire,pulse,alsa,sdl3,none)
+    set(xspe_pcm_plats =oss,pipewire,pulse,alsa,pulse_raw,sdl3,none)
     if(xspe_host_native)
-        set(xspe_audio_auto =oss,pipewire,pulse,alsa,sdl3,none)
+        set(xspe_audio_auto =oss,pipewire,pulse,alsa,pulse_raw,sdl3,none)
     else()
-        set(xspe_audio_auto =oss,sdl3,pipewire,pulse,alsa,none)
+        set(xspe_audio_auto =oss,sdl3,pipewire,pulse,alsa,pulse_raw,none)
     endif()
 elseif(CMAKE_SYSTEM_NAME STREQUAL "NetBSD")
-    set(xspe_pcm_plats =audio4,oss,pulse,sdl3,none)
+    set(xspe_pcm_plats =audio4,oss,pulse,pulse_raw,sdl3,none)
     set(xspe_audio_auto ${xspe_pcm_plats})
 elseif(CMAKE_SYSTEM_NAME STREQUAL "OpenBSD")
-    set(xspe_pcm_plats =sndio,pulse,sdl3,none)
+    set(xspe_pcm_plats =sndio,pulse,pulse_raw,sdl3,none)
     set(xspe_audio_auto ${xspe_pcm_plats})
 elseif(XSPE_MENU_SCREEN OR XSPE_WINDOW_HOST STREQUAL "menu") # as asked: the window host resolves further down
     set(xspe_pcm_plats =menu)
     set(xspe_audio_auto =menu)
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    set(xspe_pcm_plats =pipewire,alsa,tinyalsa,pulse,oss,sdl3,none)
+    set(xspe_pcm_plats =pipewire,alsa,pulse_raw,tinyalsa,pulse,oss,sdl3,none)
     # Native-first on all Linux builds (native and non-native/CI): zero SDL 3 required
-    set(xspe_audio_auto =pipewire,alsa,tinyalsa,pulse,oss,sdl3,none)
+    # (the server's own protocol before the kernel's device, which a running server holds)
+    set(xspe_audio_auto =pipewire,alsa,pulse_raw,tinyalsa,pulse,oss,sdl3,none)
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Darwin")
     set(xspe_pcm_plats =coreaudio,sdl3,none)
     # Native-first on macOS: raw CoreAudio AudioUnit HAL with zero SDL 3 required
@@ -761,7 +762,7 @@ else()
 endif()
 xspe_host_option(XSPE_AUDIO_HOST auto "the audio host (the default: auto)" COLUMNS KEEPS ROWS
     "auto|${xspe_audio_auto}|ring|the platform's best audio host that builds (raw/lightweight first on native builds, widest coverage on CI/non-native, else none)"
-    "pcm|${xspe_pcm_plats}|ring|the platform's PCM host (FreeBSD and DragonFly oss, Linux pipewire/pulse/alsa/tinyalsa, else sdl3/none, on DOS Sound Blaster or GUS, on Android aaudio/opensles/tinyalsa)"
+    "pcm|${xspe_pcm_plats}|ring|the platform's PCM host (FreeBSD and DragonFly oss, Linux pipewire/alsa/pulse_raw/tinyalsa/pulse, else sdl3/none, on DOS Sound Blaster or GUS, on Android aaudio/opensles/tinyalsa)"
     "android|=aaudio,opensles,tinyalsa|ring|Android's audio: aaudio (an app, API 26+), opensles (an app, API 21 to 25) or tinyalsa (rooted), the first that builds for XSPE_ANDROID_API and XSPE_ANDROID_ROOTED"
     "sb|dos|ring|a Sound Blaster alone (sbhost.c)"
     "gus|dos|ring|a Gravis UltraSound alone (gushost.c)"
@@ -774,6 +775,7 @@ xspe_host_option(XSPE_AUDIO_HOST auto "the audio host (the default: auto)" COLUM
     "oss|unix:FreeBSD,unix:DragonFly,unix:Linux,unix:NetBSD|ring|an OSS device (sound(4)): its buffer mapped as the ring (tools/ctil/resolute/unix/oss.c)"
     "alsa|unix:Linux,unix:FreeBSD,unix:DragonFly|store|an ALSA PCM (alsa-lib, on FreeBSD through alsa-plugins' OSS bridge): mmap'd, each period stored into snd_pcm_mmap_begin's area (alsa.c)"
     "pulse|unix:Linux,unix:FreeBSD,unix:DragonFly,unix:NetBSD,unix:OpenBSD|store|a PulseAudio stream (libpulse's asynchronous API): each period stored into pa_stream_begin_write's memory (pulse.c)"
+    "pulse_raw|unix:Linux,unix:FreeBSD,unix:DragonFly,unix:NetBSD,unix:OpenBSD|store|a PulseAudio server's own protocol, no library (PulseAudio, PipeWire's pipewire-pulse): each period stored behind a frame's header and sent by its socket (pulse_raw.c)"
     "pipewire|unix:Linux,unix:FreeBSD,unix:DragonFly|store|a PipeWire stream (pw_stream): each period stored into a dequeued pw_buffer (pipewire.c)"
     "coreaudio|unix:Darwin|store|macOS CoreAudio AudioUnit HAL output (kAudioUnitSubType_HALOutput): lock-free period ring stored into inline (tools/ctil/resolute/unix/coreaud.c)"
     "wasapi|unix:Windows|ring|Windows WASAPI shared-mode audio (IMMDevice/IAudioClient/IAudioRenderClient): plays both the audio state's ring and f32 blocks (tools/ctil/resolute/win32/wasapi.c)"
@@ -789,7 +791,7 @@ xspe_host_option(XSPE_AUDIO_HOST auto "the audio host (the default: auto)" COLUM
     "horizon_audout|horizon|store|an audio output of the Switch's audout, stereo s16 at 48 kHz: each period a buffer of the program's, stored into (tools/ctil/resolute/horizon/audhz.c)"
     "menu|unix:Linux|store|the sound device of the menu that shows the kit's picture: a period ring in the shared memory of XSPE_WINDOW_HOST=menu (tools/ctil/resolute/unix/menuaud.c)"
     "none|unix,dos,android,win32,lv2,horizon|ring|no audio device: KIT_AUDIO_OUT's file alone")
-foreach(xspe_ah opl2 opl3 speaker sdl3 audio4 sndio oss alsa pulse pipewire coreaudio wasapi wasapi_low wasapi_excl ks_raw waveout asio aaudio opensles tinyalsa menu none)
+foreach(xspe_ah opl2 opl3 speaker sdl3 audio4 sndio oss alsa pulse pulse_raw pipewire coreaudio wasapi wasapi_low wasapi_excl ks_raw waveout asio aaudio opensles tinyalsa menu none)
     string(TOUPPER ${xspe_ah} xspe_ah_u)
     if(DEFINED CACHE{XSPE_AUDIO_${xspe_ah_u}})
         message(FATAL_ERROR "XSPE_AUDIO_${xspe_ah_u} follows XSPE_AUDIO_HOST: give -DXSPE_AUDIO_HOST=${xspe_ah}")
@@ -816,6 +818,7 @@ xspe_switch(audio-sndio VAR XSPE_AUDIO_SNDIO DOC "sndio playback (XSPE_AUDIO_HOS
 xspe_switch(audio-oss VAR XSPE_AUDIO_OSS DOC "the audio host is an OSS device, its buffer the ring (XSPE_AUDIO_HOST=oss)")
 xspe_switch(audio-alsa VAR XSPE_AUDIO_ALSA DOC "the audio host is an ALSA PCM (XSPE_AUDIO_HOST=alsa)")
 xspe_switch(audio-pulse VAR XSPE_AUDIO_PULSE DOC "the audio host is a PulseAudio stream (XSPE_AUDIO_HOST=pulse)")
+xspe_switch(audio-pulse-raw VAR XSPE_AUDIO_PULSE_RAW DOC "the audio host is a PulseAudio server's socket (XSPE_AUDIO_HOST=pulse_raw)")
 xspe_switch(audio-pipewire VAR XSPE_AUDIO_PIPEWIRE DOC "the audio host is a PipeWire stream (XSPE_AUDIO_HOST=pipewire)")
 xspe_switch(audio-coreaudio VAR XSPE_AUDIO_COREAUDIO DOC "the audio host is macOS CoreAudio AudioUnit HAL (XSPE_AUDIO_HOST=coreaudio)")
 xspe_switch(audio-wasapi VAR XSPE_AUDIO_WASAPI DOC "the audio host is Windows WASAPI shared mode (XSPE_AUDIO_HOST=wasapi, Windows)")
@@ -984,7 +987,7 @@ else()
     set(XSPE_AUDIO_STORE OFF)
 endif()
 xspe_switch(audio-store VAR XSPE_AUDIO_STORE
-    DOC "the audio host keeps the ring (XSPE_AUDIO_HOST=alsa, pulse, pipewire, asio): each period begun in the device's buffer and each frame stored there inline (src/lib/audout.lisp)")
+    DOC "the audio host keeps the ring (XSPE_AUDIO_HOST=alsa, pulse, pulse_raw, pipewire, asio): each period begun in the device's buffer and each frame stored there inline (src/lib/audout.lisp)")
 # The pace (docs/audio.md, "Pacing"): device, a host that paces (a card, OSS, ALSA, the servers, ASIO) is waited
 # for with the ring full; free, the build has no wait at all, a full ring drops the period, and a device host
 # plays only when KIT_AUDIO names it: the kits the tests run, which must not run at the device's speed nor play

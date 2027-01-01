@@ -1,5 +1,5 @@
 /* pcm.c - checks of the unix resolute's audio device host (tools/ctil/resolute/unix/pcmhost.h: alsa.c, pulse.c or
- * pipewire.c, chosen by the define CTIL_AUDIO_ALSA, _PULSE or _PIPEWIRE) with no kit.
+ * pipewire.c, chosen by the define CTIL_AUDIO_ALSA, _PULSE, _PULSE_RAW or _PIPEWIRE) with no kit.
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
  *   audio_<host> refuse DEV        DEV is no device of the host: the open is refused, with its reason
@@ -26,7 +26,7 @@
 #include "pcmput.h"
 
 #if !defined(PCM_HOST) || !defined(PCM_STORE)
-#error "pcm.c: CTIL_AUDIO_ALSA, CTIL_AUDIO_PULSE or CTIL_AUDIO_PIPEWIRE"
+#error "pcm.c: CTIL_AUDIO_ALSA, CTIL_AUDIO_PULSE, CTIL_AUDIO_PULSE_RAW or CTIL_AUDIO_PIPEWIRE"
 #endif
 
 static void sleep_us(unsigned long us)
@@ -66,6 +66,7 @@ static int play(const char *dev, unsigned ms, unsigned period_frames, unsigned p
 	pcm_out o;
 	char line[320];
 	uint64_t committed = 0, taken = 0, total, start_taken = 0;
+	int before;
 	unsigned period, n = 0, lat_min = ~0u, lat_max = 0;
 	double lat_sum = 0, dev_sum = 0, t0 = 0, t1;
 	int dev_max = -1, dev_n = 0, fails = 0;
@@ -160,6 +161,9 @@ static int play(const char *dev, unsigned ms, unsigned period_frames, unsigned p
 		       (PCM_DELAY_HOLDS_RING && dev_n ? 0 : 1000.0 * lat_sum / (n - 8) / o.rate) +
 			       (dev_n ? 1000.0 * dev_sum / dev_n / o.rate : 0));
 	}
+	/* the underruns when the last frames were given: from there on the host starves, as soon as in the wait below where
+	   a server takes more at once than the ring has */
+	before = PCM(driver_underruns)(&o);
 	{
 		/* the wait's descriptors: one multiplexed wait of a frame loop; with the device playing, ready within a
 		   ring's time */
@@ -180,6 +184,7 @@ static int play(const char *dev, unsigned ms, unsigned period_frames, unsigned p
 				PCM(commit)(&o, period);
 				committed += period;
 			}
+			before = PCM(driver_underruns)(&o);
 			nfd = PCM(wait_fds)(&o, pfd, 8);
 			r = poll(pfd, (nfds_t)nfd, (int)(1000u * (o.bytes / o.bpf) / o.rate) * 2 + 10);
 			printf("wait: %d descriptors, the ring full after %u more periods, %s\n", nfd, k,
@@ -194,7 +199,7 @@ static int play(const char *dev, unsigned ms, unsigned period_frames, unsigned p
 	}
 	{
 		/* an underrun on purpose: nothing given for twice the ring and the host's buffer */
-		int before = PCM(driver_underruns)(&o), d = PCM(delay)(&o);
+		int d = PCM(delay)(&o);
 		double pause = 2.0 * ((double)(o.bytes / o.bpf) + (d > 0 ? d / (int)o.bpf : 0)) / o.rate + 0.1;
 		sleep_us((unsigned long)(pause * 1e6));
 		taken = PCM(taken)(&o, committed);

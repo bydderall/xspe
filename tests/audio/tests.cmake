@@ -67,6 +67,7 @@ endif()
 # the clock, the latency measured, an underrun made on purpose counted. No server, no device: skipped (77).
 set(XSPE_TEST_ALSA_DEV "" CACHE STRING "an ALSA PCM the audio tests may play SILENCE through, for a second (e.g. oss:/dev/dsp2 on FreeBSD, hw:1 on Linux); empty: those tests skip")
 foreach(h "alsa;ALSA;nosuchpcm;snd_pcm_open" "pulse;PULSE;xspe-no-such-sink;(the stream|pa_context_connect)"
+          "pulse_raw;PULSE_RAW;xspe-no-such-sink;(the sink|no server)"
           "audio4;AUDIO4;/dev/null;audio"
           "sndio;SNDIO;invalid/0;sio_open"
           "pipewire;PIPEWIRE;;"
@@ -83,7 +84,12 @@ foreach(h "alsa;ALSA;nosuchpcm;snd_pcm_open" "pulse;PULSE;xspe-no-such-sink;(the
     if(DEFINED XSPE_HOST_AVAIL_XSPE_AUDIO_HOST_${name} AND NOT XSPE_HOST_AVAIL_XSPE_AUDIO_HOST_${name})
         continue()
     endif()
-    if(NOT name STREQUAL "coreaudio" AND NOT XSPE_HOST_AVAIL_XSPE_AUDIO_HOST_${name})
+    if(name STREQUAL "pulse_raw")
+        # no library: every unix system has it
+        if(WIN32 OR NOT XSPE_PLATFORM STREQUAL "unix" OR CMAKE_SYSTEM_NAME STREQUAL "Darwin")
+            continue()
+        endif()
+    elseif(NOT name STREQUAL "coreaudio" AND NOT XSPE_HOST_AVAIL_XSPE_AUDIO_HOST_${name})
         continue()
     endif()
     set(audio_src "${PROJECT_SOURCE_DIR}/tools/ctil/resolute/unix/${name}.c")
@@ -101,7 +107,7 @@ foreach(h "alsa;ALSA;nosuchpcm;snd_pcm_open" "pulse;PULSE;xspe-no-such-sink;(the
     elseif(name STREQUAL "coreaudio")
         target_link_libraries(audio_${name} PRIVATE "-framework AudioToolbox" "-framework CoreAudio"
             "-framework CoreFoundation")
-    elseif(NOT name STREQUAL "audio4")
+    elseif(NOT name MATCHES "^(audio4|pulse_raw)$")
         target_link_libraries(audio_${name} PRIVATE PkgConfig::XSPE_PC_${v})
     endif()
     if(bad)

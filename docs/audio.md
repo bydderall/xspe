@@ -244,7 +244,7 @@ table says the platforms each value builds on.
 
 | `XSPE_AUDIO_HOST` | Platforms | The host |
 |---|---|---|
-| `auto` (the default) | all | raw/lightweight first on native builds (FreeBSD/DragonFly `oss`, NetBSD `audio4`, OpenBSD `sndio`, Linux `pipewire`/`alsa`/`tinyalsa`/`pulse`/`oss`/`sdl3`, Windows `sdl3`/`wasapi`/`asio`, macOS `coreaudio`/`sdl3`, DOS `pcm`, Android `aaudio`/`opensles`/`tinyalsa`), widest coverage on non-native/CI builds (`oss` on FreeBSD/DragonFly, `coreaudio` on macOS, `sdl3` first on Linux/Windows), always falling back cleanly to `none` |
+| `auto` (the default) | all | raw/lightweight first on native builds (FreeBSD/DragonFly `oss`, NetBSD `audio4`, OpenBSD `sndio`, Linux `pipewire`/`alsa`/`pulse_raw`/`tinyalsa`/`pulse`/`oss`/`sdl3`, Windows `sdl3`/`wasapi`/`asio`, macOS `coreaudio`/`sdl3`, DOS `pcm`, Android `aaudio`/`opensles`/`tinyalsa`), widest coverage on non-native/CI builds (`oss` on FreeBSD/DragonFly, `coreaudio` on macOS, `sdl3` first on Linux/Windows), always falling back cleanly to `none` |
 | `pcm` | all | alias for the platform's PCM hosts (on DOS, runtime-detected Sound Blaster or GUS) |
 | `sdl3` | unix | SDL 3's stream (`sdl3.c`): its queue, its resampler, behind the OS mixer; does not pace |
 | `coreaudio` | macOS | native CoreAudio HAL AudioUnit (`unix/coreaud.c`): lock-free SPSC ring stored in place by the mixer and drained directly by the real-time render callback (`s16le`, `s16be`, plus inline `s8`/`u8` widening), zero SDL ([COREAUDIO]) |
@@ -253,6 +253,7 @@ table says the platforms each value builds on.
 | `oss` | FreeBSD, DragonFly, Linux, NetBSD | an OSS device (`oss.c`), its buffer the ring |
 | `alsa` | Linux, FreeBSD, DragonFly | an ALSA PCM (`alsa.c`), mmap'd; its buffer the ring, kept by the host |
 | `pulse` | Linux, the BSDs | a PulseAudio stream (`pulse.c`), the asynchronous API; the stream's buffer the ring, kept by the host |
+| `pulse_raw` | Linux, the BSDs | a PulseAudio server's own protocol with no library (`pulse_raw.c`), which PipeWire's `pipewire-pulse` speaks too; the stream's buffer the ring, kept by the host |
 | `pipewire` | Linux, FreeBSD, DragonFly | a PipeWire stream (`pipewire.c`); its queued buffers the ring, kept by the host |
 | `wasapi` | Windows | Windows WASAPI shared-mode audio (the win32 resolute's `wasapi.c`), plays both the audio state's ring and `f32` blocks with no SDL 3 dependency |
 | `wasapi_low` | Windows | Windows WASAPI low-latency shared mode (`wasapi_low.c`): `IAudioClient3::InitializeSharedAudioStream` at the lowest engine period + `EVENTCALLBACK` + MMCSS `"Pro Audio"`, direct zero-copy store into `GetBuffer`, kept by the host ([MS-WASAPI-LOWLAT], [MS-MMCSS]) |
@@ -286,11 +287,11 @@ that is available so. At run time `--audio none` turns the sound off,
 `--audio-out` writes a file instead of playing, and `--audio` naming the
 build's host plays and writes the file both (a check); `--audio-dev`
 names the host's device. The switches `audio-sdl3`, `audio-coreaudio`, `audio-audio4`, `audio-sndio`, `audio-oss`,
-`audio-alsa`, `audio-pulse`, `audio-pipewire`, `audio-wasapi`,
+`audio-alsa`, `audio-pulse`, `audio-pulse-raw`, `audio-pipewire`, `audio-wasapi`,
 `audio-wasapi-low`, `audio-wasapi-excl`, `audio-ks-raw`, `audio-waveout`,
 `audio-asio`, `audio-menu` and `audio-none` tell the
 builds apart in `gen/build.lisp`; `audio-store` is on for the hosts that
-keep the ring (coreaudio, menu, audio4, sndio, alsa, pulse, pipewire, wasapi_low, wasapi_excl, ks_raw,
+keep the ring (coreaudio, menu, audio4, sndio, alsa, pulse, pulse_raw, pipewire, wasapi_low, wasapi_excl, ks_raw,
 waveout, asio, lv2_audio), and `audio-free` in a build
 with no wait ([Pacing](#pacing)).
 
@@ -439,6 +440,21 @@ same answers to the same calls, so the resolute's audio code is one.
   written. The frames given back are those committed less those the
   stream holds (the target less `pa_stream_writable_size`). Underruns are
   the server's (`pa_stream_set_underflow_callback`).
+* **PulseAudio with no library** (`XSPE_AUDIO_HOST=pulse_raw`,
+  `pulse_raw.c`): the same stream asked of the same server in its own
+  protocol [PA-NATIVE], over its unix socket (`PULSE_SERVER` when it names
+  a path, `PULSE_RUNTIME_PATH`, or `pulse/native` in the user's runtime
+  folder; a server on the network is refused, by name). It is the sound of
+  a kit that links no system library, and PipeWire's `pipewire-pulse`
+  answers it too. There is no thread: the server asks for bytes by the
+  socket, `host-audio-wait` polls it, and what was asked for less what was
+  sent is the stream's room. `host-audio-begin` gives a period's memory
+  behind a frame's header; `host-audio-commit` sends both with one call
+  (one copy, into the socket: the protocol's version 14 that it speaks has
+  no shared memory for us). The frames given back and the underruns are
+  counted as `pulse.c` counts them. A sink that is not there is refused
+  (it is looked up first: PipeWire's server plays an unknown one on the
+  default sink).
 * **PipeWire** (`XSPE_AUDIO_HOST=pipewire`, `pipewire.c`, `pw_stream`
   [PW-STREAM]): a thread loop and a playback stream (media.role Game, its
   target `--audio-dev` when set), connected with
@@ -505,6 +521,7 @@ listed apart.
 | OSS (written) | the same | none | a store into guest memory | `write(2)`: blocks while the kernel's buffer is full (the only blocking write) | none |
 | ALSA | `snd_pcm_wait` (poll on the PCM's descriptors), a period at most a call | `snd_pcm_avail_update` and `snd_pcm_mmap_begin`: no wait; NULL with no room | inline store into the area | `snd_pcm_mmap_commit`; on a plugin PCM the plugin's own transfer runs here (the OSS bridge: `write(2)` to the OSS device, which can block when its buffer is full) | the plugin's, if it has one |
 | PulseAudio | `nanosleep` a minimum request's time, then `pa_stream_writable_size` under the threaded main loop's lock | the loop's lock, `pa_stream_writable_size`, `pa_stream_begin_write`: no wait; NULL with no room | inline store into the pool's memory | the loop's lock and `pa_stream_write` (a reference to the block, sent by the loop thread) | libpulse's loop thread (the lock is the only contact) |
+| PulseAudio, its protocol | `poll(2)` on the server's socket, a period at most a call | a `recv` that does not wait, when a request may be there; NULL with no room | inline store into memory of ours, behind the frame's header | one `sendmsg` of the header and the period; waits only while the socket is full | none: the server asks by the socket |
 | PipeWire | `nanosleep` for the frames still to go (a period at most), then `pw_stream_get_time_n` (no lock) | `pw_stream_dequeue_buffer`: lock-free, no wait; NULL with no buffer | inline store into the buffer | `pw_stream_queue_buffer`: lock-free | the graph's real-time thread: the process callback, called only with no buffer queued, adds 1 to an atomic counter; no lock, no system call |
 | ASIO | `WaitForSingleObject` on the event that the driver's `bufferSwitch` sets, 20 ms a call | none (the half the next switch plays) | inline store into the driver's buffers | `ASIOOutputReady` when the driver has it | the driver's: `bufferSwitch` counts the switch (an atomic store) and sets the event |
 | SDL 3 | never called (SDL does not pace) | none | a store into guest memory | `SDL_PutAudioStreamDataNoCopy` (the stream's lock) | SDL's device thread: its one pass into the device's buffer |
@@ -524,6 +541,7 @@ other events, then ask `taken`:
 | OSS, written | the device's descriptor, `POLLOUT` (room for a fragment) |
 | OSS, mapped | none: a timer (the frames still to go at the rate; `GETOPTR` after it) |
 | PulseAudio | none: the threaded main loop's descriptors belong to its thread, and libpulse gives no descriptor that is ready when the stream can take a request; a timer |
+| PulseAudio, its protocol | the server's socket, `POLLIN`: the request that gives the stream room |
 | PipeWire | none: a buffer comes back free on the graph's real-time thread, which signals nothing (a write to a descriptor there would be a system call on it); a timer |
 | ASIO | no descriptor: a forced driver thread, its `bufferSwitch` sets a Windows event (a HANDLE for `WaitForMultipleObjects`) |
 
@@ -552,6 +570,7 @@ the hardware's.
 | reference, ALSA, hw PCM (Linux) | 0: the mixer stores into the device's DMA buffer (`snd_pcm_mmap_begin`'s area) | ALSA's buffer (the ring) plus the codec's FIFO; *not measured: no ALSA hardware on the FreeBSD host* |
 | reference, ALSA, a plugin PCM | 0 of ours: the mixer stores into alsa-lib's buffer (`snd_pcm_mmap_begin`'s area); then the plugin's own pass | `snd_pcm_delay`, which counts ALSA's buffer (the ring). Measured through the OSS bridge on pcm2 (`audio_alsa_play_*`, silence, a second): 256 x 4 frames: 16.7 to 21.3 ms; 128 x 4: 18.2 to 19.2 ms (the bridge keeps 1024 frames in the OSS buffer at the least). Before (a ring of 2 periods in guest memory, copied once): 27.4 and 23.5 ms |
 | reference, PulseAudio | 0: the mixer stores into the server's pool (`pa_stream_begin_write`), handed over by reference | `pa_stream_get_latency` (the stream's buffer, which is the ring, and the sink's). Measured on a null sink of a user server (`audio_pulse_play_*`): 256 x 4: 13.1 ms (the server granted a target of 768 frames for 1024); 128 x 4: 9.3 ms. Before (2 periods in guest memory, copied once): 24.4 and 14.6 ms |
+| reference, PulseAudio's protocol | 1: the period into the socket, which the server reads (no shared memory) | the stream's buffer (the ring) plus the sink's. Measured on PipeWire's server with rings of 256 x 4 and 128 x 4 frames on a busy machine: 25 to 31 ms, by libpulse 19 to 37 ms |
 | reference, PipeWire | 0: the mixer stores into a dequeued buffer, queued as it is | the queued buffers (the ring) plus the graph's (`pw_stream_get_time_n`'s delay: 0 on a null sink, which has no device). Measured on a null sink (`audio_pipewire_play_*`): 256 x 4: 20.4 to 21.2 ms; 128 x 4: 10.3 to 10.7 ms; the same as before (a ring in guest memory copied in the process callback: 20.9 and 10.5 ms). Underruns on a loaded machine (load 8 to 10: the waiting thread's sleeps run late), as before |
 | ASIO (win32) | 0: the mixer writes the driver's buffers, in the driver's format, one a channel (`host-audio-store`, inline) | two buffers: the period being filled and the one sounding (the driver's `getLatencies` output latency, said at the open: one buffer when it writes to its DMA buffer directly; the stub driver of the tests, 1024 frames: 21.3 ms at 48 kHz) |
 | win32, `--audio-out` | 1 (through `host_mem_read8`: the resolute has no pointer into guest memory) | none |
