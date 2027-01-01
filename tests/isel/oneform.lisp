@@ -59,6 +59,14 @@
                 (one-op2 'isa.x86::sub.r/m64.r64 (one-reg 5) (one-reg 6)))
       (format t "questions to the prover: ~D~%" asked)
       (setf (fdefinition 'prove-same) prove))
+    ;; each sum of this chain reads the one before it twice: 12 deep it has 4096 paths, and each part is looked at once
+    (let ((chain sub64) (looks 0) (has (fdefinition 'tree-has)))
+      (dotimes (k 12) (setq chain (one-op2 'isa.x86::add.r/m32.r32 chain chain)))
+      (setf (fdefinition 'tree-has) (lambda (x tree) (incf looks) (funcall has x tree)))
+      (let ((new (nth-value 1 (writes-one-form 1000000 '(0 0) (list (cons '(:gpr 1) sub32) (cons '(:gpr 2) (one-sign chain)))))))
+        (format t "a chain of 12 sums over it: ~:[as given~;one form~], ~:[a look on every path~;a look at each part~]~%"
+                (dag-some (lambda (x) (eq x sub32)) (cdr (second new))) (< 0 looks 1000)))
+      (setf (fdefinition 'tree-has) has))
     ;; a slot that the question gives no width for is refused before any work: the form, whose every part is used
     ;; twice, 12 deep, holds no call to put a variable for, and is not walked as a tree to see that
     (let ((x '(:slot unnamed)) (looks 0) (pure (fdefinition 'pure-call-term-p)))

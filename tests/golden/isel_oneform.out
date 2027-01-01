@@ -7,6 +7,7 @@ a product and a sum of doubles: as given, xmm mulsd.xmm.xmm/m64, xmm addsd.xmm.x
 questions to the prover: 0
 a sum and a difference: as given, add.r/m64.r64, sub.r/m64.r64
 questions to the prover: 2
+a chain of 12 sums over it: one form, a look at each part
 (:unsupported "a state slot of unknown width: (:slot unnamed)"), a look at each part
 a chain of 4 values, at most 50000 forms as a tree: its price that of its plan, no other plan, the variant's cost the lower
 a chain of 14 values, over 50000 forms as a tree: its price that of its plan, the tree's beside it, the variant's cost the lower

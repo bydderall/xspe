@@ -277,6 +277,13 @@
                               r))))))
         (walk tree))))
 
+  (defmacro dag-ask ((memo x beside) &body body)
+    "BODY's answer about X, a part of one form, beside BESIDE, a part of another (both EQ): asked once, MEMO (an EQ table)
+     keeps the last of each X. A walk of two forms that asks so takes a step for each part and not for each path to it"
+    (let ((table (gensym)) (part (gensym)) (other (gensym)) (kept (gensym)))
+      `(let* ((,table ,memo) (,part ,x) (,other ,beside) (,kept (gethash ,part ,table)))
+         (cdr (if (and ,kept (eq (car ,kept) ,other)) ,kept (setf (gethash ,part ,table) (cons ,other (progn ,@body))))))))
+
   (defun dag-rewrite (fn form &optional (memo (make-hash-table :test 'eq)))
     "FORM with each subform (head . operands) rewritten: (FN x walk) gives its value and true, or nil and
      nil for x with its operands walked (WALK, the walk itself, for FN's own operands); atoms and quoted
