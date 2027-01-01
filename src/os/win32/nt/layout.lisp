@@ -24,8 +24,8 @@
 ;;;;                      each image is mapped
 ;;;;   7FFE0000-7FFE2000  KUSER_SHARED_DATA, read only, and the page after it
 ;;;;
-;;;; The PEB's, the TEB's and the process parameters' offsets are the x64 ones of Wine's
-;;;; include/winternl.h ([WINESRC], facts; each field's offset is in its comments there).
+;;;; The PEB's, the TEB's and the process parameters' offsets are the NT target's (target.lisp, NT-AT). Every target
+;;;; has this map: a 32-bit process's pointers reach all of it.
 
 (in-package :os.win32)
 

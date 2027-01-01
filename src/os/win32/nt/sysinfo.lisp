@@ -407,7 +407,7 @@
                    (t (put-u32 retp 8)
                       (cond ((< size 8) +status-buffer-too-small+)
                             ((= info 0) +status-access-violation+)
-                            (t (put-u32 info (logior #x8664 #x70000 (if (= h 0) 0 #x80000)))
+                            (t (put-u32 info (logior (nt-machine) #x70000 (if (= h 0) 0 #x80000)))
                                (put-u32 (+ info 4) 0)
                                +status-success+))))))))
 
@@ -831,7 +831,7 @@
                +status-invalid-handle+
                (si-thr-basic info size retp (thread-teb i) (thread-id-of i)))))
         ((not (si-self-thread-p handle)) (si-refuse "NtQueryInformationThread of another thread"))
-        ((= class 0) (si-thr-basic info size retp (isa.x86:x86-gsbase *cpu*) (thread-current)))
+        ((= class 0) (si-thr-basic info size retp (cpu-teb) (thread-current)))
         ((= class 1) (si-thr-times info size retp))
         ((= class 2)
          (let ((bad (si-data-len retp info size 4)))
@@ -883,7 +883,7 @@
          (let ((idx (if (or (/= size 4) (= info 0)) #xFFFFFFFF (mem-read 32 info :le))))
            (declare (type u64 idx))
            (cond ((>= idx 64) +status-invalid-parameter+)
-                 (t (mem-write 64 (+ (isa.x86:x86-gsbase *cpu*) +tls-slots+ (* 8 idx)) 0 :le)
+                 (t (nt-set-ptr (+ (cpu-teb) +tls-slots+ (* (nt-fact-word-bytes) idx)) 0)
                     +status-success+))))
         ((= class 17)
          (if (/= size 0) +status-info-length-mismatch+

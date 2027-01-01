@@ -717,7 +717,7 @@
          (win-us (+ sc #x440)) (win-buf (+ sc #x460))
          (want-vis (/= (logand style +wnd-ws-visible+) 0))
          (st-novis (logand style (lognot +wnd-ws-visible+)))
-         (inst (if (= instance 0) (mem-read 64 (+ +peb-base+ #x10) :le) instance))
+         (inst (if (= instance 0) (nt-ptr (+ +peb-base+ (nt-at :peb :image-base))) instance))
          (hwnd 0))
     (declare (type u64 sc cls-us cls-buf win-us win-buf inst hwnd) (type u32 st-novis))
     (u32-cstr-to-ustr class-name ansi cls-us cls-buf)
@@ -1034,7 +1034,7 @@
 
 (defun u32-load-string (inst res-id buf buflen ansi)
   (declare (type u64 inst buf) (type u32 res-id ansi) (type s32 buflen))
-  (let ((base (if (= inst 0) (mem-read 64 (+ +peb-base+ #x10) :le) inst)))
+  (let ((base (if (= inst 0) (nt-ptr (+ +peb-base+ (nt-at :peb :image-base))) inst)))
     (declare (type u64 base))
     (if (= base 0)
         0
@@ -1100,9 +1100,7 @@
 (defun u32-fmt-arg (idx is-va va-ptr)
   (declare (type u32 idx is-va) (type u64 va-ptr))
   (cond ((/= is-va 0) (mem-read 64 (+ va-ptr (* 8 idx)) :le))
-        ((= idx 0) (gpr 8))
-        ((= idx 1) (gpr 9))
-        (t (mem-read 64 (+ (gpr 4) (+ 40 (* 8 (- idx 2)))) :le))))
+        (t (cpu-arg (+ idx 2)))))
 
 (defun u32-fmt-putc (dst pos ch wide)
   (declare (type u64 dst) (type u32 pos ch wide))

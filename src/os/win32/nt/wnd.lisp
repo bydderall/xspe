@@ -233,7 +233,7 @@
    include/winternl.h, TEB, x64)"
   (declare (type u32 code))
   (setq *wnd-last-error* code)
-  (mem-write 32 (+ (thread-teb *thr-cur*) #x68) code :le)
+  (mem-write 32 (+ (thread-teb *thr-cur*) (nt-at :teb :last-error)) code :le)
   nil)
 
 ;; [WINESRC] dlls/win32u/class.c, init_user (register_desktop_class: the desktop class and window)
@@ -569,7 +569,7 @@
          ;; ImageBaseAddress at 10h (nt/layout.lisp's +peb-base+, nt/process.lisp)
          (instance (let ((hi (wnd-get-u64 (+ wc 24))))
                      (declare (type u64 hi))
-                     (if (= hi 0) (mem-read 64 (+ +peb-base+ #x10) :le) hi)))
+                     (if (= hi 0) (nt-ptr (+ +peb-base+ (nt-at :peb :image-base))) hi)))
          (icon (wnd-get-u64 (+ wc 32)))
          (cursor (wnd-get-u64 (+ wc 40)))
          (bg (wnd-get-u64 (+ wc 48)))

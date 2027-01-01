@@ -1,6 +1,10 @@
 ;;;; package.lisp - the SYS.X64 package: an x86-64 guest run by the interpreter, as machines share it.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
+;;;; Windows' other CPUs (src/os/win32/target.lisp: x86, arm64) have their own file in place of cpu.lisp and the same
+;;;; names; the area's name is its first CPU's. No name of an ISA's package is used here without its prefix, so a build
+;;;; whose guest is not x86 has no package it lacks.
+;;;;
 ;;;; A machine whose CPU is x86-64 and whose system is HLE (the Xbox Series
 ;;;; X|S, src/sys/xsx, and Windows, src/sys/win32) runs its guest with this area: one x86 state, the
 ;;;; run loop, the HLE thunks' range, calls into guest code in the
@@ -11,7 +15,7 @@
 ;;;; plan to move it here).
 
 (defpackage :sys.x64
-  (:use :cl :core :lib :isa.x86)
+  (:use :cl :core :lib)
   (:export
     ;; the machine's parameters (params.lisp)
     #:+thunk-base+ #:+thunk-size+ #:*x64-abi* #:*api-sets* #:+image-base+ #:+image-end+ #:+kdata-base+ #:+stage-limit+
@@ -21,6 +25,13 @@
     #:cpu-push #:cpu-pop #:cpu-run #:cpu-clear #:guest-call #:say-trail #:say-stop #:thunk-call #:cpu-fault
     #:+cpu-go+ #:+cpu-returned+ #:+cpu-stop+ #:+return-thunk+ #:x64-arg-reg #:x64-reg-of-place #:+x64-home+
     #:+exit-thunk+
+    ;; the CPU by names no ISA owns (cpu.lisp's end; cpu-i386.lisp, cpu-a64.lisp)
+    #:+cpu-gprs+ #:cpu-reg #:cpu-set-reg #:cpu-pc #:cpu-set-pc #:cpu-sp #:cpu-set-sp #:cpu-ret #:cpu-set-ret
+    #:cpu-status #:cpu-set-status #:cpu-teb #:cpu-set-teb #:cpu-fault-kind #:cpu-set-fault-kind #:cpu-code-changed
+    #:cpu-fx-save #:cpu-fx-load #:cpu-fp-save #:cpu-fp-load #:cpu-fsave #:cpu-fload
+    #:cpu-mxcsr #:cpu-set-mxcsr #:cpu-fsw #:cpu-fcw #:cpu-vec #:cpu-set-vec #:cpu-fpcr #:cpu-set-fpcr
+    #:cpu-fpsr #:cpu-set-fpsr #:cpu-fsbase #:cpu-set-fsbase #:cpu-vec-high #:cpu-set-vec-high
+    #:cpu-return-address #:cpu-caller-sp #:cpu-leave #:cpu-call-frame #:cpu-arg #:*cpu-callee-pop*
     ;; the PE32+ loader (pe.lisp)
     #:*hle-todo-calls* #:*hle-unknown-calls* #:*link-hle* #:*link-module* #:*link-unknown* #:*mod-base*
     #:*mod-count* #:*mod-entry* #:*mod-exc* #:*mod-exc-size* #:*mod-flags* #:*mod-key* #:*mod-name*

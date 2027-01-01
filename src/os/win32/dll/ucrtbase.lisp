@@ -1808,13 +1808,12 @@
               (declare (type (unsigned-byte 32) tid) (type (unsigned-byte 64) h))
               ;; Start A (virtual DLLs, no Wine ntdll): start thread directly at START(ARG)
               (when (= (aref *thr-rip* i) 0)
-                (let* ((ctx (aref *thr-gpr* (+ (* i 16) 1)))
-                       (rsp (mem-read 64 (+ ctx #x98) :le)))
+                ;; its stack pointer is the one of the start CONTEXT THREAD-NEW made, 32-bit targets' arguments above it
+                (let* ((ctx (nt-case (:x64 (thr-reg i 1)) (:arm64 (thr-reg i 0))
+                                     (:x86 (nt-ptr (+ (thr-reg i +thr-sp+) 4)))))
+                       (rsp (nt-ptr (+ ctx (nt-fact :context :sp)))))
                   (declare (type (unsigned-byte 64) ctx rsp))
-                  (mem-write 64 rsp +exit-thunk+ :le)
-                  (setf (aref *thr-rip* i) start
-                        (aref *thr-gpr* (+ (* i 16) 1)) arg
-                        (aref *thr-gpr* (+ (* i 16) 4)) rsp)))
+                  (thread-start-direct i start arg rsp)))
               (when (/= thrdaddr 0) (mem-write 32 thrdaddr tid :le))
               (if (= h 0) (progn (crt-set-errno +crt-enomem+) 0) h))))))
 
@@ -1827,7 +1826,7 @@
 
 (defun crt-peb-params ()
   "ProcessParameters pointer from PEB (+0x20)"
-  (mem-read 64 (+ +peb-base+ #x20) :le))
+  (nt-ptr (+ +peb-base+ (nt-at :peb :params))))
 
 (defun crt-env-lookup (name wide-p)
   "search PEB ProcessParameters->Environment (UTF-16LE double-NUL block) for NAME (case-insensitive) -> ptr or 0"
@@ -2001,13 +2000,27 @@
       (setq p (+ p 8)))
     rc))
 
+;; the rounding control as MXCSR's RC and the msvcrt's control word have it (0 nearest, 1 down, 2 up, 3 towards zero):
+;; MXCSR bits 14-13, or FPCR's RMode, bits 23-22 (0 nearest, 1 up, 2 down, 3 towards zero: [ARMARM] FPCR)
+(defun crt-rc ()
+  (nt-case ((:x64 :x86) (logand (ash (cpu-mxcsr) -13) 3))
+           (:arm64 (let ((m (ldb (byte 2 22) (cpu-fpcr))))
+                     (cond ((= m 1) 2) ((= m 2) 1) (t m))))))
+(defun crt-set-rc (rc)
+  (declare (type (unsigned-byte 32) rc))
+  (nt-case ((:x64 :x86) (cpu-set-mxcsr (logior (logand (cpu-mxcsr) (lognot #x6000)) (ash (logand rc 3) 13))))
+           (:arm64 (let ((m (cond ((= rc 1) 2) ((= rc 2) 1) (t (logand rc 3)))))
+                     (declare (type (unsigned-byte 32) m))
+                     (cpu-set-fpcr (logior (logand (cpu-fpcr) (lognot #xC00000)) (ash m 22))))))
+  nil)
+
 (defun crt-controlfp-s (cur-out newval mask)
   "MSVC _controlfp_s: map rounding control (MCW_RC #x300) and exception mask bits to MXCSR"
   (declare (type (unsigned-byte 64) cur-out newval mask))
-  (let* ((mx (isa.x86:x86-mxcsr *cpu*))
-         (rc (logand (ash mx -13) 3))
-         (cw (logior (ash rc 8) (if (/= (logand mx #x1F80) 0) #x1F 0))))
-    (declare (type (unsigned-byte 32) mx rc cw))
+  (let* ((rc (crt-rc))
+         ;; the exceptions masked: an AArch64 core without trapped ones has them so always
+         (cw (logior (ash rc 8) (nt-case ((:x64 :x86) (if (/= (logand (cpu-mxcsr) #x1F80) 0) #x1F 0)) (t #x1F)))))
+    (declare (type (unsigned-byte 32) rc cw))
     (when (/= mask 0)
       (let* ((m (wrap 32 mask))
              (nv (wrap 32 newval))
@@ -2015,8 +2028,7 @@
              (new-rc (logand (ash next -8) 3)))
         (declare (type (unsigned-byte 32) m nv next new-rc))
         (setq cw next)
-        (setf (isa.x86:x86-mxcsr *cpu*)
-              (logior (logand mx (lognot #x6000)) (ash new-rc 13)))))
+        (crt-set-rc new-rc)))
     (when (/= cur-out 0) (mem-write 32 cur-out cw :le))
     0))
 
@@ -2040,13 +2052,13 @@
           (guest-zero rec #x98)
           (mem-write 32 rec #xE06D7363 :le)
           (mem-write 32 (+ rec 4) 1 :le)
-          (mem-write 64 (+ rec 16) (mem-read 64 (gpr 4) :le) :le)
+          (mem-write 64 (+ rec 16) (cpu-return-address) :le)
           (mem-write 32 (+ rec 24) 4 :le)
           (mem-write 64 (+ rec 32) #x19930520 :le)
           (mem-write 64 (+ rec 40) obj :le)
           (mem-write 64 (+ rec 48) throw-info :le)
           (mem-write 64 (+ rec 56) (if (> *mod-count* 0) (aref *mod-base* 0) 0) :le)
-          (context-save ctx #x10001F)
+          (context-save ctx +context-all+)
           (exc-raise-nt rec ctx 1)
           (setq *cpu-rip-set* 1))
         (setq *stage-top* top))
@@ -2129,13 +2141,21 @@
   (w32-exit 3)
   0)
 
+;; The jump buffer below is x64's. arm64's and x86's _JUMP_BUFFERs are not described: a call stops, by name
+(nt-case (:x64 nil)
+         (t (defun crt-jmp-refused ()
+              (say 0 "win32: setjmp and longjmp: this CPU's _JUMP_BUFFER is not described")
+              (setq *cpu-stopped* 1 *exit-code* 1)
+              nil)))
+
 (defun crt-setjmp (buf frame)
   "Win64 _JUMP_BUFFER save ([WINESRC] include/msvcrt/setjmp.h, 256 bytes)"
   (declare (type (unsigned-byte 64) buf frame))
+  (nt-case (:x64 nil) (t (crt-jmp-refused)))
   (when (/= buf 0)
-    (let ((c *cpu*)
-          (ret-rip (mem-read 64 (gpr 4) :le))
-          (caller-rsp (wrap 64 (+ (gpr 4) 8))))
+    (nt-case (:x64
+    (let ((ret-rip (cpu-return-address))
+          (caller-rsp (cpu-caller-sp)))
       (declare (type (unsigned-byte 64) ret-rip caller-rsp))
       (mem-write 64 (+ buf 0) frame :le)
       (mem-write 64 (+ buf 8) (gpr 3) :le)
@@ -2148,21 +2168,22 @@
       (mem-write 64 (+ buf 64) (gpr 14) :le)
       (mem-write 64 (+ buf 72) (gpr 15) :le)
       (mem-write 64 (+ buf 80) ret-rip :le)
-      (mem-write 32 (+ buf 88) (isa.x86:x86-mxcsr c) :le)
+      (mem-write 32 (+ buf 88) (cpu-mxcsr) :le)
       (mem-write 16 (+ buf 92) #x027F :le)
       (mem-write 16 (+ buf 94) 0 :le)
       (dotimes (k 10)
         (let ((xv (xmm (+ 6 k))))
           (mem-write 64 (+ buf 96 (* k 16)) (logand xv #xFFFFFFFFFFFFFFFF) :le)
-          (mem-write 64 (+ buf 104 (* k 16)) (logand (ash xv -64) #xFFFFFFFFFFFFFFFF) :le)))))
+          (mem-write 64 (+ buf 104 (* k 16)) (logand (ash xv -64) #xFFFFFFFFFFFFFFFF) :le))))) (t nil)))
   0)
 
 (defun crt-longjmp (buf val)
   "Win64 _JUMP_BUFFER restore ([WINESRC] dlls/msvcrt/except_x86_64.c)"
   (declare (type (unsigned-byte 64) buf val))
+  (nt-case (:x64 nil) (t (crt-jmp-refused)))
   (when (/= buf 0)
-    (let ((c *cpu*)
-          (rv (if (= (wrap 32 val) 0) 1 (wrap 32 val))))
+    (nt-case (:x64
+    (let ((rv (if (= (wrap 32 val) 0) 1 (wrap 32 val))))
       (declare (type (unsigned-byte 32) rv))
       (setf (gpr 3) (mem-read 64 (+ buf 8) :le)
             (gpr 4) (mem-read 64 (+ buf 16) :le)
@@ -2173,15 +2194,15 @@
             (gpr 13) (mem-read 64 (+ buf 56) :le)
             (gpr 14) (mem-read 64 (+ buf 64) :le)
             (gpr 15) (mem-read 64 (+ buf 72) :le)
-            (isa.x86:x86-rip c) (mem-read 64 (+ buf 80) :le)
-            (isa.x86:x86-mxcsr c) (mem-read 32 (+ buf 88) :le)
+            (cpu-pc) (mem-read 64 (+ buf 80) :le)
+            (cpu-mxcsr) (mem-read 32 (+ buf 88) :le)
             (gpr 0) rv)
       (dotimes (k 10)
         (let ((lo (mem-read 64 (+ buf 96 (* k 16)) :le))
               (hi (mem-read 64 (+ buf 104 (* k 16)) :le)))
           (declare (type (unsigned-byte 64) lo hi))
           (setf (xmm (+ 6 k)) (logior lo (ash hi 64)))))
-      (setq *cpu-rip-set* 1)))
+      (setq *cpu-rip-set* 1))) (t nil)))
   nil)
 
 ;;; ---- Stdio, low-level file descriptors, Win64 printf/scanf formatting engine ----------------------
@@ -2751,11 +2772,7 @@
       (if (= va 0) 0 (mem-read 64 (+ va (* idx 8)) :le))
       (let ((slot (+ va idx)))
         (declare (type (unsigned-byte 64) slot))
-        (cond ((= slot 0) (gpr 1))
-              ((= slot 1) (gpr 2))
-              ((= slot 2) (gpr 8))
-              ((= slot 3) (gpr 9))
-              (t (mem-read 64 (+ (gpr 4) 8 (* 8 slot)) :le))))))
+        (cpu-arg slot))))
 
 ;; Scratch output sink state for CRT-VFORMAT (avoids passing 12 parameters everywhere)
 (declaim (type (unsigned-byte 64) *crt-fmt-dst* *crt-fmt-cap* *crt-fmt-cnt* *crt-fmt-fp*)
@@ -3331,24 +3348,20 @@
 
 (defun crt-mxcsr-rm ()
   "map x86 MXCSR rounding control bits [14:13] to core/float.lisp RM code (0=rne, 2=rtz, 3=rup, 4=rdn)"
-  (let ((rc (logand (ash (isa.x86:x86-mxcsr *cpu*) -13) 3)))
+  (let ((rc (crt-rc)))
     (declare (type (unsigned-byte 32) rc))
     (cond ((= rc 0) 0) ((= rc 1) 4) ((= rc 2) 3) (t 2))))
 
 (defun crt-fegetround ()
   "MSVC FE_* rounding mode from MXCSR ([WINESRC] include/msvcrt/fenv.h)"
-  (let ((rc (logand (ash (isa.x86:x86-mxcsr *cpu*) -13) 3)))
+  (let ((rc (crt-rc)))
     (declare (type (unsigned-byte 32) rc))
     (ash rc 8)))
 
 (defun crt-fesetround (rm)
   (declare (type (unsigned-byte 64) rm))
   (cond ((or (= rm 0) (= rm #x100) (= rm #x200) (= rm #x300))
-         (let ((mx (isa.x86:x86-mxcsr *cpu*))
-               (rc (wrap 32 (ash rm -8))))
-           (declare (type (unsigned-byte 32) mx rc))
-           (setf (isa.x86:x86-mxcsr *cpu*)
-                 (logior (logand mx (lognot #x6000)) (ash rc 13))))
+         (crt-set-rc (wrap 32 (ash rm -8)))
          0)
         (t 1)))
 

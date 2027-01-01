@@ -24,7 +24,7 @@
   ;; [WINESRC] dlls/ntdll/unix/signal_i386.c, init_syscall_frame: Eax the routine, Ebx its argument, Esp StackBase -
   ;; 16, EFlags 202h, the CONTEXT below that; LdrInitializeThunk is entered with a return address, the CONTEXT's address
   ;; and three zeros on the stack below the CONTEXT. The selectors are those signal_arm64.c gives an i386 thread
-  :start (:routine #xB0 :argument #xA4 :below 16 :context-below 16
+  :start (:routine #xB0 :argument #xA4 :below 16 :context-below 16 :flags #x1002F
           :set ((32 #xC0 #x202) (32 #xBC #x23) (32 #xC8 #x2B) (32 #x98 #x2B) (32 #x94 #x2B) (32 #x90 #x53) (32 #x8C #x2B)
                 (32 #x1C #x27F) (16 #xCC #x27F) (32 #xE4 #x1F80))
           :thunk-below 20)

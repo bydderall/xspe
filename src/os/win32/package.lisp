@@ -6,12 +6,12 @@
 ;;;; canonical place (C:\Windows\System32\<name>), its exports hooks of the shared grammar
 ;;;; (src/core/hook.lisp) that an import binds to, as NVN's procedures are (src/os/horizon/nn).
 ;;;; README.md says what is here; win32.lisp has the forms. A body runs on the shared x86-64 area's
-;;;; CPU (SYS.X64: its registers, guest calls); the machine win32 (machine.cmake) adds the process
+;;;; CPU (SYS.X64: its registers, guest calls; the same names for every NT target); the machine win32 (machine.cmake) adds the process
 ;;;; (nt/: the memory map, the DLL manager, the PEB and the TEBs, the start) in this package. What the
 ;;;; build's CPU decides is asked of its NT target (OS.NT, target.lisp).
 
 (defpackage :os.win32
-  (:use :cl :core :lib :isa.x86 :sys.x64 :os.nt)
+  (:use :cl :core :lib :sys.x64 :os.nt)
   (:export
     #:defwin32-dll #:defwin32-stdcall #:defwin32-cdecl #:defwin32-thiscall #:defwin32-fastcall
     #:defwin32-stub #:defwin32-unix #:defwin32-extern #:defwin32-variable #:defwin32-equate #:defwin32-apiset #:defwin32-type #:*win32-types*

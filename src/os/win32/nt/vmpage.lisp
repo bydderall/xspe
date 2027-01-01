@@ -6,6 +6,8 @@
 ;;;; execute) and the address ([WINESRC] dlls/ntdll/unix/signal_x86_64.c, segv_handler, TRAP_x86_PAGEFLT: the error
 ;;;; code's (err >> 1) & 9, and si_addr; facts only). The machine sets XSPE_X86_BUS (src/sys/win32/machine.cmake), so
 ;;;; every load, store and fetch of the guest's forms comes here (src/isa/x86/bus.lisp): the same check for every page.
+;;;; The ISA's bus is defined again in bus-x64.lisp; arm64 has none yet (src/isa/arm/a64's el0 model reads the flat memory): its pages
+;;;; have no rights, and a bad access reads what is there *(a gap)*.
 ;;;;
 ;;;; A page's rights are its region's state and protection ([WINESRC] include/winnt.h, PAGE_*; dlls/ntdll/unix/
 ;;;; virtual.c, get_unix_prot: read for every PAGE_ but NOACCESS, write for READWRITE, WRITECOPY and their EXECUTE_
@@ -62,8 +64,8 @@
 (defun vm-pf (a kind)
   "the instruction's first #PF: at A, of the access KIND -> 0"
   (declare (type u64 a) (type u32 kind))
-  (when (= (isa.x86:x86-fault *cpu*) 0)
-    (setf (isa.x86:x86-fault *cpu*) 15)
+  (when (= (cpu-fault-kind) 0)
+    (cpu-set-fault-kind 15)
     (setq *vm-pf-addr* a *vm-pf-kind* kind))
   0)
 
@@ -81,38 +83,4 @@
 ;; a store: none once the instruction has faulted
 (defun vm-store-ok (a n)
   (declare (type u64 a n))
-  (if (/= (isa.x86:x86-fault *cpu*) 0) 0 (vm-access-ok a n +vm-w+ +pf-write+)))
-
-;;; The x86 bus's functions (src/isa/x86/bus.lisp) again: the access checked, then the flat memory's
-(in-package :isa.x86)
-
-(defun x86-bus-read8 (a) (declare (type u64 a)) (if (= (os.win32::vm-load-ok a 1) 1) (mem-read 8 a :le) 0))
-(defun x86-bus-read16 (a) (declare (type u64 a)) (if (= (os.win32::vm-load-ok a 2) 1) (mem-read 16 a :le) 0))
-(defun x86-bus-read32 (a) (declare (type u64 a)) (if (= (os.win32::vm-load-ok a 4) 1) (mem-read 32 a :le) 0))
-(defun x86-bus-read64 (a) (declare (type u64 a)) (if (= (os.win32::vm-load-ok a 8) 1) (mem-read 64 a :le) 0))
-(defun x86-bus-write8 (a v)
-  (declare (type u64 a) (type u8 v))
-  (when (= (os.win32::vm-store-ok a 1) 1) (mem-write 8 a v :le))
-  nil)
-(defun x86-bus-write16 (a v)
-  (declare (type u64 a) (type u16 v))
-  (when (= (os.win32::vm-store-ok a 2) 1) (mem-write 16 a v :le))
-  nil)
-(defun x86-bus-write32 (a v)
-  (declare (type u64 a) (type u32 v))
-  (when (= (os.win32::vm-store-ok a 4) 1) (mem-write 32 a v :le))
-  nil)
-(defun x86-bus-write64 (a v)
-  (declare (type u64 a) (type u64 v))
-  (when (= (os.win32::vm-store-ok a 8) 1) (mem-write 64 a v :le))
-  nil)
-;; the instruction's N bytes at A may run: execute on their pages, else the #PF of an execute
-(defun x86-bus-fetch-ok (a n)
-  (declare (type u64 a n))
-  (let ((ok (os.win32::vm-access-ok a n os.win32::+vm-x+ os.win32::+pf-exec+)))
-    (declare (type u32 ok))
-    ;; what the decoder read there is not kept: the page may hold code once it is mapped
-    (when (= ok 0) (x86-cache-flush))
-    ok))
-
-(in-package :os.win32)
+  (if (/= (cpu-fault-kind) 0) 0 (vm-access-ok a n +vm-w+ +pf-write+)))

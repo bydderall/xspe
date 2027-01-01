@@ -218,6 +218,7 @@ add_test(NAME win32_vmpage COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/win3
          ${PROJECT_SOURCE_DIR}/src/os/win32/nt/layout.lisp ${PROJECT_SOURCE_DIR}/src/os/win32/nt/object.lisp
          ${PROJECT_SOURCE_DIR}/src/os/win32/nt/thread.lisp ${PROJECT_SOURCE_DIR}/src/os/win32/nt/context.lisp
          ${PROJECT_SOURCE_DIR}/src/os/win32/nt/vm.lisp ${PROJECT_SOURCE_DIR}/src/os/win32/nt/vmpage.lisp
+         ${PROJECT_SOURCE_DIR}/src/os/win32/nt/bus-x64.lisp
          ${CMAKE_CURRENT_LIST_DIR}/vmpage.lisp)
 set_tests_properties(win32_vmpage PROPERTIES PASS_REGULAR_EXPRESSION "PASS: page rights" FAIL_REGULAR_EXPRESSION "FAIL:")
 # - win32_audit5165: post-merge audit fixes for the 55 virtual DLLs (issue #5165)

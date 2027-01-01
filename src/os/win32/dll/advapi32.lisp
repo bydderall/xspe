@@ -90,11 +90,11 @@
 (defparameter *adv-md5-m* (make-array 16 :element-type 'u32 :initial-element 0))
 
 (defun adv-set-last-error (err)
-  "Write ERR to TEB->LastErrorValue (gs:[0x68] on x64)."
+  "Write ERR to the TEB's LastErrorValue."
   (declare (type u32 err))
-  (let ((teb (isa.x86:x86-gsbase *cpu*)))
+  (let ((teb (cpu-teb)))
     (declare (type u64 teb))
-    (when (/= teb 0) (mem-write 32 (+ teb #x68) err :le)))
+    (when (/= teb 0) (mem-write 32 (+ teb (nt-at :teb :last-error)) err :le)))
   nil)
 
 (defun adv-ntstatus-to-win32 (st)

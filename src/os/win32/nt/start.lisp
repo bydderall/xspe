@@ -101,26 +101,39 @@
   "the address Wine's ntdll.dll exports for the literal NAME"
   `(export-find *wine-ntdll* (literal-at (+ +buf-base+ #x7180) ,name) 0))
 
+;; the parts of the target's :start
+(defmacro start-context-below () "the CONTEXT's distance below the stack's top" (or (nt-get (nt-target-name) :start :context-below) 0))
+(defmacro start-context-flags () (or (nt-get (nt-target-name) :start :flags) '+context-full+))
+(defmacro start-context-set (ctx)
+  "the constants of the target's :set ((BITS OFFSET VALUE) ...) written in the CONTEXT at CTX"
+  `(progn ,@(loop for (bits off v) in (nt-get (nt-target-name) :start :set) collect `(mem-write ,bits (+ ,ctx ,off) ,v :le))))
+
 (defun start-context (top start arg)
-  "a thread's start CONTEXT below TOP (its Rsp THREAD-START-RSP, its Rip RtlUserThreadStart, Rcx START, Rdx ARG),
-   as call_init_thunk makes it -> its address"
+  "a thread's start CONTEXT below TOP (the target's :start, target.lisp: its stack pointer THREAD-START-RSP, its pc
+   RtlUserThreadStart, START and ARG in the registers the target says), as call_init_thunk makes it -> its address"
   (declare (type u64 top start arg))
-  (let ((ctx (- (logand top (lognot 15)) +context-size+)))
+  (let ((ctx (- (logand top (lognot 15)) (start-context-below) +context-size+)))
     (declare (type u64 ctx))
     (guest-zero ctx +context-size+)
-    (mem-write 32 (+ ctx #x30) +context-full+ :le)
-    (mem-write 32 (+ ctx #x34) #x1F80 :le)
-    (mem-write 16 (+ ctx #x38) #x33 :le)
-    (mem-write 16 (+ ctx #x42) #x2B :le)
-    (mem-write 32 (+ ctx #x44) #x200 :le)
-    (mem-write 64 (+ ctx #x80) start :le)
-    (mem-write 64 (+ ctx #x88) arg :le)
-    (mem-write 64 (+ ctx #x98) (thread-start-rsp top) :le)
-    (mem-write 64 (+ ctx #xF8) (wine-export "RtlUserThreadStart") :le)
-    (mem-write 16 (+ ctx #x100) #x27F :le)
-    (mem-write 32 (+ ctx #x118) #x1F80 :le)
-    (mem-write 32 (+ ctx #x11C) #xFFFF :le)
+    (mem-write 32 (+ ctx (nt-fact :context :flags)) (start-context-flags) :le)
+    (start-context-set ctx)
+    (nt-set-ptr (+ ctx (nt-fact :start :routine)) start)
+    (nt-set-ptr (+ ctx (nt-fact :start :argument)) arg)
+    (nt-set-ptr (+ ctx (nt-fact :context :sp)) (thread-start-rsp top))
+    (nt-set-ptr (+ ctx (nt-fact :context :pc)) (wine-export "RtlUserThreadStart"))
     ctx))
+
+(defun start-thunk-sp (ctx teb)
+  "LdrInitializeThunk's stack pointer with the CONTEXT at CTX of the thread whose block is at TEB; x86's arguments
+   written there ([WINESRC] dlls/ntdll/unix/signal_i386.c, call_init_thunk: a return address, the CONTEXT, three zeros)
+   and arm64's X18 in the CONTEXT"
+  (declare (type u64 ctx teb) (ignorable teb))
+  (nt-case (:x86 (guest-zero (- ctx 20) 20)
+                 (mem-write 32 (- ctx 20) #xDEADBABE :le)
+                 (nt-set-ptr (- ctx 16) ctx))
+           (:arm64 (nt-set-ptr (+ ctx (nt-fact :start :teb)) teb))
+           (t nil))
+  (- ctx (nt-fact :start :thunk-below)))
 
 (defun wine-start ()
   "start B's main thread: the PEB, the TEB, KUSER_SHARED_DATA, ntdll's data, LdrInitializeThunk to run"
@@ -129,20 +142,17 @@
   (kuser-init)
   (kuser-syscall-init)
   (thread-env +teb-base+ +stack-end+ +main-stack-size+ +main-tid+)
-  ;; the TEB's StaticUnicodeString (1258h): its buffer the TEB's StaticUnicodeBuffer (1268h), 261 characters
-  (mem-write 16 (+ +teb-base+ #x125A) 522 :le)
-  (mem-write 64 (+ +teb-base+ #x1260) (+ +teb-base+ #x1268) :le)
   (let ((m *wine-ntdll*))
     (syscall-data-set m "__wine_syscall_dispatcher" +syscall-thunk+)
     (syscall-data-set m "__wine_unix_call_dispatcher" +unixcall-thunk+)
     (syscall-data-set m "__wine_unixlib_handle" +ntdll-unixlib+)
-    (when (/= *apiset-size* 0) (mem-write 64 (+ +peb-base+ #x68) +apiset-base+ :le))
+    (when (/= *apiset-size* 0) (nt-set-ptr (+ +peb-base+ (nt-at :peb :api-set-map)) +apiset-base+))
     (gdi-reset)
     (let ((ctx (start-context +stack-end+ (aref *mod-entry* 0) +peb-base+)))
-      (setf (gpr 1) ctx)
-      (setf (gpr 4) (- ctx 8))
-      (setf (isa.x86:x86-rip *cpu*) (wine-export "LdrInitializeThunk"))
-      (say 1 "win32: start B: LdrInitializeThunk " (hex (isa.x86:x86-rip *cpu*) 8) " with the context at " (hex ctx 8)
+      (cpu-set-sp (start-thunk-sp ctx +teb-base+))
+      (nt-case (:x64 (cpu-set-reg 1 ctx)) (:arm64 (cpu-set-reg 0 ctx)) (t nil))      ; x86: on the stack
+      (cpu-set-pc (wine-export "LdrInitializeThunk"))
+      (say 1 "win32: start B: LdrInitializeThunk " (hex (cpu-pc) 8) " with the context at " (hex ctx 8)
            ", entry " (hex (aref *mod-entry* 0) 8))))
   nil)
 
@@ -174,19 +184,23 @@
              (setf (aref *thr-state* i) +thr-run+ (aref *thr-suspend* i) (if (= suspended 1) 1 0)
                    (aref *thr-stack-low* i) (- top size) (aref *thr-exit* i) #x103 (aref *thr-wake-at* i) 0
                    (aref *thr-timed-out-at* i) 0)
-             (let ((saved-gs (isa.x86:x86-gsbase *cpu*)))
+             (let ((saved-teb (cpu-teb)))
                (thread-env teb top size (thread-id-of i))
-               (setf (isa.x86:x86-gsbase *cpu*) saved-gs))
-             (mem-write 16 (+ teb #x125A) 522 :le)
-             (mem-write 64 (+ teb #x1260) (+ teb #x1268) :le)
+               (cpu-set-teb saved-teb))
              ;; its registers: those of a fresh CPU, then the start CONTEXT
-             (dotimes (r 16) (setf (aref *thr-gpr* (+ (* i 16) r)) 0 (aref *thr-ymmh* (+ (* i 16) r)) 0))
+             (dotimes (r +cpu-gprs+) (setf (thr-reg i r) 0))
+             (nt-case (:x64 (dotimes (r 16) (setf (aref *thr-ymmh* (+ (* i 16) r)) 0))) (t nil))
              (guest-zero (+ teb +fx-offset+) 512)
-             (mem-write 16 (+ teb +fx-offset+) #x27F :le)
-             (mem-write 32 (+ teb +fx-offset+ #x18) #x1F80 :le)
-             (mem-write 32 (+ teb +fx-offset+ #x1C) #xFFFF :le)
+             (nt-case ((:x64 :x86)
+                       (mem-write 16 (+ teb +fx-offset+) #x27F :le)
+                       (mem-write 32 (+ teb +fx-offset+ #x18) #x1F80 :le)
+                       (mem-write 32 (+ teb +fx-offset+ #x1C) #xFFFF :le))
+                      (t nil))
              (let ((ctx (start-context top start arg)))
-               (setf (aref *thr-gpr* (+ (* i 16) 1)) ctx (aref *thr-gpr* (+ (* i 16) 4)) (- ctx 8)
-                     (aref *thr-rip* i) (wine-export "LdrInitializeThunk") (aref *thr-rflags* i) #x202
+               (declare (type u64 ctx))
+               (nt-case (:x64 (setf (thr-reg i 1) ctx)) (:arm64 (setf (thr-reg i 0) ctx)) (t nil))
+               (setf (thr-reg i +thr-sp+) (start-thunk-sp ctx teb)
+                     (aref *thr-rip* i) (wine-export "LdrInitializeThunk")
+                     (aref *thr-rflags* i) (nt-case ((:x64 :x86) #x202) (t 0))
                      (aref *thr-fs* i) 0 (aref *thr-gs* i) teb))
              i)))))

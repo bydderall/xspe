@@ -16,21 +16,21 @@
 
 ;; [MSDOCS-PROC]: the command-line string of the current process (the process parameters' CommandLine)
 (defwin32-stdcall "GetCommandLineW" :ret :addr :args ()
-  (mem-read 64 (+ +params-base+ #x78) :le))
+  (nt-ptr (+ +params-base+ (nt-at :params :command-line) (nt-at :ustr :buffer))))
 
 ;; [MSDOCS-PROC]: a pseudo handle, (HANDLE)-1, for the current process
 (defwin32-stdcall "GetCurrentProcess" :ret :u64 :args ()
   #xFFFFFFFFFFFFFFFF)
 
 (defwin32-stdcall "GetCurrentProcessId" :ret :u32 :args ()
-  (mem-read 32 (+ (isa.x86:x86-gsbase *cpu*) #x40) :le))
+  (mem-read 32 (+ (cpu-teb) (nt-at :teb :process-id)) :le))
 
 ;; [MSDOCS-PROC]: a pseudo handle, (HANDLE)-2, for the current thread
 (defwin32-stdcall "GetCurrentThread" :ret :u64 :args ()
   #xFFFFFFFFFFFFFFFE)
 
 (defwin32-stdcall "GetCurrentThreadId" :ret :u32 :args ()
-  (mem-read 32 (+ (isa.x86:x86-gsbase *cpu*) #x48) :le))
+  (mem-read 32 (+ (cpu-teb) (nt-at :teb :thread-id)) :le))
 
 ;;; ---- kernel32.dll implementations ([PROTON-WINE] / [WINESRC] / [MSDOCS]) ----
 ;;; Most bodies delegate to shared w32-* (ntdll.lisp) and kb-* (kernelbase.lisp) helpers.
@@ -185,8 +185,9 @@
 (defwin32-stdcall "GetCurrentThreadStackLimits" :ret :void :args ((low :addr) (high :addr))
   (let ((teb (w32-teb)))
     (declare (type u64 teb))
-    (put-u64 low (mem-read 64 (+ teb #x10) :le))
-    (put-u64 high (mem-read 64 (+ teb #x08) :le))))
+    (when (/= low 0) (nt-set-ptr low (nt-ptr (+ teb (nt-at :teb :stack-limit)))))
+    (when (/= high 0) (nt-set-ptr high (nt-ptr (+ teb (nt-at :teb :stack-base)))))
+    nil))
 (defwin32-stdcall "SwitchToThread" :ret :i32 :args () (thread-yield) 1)
 (defwin32-stdcall "Sleep" :ret :void :args ((timeout :u32)) (kb-sleep-ex (wrap 32 timeout) 0))
 (defwin32-stdcall "SleepEx" :ret :u32 :args ((timeout :u32) (alertable :i32))
@@ -659,11 +660,11 @@
   (let ((prev *w32-uhef*)) (setq *w32-uhef* filter) prev))
 (defwin32-stdcall "RtlCaptureContext" :ret :void :args ((ctx :addr))
   (when (/= ctx 0)
-    (let ((ret (mem-read 64 (gpr 4) :le)) (rsp (wrap 64 (+ (gpr 4) 8))))
-      (declare (type u64 ret rsp))
+    (let ((ret (cpu-return-address)) (sp (cpu-caller-sp)))
+      (declare (type u64 ret sp))
       (context-save ctx +context-all+)
-      (mem-write 64 (+ ctx #x98) rsp :le)
-      (mem-write 64 (+ ctx #xF8) ret :le))))
+      (nt-set-ptr (+ ctx (nt-fact :context :sp)) sp)
+      (nt-set-ptr (+ ctx (nt-fact :context :pc)) ret))))
 (defwin32-stdcall "FormatMessageA" :ret :u32 :args ((flags :u32) (src :addr) (msgid :u32) (langid :u32) (buf :addr) (size :u32) (args :addr))
   (kb-format-message (wrap 32 flags) src (wrap 32 msgid) buf (wrap 32 size) 0))
 (defwin32-stdcall "FormatMessageW" :ret :u32 :args ((flags :u32) (src :addr) (msgid :u32) (langid :u32) (buf :addr) (size :u32) (args :addr))

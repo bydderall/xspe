@@ -1075,7 +1075,7 @@
       (gdi-put 8 a 0)
       (gdi-put 8 (+ a 8) 0)
       (gdi-put 8 (+ a 16) 0)))
-  (gdi-put 8 (+ +peb-base+ #xF8) +gdi-table-base+)
+  (nt-set-ptr (+ +peb-base+ (nt-at :peb :gdi-table)) +gdi-table-base+)
   (setq *gdi-free* 0 *gdi-unused* +gdi-first-handle+)
   (dotimes (s +gdi-obj-max+)
     (setf (aref *go-used* s) 0 (aref *go-del* s) 0 (aref *go-sys* s) 0 (aref *go-disp* s) 0

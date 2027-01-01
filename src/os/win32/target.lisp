@@ -48,7 +48,7 @@
 (defpackage :os.nt
   (:use :cl :core)
   (:export #:define-nt-target #:nt-target-name #:nt-target-get #:nt-get #:nt-fact #:nt-case #:*nt-targets*
-           #:define-nt-struct #:nt-offset #:nt-at #:nt-word #:nt-word-bytes #:nt-ptr #:nt-set-ptr #:nt-abi
+           #:define-nt-struct #:nt-offset #:nt-at #:nt-word #:nt-word-bytes #:nt-fact-word-bytes #:nt-machine #:nt-ptr #:nt-set-ptr #:nt-abi
            #:nt-context-entries #:nt-target-problems))
 
 (in-package :os.nt)
@@ -145,6 +145,10 @@
   (let ((v (apply #'nt-get (nt-target-name) path)))
     (if (or (numberp v) (keywordp v) (null v)) v (error "os.nt: ~S is no constant: ~S" path v))))
 
+(defmacro nt-fact-word-bytes () "the bytes of a pointer" (nt-word-bytes))
+
+(defmacro nt-machine () "the COFF machine value of the target's images" (first (nt-get (nt-target-name) :pe :machines)))
+
 (defmacro nt-case (&rest clauses)
   (let ((name (nt-target-name)) (width (if (= (nt-word) 32) :word32 :word64)))
     (dolist (c clauses (error "os.nt: NT-CASE has no clause for ~S" name))
@@ -194,6 +198,7 @@
   (:process-heap #x018 #x030)
   (:api-set-map #x038 #x068)
   (:processors #x064 #x0B8)
+  (:gdi-table #x094 #x0F8)
   (:os-major #x0A4 #x118)
   (:os-minor #x0A8 #x11C)
   (:os-build #x0AC #x120)

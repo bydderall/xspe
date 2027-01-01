@@ -6,7 +6,9 @@
 ;;;; each loaded DLL's own the same way, then binds every module's imports -> FMT-OK or a
 ;;;; negative code. (w32-start) makes the process's blocks and its main thread and starts it:
 ;;;;
-;;;; - the PEB (layout.lisp's offsets): ImageBaseAddress (10h), ProcessParameters (20h),
+;;;; (the offsets said here are x64's; the code asks the NT target's, target.lisp)
+;;;;
+;;;; - the PEB: ImageBaseAddress (10h), ProcessParameters (20h),
 ;;;;   NumberOfProcessors (B8h) 1, OSMajorVersion (118h) 10, OSMinorVersion 0, OSBuildNumber
 ;;;;   19045, OSPlatformId 2 (VER_PLATFORM_WIN32_NT): Windows 10 22H2 *(unverified: the build
 ;;;;   number from memory)*;
@@ -18,7 +20,7 @@
 ;;;; - the main thread's TEB: NT_TIB's StackBase (08h), StackLimit (10h), Self (30h), ClientId
 ;;;;   (40h: the process 10h, the thread 14h), ThreadLocalStoragePointer (58h) the slot array, its
 ;;;;   blocks the modules' TLS templates ([PECOFF] the TLS directory), Peb (60h),
-;;;;   DeallocationStack (1478h); GS points at it, as Windows x64 does;
+;;;;   DeallocationStack (1478h); the CPU finds it as the target's Windows does (GS on x64);
 ;;;; - each module's TLS callbacks and DllMain (DLL_PROCESS_ATTACH), the last loaded first, then
 ;;;;   the executable's entry with the exit thunk as its return address: when it returns, the
 ;;;;   program exits with its EAX as the code.
@@ -231,7 +233,7 @@
   (declare (type u32 at buf bytes))
   (mem-write 16 at bytes :le)
   (mem-write 16 (+ at 2) (+ bytes 2) :le)
-  (mem-write 64 (+ at 8) buf :le))
+  (nt-set-ptr (+ at (nt-at :ustr :buffer)) buf))
 
 (defun pstr-widen (src n)
   "N bytes at SRC as UTF-16LE characters at the next free place of the parameters' strings -> its address"
@@ -256,18 +258,18 @@
   (setq *pstr-top* +pstr-base+)
   (let* ((p +params-base+) (tmp (+ +buf-base+ #x8000)) (n (w32-image-path tmp)) (space 0))
     (declare (type u32 space))
-    (mem-write 64 (+ +peb-base+ #x10) (aref *mod-base* 0) :le)
-    (mem-write 64 (+ +peb-base+ #x20) p :le)
-    (mem-write 32 (+ +peb-base+ #xB8) 1 :le)
-    (mem-write 32 (+ +peb-base+ #x118) 10 :le)
-    (mem-write 32 (+ +peb-base+ #x11C) 0 :le)
-    (mem-write 32 (+ +peb-base+ #x120) 19045 :le)
-    (mem-write 32 (+ +peb-base+ #x124) 2 :le)
-    (mem-write 32 p #x1000 :le)
-    (mem-write 32 (+ p 4) #x1000 :le)
-    (mem-write 32 (+ p 8) 1 :le)
-    (ustr-set (+ p #x60) (pstr-widen tmp n) (* 2 n))
-    (ustr-set (+ p #x38) (pstr-widen tmp 3) 6)
+    (nt-set-ptr (+ +peb-base+ (nt-at :peb :image-base)) (aref *mod-base* 0))
+    (nt-set-ptr (+ +peb-base+ (nt-at :peb :params)) p)
+    (mem-write 32 (+ +peb-base+ (nt-at :peb :processors)) 1 :le)
+    (mem-write 32 (+ +peb-base+ (nt-at :peb :os-major)) 10 :le)
+    (mem-write 32 (+ +peb-base+ (nt-at :peb :os-minor)) 0 :le)
+    (mem-write 32 (+ +peb-base+ (nt-at :peb :os-build)) 19045 :le)
+    (mem-write 32 (+ +peb-base+ (nt-at :peb :os-platform)) 2 :le)
+    (mem-write 32 (+ p (nt-at :params :allocation-size)) #x1000 :le)
+    (mem-write 32 (+ p (nt-at :params :size)) #x1000 :le)
+    (mem-write 32 (+ p (nt-at :params :flags)) 1 :le)
+    (ustr-set (+ p (nt-at :params :image-path)) (pstr-widen tmp n) (* 2 n))
+    (ustr-set (+ p (nt-at :params :current-directory)) (pstr-widen tmp 3) 6)
     ;; the command line: the image path, quoted when it has a space, then --args
     (dotimes (i n) (when (= (mem-read 8 (+ tmp i)) 32) (setq space 1)))
     (let ((c (+ tmp #x1000)) (k 0))
@@ -279,9 +281,9 @@
       (when (/= *opt-args* #xFFFFFFFF)
         (let ((a (host-arg *opt-args* (+ c k 1) 3000)))
           (when (> a 0) (mem-write 8 (+ c k) 32) (setq k (wrap 32 (+ k 1 a))))))
-      (ustr-set (+ p #x70) (pstr-widen c k) (* 2 k)))
+      (ustr-set (+ p (nt-at :params :command-line)) (pstr-widen c k) (* 2 k)))
     ;; an empty environment: two NULs
-    (mem-write 64 (+ p #x80) (pstr-widen tmp 0) :le)
+    (nt-set-ptr (+ p (nt-at :params :environment)) (pstr-widen tmp 0))
     ;; the standard handles: the kit's console (file.lisp)
     (file-std-handles p)
     nil))
@@ -298,30 +300,33 @@
 
 (defun thread-env (teb stack-top stack-size tid)
   "the block at TEB of the thread TID whose stack is STACK-SIZE bytes below STACK-TOP: its TEB, its TLS slot
-   array and blocks; GS at it"
+   array and blocks; the CPU's TEB it"
   (declare (type u64 teb stack-top stack-size) (type u32 tid))
   (guest-zero teb +teb-block+)
-  (mem-write 64 (+ teb #x08) stack-top :le)
-  (mem-write 64 (+ teb #x10) (- stack-top stack-size) :le)
-  (mem-write 64 (+ teb #x30) teb :le)
-  (mem-write 64 (+ teb #x40) +pid+ :le)
-  (mem-write 64 (+ teb #x48) tid :le)
-  (mem-write 64 (+ teb #x58) (+ teb +tls-slots+) :le)
-  (mem-write 64 (+ teb #x60) +peb-base+ :le)
-  (mem-write 64 (+ teb #x1478) (- stack-top stack-size) :le)
+  (nt-set-ptr (+ teb (nt-at :teb :stack-base)) stack-top)
+  (nt-set-ptr (+ teb (nt-at :teb :stack-limit)) (- stack-top stack-size))
+  (nt-set-ptr (+ teb (nt-at :teb :self)) teb)
+  (nt-set-ptr (+ teb (nt-at :teb :process-id)) +pid+)
+  (nt-set-ptr (+ teb (nt-at :teb :thread-id)) tid)
+  (nt-set-ptr (+ teb (nt-at :teb :tls-pointer)) (+ teb +tls-slots+))
+  (nt-set-ptr (+ teb (nt-at :teb :peb)) +peb-base+)
+  (nt-set-ptr (+ teb (nt-at :teb :dealloc-stack)) (- stack-top stack-size))
+  ;; an IA-32 thread's list of EXCEPTION_REGISTRATION_RECORDs, which has no .pdata: empty is all ones ([WINESRC]
+  ;; dlls/ntdll/unix/virtual.c, init_teb: Tib.ExceptionList)
+  (nt-case (:x86 (mem-write 32 (+ teb (nt-at :teb :exception-list)) #xFFFFFFFF :le)) (t nil))
   ;; the rest of Wine's init_teb ([WINE1123] dlls/ntdll/unix/virtual.c; the TEB64 offsets of include/winternl.h):
   ;; Tib.FiberData 1E00h (+20h), ActivationContextStackPointer (+2C8h) at the TEB's own ActivationContextStack (+290h)
   ;; whose FrameListCache (+298h) is an empty list, RealClientId (+7D8h) the ClientId, StaticUnicodeString (+1258h)
   ;; on StaticUnicodeBuffer (+1268h, 261 WCHARs). ntdll reads the stack pointer's target at its first activation
   ;; context call (RtlGetActiveActivationContext): 0 there read address 0
-  (mem-write 64 (+ teb #x20) #x1E00 :le)
-  (mem-write 64 (+ teb #x2C8) (+ teb #x290) :le)
-  (mem-write 64 (+ teb #x298) (+ teb #x298) :le)
-  (mem-write 64 (+ teb #x2A0) (+ teb #x298) :le)
-  (mem-write 64 (+ teb #x7D8) +pid+ :le)
-  (mem-write 64 (+ teb #x7E0) tid :le)
-  (mem-write 16 (+ teb #x125A) 522 :le)
-  (mem-write 64 (+ teb #x1260) (+ teb #x1268) :le)
+  (nt-set-ptr (+ teb (nt-at :teb :fiber-data)) #x1E00)
+  (nt-set-ptr (+ teb (nt-at :teb :activation-pointer)) (+ teb (nt-at :teb :activation-stack)))
+  (nt-set-ptr (+ teb (nt-at :teb :frame-list)) (+ teb (nt-at :teb :frame-list)))
+  (nt-set-ptr (+ teb (nt-at :teb :frame-list-back)) (+ teb (nt-at :teb :frame-list)))
+  (nt-set-ptr (+ teb (nt-at :teb :real-process-id)) +pid+)
+  (nt-set-ptr (+ teb (nt-at :teb :real-thread-id)) tid)
+  (mem-write 16 (+ teb (nt-at :teb :static-string) (nt-at :ustr :maximum)) 522 :le)
+  (nt-set-ptr (+ teb (nt-at :teb :static-string) (nt-at :ustr :buffer)) (+ teb (nt-at :teb :static-buffer)))
   ;; the TLS blocks after the slot array; when they need more than the block has (Unity: DC70h of D000h), a region of
   ;; their own (nt/vm.lisp), so that no block runs into the next thread's TEB *(xspe's choice; the region is not freed
   ;; at the thread's end: a gap)*
@@ -334,21 +339,21 @@
     (when (/= at 0)
       (dotimes (m *mod-count*)
         (when (/= (aref *mod-tls-index* m) #xFFFFFFFF)
-          (mem-write 64 (+ teb +tls-slots+ (* 8 (aref *mod-tls-index* m))) (tls-block m) :le)))))
-  (setf (isa.x86:x86-gsbase *cpu*) teb))
+          (nt-set-ptr (+ teb +tls-slots+ (* (nt-fact-word-bytes) (aref *mod-tls-index* m))) (tls-block m))))))
+  (cpu-set-teb teb)
+  nil)
 
 (defun w32-start ()
   "start the loaded program: the PEB, the main thread, the modules attached, the executable's entry (to run)"
   (cpu-clear)
   (w32-process-init)
   (let ((top (- +stack-end+ 64)))
-    (setf (gpr 4) top)
+    (cpu-set-sp top)
     (thread-env +teb-base+ +stack-end+ +main-stack-size+ +main-tid+))
   (loop for k from 0 below *mod-count* do (module-attach (- *mod-count* 1 k)))
-  ;; the entry: RSP + 8 a multiple of 16, the home space, the exit thunk as the return address
-  (setf (gpr 4) (wrap 64 (- (logand (gpr 4) (lognot 15)) +x64-home+)))
-  (cpu-push +exit-thunk+)
-  (setf (isa.x86:x86-rip *cpu*) (aref *mod-entry* 0))
+  ;; the entry, called: the exit thunk its return address
+  (cpu-call-frame +exit-thunk+)
+  (cpu-set-pc (aref *mod-entry* 0))
   (say 1 "win32: entry " (hex (aref *mod-entry* 0) 8)))
 
 (defun w32-exit (code)

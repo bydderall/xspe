@@ -37,7 +37,7 @@
 ;; [WINESRC] dlls/ntdll/unix/virtual.c, NtFlushInstructionCache (the translated code is dropped: all of it)
 (defwin32-stdcall "NtFlushInstructionCache" :ret :i32 :args ((process :addr) (addr :addr) (size :usize))
   (vm-in-process process
-    (progn (isa.x86:x86-cache-flush)
+    (progn (cpu-code-changed)
            +status-success+)))
 ;; [WINESRC] dlls/ntdll/unix/virtual.c, NtFlushProcessWriteBuffers (one guest CPU: no write buffer to drain)
 (defwin32-stdcall "NtFlushProcessWriteBuffers" :ret :i32 :args ()
@@ -896,18 +896,20 @@
 ;; RAX the status). Another thread: the registers where it stopped (nt/thread.lisp, THREAD-CONTEXT-OTHER)
 (defwin32-stdcall "NtGetContextThread" :ret :i32 :args ((handle :addr) (context :addr))
   (if (or (= handle +h-thread+) (and (= (obj-kind handle) +obj-thread+) (= (obj-payload handle) (thread-current))))
-      (let ((ret (mem-read 64 (gpr 4) :le)) (rsp (wrap 64 (+ (gpr 4) 8))))
-        (context-save context (logand (mem-read 32 (+ context #x30) :le) +context-all+))
-        (when (/= (logand (mem-read 32 (+ context #x30) :le) +context-control+) 0)
-          (mem-write 64 (+ context #xF8) ret :le)
-          (mem-write 64 (+ context #x98) rsp :le))
-        (when (/= (logand (mem-read 32 (+ context #x30) :le) +context-integer+) 0)
-          (mem-write 64 (+ context #x78) 0 :le))
+      (let ((ret (cpu-return-address)) (sp (cpu-caller-sp))
+            (flags (logand (mem-read 32 (+ context (nt-fact :context :flags)) :le) +context-all+)))
+        (declare (type u64 ret sp) (type u32 flags))
+        (context-save context flags)
+        (when (/= (logand flags +context-control+) 0)
+          (nt-set-ptr (+ context (nt-fact :context :pc)) ret)
+          (nt-set-ptr (+ context (nt-fact :context :sp)) sp))
+        (when (/= (logand flags +context-integer+) 0)      ; the result's register: the status
+          (nt-set-ptr (+ context (nt-case (:x64 #x78) (:x86 #xB0) (:arm64 #x8))) 0))
         +status-success+)
       (let ((i (if (= (obj-kind handle) +obj-thread+) (thread-index-of (obj-payload handle)) +max-threads+)))
         (cond ((= i +max-threads+) +status-invalid-handle+)
               ((= context 0) +status-access-violation+)
-              (t (thread-context-other i context (logand (mem-read 32 (+ context #x30) :le) +context-all+) 0)
+              (t (thread-context-other i context (logand (mem-read 32 (+ context (nt-fact :context :flags)) :le) +context-all+) 0)
                  +status-success+)))))
 
 ;; [WINESRC] dlls/ntdll/unix/signal_x86_64.c, NtSetContextThread: of the current thread, it goes on with
@@ -1056,35 +1058,35 @@
 ;;; ---- LastError & NTSTATUS -> DOS error ([PROTON-WINE] dlls/ntdll/error.c) ----
 
 (defun w32-teb ()
-  "current thread's TEB address (GS base)"
-  (isa.x86:x86-gsbase *cpu*))
+  "current thread's TEB address"
+  (cpu-teb))
 
 (defun w32-get-last-error ()
   "current thread's TEB.LastErrorValue (+68h)"
   (let ((teb (w32-teb)))
     (declare (type u64 teb))
-    (if (= teb 0) 0 (mem-read 32 (+ teb #x68) :le))))
+    (if (= teb 0) 0 (mem-read 32 (+ teb (nt-at :teb :last-error)) :le))))
 
 (defun w32-set-last-error (err)
   "set current thread's TEB.LastErrorValue (+68h)"
   (declare (type u64 err))
   (let ((teb (w32-teb)))
     (declare (type u64 teb))
-    (when (/= teb 0) (mem-write 32 (+ teb #x68) (wrap 32 err) :le)))
+    (when (/= teb 0) (mem-write 32 (+ teb (nt-at :teb :last-error)) (wrap 32 err) :le)))
   nil)
 
 (defun w32-get-last-status ()
   "current thread's TEB.LastStatusValue (+1250h)"
   (let ((teb (w32-teb)))
     (declare (type u64 teb))
-    (if (= teb 0) 0 (mem-read 32 (+ teb #x1250) :le))))
+    (if (= teb 0) 0 (mem-read 32 (+ teb (nt-at :teb :last-status)) :le))))
 
 (defun w32-set-last-status (st)
   "set current thread's TEB.LastStatusValue (+1250h)"
   (declare (type u64 st))
   (let ((teb (w32-teb)))
     (declare (type u64 teb))
-    (when (/= teb 0) (mem-write 32 (+ teb #x1250) (wrap 32 st) :le)))
+    (when (/= teb 0) (mem-write 32 (+ teb (nt-at :teb :last-status)) (wrap 32 st) :le)))
   nil)
 
 (defun w32-ntstatus-to-dos (status)
@@ -1224,11 +1226,11 @@
 
 (defun w32-process-heap ()
   "default process heap (PEB+30h), created lazily on first use"
-  (let ((h (mem-read 64 (+ +peb-base+ #x30) :le)))
+  (let ((h (nt-ptr (+ +peb-base+ (nt-at :peb :process-heap)))))
     (declare (type u64 h))
     (when (or (= h 0) (= (w32-heap-slot h) 64))
       (setq h (w32-heap-create 2 #x200000 #x100000))
-      (mem-write 64 (+ +peb-base+ #x30) h :le))
+      (nt-set-ptr (+ +peb-base+ (nt-at :peb :process-heap)) h))
     h))
 
 (defun w32-heap-alloc (handle flags size)
@@ -1236,7 +1238,7 @@
   (declare (type u64 handle size) (type u32 flags))
   (let ((slot (w32-heap-slot handle)))
     (declare (type u32 slot))
-    (when (and (= slot 64) (= handle (mem-read 64 (+ +peb-base+ #x30) :le)))
+    (when (and (= slot 64) (= handle (nt-ptr (+ +peb-base+ (nt-at :peb :process-heap)))))
       (setq slot (w32-heap-slot (w32-process-heap))))
     (if (or (= slot 64) (> size #x7FFFFFFFFFFF0000))
         0
@@ -1371,7 +1373,7 @@
   (declare (type u64 handle))
   (let ((slot (w32-heap-slot handle)))
     (declare (type u32 slot))
-    (cond ((or (= slot 64) (= handle (mem-read 64 (+ +peb-base+ #x30) :le))) 0)
+    (cond ((or (= slot 64) (= handle (nt-ptr (+ +peb-base+ (nt-at :peb :process-heap))))) 0)
           (t (vm-free (aref *w32-heap-base* slot))
              (setf (aref *w32-heap-used* slot) 0
                    (aref *w32-heap-base* slot) 0
@@ -2227,9 +2229,8 @@
 (defwin32-stdcall "RtlCaptureContext" :ret :void :args ((ptr1 :addr))
   (when (/= ptr1 0)
     (context-save ptr1 +context-all+)
-    ;; Caller's RIP is at [RSP], caller's RSP is RSP+8
-    (mem-write 64 (+ ptr1 #x98) (wrap 64 (+ (gpr 4) 8)) :le)
-    (mem-write 64 (+ ptr1 #xF8) (mem-read 64 (gpr 4) :le) :le)))
+    (nt-set-ptr (+ ptr1 (nt-fact :context :sp)) (cpu-caller-sp))
+    (nt-set-ptr (+ ptr1 (nt-fact :context :pc)) (cpu-return-address))))
 
 (defun w32-veh-add (first func)
   (declare (type u32 first) (type u64 func))
@@ -2314,8 +2315,8 @@
     (setq *w32-exc-depth* (+ *w32-exc-depth* 1))
     (guest-zero ctx +context-size+)
     (context-save ctx +context-all+)
-    (mem-write 64 (+ ctx #x98) (wrap 64 (+ (gpr 4) 8)) :le)
-    (mem-write 64 (+ ctx #xF8) (mem-read 64 (gpr 4) :le) :le)
+    (nt-set-ptr (+ ctx (nt-fact :context :sp)) (cpu-caller-sp))
+    (nt-set-ptr (+ ctx (nt-fact :context :pc)) (cpu-return-address))
     (cond ((wine-ntdll-p)
            (exc-raise-nt rec ctx 1))
           (t
@@ -2354,7 +2355,7 @@
     (guest-zero rec #x98)
     (mem-write 32 rec (wrap 32 status) :le)
     (mem-write 32 (+ rec 4) 1 :le) ; EXCEPTION_NONCONTINUABLE
-    (mem-write 64 (+ rec #x10) (mem-read 64 (gpr 4) :le) :le)
+    (mem-write 64 (+ rec #x10) (cpu-return-address) :le)
     (w32-raise-exception-rec rec)))
 
 (defwin32-stdcall "RtlEncodePointer" :ret :addr :args ((ptr :addr))

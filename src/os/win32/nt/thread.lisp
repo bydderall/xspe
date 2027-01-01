@@ -1,4 +1,4 @@
-;;;; thread.lisp - the process's threads on the one x86-64 CPU: the scheduler and the wait interface.
+;;;; thread.lisp - the process's threads on the one CPU: the scheduler and the wait interface.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; A system call that waits (nt/sync.lisp) calls THREAD-BLOCK: the thread stops, its call is made
@@ -42,14 +42,14 @@
 (defconstant +thr-blocked+ 2)
 (defconstant +thr-exited+ 3)
 (defconstant +slice+ 200000 "instructions a thread runs before another runnable one")
-(defconstant +fx-offset+ #xF000 "the FXSAVE image's offset in a thread's block")
+(defconstant +fx-offset+ #xF000 "the floating-point and vector registers' offset in a thread's block (FXSAVE's image)")
+(defconstant +thr-sp+ (nt-case ((:x64 :x86) 4) (:arm64 31)) "the stack pointer's number among the general registers")
 
 (declaim (type (simple-array u8 (#.+max-threads+)) *thr-state* *thr-timed-out-at*)
          (type (simple-array u32 (#.+max-threads+)) *thr-suspend* *thr-wait-kind* *thr-exit*)
          (type (simple-array u64 (#.+max-threads+)) *thr-wait-obj* *thr-wake-at* *thr-rip* *thr-rflags*
                *thr-fs* *thr-gs* *thr-stack-low*)
-         (type (simple-array u64 (#.(* 16 +max-threads+))) *thr-gpr*)
-         (type (simple-array (unsigned-byte 128) (#.(* 16 +max-threads+))) *thr-ymmh*)
+         (type (simple-array u64 (#.(* +cpu-gprs+ +max-threads+))) *thr-gpr*)
          (type u32 *thr-cur* *thr-count* *thr-current-id*)
          (type u8 *thr-timed-out* *thr-switch-pending*)
          (type u64 *thr-slice-end* *thr-stack-next*))
@@ -65,8 +65,13 @@
 (defparameter *thr-fs* (make-array +max-threads+ :element-type 'u64 :initial-element 0))
 (defparameter *thr-gs* (make-array +max-threads+ :element-type 'u64 :initial-element 0))
 (defparameter *thr-stack-low* (make-array +max-threads+ :element-type 'u64 :initial-element 0))
-(defparameter *thr-gpr* (make-array (* 16 +max-threads+) :element-type 'u64 :initial-element 0))
-(defparameter *thr-ymmh* (make-array (* 16 +max-threads+) :element-type '(unsigned-byte 128) :initial-element 0))
+(defparameter *thr-gpr* (make-array (* +cpu-gprs+ +max-threads+) :element-type 'u64 :initial-element 0))
+;; the vector registers' bits that the image at +FX-OFFSET+ has not: x64's YMM, bits 128-255
+(nt-case (:x64 (declaim (type (simple-array (unsigned-byte 128) (#.(* 16 +max-threads+))) *thr-ymmh*))
+               (defparameter *thr-ymmh*
+                 (make-array (* 16 +max-threads+) :element-type '(unsigned-byte 128) :initial-element 0)))
+         (t nil))
+(defmacro thr-reg (i r) "general register R of thread I, which does not run" `(aref *thr-gpr* (+ (* ,i +cpu-gprs+) ,r)))
 (defparameter *thr-cur* 0)
 (defparameter *thr-count* 1)
 (defparameter *thr-current-id* #x14)
@@ -115,25 +120,23 @@
 
 (defun thread-save (i)
   (declare (type u32 i))
-  (let ((c *cpu*))
-    (dotimes (r 16)
-      (setf (aref *thr-gpr* (+ (* i 16) r)) (aref (isa.x86:x86-gprs c) r)
-            (aref *thr-ymmh* (+ (* i 16) r)) (aref (isa.x86:x86-ymmh c) r)))
-    (isa.x86::x87-fxsave c (+ (thread-teb i) +fx-offset+))
-    (setf (aref *thr-rip* i) (isa.x86:x86-rip c) (aref *thr-rflags* i) (isa.x86:x86-rflags c)
-          (aref *thr-fs* i) (isa.x86:x86-fsbase c) (aref *thr-gs* i) (isa.x86:x86-gsbase c))
-    nil))
+  (dotimes (r +cpu-gprs+) (setf (thr-reg i r) (cpu-reg r)))
+  (nt-case (:x64 (dotimes (r 16) (setf (aref *thr-ymmh* (+ (* i 16) r)) (cpu-vec-high r)))) (t nil))
+  (cpu-fp-save (+ (thread-teb i) +fx-offset+))
+  (setf (aref *thr-rip* i) (cpu-pc) (aref *thr-rflags* i) (cpu-status) (aref *thr-gs* i) (cpu-teb))
+  (nt-case (:x64 (setf (aref *thr-fs* i) (cpu-fsbase))) (t nil))
+  nil)
 
 (defun thread-load (i)
   (declare (type u32 i))
-  (let ((c *cpu*))
-    (dotimes (r 16)
-      (setf (aref (isa.x86:x86-gprs c) r) (aref *thr-gpr* (+ (* i 16) r))
-            (aref (isa.x86:x86-ymmh c) r) (aref *thr-ymmh* (+ (* i 16) r))))
-    (isa.x86::x87-fxrstor c (+ (thread-teb i) +fx-offset+))
-    (setf (isa.x86:x86-rip c) (aref *thr-rip* i) (isa.x86:x86-rflags c) (aref *thr-rflags* i)
-          (isa.x86:x86-fsbase c) (aref *thr-fs* i) (isa.x86:x86-gsbase c) (aref *thr-gs* i))
-    nil))
+  (dotimes (r +cpu-gprs+) (cpu-set-reg r (thr-reg i r)))
+  (nt-case (:x64 (dotimes (r 16) (cpu-set-vec-high r (aref *thr-ymmh* (+ (* i 16) r))))) (t nil))
+  (cpu-fp-load (+ (thread-teb i) +fx-offset+))
+  (cpu-set-pc (aref *thr-rip* i))
+  (cpu-set-status (aref *thr-rflags* i))
+  (cpu-set-teb (aref *thr-gs* i))
+  (nt-case (:x64 (cpu-set-fsbase (aref *thr-fs* i))) (t nil))
+  nil)
 
 ;; [WINESRC] dlls/ntdll/unix/thread.c, NtGetContextThread and NtSetContextThread of another thread: the registers it has
 ;; where it stopped (a thread not running here has them in its record: THREAD-SAVE). The current thread's are kept, the
@@ -149,7 +152,8 @@
     (if (= set 1)
         (progn (context-load ctx) (thread-save i)
                (say 2 "win32: thread " (hex (thread-id-of i) 1) "'s context set: rip " (hex (aref *thr-rip* i) 8)
-                    " rsp " (hex (aref *thr-gpr* (+ (* i 16) 4)) 8) " (flags " (hex (mem-read 32 (+ ctx #x30) :le) 1) ")"))
+                    " rsp " (hex (thr-reg i +thr-sp+) 8) " (flags "
+                    (hex (mem-read 32 (+ ctx (nt-fact :context :flags)) :le) 1) ")"))
         (context-save ctx flags))
     (thread-load cur)
     (setq *cpu-rip-set* rip-set)
@@ -206,7 +210,7 @@
           (dotimes (i *thr-count*)
             (when (= (aref *thr-state* i) +thr-blocked+)
               (say 0 "win32: thread " (hex (thread-id-of (wrap 32 i)) 1) " waits (" (udec (aref *thr-wait-kind* i)) " "
-                   (hex (aref *thr-wait-obj* i) 1) ") from " (hex (mem-read 64 (aref *thr-gpr* (+ (* i 16) 4)) :le) 1))))
+                   (hex (aref *thr-wait-obj* i) 1) ") from " (hex (nt-ptr (thr-reg i +thr-sp+)) 1))))
           (setq *cpu-stopped* 1 *exit-code* 1))
         (progn
           (unless (= n *thr-cur*)
@@ -224,7 +228,8 @@
     ;; A yielding thread already finished its thunk and must pop its own return address
     ;; before THREAD-SWITCH saves it; otherwise THUNK-ENTER would pop the next thread's stack.
     (when (= *cpu-rip-set* 0)
-      (setf (isa.x86:x86-rip *cpu*) (cpu-pop) *cpu-rip-set* 1))
+      (cpu-leave)
+      (setq *cpu-rip-set* 1))
     (thread-switch))
   nil)
 
@@ -253,9 +258,21 @@
 ;; at it; Mono's trampolines check the alignment (mini/tramp-amd64.c, stack_unaligned) *(unverified: the file of the
 ;; Unity fork)*.
 (defun thread-start-rsp (top)
-  "the start CONTEXT's Rsp of a thread whose stack ends at TOP"
+  "the start CONTEXT's stack pointer of a thread whose stack ends at TOP (the target's :start)"
   (declare (type u64 top))
-  (- (logand top (lognot 15)) #x28))
+  (- (logand top (lognot 15)) (nt-fact :start :below)))
+
+(defun thread-start-direct (i start arg sp)
+  "thread I, made by THREAD-NEW, starts at the function START (ARG) with its stack pointer at SP, and ends where it
+   returns (the exit thunk): the start of a process whose ntdll.dll is virtual"
+  (declare (type u32 i) (type u64 start arg sp))
+  (nt-case (:x64 (nt-set-ptr sp +exit-thunk+)
+                 (setf (thr-reg i 1) arg))
+           (:x86 (nt-set-ptr sp +exit-thunk+)
+                 (nt-set-ptr (+ sp 4) arg))
+           (:arm64 (setf (thr-reg i 0) arg (thr-reg i 30) +exit-thunk+)))
+  (setf (thr-reg i +thr-sp+) sp (aref *thr-rip* i) start)
+  nil)
 
 ;; [WINE1123] dlls/ntdll/unix/thread.c, NtQueryInformationThread, ThreadAmILastThread (the server's get_thread_info
 ;; "last"): the current thread is the process's last one when no other has its state other than exited. Wine's

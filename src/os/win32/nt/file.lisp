@@ -1108,7 +1108,8 @@
         (setf (aref *fo-host* slot) +fo-console+ (aref *fo-dir* slot) 0 (aref *fo-ro* slot) (if (= k 0) 1 0)
               (aref *fo-delete* slot) 0 (aref *fo-pos* slot) 0 (aref *fo-plen* slot) 0
               (aref *fo-access* slot) (if (= k 0) #x80000000 #x40000000))
-        (mem-write 64 (+ p #x20 (* 8 k)) (obj-new +obj-file+ slot (if (= k 0) #x80000000 #x40000000)) :le))))
+        (nt-set-ptr (+ p (nt-at :params :std-input) (* (nt-fact-word-bytes) k))
+                    (obj-new +obj-file+ slot (if (= k 0) #x80000000 #x40000000))))))
   nil)
 
 (defun file-transfer (slot buf len offset write)

@@ -29,7 +29,9 @@ A build has one target, `-DXSPE_NT_MODELS=x64` (the default). `model/<target>.li
 the pointer's width, the PE machine values, magic and base relocations, where the TEB is, the calling convention of
 each of `win32.lisp`'s forms, the CONTEXT's layout, a thread's first CONTEXT, the stack an exception is given, the
 system call stub, the `.pdata` entry. `target.lisp` gives the code `nt-fact`, `nt-case`, `nt-at` (a TEB, PEB or
-parameter block's field at the target's width) and `nt-ptr`.
+parameter block's field at the target's width) and `nt-ptr`. The process (`nt/`) and the DLLs' bodies name no register
+of an ISA: they ask `src/sys/x64`'s `cpu-*` names (`cpu-sp`, `cpu-arg`, `cpu-teb`, `cpu-return-address`, ...). What an
+ISA's package must be told is in `nt/seg-x64.lisp` (segment registers) and `nt/bus-x64.lisp` (the pages' rights).
 
 | Target | CPU | State |
 | --- | --- | --- |
