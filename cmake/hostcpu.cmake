@@ -57,6 +57,18 @@ if(xspe_hc_proc MATCHES "^(arm64|ARM64|aarch64|AARCH64)$")
 elseif(xspe_hc_proc MATCHES "^(i[3-6]86|x86)$")
     set(xspe_hc_isa i386)
 endif()
+# a processor that a CPU host with neither list declares (src/isa/<isa>/cpuhost.cmake, PROCESSORS): RISC-V and PowerPC.
+# It has no x86 feature, and there is nothing to probe for
+set(xspe_hc_no_list OFF)
+file(GLOB xspe_hc_hosts ${CMAKE_CURRENT_LIST_DIR}/../src/isa/*/cpuhost.cmake)
+foreach(f ${xspe_hc_hosts})
+    file(STRINGS ${f} l REGEX "^set\\(XSPE_CPU_HOST_PROCESSORS_(ppc|rv64) ")
+    if(l MATCHES " \"(.*)\"\\)$")
+        if(xspe_hc_proc MATCHES "${CMAKE_MATCH_1}")
+            set(xspe_hc_no_list ON)
+        endif()
+    endif()
+endforeach()
 set(xspe_hc_build_proc "${CMAKE_SYSTEM_PROCESSOR}")
 set(xspe_hc_can_run OFF)
 if((xspe_hc_isa STREQUAL "a64" AND xspe_hc_build_proc MATCHES "^(arm64|ARM64|aarch64|AARCH64)$")
@@ -117,6 +129,8 @@ elseif(xspe_hc_isa STREQUAL "x86" AND XSPE_PLATFORM STREQUAL "android" AND XSPE_
     # what the x86 and x86_64 ABIs both have [ANDROIDABI]
     set(xspe_hc_source "baseline (Android x86 ABI: pass XSPE_X86_FEATURES for the device's)")
     set(xspe_hc_features sse sse2 sse3 ssse3 sse4-1 sse4-2 popcnt)
+elseif(xspe_hc_no_list AND XSPE_X86_FEATURES STREQUAL "native")
+    set(xspe_hc_source "none (the host is ${xspe_hc_proc})")
 elseif(xspe_hc_isa STREQUAL "x86")
     if(XSPE_X86_FEATURES STREQUAL "native")
         message(FATAL_ERROR "hostcpu: XSPE_X86_FEATURES=native cannot probe an x86 target on this host "

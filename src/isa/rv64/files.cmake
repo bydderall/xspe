@@ -6,7 +6,12 @@
 # XSPE_RV64_MODEL: the RISC-V model the build loads (model/<name>.lisp)
 file(GLOB xspe_rv64_models RELATIVE ${CMAKE_CURRENT_LIST_DIR}/model ${CMAKE_CURRENT_LIST_DIR}/model/*.lisp)
 list(TRANSFORM xspe_rv64_models REPLACE "\\.lisp$" "")
-set(XSPE_RV64_MODEL rv64i CACHE STRING "RISC-V model: src/isa/rv64/model/<model>.lisp")
+# As the CPU host it is RV64G: its ABI is LP64D (src/core/abi.lisp), and the recompiler multiplies
+set(xspe_rv64_default rv64i)
+if(XSPE_HOST STREQUAL "rv64")
+    set(xspe_rv64_default rv64g)
+endif()
+set(XSPE_RV64_MODEL ${xspe_rv64_default} CACHE STRING "RISC-V model: src/isa/rv64/model/<model>.lisp")
 set_property(CACHE XSPE_RV64_MODEL PROPERTY STRINGS ${xspe_rv64_models})
 if(NOT XSPE_RV64_MODEL IN_LIST xspe_rv64_models)
     message(FATAL_ERROR "XSPE_RV64_MODEL=${XSPE_RV64_MODEL}: no such model (${xspe_rv64_models})")
