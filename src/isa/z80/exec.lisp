@@ -507,12 +507,18 @@
     (loop
       (z80-inc-r cpu)
       (setq op (z80-fetch8 cpu))
-      (cond ((= op #xDD) (setq idx 1 prev-q 0) (z80-add-cycles cpu 4))
-            ((= op #xFD) (setq idx 2 prev-q 0) (z80-add-cycles cpu 4))
-            (t (return))))
-    (cond ((= op #xED) (z80-exec-ed cpu))
-          ((= op #xCB) (z80-exec-cb cpu idx))
-          (t (z80-exec-main cpu op idx prev-q))))
+      (case op
+        (#xDD
+          (setq idx 1 prev-q 0)
+          (z80-add-cycles cpu 4))
+        (#xFD
+          (setq idx 2 prev-q 0)
+          (z80-add-cycles cpu 4))
+        (t (return))))
+    (case op
+      (#xED (z80-exec-ed cpu))
+      (#xCB (z80-exec-cb cpu idx))
+      (t (z80-exec-main cpu op idx prev-q))))
   ;; EI takes effect after the instruction following EI
   (case (z80-eidelay cpu)
     (1 (setf (z80-eidelay cpu) 2))

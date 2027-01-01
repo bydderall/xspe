@@ -239,7 +239,10 @@
            (c-load (and heat-p (rec-gc-host-op-units :load)))
            (c-store (and heat-p (rec-gc-host-op-units :store)))
            (c-branch (and heat-p (rec-gc-host-op-units :branch)))
-           (c-bswap16 (and heat-p (if host-be 0 (if (member (rec-host-key) '(:x86-64 :i386)) c-shift c-alu))))
+           (c-bswap16 (and heat-p (cond
+                                    (host-be 0)
+                                    ((member (rec-host-key) '(:x86-64 :i386)) c-shift)
+                                    (t c-alu))))
            (c-bswap32 (and heat-p (if host-be 0 c-alu)))
            (c-range (and heat-p (+ (* 3 c-alu) c-branch)))
            (c-cross (and heat-p (+ (* 2 c-alu) c-branch)))
