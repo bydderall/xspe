@@ -203,9 +203,9 @@
 (defdevreg pl310 clean-invalidate-way #x7FC :place (dev-reg *pl310* #x7FC) :read 0)
 (define-device-access pl310 :read pl310-read :write pl310-write :reset pl310-registers-reset)
 
-;;; ---- blocks of its code (src/rec/nxadsp.lisp) --------------------------------------------------------
+;;; ---- blocks of its code (src/rec/a32.lisp) --------------------------------------------------------
 ;;; A kit with the recompiler runs the ADSP's code from DRAM in blocks, by the names that src/rec/a32.lisp's
-;;; DEFINE-A32-SYSTEM-BLOCKS says. A block is what so many ADSP-STEPs in a row do:
+;;; DEFINE-ARM-SYSTEM-BLOCKS says. A block is what so many ADSP-STEPs in a row do:
 ;;;   - its instructions are at most those before a timer of the ADSP's own has its event (ADSP-TIMERS-LEFT), and the
 ;;;     timers count them after it;
 ;;;   - an access of a device finds the timers and *ADSP-INSNS* as its step would, those of the instructions before it
@@ -669,12 +669,8 @@
     (soc-watch-code p)
     (if (= bits 16) (wmem-read 16 p :le) (wmem-read 32 p :le))))
 
-(declaim (notinline lle-blocks))
-(defun lle-blocks (most)
-  "run blocks of the ADSP, up to MOST instructions or until something else has to happen; -> the instructions run, 0
-   where it must step (the recompiler's glue defines it, src/rec/nxadsp.lisp)"
-  (declare (type u64 most) (ignore most))
-  0)
+;; the ADSP's blocks, up to a count of instructions or until something else has to happen
+(define-cpu-system-blocks arm lle-blocks :cpu *adsp* :say lle-blocks-say)
 
 (defun adsp-follow-reset ()
   "the ADSP's reset as the CAR has it: 1 while it is out of it"
@@ -962,11 +958,6 @@
           (setf (arm-pc c) (aref *adsp-wait-rows* (+ b 15))
                 (arm-npc c) (aref *adsp-wait-rows* (+ b 16))
                 (arm-cpsr c) (aref *adsp-wait-rows* (+ b 17)))))))
-  nil)
-
-(declaim (notinline lle-blocks-say))
-(defun lle-blocks-say ()
-  "the blocks' line of the summary (src/rec/nxadsp.lisp)"
   nil)
 
 (defun adsp-say-summary ()

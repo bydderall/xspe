@@ -105,7 +105,7 @@ if(XSPE_MACHINE STREQUAL "ctr" AND XSPE_MODE STREQUAL "lle")
         ${PROJECT_SOURCE_DIR}/src/dev/timer/rtc/package.lisp ${XSPE_CORE_DEVREG}
         ${PROJECT_SOURCE_DIR}/src/dev/timer/rtc/rtc.lisp
         ${ctr_t}/lcdfix.lisp
-        ${ctr_src}/package.lisp ${ctr_src}/params.lisp ${ctr_src}/mem.lisp ${XSPE_CORE_BUSMAP}
+        ${ctr_src}/package.lisp ${ctr_src}/params.lisp ${ctr_src}/mem.lisp ${XSPE_CORE_BUSMAP} ${XSPE_CORE_CPULOOP}
         ${ctr_src}/cpu.lisp ${ctr_src}/gpu.lisp ${ctr_src}/gpulcd.lisp ${ctr_src}/y2r.lisp
         ${ctr_src}/lle/package.lisp ${ctr_src}/lle/state.lisp ${ctr_src}/lle/cfg.lisp
         ${ctr_src}/lle/irq.lisp ${ctr_src}/lle/pxi.lisp ${ctr_src}/lle/crypto.lisp

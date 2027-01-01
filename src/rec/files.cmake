@@ -115,10 +115,10 @@ if(xspe_rec_pairs)
             xspe_rec_auto_guest(XSPE_LISP "${CMAKE_CURRENT_BINARY_DIR}/gen/rec" "${guest}" "${XSPE_HOST}")
         endif()
     endforeach()
-    # the machine's half (DEFINE-REC-MACHINE), after that of the machine it is built on (the Wii has the GameCube's),
-    # and that of one of its modes alone (ctrlle.lisp): XSPE_REC_MACHINE, which a test that loads the recompiler
+    # the machine's half (DEFINE-REC-MACHINE), after that of the machine it is built on (the Wii has the GameCube's):
+    # XSPE_REC_MACHINE, which a test that loads the recompiler
     # without the machine leaves out
-    set(_rec_halves ${XSPE_MACHINE_BASE} sys/${XSPE_MACHINE} sys/${XSPE_MACHINE}${XSPE_MODE})
+    set(_rec_halves ${XSPE_MACHINE_BASE} sys/${XSPE_MACHINE})
     list(REMOVE_DUPLICATES _rec_halves)
     foreach(p ${_rec_halves})
         string(REGEX REPLACE "^sys/" "" p "${p}")
@@ -126,8 +126,14 @@ if(xspe_rec_pairs)
             list(APPEND XSPE_REC_MACHINE ${CMAKE_CURRENT_LIST_DIR}/${p}.lisp)
         endif()
     endforeach()
-    # a machine that declares its processor's loop has its half made from that (cpuloop.lisp, DEFINE-CPU-LOOP)
-    xspe_rec_cpu_loop(XSPE_REC_MACHINE "${CMAKE_CURRENT_BINARY_DIR}/gen/rec" "${PROJECT_SOURCE_DIR}" "${XSPE_MACHINE}")
+    # a machine that declares its processor's loop has its half made from that (cpuloop.lisp), and one of its modes that
+    # has a loop of its own (src/sys/<machine>/<mode>) from that one
+    set(_rec_half ${XSPE_REC_MACHINE})
+    foreach(p ${XSPE_MACHINE}/${XSPE_MODE} ${XSPE_MACHINE})
+        if("${_rec_half}" STREQUAL "${XSPE_REC_MACHINE}")
+            xspe_rec_cpu_loop(XSPE_REC_MACHINE "${CMAKE_CURRENT_BINARY_DIR}/gen/rec" "${PROJECT_SOURCE_DIR}" "${p}")
+        endif()
+    endforeach()
     list(APPEND XSPE_LISP ${XSPE_REC_MACHINE})
     # and its glue, last (either <machine><host>.lisp or <guest>.lisp from XSPE_REC_MACHINE_REGMAP_<machine><host>)
     if(EXISTS ${CMAKE_CURRENT_LIST_DIR}/${XSPE_MACHINE}${XSPE_HOST}.lisp)
@@ -181,8 +187,10 @@ function(xspe_rec_second_guest out gen_dir guest host)
     else()
         xspe_rec_auto_guest(files "${gen_dir}" "${guest}" "${host}")
     endif()
-    foreach(f ${ARGN}) # a name of src/rec/, or a machine's own file by its path
-        if(IS_ABSOLUTE "${f}")
+    foreach(f ${ARGN}) # a name of src/rec/, a machine's own file by its path, or the area of src/sys/ that declares its loop
+        if(IS_DIRECTORY "${PROJECT_SOURCE_DIR}/src/sys/${f}")
+            xspe_rec_cpu_loop(files "${gen_dir}" "${PROJECT_SOURCE_DIR}" "${f}")
+        elseif(IS_ABSOLUTE "${f}")
             list(APPEND files ${f})
         else()
             list(APPEND files ${dir}/${f}.lisp)

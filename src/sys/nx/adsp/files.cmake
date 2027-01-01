@@ -4,6 +4,7 @@
 # which loads after this area and routes the a32 bus by *APE-MASTER*). A
 # device area: in the lle mode only.
 list(APPEND XSPE_LISP
+    ${XSPE_CORE_CPULOOP}
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
     ${XSPE_A32_SHORT}
     ${CMAKE_CURRENT_LIST_DIR}/adsp.lisp)

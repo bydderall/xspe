@@ -7,6 +7,7 @@
 include(${CMAKE_CURRENT_LIST_DIR}/../../lib/mii/files.cmake)
 include(${CMAKE_CURRENT_LIST_DIR}/../../core/sched/files.cmake)
 list(APPEND XSPE_LISP
+    ${XSPE_CORE_CPULOOP}
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
     ${XSPE_CORE_UNIT}
     ${XSPE_CORE_UNIT_WINDOWS}

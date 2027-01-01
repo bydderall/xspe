@@ -35,7 +35,7 @@
 (defparameter *lle-stop*      0)
 (defparameter *lle-fault*     0)
 
-;; --- the ARM11's running block (loop.lisp, src/rec/ctrlle.lisp) ---
+;; --- the ARM11's running block (loop.lisp, src/rec/a32.lisp) ---
 (declaim (type u8 *lle-leave* *lle-block-touched* *lle-block-bytes*) (type u32 *lle-block-pc*))
 (defparameter *lle-leave*         0 "1: the block ends behind the instruction that runs")
 (defparameter *lle-block-touched* 0 "1: that one reached a device, and the time of those before it has passed")
@@ -78,7 +78,7 @@
 (declaim (type rtc *rtc*))
 (defparameter *rtc* (make-rtc))
 
-;;;; 3. The memory the ARM11 runs recompiled blocks from (src/rec/ctrlle.lisp): the AXI WRAM and the FCRAM, whose places
+;;;; 3. The memory the ARM11 runs recompiled blocks from (src/rec/a32.lisp): the AXI WRAM and the FCRAM, whose places
 ;;;;    here are their physical addresses. Every write there tells the lines it reaches: the bus's (bus.lisp), the
 ;;;;    GPU's (CTR-GPU-WROTE) and the loaders' below; a loaded save state drops every block (main.lisp)
 

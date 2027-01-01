@@ -48,7 +48,7 @@
   nil)
 
 ;;; ---- recompiled blocks of the ARM11 ----------------------------------------------------------------------------
-;;; The first core runs blocks (src/rec/ctrlle.lisp) while nobody else runs an instruction: the ARM9 and the second
+;;; The first core runs blocks (DEFINE-CPU-SYSTEM-BLOCKS below) while nobody else runs an instruction: the ARM9 and the second
 ;;; core sleep (WFI) or are off. Then only the timers and the DSP go on, and each comes out as after single steps:
 ;;;
 ;;;   LLE-QUIET-INSNS      how many instructions may run before a timer acts (the last of them the one after which it
@@ -194,12 +194,8 @@
     (code-mark p)
     (if (= bits 16) (mem-read 16 p :le) (mem-read 32 p :le))))
 
-(declaim (notinline lle-arm11-blocks))
-(defun lle-arm11-blocks (until)
-  "run blocks of the first core until the clock reaches UNTIL or something else has to happen; -> the instructions
-   run, 0 where it must step (the recompiler's glue defines it)"
-  (declare (type u64 until) (ignore until))
-  0)
+;; the first core's blocks until the clock reaches a time or something else has to happen
+(define-cpu-system-blocks arm lle-arm11-blocks :cpu *arm11-0* :first (setq *bus-master* 0))
 
 (defun lle-run (until)
   "Step LLE until *LLE-TICKS* reaches UNTIL (0: next vblank); -> +CPU-GO+, +CPU-STOP+, or 1."

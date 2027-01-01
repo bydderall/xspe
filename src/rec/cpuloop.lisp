@@ -31,9 +31,14 @@
 
 (defmacro define-rec-cpu-loop (machine)
   (let ((l (or (find-cpu-loop machine) (error "define-rec-cpu-loop: ~S declares no DEFINE-CPU-LOOP" machine))))
-    (cond ((getf l :budget-step) `(define-rec-budget-step ,machine))
+    (cond ((getf l :system-blocks)
+           ;; the glue of an ISA with an MMU has the form
+           (let ((form (format nil "DEFINE-~A-SYSTEM-BLOCKS" (symbol-name (getf l :state)))))
+             `(,(or (find-symbol form :rec) (error "define-rec-cpu-loop: no ~A" form))
+               ,machine ,(getf l :system-blocks) ,(getf l :cpu) :first ,(getf l :first) :say ,(getf l :say))))
+          ((getf l :budget-step) `(define-rec-budget-step ,machine))
           ((getf l :facts) `(define-rec-clocked ,machine ,(getf l :state) ,(getf l :slice) ,@(getf l :facts)))
-          ((getf l :slice) `(define-rec-slice ,machine ,(getf l :state) ,(getf l :slice)))
+          ((getf l :slice) `(define-rec-slice ,machine ,(getf l :state) ,(getf l :slice) ,(getf l :once)))
           (t `(define-rec-event-loop ,machine)))))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
@@ -71,7 +76,7 @@
                    ,@(mapcar (lambda (f) (if (symbolp f) f (core::cpu-form f 'cpu))) pending)))
        ,@(when late `((,late))))))
 
-(defmacro define-rec-slice (machine state name)
+(defmacro define-rec-slice (machine state name &optional once)
   (let* ((w (cdr (assoc (package-name (find-package machine)) *code-watches* :test #'string=)))
          (ctrl (find-control state)) (pc (rec-guest-place (getf ctrl :pc) "pc (DEFCONTROL :pc)" state))
          (most (* +rec-max-insns+ (rec-most-insn-bytes state)))
@@ -101,8 +106,10 @@
                      (progn (,(core::isa-step-function state) cpu) 1)))
               `(if (= *rec-enabled* 0)
                    (progn (,(core::isa-step-function state) cpu) 1)
-                   ;; no address to stop at
-                   (rec-run cpu #xFFFFFFFFFFFFFFFF (wrap 32 (min max #xFFFFFFFF)))))))))
+                   ,(if once
+                        '(rec-run-chain cpu max)
+                        ;; no address to stop at
+                        '(rec-run cpu #xFFFFFFFFFFFFFFFF (wrap 32 (min max #xFFFFFFFF))))))))))
 
 (defmacro define-rec-event-loop (machine)
   (let* ((pkg (or (find-package machine) (error "define-rec-cpu-loop: no package ~S" machine)))

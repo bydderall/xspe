@@ -22,9 +22,10 @@
 ;;;;
 ;;;; A machine that counts the instructions of a slice itself says instead
 ;;;;
-;;;;   (define-cpu-slice STATE NAME)
+;;;;   (define-cpu-slice STATE NAME [:once t])
 ;;;;       (NAME cpu max): up to MAX instructions, to an exception, a call of the system or a store into code at the
-;;;;       latest -> how many ran. Here the interpreter's one; DEFINE-REC-CPU-LOOP makes it again of blocks
+;;;;       latest -> how many ran. Here the interpreter's one; DEFINE-REC-CPU-LOOP makes it again of blocks.
+;;;;       :once, of a block and those linked to it: the machine looks at the pc after each
 ;;;;
 ;;;;   (define-cpu-slice STATE NAME [:isa ISA] [:step STEP] :insns PLACE :run RUN | :clock (:one ONE :each EACH ...) [:map MAP]
 ;;;;                     [:pending (FORM ...)] ...)
@@ -33,6 +34,13 @@
 ;;;;       default (ONE cpu each). STEP is one instruction (ISA's own step by default). While a FORM of CPU holds no block
 ;;;;       runs, as while the ISA's DEFHALT says so. MAP (DEFBUSMAP) has the RAM that a block may reach by itself. The
 ;;;;       rest is DEFINE-REC-MACHINE's (src/rec/guest.lisp), whose half of the recompiler this declares
+;;;;
+;;;; A machine whose processor runs the operating system too, its code read through the tables of its MMU, says
+;;;;
+;;;;   (define-cpu-system-blocks STATE NAME :cpu VAR [:first FORM] [:say SAY])
+;;;;       (NAME most): blocks of the CPU in VAR, up to MOST, a time or a count that the machine's LLE-QUIET-INSNS makes
+;;;;       instructions -> how many ran, 0 where the machine must step. FORM comes before them. (SAY) prints their counts.
+;;;;       Here 0 and nothing; the machine's hooks are those of the ISA's recompiler (src/rec/a32.lisp)
 ;;;;
 ;;;; An ISA whose processor its machines step within a budget of cycles says, in its own package:
 ;;;;
@@ -54,10 +62,10 @@
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (export '(defhalt find-halt halt-place halt-asleep-form halt-alone-forms define-cpu-loop define-cpu-slice
-            define-cpu-budget-step find-cpu-loop))
+            define-cpu-system-blocks define-cpu-budget-step find-cpu-loop))
 
   (defvar *halts* nil "((state . plist) ...): DEFHALT's")
-  (defvar *cpu-loops* nil "((package-name . plist) ...): DEFINE-CPU-LOOP's, DEFINE-CPU-SLICE's and DEFINE-CPU-BUDGET-STEP's")
+  (defvar *cpu-loops* nil "((package-name . plist) ...): what the forms below declare")
 
   (defun cpu-form (form cpu)
     "FORM, an ISA's or a machine's, with its variable CPU as CPU"
@@ -80,7 +88,7 @@
     (cons (halt-place state cpu) (cpu-form (getf (find-halt state) :alone) cpu)))
 
   (defun find-cpu-loop (machine)
-    "what the package MACHINE (or its name) declares of its processor's loop, one of the three forms here, or nil"
+    "what the package MACHINE (or its name) declares of its processor's loop, one of the forms here, or nil"
     (cdr (assoc (package-name (or (find-package machine) (error "no package ~S" machine))) *cpu-loops* :test #'string=)))
 
   (defun note-cpu-loop (package plist)
@@ -119,11 +127,11 @@
          (declare (type ,state cpu))
          (,step cpu)))))
 
-(defmacro define-cpu-slice (state name &rest facts &key isa run clock &allow-other-keys)
+(defmacro define-cpu-slice (state name &rest facts &key isa run clock once &allow-other-keys)
   (when (and run clock) (error "DEFINE-CPU-SLICE ~S: :run and :clock both" name))
   `(progn
      (eval-when (:compile-toplevel :load-toplevel :execute)
-       (note-cpu-loop ,(package-name *package*) '(:state ,state :slice ,name ,@(when (or isa run clock) `(:facts ,facts)))))
+       (note-cpu-loop ,(package-name *package*) '(:state ,state :slice ,name :once ,once ,@(when (or isa run clock) `(:facts ,facts)))))
      (declaim (notinline ,name))
      ,(cond (clock `(defun ,name (cpu each)
                       "the instructions at CPU's pc, each of EACH cycles: one, unless the kit has a recompiler"
@@ -139,6 +147,18 @@
                   (declare (type ,state cpu) (type u64 max) (ignore max))
                   (,(isa-step-function state) cpu)
                   1)))))
+
+(defmacro define-cpu-system-blocks (state name &key cpu first say)
+  (unless cpu (error "DEFINE-CPU-SYSTEM-BLOCKS ~S: no :cpu" name))
+  `(progn
+     (eval-when (:compile-toplevel :load-toplevel :execute)
+       (note-cpu-loop ,(package-name *package*) '(:state ,state :system-blocks ,name :cpu ,cpu :first ,first :say ,say)))
+     (declaim (notinline ,name ,@(when say `(,say))))
+     (defun ,name (most)
+       "up to MOST in blocks -> the instructions run, 0 where the CPU must step: here always"
+       (declare (type u64 most) (ignore most))
+       0)
+     ,@(when say `((defun ,say () "the blocks' line of the summary: none without a recompiler" nil)))))
 
 (defmacro define-cpu-budget-step (isa name &key cycles ran bytes cost extra code-p peek forget)
   (dolist (x (list cycles ran bytes cost code-p peek forget))

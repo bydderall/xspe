@@ -149,11 +149,7 @@
 ;;; ---- running ---------------------------------------------------------------------------------------
 
 ;; at most MAX (> 0) instructions at the pc -> how many ran (the recompiler, when built, redefines it)
-(declaim (notinline cpu-steps))
-(defun cpu-steps (c max)
-  (declare (type arm c) (type u64 max) (ignore max))
-  (arm-step c)
-  1)
+(define-cpu-slice arm cpu-steps :once t)
 
 (defun svc-take (c)
   "the SVC the state stopped at: its number read, the pc past it, the kernel called"

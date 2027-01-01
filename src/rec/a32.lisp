@@ -40,9 +40,10 @@
                            (getf (core::find-cpu-loop (car w)) :slice) (find-symbol name (car w))))
           *code-watches*))
   (defun rec-a32-system (name)
-    "the symbol NAME of the machine whose system's code runs in blocks (DEFINE-A32-SYSTEM-BLOCKS), in a build of one,
+    "the symbol NAME of the machine whose system's code runs in blocks (DEFINE-CPU-SYSTEM-BLOCKS), in a build of one,
      else nil"
-    (some (lambda (p) (and (find-package p) (find-symbol name p))) '(:sys.ctr.lle :sys.nx.adsp))))
+    (when (boundp 'core::*cpu-loops*)
+      (some (lambda (l) (and (getf (cdr l) :system-blocks) (find-symbol name (car l)))) (symbol-value 'core::*cpu-loops*)))))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun rec-board-bus-counts-p ()
@@ -423,7 +424,7 @@
 (define-a32-rec-idiom)
 
 ;; the most instructions the block being made may have: a machine that runs up to a point known beforehand has shorter
-;; blocks of the same code for what is left before it (DEFINE-A32-SYSTEM-BLOCKS)
+;; blocks of the same code for what is left before it (DEFINE-ARM-SYSTEM-BLOCKS)
 (defmacro define-block-most ()
   (when (rec-a32-system "LLE-CODE-READ")
     '(progn (declaim (type u32 *rec-block-most*))
@@ -444,20 +445,7 @@
 
 (define-rec-switch)
 
-;; the machine's step (the CPU-STEPS of src/sys/vita/cpu.lisp or src/sys/ctr/cpu.lisp: the ordinary
-;; instructions at the pc) runs a block (and the blocks its exits link to)
-(defmacro define-cpu-steps ()
-  (let ((name (some (lambda (p) (and (find-package p) (find-symbol "CPU-STEPS" p))) '(:sys.vita :sys.ctr))))
-    (when (and name (not (rec-a32-system "LLE-ARM11-BLOCKS"))) ; whose loop runs blocks itself (ctrlle.lisp)
-      `(defun ,name (cpu max)
-         (declare (type arm cpu) (type u64 max))
-         (if (= *rec-enabled* 0)
-             (progn (arm-step cpu) 1)
-             (rec-run-chain cpu max))))))
-
-(define-cpu-steps)
-
-;;; ---- a system's blocks: the 3DS's ARM11 (ctrlle.lisp), the ADSP of the Switch's (nxadsp.lisp) --------------------
+;;; ---- a system's blocks: of a machine with a DEFINE-CPU-SYSTEM-BLOCKS (core/cpuloop.lisp) ----------
 ;;; The machine's loop says when its CPU may run blocks and for how long, and what ends one; the glue above asks it.
 ;;; The machine's package has, by these names:
 ;;;
@@ -474,12 +462,12 @@
 ;;; A block that is longer than what may run at once gives way to one of the same code that has 16, 4 or 1 of its
 ;;; instructions at the most (*REC-BLOCK-MOST*; 1, 2 or 3 in the key's highest two bits), so that the CPU steps nothing
 ;;; before a timer's event or its turn's end.
-(defmacro define-a32-system-blocks (machine run cpu &key first)
+(defmacro define-arm-system-blocks (machine run cpu &key first say)
   "the function RUN of MACHINE's package, (RUN until) -> the instructions run, 0 where the CPU must step: runs blocks of
-   the arm in the variable CPU, FIRST done before; and their table (sys.lisp), by the machine's DEFINE-CODE-WATCH"
+   the arm in the variable CPU, FIRST done before; SAY, which prints their counts; and their table (sys.lisp), by the machine's DEFINE-CODE-WATCH"
   (let ((watch (cdr (assoc (package-name (find-package machine)) core::*code-watches* :test #'string=))))
     (assert (<= (+ 1 (ash (getf watch :bytes) -12)) (ash 1 21)) () "~S has pages past the key's 21 bits of them" machine)
-    (flet ((g (n) (or (find-symbol n machine) (error "define-a32-system-blocks: ~S has no ~A" machine n))))
+    (flet ((g (n) (or (find-symbol n machine) (error "define-arm-system-blocks: ~S has no ~A" machine n))))
       `(progn
          (define-rec-sys-table :pages ,(ash (getf watch :bytes) -12) :threads 1
            :dirty (,(g "*CODE-STORED*") ,(g "*CODE-OVERFLOW*") ,(g "*CODE-NDIRTY*") ,(g "*CODE-DIRTY*")
@@ -522,7 +510,18 @@
                          (,(g "LLE-BLOCK-END") ran)
                          (setq total (+ total ran) left (- left ran))
                          (when (or (/= (arm-exc cpu) 0) (= ,(g "*LLE-LEAVE*") 1) (not (,(g "LLE-BLOCKS-RUN-P"))))
-                           (return total)))))))))))))
+                           (return total)))))))))
+
+         ,@(when say
+             `((defun ,say ()
+                 (host-write-string ,(format nil "~(~A~): " (substitute #\Space #\. (subseq (package-name (find-package machine)) 4))))
+                 (rec-say-blocks)
+                 (host-write-string "), ")
+                 (rec-say-chains)
+                 (host-write-string "), dropped for a store to their page's code ") (host-write-udec *rec-sys-dropped*)
+                 (host-newline)
+                 (rec-say-region-waits)
+                 nil)))))))
 
 ;;; ---- the GBA's and the DS's board ----------------------------------------------------------------
 ;;; src/sys/gbads's loop (cpu.lisp, CPU-STEPS) asks CPU-BLOCK to run the block at the pc. A block there holds native

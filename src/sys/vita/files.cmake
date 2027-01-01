@@ -4,6 +4,7 @@
 # own area (hle/files.cmake); the entry (main.lisp) is XSPE_MACHINE_MAIN.
 include(${CMAKE_CURRENT_LIST_DIR}/../../core/sched/files.cmake)
 list(APPEND XSPE_LISP
+    ${XSPE_CORE_CPULOOP}
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
     ${XSPE_CORE_DEVREG}
     ${XSPE_CORE_UNIT}

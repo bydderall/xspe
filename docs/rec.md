@@ -1120,8 +1120,8 @@ when it needs the room itself, and the other sees before its own next lookup tha
 other. The summary of a run says how often the other interpreted for want of room. `--interp` turns both off (they share
 `*rec-enabled*`), and each counts its own runs.
 
-In the Switch's lle kit the second is the audio DSP's, a Cortex-A9 beside the A57s: `src/rec/nxadsp.lisp` makes its
-blocks from what `src/sys/nx/adsp` declares, by the form of the 3DS's (`define-a32-system-blocks`, "AArch32" below).
+In the Switch's lle kit the second is the audio DSP's, a Cortex-A9 beside the A57s: its blocks are made
+from what `src/sys/nx/adsp` declares (`define-cpu-system-blocks`), as the 3DS's are ("AArch32" below).
 
 The limits: two recompilers at the most (so none beside the PS3's SPU); only the main one's blocks link; both run on one
 host thread; and the second's guest goes
@@ -1445,7 +1445,8 @@ plans are searched for the build's first AArch32 model, the ARM9's
 
 **The 3DS's ARM11 in lle.** There the operating system runs too: the first
 core's pc goes through its translation tables, and any of three processors,
-the DMA engines and the GPU may write its code. `src/rec/ctrlle.lisp` keeps
+the DMA engines and the GPU may write its code. `define-cpu-system-blocks`
+(`src/sys/ctr/lle/loop.lisp`) declares it, and `define-arm-system-blocks` (`src/rec/a32.lisp`) keeps
 its blocks in the table of `sys.lisp`: a block's key is the pc, T and the
 physical page, it is read from that page and ends where the page does, so a
 page mapped otherwise gives other blocks with nothing dropped. The memory it

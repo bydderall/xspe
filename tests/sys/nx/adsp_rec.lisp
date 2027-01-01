@@ -1,7 +1,7 @@
 ;;;; adsp_rec.lisp - the Switch's audio DSP: its blocks as machine code against the interpreter, to the instruction
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; The ADSP's recompiler is a kit's second one (src/rec/nxadsp.lisp), beside the main cores', and both are here.
+;;;; The ADSP's recompiler is a kit's second one (from what src/sys/nx/adsp declares), beside the main cores', and both are here.
 ;;;; Each program is random A32 and Thumb-2 in three virtual pages that are not contiguous in memory, in a loop. Its
 ;;;; instructions are of a pool: random words of every instruction with a plan and of the loads and stores, those that
 ;;;; the interpreter itself runs with no exception and that leave the pc and the registers the loop needs alone.
