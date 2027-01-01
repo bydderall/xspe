@@ -26,7 +26,7 @@ block(SCOPE_FOR VARIABLES PROPAGATE win32_decls_in)
     list(APPEND win32_decls_in ${XSPE_LISP} ${CMAKE_CURRENT_LIST_DIR}/decls.lisp)
 endblock()
 add_test(NAME win32_decls COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/win32_decls.rsp --eval ${xspe_ctil_cache_args} ${win32_decls_in})
-set_tests_properties(win32_decls PROPERTIES PASS_REGULAR_EXPRESSION "PASS: 649 DLLs")
+set_tests_properties(win32_decls PROPERTIES PASS_REGULAR_EXPRESSION "PASS: 651 DLLs")
 # - win32_targets: every NT target's declaration (src/os/win32/model): whole, its CONTEXT's offsets, its conventions
 set(win32_all_targets ${PROJECT_SOURCE_DIR}/src/os/win32/target.lisp)
 foreach(t x64 x86 arm64 ia64 mips powerpc)
@@ -385,3 +385,15 @@ add_test(NAME win32_cliparse COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/wi
          ${PROJECT_SOURCE_DIR}/src/lib/gstruct.lisp ${PROJECT_SOURCE_DIR}/src/lib/cli.lisp
          ${CMAKE_CURRENT_LIST_DIR}/cliasm.lisp ${CMAKE_CURRENT_LIST_DIR}/cliparse.lisp)
 set_tests_properties(win32_cliparse PROPERTIES PASS_REGULAR_EXPRESSION "PASS: CLI images" FAIL_REGULAR_EXPRESSION "FAIL:")
+# - win32_cilrun: managed programs in the win32 kit with no Mono, SDK or CLR: hello (PE32+ and PE32), P/Invoke with a
+#   callback and an unmanaged calli, a COM method of d3d12.dll's device, a managed DLL (cilprog.lisp, cilrun.cmake)
+if(XSPE_MACHINE STREQUAL "win32" AND TARGET ${XSPE_PREFIX})
+    set(win32_cilrun_in ${XSPE_CORE} ${win32_decls_in} ${XSPE_CORE_ADDRSPACE} ${PROJECT_SOURCE_DIR}/src/lib/util.lisp
+        ${PROJECT_SOURCE_DIR}/src/lib/gstruct.lisp ${PROJECT_SOURCE_DIR}/src/lib/cli.lisp)
+    list(JOIN win32_cilrun_in "|" win32_cilrun_in)
+    add_test(NAME win32_cilrun
+        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/win32_decls.rsp
+            "-DINPUT=${win32_cilrun_in}" -DKIT=$<TARGET_FILE:${XSPE_PREFIX}> -DSRC=${CMAKE_CURRENT_LIST_DIR}
+            -DOUT=${CMAKE_CURRENT_BINARY_DIR}/win32_cilrun -P ${CMAKE_CURRENT_LIST_DIR}/cilrun.cmake)
+    set_tests_properties(win32_cilrun PROPERTIES TIMEOUT 300)
+endif()
