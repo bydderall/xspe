@@ -10,7 +10,7 @@ list(APPEND XSPE_LISP
     ${xspe_clr_libc}/mathkit.lisp
     ${xspe_clr_libc}/math.lisp)
 foreach(f package word decl lib/types image hooks heap types object text runtime mathbind num lib/object lib/seq
-          lib/text lib/coll lib/dict lib/math lib/time lib/console lib/thread lib/reflect lib/interop lib/library)
+          lib/text lib/coll lib/dict lib/math lib/time lib/console lib/thread lib/reflect lib/interop lib/vector lib/library)
     list(APPEND XSPE_LISP ${CMAKE_CURRENT_LIST_DIR}/${f}.lisp)
 endforeach()
 list(REMOVE_DUPLICATES XSPE_LISP)
