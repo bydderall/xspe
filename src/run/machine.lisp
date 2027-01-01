@@ -96,7 +96,7 @@
 (defparameter *opt-video-aspect* 0)    ; the index of --video-aspect's word, in the machine's words (its first: the default)
 (declaim (type u64 *opt-interp* *opt-kept*))
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (defparameter *kept-checked* '(:nx :ps1 :ps2)
+  (defparameter *kept-checked* '(:nx :ps1 :ps2 :ctr)
     "the machines whose blocks are kept on disk unless told otherwise: a whole run of each with --kept-translations 2,
      over the records of another run, showed no difference, on the hosts of *KEPT-CHECKED-HOSTS*")
   (defparameter *kept-checked-hosts* '(:x86-64) "the recompiler's hosts that check ran on")
@@ -121,7 +121,7 @@
       (:number "--insns" *opt-insns* "N" "stop after N guest instructions (default 0: no limit)")
       (:setting "--dump-frames" "PRESENT_DUMP" "DIR" "headless: write each frame shown as DIR/frame-NNNNN.ppm (default: none written)")
       (:flag "--interp" *opt-interp* "interpret every guest instruction (default: recompiled where the machine has a recompiler onto this host, as a run's first line says)")
-      (:number "--kept-translations" *opt-kept* "N" "the recompiler's blocks, kept from one run to the next in the shader cache's folder: 0 no (default on most machines), 1 yes (default on the Switch, the PS1 and the PS2, on x86-64), 2 a check: each block is made afresh and compared" :range (0 2))
+      (:number "--kept-translations" *opt-kept* "N" "the recompiler's blocks, kept from one run to the next in the shader cache's folder: 0 no (default on most machines), 1 yes (default on the Switch, the PS1, the PS2 and the 3DS, on x86-64), 2 a check: each block is made afresh and compared" :range (0 2))
       (:flag "--deterministic" *opt-deterministic* "time deterministic: the virtual clock alone, as fast as the host goes, the same run every time with the same input (default: time paced)")
       (:flag "--unpaced" *opt-unpaced* "time unpaced: keep host threads, no real-time pacing (as fast as the host goes)")
       (:number "--log" *opt-log* "N" "0 quiet, 1 boot and summary (default), more: the machine's")

@@ -3472,9 +3472,16 @@
          (prev (assoc (package-name pkg) *rec-lines-at* :test #'string=)))
     (unless (and prev (eq (cdr prev) host))
       (push (cons (package-name pkg) host) *rec-lines-at*)
-      `(defhost ,host ((lines (simple-array u8 (,(ash (getf w :bytes) (- (getf w :line-shift))))))) u64
-         (declare (ignore lines))
-         0))))
+      (let ((group (intern (format nil "~A-~A-ENTRIES" (package-name pkg) host) (symbol-package host)))
+            (lines (or (find-symbol "*CODE-LINES*" pkg)
+                       (error "define-rec-lines-at: ~S has no *CODE-LINES*" machine))))
+        `(progn
+           (defhost ,host ((lines (simple-array u8 (,(ash (getf w :bytes) (- (getf w :line-shift))))))) u64
+             (declare (ignore lines))
+             0)
+           ;; the blocks' stores hold that address: an entry of the table (REC-NOTE-ADDRESS), this group the last one
+           (define-rec-entry-group ,group (,lines (,host ,lines)))
+           (defun rec-place-entries () (,group) nil))))))
 
 ;;; (define-rec-code-check MACHINE STATE): REC-CODE-CHECK and *REC-DROPPED* for a guest whose machine declared
 ;;; the memory it runs code from with core's DEFINE-CODE-WATCH in its package MACHINE (src/core/mem.lisp). From

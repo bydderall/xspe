@@ -1472,8 +1472,9 @@
         (x86-ret-u32 0)
         (rec-emit-jmp *rec-exit*)
         (return-from rec-emit-link nil))
-      (rec-x86 (rec-form mov.r64.imm64) 0 +x86-v2+ 0 (wrap 32 (host-code-link-at *rec-cell-now*))) ; edx: the cell
-      (rec-bytes-address +x86-slot-bytes+)
+      (rec-cell-address
+        (rec-x86 (rec-form mov.r64.imm64) 0 +x86-v2+ 0 (wrap 32 (host-code-link-at *rec-cell-now*))) ; edx: the cell
+        (rec-bytes-address +x86-slot-bytes+))
       (setq *rec-cell-imm* *rec-pos*)
       (when (>= *rec-chain-guard* 0)
         (rec-x86-ctx-imm (rec-form cmp.r/m8.imm8) *rec-chain-guard* 0)

@@ -7,10 +7,12 @@
 ;;;;
 ;;;; A record is found by address and CONTEXT, and holds only where every word that its translation read is the same now:
 ;;;; the address is a hint, the words are the key. It has the words, the translation's results (emit.lisp,
-;;;; DEFINE-REC-RESULTS: all of them, by that table alone) and the code, its link cells' addresses 0. The kit's digest and
-;;;; the host's part (REC-KEPT-HOST) pick the files, so a record of another kit or another CPU is never read.
+;;;; DEFINE-REC-RESULTS: all of them, by that table alone) and the code, its link cells' addresses 0, and so each address
+;;;; of an entry or of a place that the blocks use; a list says where those are and which one of *REC-ENTRY-TAB* it is
+;;;; (REC-NOTE-ADDRESS), and the block taken gets this run's. The kit's digest and the host's part (REC-KEPT-HOST) pick the
+;;;; files, so a record of another kit or another CPU is never read.
 ;;;;
-;;;; Not kept, and counted: a block with an address of this process in its code (*REC-BLK-HOST-ADDR*), one whose flags were
+;;;; Not kept, and counted: a block with another address of this process in its code (*REC-BLK-HOST-ADDR*), one whose flags were
 ;;;; decided by pages that another block's walk read (*REC-BLK-CFG-DEP-N*) or whose call's target was found in the program's
 ;;;; image (*REC-BLK-IMAGE*), one that a page fault looks into (fastmem's table), and one that read more words than
 ;;;; +REC-KEPT-READS+. In a build whose blocks count themselves (REC-HEAT-P) nothing is kept: this run's numbers are in
@@ -38,7 +40,7 @@
 (defconstant +rec-kept-never+ (if (rec-heat-p) 1 0) "1: a build whose blocks count themselves")
 (defconstant +rec-kept-magic+ #x5450454B "KEPT")
 (defconstant +rec-kept-head+ 16 "a part's head: the magic, the results' digest, the file's generation, the part's bytes")
-(defconstant +rec-kept-rec+ 28 "a record's head: its bytes, pc (8), context (8), words read, bytes of code")
+(defconstant +rec-kept-rec+ 32 "a record's head: its bytes, pc (8), context (8), words read, bytes of code, addresses in it")
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun rec-kept-digest (x)
@@ -174,10 +176,10 @@
     (declare (type u32 base p end))
     (loop
       (when (< (- end p) (+ +rec-kept-rec+ (rec-results-bytes))) (return))
-      (let ((n (rec-kept-get32 p)) (reads (rec-kept-get32 (+ p 20))) (code (rec-kept-get32 (+ p 24))))
-        (declare (type u32 n reads code))
+      (let ((n (rec-kept-get32 p)) (reads (rec-kept-get32 (+ p 20))) (code (rec-kept-get32 (+ p 24))) (places (rec-kept-get32 (+ p 28))))
+        (declare (type u32 n reads code places))
         (when (or (> n (- end p)) (not (<= 1 reads +rec-kept-reads+)) (not (<= 1 code +rec-aot-code-max+))
-                  (/= n (+ +rec-kept-rec+ (rec-results-bytes) (* 8 reads) code)))
+                  (> places +rec-places+) (/= n (+ +rec-kept-rec+ (rec-results-bytes) (* 8 reads) code (* 8 places))))
           (return))
         (rec-kept-enter p)
         (setq p (+ p n))))
@@ -317,6 +319,22 @@
   (setq *rec-kept-state* 1 *rec-kept-reads-n* 0 *rec-kept-pc* pc *rec-kept-ctx* ctx)
   nil)
 
+(defun rec-kept-places (p n code)
+  "the N addresses of the record's list at P into *REC-CODE*, CODE bytes long, as this run has them"
+  (declare (type u32 p n code))
+  (dotimes (i n)
+    (let ((at (rec-kept-get32 (+ p (* 8 i)))) (v (aref *rec-entry-tab* (logand (rec-kept-get32 (+ p (* 8 i) 4)) (- +rec-entry-tab-cap+ 1)))))
+      (declare (type u32 at) (type u64 v))
+      (when (<= at (- code (min code (rec-cell-imm-bytes))))
+        (dotimes (k (rec-cell-imm-bytes)) (setf (aref *rec-code* (+ at k)) (wrap 8 (ash v (- (* 8 k)))))))))
+  nil)
+
+(defun rec-places-there-p ()
+  "does each address noted still lie where it was written? Code that was moved since is not kept"
+  (dotimes (i *rec-blk-place-n* t)
+    (unless (= (rec-code-address (aref *rec-blk-place-at* i) (rec-cell-imm-bytes)) (aref *rec-entry-tab* (aref *rec-blk-place-slot* i)))
+      (return nil))))
+
 (defun rec-kept-take (pc ctx)
   "is the block at PC under CTX in *REC-CODE* now, its results set, as its translation left them? Else its words are
    noted from here on"
@@ -326,6 +344,7 @@
             (/= (logior *rec-mode-check* *rec-stack-check* *rec-call-hook-on*) 0) (not (rec-host-ready-p)))
     (return-from rec-kept-take nil))
   (rec-kept-first)
+  (rec-place-entries)
   (let ((h (rec-kept-home pc ctx)) (other 0))
     (declare (type u32 h) (type u8 other))
     (loop
@@ -346,6 +365,7 @@
                 (let ((code (rec-kept-get32 (+ at 24))) (c (+ r (* 8 reads))))
                   (declare (type u32 code c))
                   (dotimes (i code) (setf (aref *rec-code* i) (aref *rec-kept-at* (+ c i))))
+                  (rec-kept-places (+ c code) (rec-kept-get32 (+ at 28)) code)
                   (rec-results-get (+ at +rec-kept-rec+))
                   (setq *rec-pos* code *rec-kept-hits* (+ *rec-kept-hits* 1)))
                 (return-from rec-kept-take t))
@@ -357,7 +377,7 @@
   nil)
 
 (defun rec-kept-blank (code imm)
-  "the address of a link cell, which ends at IMM of the code at CODE, as 0: the commit writes this run's"
+  "the address which ends at IMM of the code at CODE, as 0: a link cell's, which the commit writes, or a place's"
   (declare (type u32 code imm))
   (when (>= imm (rec-cell-imm-bytes))
     (dotimes (i (rec-cell-imm-bytes)) (setf (aref *rec-kept-at* (+ code (- imm (rec-cell-imm-bytes)) i)) 0)))
@@ -367,11 +387,11 @@
   "the block just translated, before its cells are written into its code, as a record (the translation lock held)"
   (when (= *rec-kept-state* 0) (return-from rec-kept-note nil))
   (setq *rec-kept-state* 0)
-  (let* ((n (+ +rec-kept-rec+ (rec-results-bytes) (* 8 *rec-kept-reads-n*) *rec-pos*)) (at *rec-kept-used*)
+  (let* ((n (+ +rec-kept-rec+ (rec-results-bytes) (* 8 *rec-kept-reads-n*) *rec-pos* (* 8 *rec-blk-place-n*))) (at *rec-kept-used*)
          (part (rec-kept-part-now)) (room (- (* (+ part 1) +rec-kept-part+) at)))
     (declare (type u32 n at part room))
     (cond ((rec-no-room-p *rec-pos* 0) (return-from rec-kept-note nil))
-          ((/= *rec-blk-host-addr* 0) (setq *rec-kept-hosts* (+ *rec-kept-hosts* 1)) (return-from rec-kept-note nil))
+          ((or (/= *rec-blk-host-addr* 0) (not (rec-places-there-p))) (setq *rec-kept-hosts* (+ *rec-kept-hosts* 1)) (return-from rec-kept-note nil))
           ((or (/= *rec-blk-cfg-dep-n* 0) (/= *rec-blk-image* 0)) (setq *rec-kept-callee* (+ *rec-kept-callee* 1)) (return-from rec-kept-note nil))
           ((/= (rec-fm-active-p) 0) (setq *rec-kept-faults* (+ *rec-kept-faults* 1)) (return-from rec-kept-note nil))
           ((or (> *rec-kept-reads-n* +rec-kept-reads+) (> *rec-pos* +rec-aot-code-max+))
@@ -390,9 +410,16 @@
       (rec-kept-put64 (+ at 12) *rec-kept-ctx*)
       (rec-kept-put32 (+ at 20) *rec-kept-reads-n*)
       (rec-kept-put32 (+ at 24) *rec-pos*)
+      (rec-kept-put32 (+ at 28) *rec-blk-place-n*)
       (rec-results-put (+ at +rec-kept-rec+))
       (dotimes (i (* 2 *rec-kept-reads-n*)) (rec-kept-put32 (+ r (* 4 i)) (aref *rec-kept-reads* i)))
       (dotimes (i *rec-pos*) (setf (aref *rec-kept-at* (+ c i)) (aref *rec-code* i)))
+      (dotimes (i *rec-blk-place-n*)
+        (let ((p (+ c *rec-pos* (* 8 i))) (to (aref *rec-blk-place-at* i)))
+          (declare (type u32 p to))
+          (rec-kept-blank c (+ to (rec-cell-imm-bytes)))
+          (rec-kept-put32 p to)
+          (rec-kept-put32 (+ p 4) (aref *rec-blk-place-slot* i))))
       (rec-kept-blank c *rec-cell-imm*)
       (rec-kept-blank c *rec-cell-imm2*)
       (rec-kept-blank c *rec-dv-cell-imm*)

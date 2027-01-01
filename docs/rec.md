@@ -590,7 +590,12 @@ tells every word that it reads (`rec-kept-word`).
   rows of `define-rec-results` (`emit.lisp`), the one table that also declares them, makes them thread-local and resets
   them before a translation: a result with no row there is not reset either, and a new row changes the format's version.
   The commit that follows is the one of every block, so a taken block is invalidated, linked and dropped as any other.
-- **Not kept,** counted in the run's summary: a block with an address of this process in its code, one whose flags
+- **Addresses.** What a block uses of its run (an entry of the kit, the links' array, the code lines of its machine, the
+  zero-wait counter) has a slot in `*rec-entry-tab*`. An AArch64, PowerPC or RISC-V host's block loads it from there. An
+  x86 one holds the address in its code; `rec-note-address` notes where and which slot, the record has 0 there and that
+  list, and a block that is taken gets this run's address. `define-rec-entry-group` takes `(NAME FORM)` for a place of
+  the run's memory, as `define-rec-lines-at` gives its machine's lines.
+- **Not kept,** counted in the run's summary: a block with an address that has no slot, one whose flags
   were decided by pages that another block's walk read, one that a page fault looks into (fastmem), one that read more
   than 512 words or one longer than 32 bits. A build whose blocks count themselves (`-DXSPE_REC_HEAT=ON`) keeps
   none.

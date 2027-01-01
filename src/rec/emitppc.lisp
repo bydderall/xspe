@@ -1191,7 +1191,7 @@
                    (rec-ppc (ppcw ld :rt +ppc-toc+ :ra +ppc-sp+ :ds (ash +ppc-toc-save-slot+ -2)))))
 
 (define-rec-guest-guards
-  :ctx rec-ppc-ctx :ip0 +ppc-ip0+ :acc +ppc-t5+ :tmp +ppc-t6+ :a0 +ppc-a0+ :a1 +ppc-a1+
+  :ctx rec-ppc-ctx :base-mem rec-ppc-base-mem :ip0 +ppc-ip0+ :acc +ppc-t5+ :tmp +ppc-t6+ :a0 +ppc-a0+ :a1 +ppc-a1+
   ;; Callers (rec-emit-range-guard / rec-emit-window-guard) zero-extend dst via rec-emit-mask-u32 before in-place sub
   :sub-imm32-in-place (rec-ppc-sub-imm32 dst dst base 1)
   :sub-imm32-copy (rec-ppc-sub-imm32 dst src base 0)

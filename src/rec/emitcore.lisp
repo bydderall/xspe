@@ -637,6 +637,18 @@
        (progn (setq *rec-blk-host-addr* (+ *rec-blk-host-addr* 1))
               (rec-mov-imm ,reg ,addr))))
 
+(defmacro rec-emit-run-addr-or-imm (base-mem ctx-fn reg addr)
+  "load REG = ADDR, a place of this run's memory: from the entry table where it has a slot, else counted imm"
+  `(progn
+     (rec-place-entries)
+     (let* ((a ,addr) (idx (if (>= *rec-entries-off* 0) (rec-entry-index a) +rec-no-entry+)))
+       (declare (type u64 a) (type u32 idx))
+       (if (/= idx +rec-no-entry+)
+           (progn (,ctx-fn 8 1 ,reg *rec-entries-off*)
+                  (,base-mem 8 1 ,reg ,reg (* 8 idx)))
+           (progn (setq *rec-blk-host-addr* (+ *rec-blk-host-addr* 1))
+                  (rec-mov-imm ,reg a))))))
+
 (defmacro rec-emit-entry-pair-or-imm (base-mem ctx-fn stub-reg fn-reg stub-slot stub-addr fn-addr)
   "load FN-REG = table[idx(FN-ADDR)] and STUB-REG = table[STUB-SLOT] when both live, else two counted imms"
   `(let ((idx (if (>= *rec-entries-off* 0) (rec-entry-index ,fn-addr) +rec-no-entry+))
@@ -813,7 +825,7 @@
 
 ;;; ---- delay-slot guest guards, code-line checks, and link-guard accumulator -------------------------
 
-(defmacro define-rec-guest-guards (&key ctx ip0 acc tmp a0 a1
+(defmacro define-rec-guest-guards (&key ctx base-mem ip0 acc tmp a0 a1
                                         load-addr-fn
                                         mask-stack mask-range
                                         sub-imm32-in-place sub-imm32-copy sub-imm32-gpr
@@ -829,8 +841,7 @@
   (labels ((emit-addr (reg val)
              (if load-addr-fn
                  `(,load-addr-fn ,reg ,val)
-                 `(progn (setq *rec-blk-host-addr* (+ *rec-blk-host-addr* 1))
-                         (rec-mov-imm ,reg ,val)))))
+                 `(rec-emit-run-addr-or-imm ,base-mem ,ctx ,reg ,val))))
     (let ((guard-call-body
             `(progn
                ,save-cell-chain

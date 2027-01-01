@@ -454,6 +454,10 @@
    "second static exit target of the diamond region's secondary exit")
   (*rec-blk-host-addr* u32 0
    "count of raw ASLR-dependent host addresses baked into the current block")
+  (*rec-blk-place-n* u32 0
+   "addresses in the block's code that are entries of *REC-ENTRY-TAB* (*REC-BLK-PLACE-AT*): a copy gets this run's")
+  (*rec-blk-guard* u8 0
+   "1: the guest's own test stands before the block's link (REC-EMIT-LINK-GUARD): none such in the static caches")
   (*rec-cur-cyc* u32 0
    "the cycles of the block's leading native instructions, where its guest counts them (DEFINE-REC-BLOCK-GUEST :cycles)")
   (*rec-cur-extra* u32 0
@@ -531,6 +535,9 @@
   (defvar *rec-ct-entry-inits* nil
     "compile-time list of zero-arg thread-safe init functions for all registered entry groups")
 
+  (defvar *rec-ct-place-slots* nil
+    "((NAME . slot) ...) of the places of a run's memory: from the table's end down, so that one more moves no entry")
+
   (defun rec-ct-entry-slot (sym)
     "assign or return the compile-time deterministic slot index in *REC-ENTRY-TAB* for SYM"
     (cond ((and (symbolp sym) (string= (symbol-name sym) "REC-SPACE-WROTE"))
@@ -538,19 +545,30 @@
           ((gethash sym *rec-ct-entry-slots*))
           (t
            (let ((idx *rec-ct-entry-next*))
-             (when (>= idx +rec-entry-tab-cap+)
+             (when (>= idx (- +rec-entry-tab-cap+ (length *rec-ct-place-slots*)))
                (error "rec-ct-entry-slot: exceeded +rec-entry-tab-cap+ (~D) at ~S" +rec-entry-tab-cap+ sym))
              (incf *rec-ct-entry-next*)
              (setf (gethash sym *rec-ct-entry-slots*) idx)
              idx))))
 
+  (defun rec-ct-place-slot (name)
+    "assign or return the slot of the place NAME"
+    (or (cdr (assoc name *rec-ct-place-slots*))
+        (let ((idx (- +rec-entry-tab-cap+ 1 (length *rec-ct-place-slots*))))
+          (push (cons name idx) *rec-ct-place-slots*)
+          idx)))
+
   (defun rec-ct-entry-puts (syms)
-    "emit (rec-entry-put-locked CONST-IDX (entry-address SYM)) forms for SYMS"
+    "emit (rec-entry-put-locked CONST-IDX (entry-address SYM)) forms for SYMS; (NAME FORM) among them is a place of this
+     run's memory that the blocks use, FORM its address"
     (let ((seen (make-hash-table :test 'eq)))
       (loop for s in syms
-            when (and s (not (gethash s seen)))
-            do (setf (gethash s seen) t)
-            and collect `(rec-entry-put-locked ,(rec-ct-entry-slot s) (entry-address ,s))))))
+            for name = (if (consp s) (first s) s)
+            when (and s (not (gethash name seen)))
+            do (setf (gethash name seen) t)
+            and collect (if (consp s)
+                            `(rec-entry-put-locked ,(rec-ct-place-slot name) ,(second s))
+                            `(rec-entry-put-locked ,(rec-ct-entry-slot name) (entry-address ,s)))))))
 
 (defun rec-entry-hash (addr)
   (declare (type u64 addr))
@@ -637,6 +655,55 @@
                    (host-rec-entry-unlock *rec-entry-lock*))
                  nil))
              `((defun ,name () nil))))))
+
+;; the places of this run's memory that blocks use, in the table as the entries are: a block's code reads them there, or
+;; holds the address and says where (REC-BYTES-ADDRESS), and then a copy of it from another run gets this run's
+(define-rec-entry-group rec-run-entries
+  (rec-zero-wait (host-rec-u32-at *rec-zero-wait*))
+  (rec-links (host-code-link-at 0)))
+
+(declaim (notinline rec-place-entries))
+(defun rec-place-entries ()
+  "those places are in the table, and the entries of every group before them (DEFINE-REC-LINES-AT adds its machine's)"
+  (rec-run-entries)
+  nil)
+
+(defconstant +rec-places+ 128 "addresses that one kept block may hold")
+(declaim (type (simple-array u32 (#.+rec-places+)) *rec-blk-place-at* *rec-blk-place-slot*))
+(define-tls *rec-blk-place-at* *rec-blk-place-slot*)
+(defparameter *rec-blk-place-at* (make-array +rec-places+ :element-type 'u32 :initial-element 0)
+  "where in *REC-CODE* each address of *REC-BLK-PLACE-N* starts")
+(defparameter *rec-blk-place-slot* (make-array +rec-places+ :element-type 'u32 :initial-element 0)
+  "its entry in *REC-ENTRY-TAB*")
+
+(defun rec-code-address (at n)
+  "the N bytes of *REC-CODE* from AT, little-endian"
+  (declare (type u32 at) (type u8 n))
+  (let ((v 0))
+    (declare (type u64 v))
+    (dotimes (i n) (setq v (logior v (ash (the u64 (aref *rec-code* (+ at i))) (* 8 i)))))
+    v))
+
+(defun rec-note-address (n)
+  "the N bytes before *REC-POS* hold an address of this run: one of the table's, and where it is, or one that no copy
+   could be given (*REC-BLK-HOST-ADDR*)"
+  (declare (type u8 n))
+  (rec-place-entries)
+  (let* ((at (- *rec-pos* n)) (idx (rec-entry-index (rec-code-address at n))))
+    (declare (type u32 at idx))
+    (if (or (= idx +rec-no-entry+) (>= *rec-blk-place-n* +rec-places+))
+        (setq *rec-blk-host-addr* (+ *rec-blk-host-addr* 1))
+        (setf (aref *rec-blk-place-at* *rec-blk-place-n*) at
+              (aref *rec-blk-place-slot* *rec-blk-place-n*) idx
+              *rec-blk-place-n* (+ *rec-blk-place-n* 1))))
+  nil)
+
+(defmacro rec-cell-address (&body body)
+  "BODY writes the address of the block's link cell, which the commit writes again: none of those counted"
+  `(let ((ha *rec-blk-host-addr*) (pn *rec-blk-place-n*))
+     (declare (type u32 ha pn))
+     ,@body
+     (setq *rec-blk-host-addr* ha *rec-blk-place-n* pn)))
 
 (defmacro rec-entries-init-all ()
   "ensure every runtime entry group registered so far is populated in deterministic slot order
@@ -2051,8 +2118,8 @@
 (declaim (notinline rec-bytes-address rec-bytes-block))
 (defun rec-bytes-address (n)
   "the N bytes before *rec-pos* hold a host address of this run"
-  (declare (type u8 n) (ignore n))
-  (setq *rec-blk-host-addr* (+ *rec-blk-host-addr* 1))
+  (declare (type u8 n))
+  (rec-note-address n)
   nil)
 
 (defun rec-bytes-block (key)
@@ -2584,7 +2651,7 @@
            `((when (and (= *rec-link-known* 1) (= *rec-blk-known* 1) (= *rec-cell-per-inst* 0)
                         (< *rec-chain-guard* 0) (rec-link-pc-only-p) (rec-link-budget-imm8-p))
                (setq *rec-guard-own* (rec-emit-link-guard))
-         (unless (= *rec-guard-own* 0) (setq *rec-blk-host-addr* (+ *rec-blk-host-addr* 1)))
+         (unless (= *rec-guard-own* 0) (setq *rec-blk-guard* 1))
                (let ((short0 ,direct-cmp) (jmp-end 0))
                  (declare (type u32 short0 jmp-end))
                  (setq jmp-end ,direct-jmp)
@@ -2592,19 +2659,13 @@
                  (rec-patch-rel32 short0)
                  (rec-patch-rel32 jmp-end)
                  (unless (= *rec-guard-own* 0) (rec-patch-rel32 *rec-guard-own*))
-                 (let ((ha *rec-blk-host-addr*))
-                   (declare (type u32 ha))
-                   ,load-cell
-                   (setq *rec-blk-host-addr* ha))
+                 (rec-cell-address ,load-cell)
                  (setq *rec-cell-imm* *rec-pos*)
                  ,store-missed
                  ,zero-ret
                  (rec-emit-jmp *rec-exit*)
                  (return-from rec-emit-link nil)))))
-       (let ((ha *rec-blk-host-addr*))
-         (declare (type u32 ha))
-         ,load-cell
-         (setq *rec-blk-host-addr* ha))
+       (rec-cell-address ,load-cell)
        (setq *rec-cell-imm* *rec-pos*)
        (let ((guard 0) (none0 0) (other0 0) (stale0 0) (stale1 0) (short0 0) (hit 0)
              (none1 0) (other1 0) (stale10 0) (stale11 0) (short1 0))
@@ -2615,7 +2676,7 @@
          (when (= *rec-cell-per-inst* 1)
            ,step-inst)
          (setq *rec-guard-own* (rec-emit-link-guard))
-         (unless (= *rec-guard-own* 0) (setq *rec-blk-host-addr* (+ *rec-blk-host-addr* 1)))
+         (unless (= *rec-guard-own* 0) (setq *rec-blk-guard* 1))
          ,@(when load-pc
              `((unless (= *rec-link-known* 1)
                  ,load-pc)))

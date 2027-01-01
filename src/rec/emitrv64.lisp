@@ -428,7 +428,7 @@
   nil)
 
 (define-rec-guest-guards
-  :ctx rec-rv64-ctx :ip0 +rv64-ip0+ :acc +rv64-t5+ :tmp +rv64-t6+ :a0 +rv64-a0+ :a1 +rv64-a1+
+  :ctx rec-rv64-ctx :base-mem rec-rv64-base-mem :ip0 +rv64-ip0+ :acc +rv64-t5+ :tmp +rv64-t6+ :a0 +rv64-a0+ :a1 +rv64-a1+
   :sub-imm32-in-place (unless (= base 0)
                         (rec-mov-imm +rv64-ip0+ base)
                         (rec-rv64-sub dst dst +rv64-ip0+)

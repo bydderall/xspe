@@ -558,7 +558,7 @@
   *rec-pos*)
 
 (define-rec-guest-guards
-  :ctx rec-a64-ctx :ip0 +a64-ip0+ :acc +a64-t1+ :tmp +a64-t2+ :a0 +a64-a0+ :a1 +a64-a1+
+  :ctx rec-a64-ctx :base-mem rec-a64-base-mem :ip0 +a64-ip0+ :acc +a64-t1+ :tmp +a64-t2+ :a0 +a64-a0+ :a1 +a64-a1+
   :sub-imm32-in-place (rec-a64-sub-imm32 dst dst base)
   :sub-imm32-copy (rec-a64-sub-imm32 dst src base)
   :sub-imm32-gpr (rec-a64-sub-imm32 +a64-t2+ +a64-t2+ base)
