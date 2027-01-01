@@ -23,6 +23,7 @@
 ;;;;                                      execution size
 ;;;;   (eu-send k exec ctl sfid dst s0 desc)  a send (not split): SFID the shared function, DESC the
 ;;;;                                      message descriptor (immediate)
+;;;;   (eu-desc message :field v ...)     that descriptor, by the message's name ("untyped-read" ...)
 ;;;;   (eu-branch k op exec ctl jip uip)  if, else, endif, while, break, continue: JIP and UIP in bytes from K
 ;;;;   (eu-code-lo k) (eu-code-hi k)      the halves of instruction K
 
@@ -55,6 +56,54 @@
 (defconstant +eu-arf+ 0)
 (defconstant +eu-grf+ 1)
 (defconstant +eu-imm+ 3)
+;;; A send's message descriptor, by its message: the fields every one has, then the message's type and the fields of
+;;; its control, each (name low high). [MESAINTEL] brw_eu.h's brw_message_desc and its brw_dp_*_desc, gen_enums.h's
+;;; GEN_DATAPORT_DC_PORT1_* and GEN_AOP_*; the end of a thread executor_macros.c's word, 0x02000010, which sets bit 4.
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defparameter *eu-desc-fields* '((:bti 0 7) (:type 14 18) (:header 19 19) (:rlen 20 24) (:mlen 25 28)))
+
+  (defparameter *eu-messages*
+    ;; :mask the channels R G B A (bits 0-3) NOT taken; :simd 1 SIMD16, 2 SIMD8; :slots the slot group, 1 or 2;
+    ;; :simd8 0 SIMD16; :return 1 the old values back; :commit 1 a reply when the fence is done
+    '(("untyped-read" 1 (:mask 8 11) (:simd 12 13))
+      ("untyped-atomic" 2 (:aop 8 11) (:simd8 12 12) (:return 13 13))
+      ("typed-read" 5 (:mask 8 11) (:slots 12 13))
+      ("untyped-write" 9 (:mask 8 11) (:simd 12 13))
+      ("typed-write" 13 (:mask 8 11) (:slots 12 13))
+      ("fence" 7 (:commit 13 13)) ; data port 0's
+      ("end-of-thread" 0 (:bit4 4 4))) ; the thread spawner's
+    "(name type control-field ...)")
+
+  (defparameter *eu-aops* '(("and" . 1) ("or" . 2) ("add" . 7)) "the untyped atomics' operations (GEN_AOP_*)")
+
+  (defparameter *eu-cr0-bits* '(("denorm-f" . 7) ("denorm-hf" . 10) ("ieee-min-max" . 11))
+    "cr0.0's control bits by name ([KBLPRM7] cr0, pages 773-774): F's and HF's denormals kept; an sNaN operand of a
+     minimum or maximum gives a NaN"))
+
+(defmacro eu-desc (message &rest fields)
+  "the descriptor of MESSAGE, :field value ... its fields (a form, or an integer); one not given is 0; :aop's value
+   may be an operation's name"
+  (let* ((m (or (assoc message *eu-messages* :test #'string=) (error "no EU message ~A" message)))
+         (word (ash (second m) 14)) (forms nil))
+    (loop for (k v) on fields by #'cddr
+          do (let* ((f (or (assoc k (cddr m)) (assoc k *eu-desc-fields*)
+                           (error "the EU message ~A has no field ~S" message k)))
+                    (low (second f)) (w (1+ (- (third f) low)))
+                    (v (if (stringp v)
+                           (or (cdr (assoc v *eu-aops* :test #'string=)) (error "no EU atomic operation ~A" v))
+                           v)))
+               (if (integerp v)
+                   (if (<= (integer-length v) w)
+                       (setq word (logior word (ash v low)))
+                       (error "~S of the EU message ~A has ~D bits, not ~D's" k message w v))
+                   (push `(ash (ldb (byte ,w 0) ,v) ,low) forms))))
+    (if forms `(logior ,word ,@(nreverse forms)) word)))
+
+(defmacro eu-cr0-bits (&rest names)
+  "cr0.0's bits NAMES"
+  (loop for n in names
+        sum (ash 1 (or (cdr (assoc n *eu-cr0-bits* :test #'string=)) (error "no bit ~A of cr0.0 described" n)))))
+
 (defconstant +eu-sfid-ts+ 7 "the thread spawner (end of thread)")
 (defconstant +eu-sfid-dc0+ 10 "the data cache, data port 0 (its memory fence)")
 (defconstant +eu-sfid-dc1+ 12 "the data cache, data port 1 (untyped surface and A64 messages)")

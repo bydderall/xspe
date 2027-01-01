@@ -51,9 +51,11 @@
 ;;; ---- build time: the plans file's form
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
+  (defparameter *grvi915-types* '("ud" "d" "f" "hf") "the types a class numbers (EU-TYPE's names)")
+
   (defun grvi915-type-class (name)
-    "a type's class: 0 ud, 1 d, 2 f, 3 hf"
-    (cond ((string= name "d") 1) ((string= name "f") 2) ((string= name "hf") 3) (t 0)))
+    "a type's class: its place in *GRVI915-TYPES*, an unsigned one's 0"
+    (or (position name *grvi915-types* :test #'string=) 0))
 
   (defun grvi915-form-info (form)
     "(op cmod neg ty max-exec shape dty) of eusem's FORM: TY the sources' class (GRVI915-TYPE-CLASS), DTY
@@ -120,10 +122,10 @@
   kernel's size, 4 the graph's capacity, 5 a node kind the back end does not take")
 (defparameter *be-lanes* +grv-none+ "the lanes' ids' node")
 (defparameter *be-float* 0 "1: the kernel has a float form (walk 0): it starts by setting cr0.0")
-(defconstant +be-cr0-float+ #xC80
-  "cr0.0's bits a float kernel sets ([KBLPRM7] cr0, page 773-774): 7 and 10 denormals kept (F, HF: the
-   kit's IEEE arithmetic has them), 11 IEEE min/max (an sNaN operand's result a NaN, as minNum's). Bit 12
-   stays clear: a float to integer conversion truncates (RTZ), as f2i and f2u do; bits 5:4 RTNE")
+(defconstant +be-cr0-float+ (isa.i915::eu-cr0-bits "denorm-f" "denorm-hf" "ieee-min-max")
+  "cr0.0's bits a float kernel sets ([KBLPRM7] cr0, page 773-774): denormals kept (F, HF: the kit's IEEE
+   arithmetic has them), IEEE min/max (an sNaN operand's result a NaN, as minNum's). Bit 12 stays clear:
+   a float to integer conversion truncates (RTZ), as f2i and f2u do; bits 5:4 RTNE")
 ;; each binding's binding table index; 253: the stateless memory, its bounds the general state's (the caller sets it)
 (declaim (type (simple-array u32 (16)) *be-binding*))
 (defvar *be-binding* (make-array 16 :element-type 'u32 :initial-element 253))
@@ -230,15 +232,15 @@
 
 ;;; ---- operands and instructions
 
-(defun be-ty (ty)
-  "a register's type of class TY: 0 ud, 1 d, 2 f, 3 hf"
-  (declare (type u32 ty))
-  (case ty (0 (isa.i915::eu-type "ud")) (1 (isa.i915::eu-type "d")) (2 (isa.i915::eu-type "f"))
-    (t (isa.i915::eu-type "hf"))))
-(defun be-ity (ty)
-  "an immediate's type of class TY (an HF value's dword as UD)"
-  (declare (type u32 ty))
-  (case ty (1 (isa.i915::eu-type "d" t)) (2 (isa.i915::eu-type "f" t)) (t (isa.i915::eu-type "ud" t))))
+(defmacro be-type-of-class (ty imm)
+  "the number of class TY's type in a register operand, or in an immediate (IMM; an HF value's dword as UD)"
+  `(case ,ty
+     ,@(loop for name in (rest *grvi915-types*) for c from 1
+             collect `(,c (isa.i915::eu-type ,(if (and imm (string= name "hf")) "ud" name) ,imm)))
+     (t (isa.i915::eu-type ,(first *grvi915-types*) ,imm))))
+
+(defun be-ty (ty) "a register's type of class TY" (declare (type u32 ty)) (be-type-of-class ty nil))
+(defun be-ity (ty) "an immediate's type of class TY" (declare (type u32 ty)) (be-type-of-class ty t))
 
 (defun be-imm-ref-p (ref)
   "1 when operand REF is an immediate: a constant node or a value (bit 32)"
@@ -488,12 +490,15 @@
 
 ;;; ---- sends: data port 1's untyped surface read and write, SIMD16, stateless
 
-(defconstant +be-read16+ #x04205EFD "untyped surface read, SIMD16, R, mlen 2, rlen 2, BTI 253")
-(defconstant +be-write16+ #x08025EFD "untyped surface write, SIMD16, R, mlen 4")
-(defconstant +be-atomic-and16+ #x0820A1FD "untyped atomic and (GEN_AOP_AND), SIMD16, old values back: mlen 4, rlen 2, BTI 253")
-(defconstant +be-atomic-or16+ #x0820A2FD "untyped atomic or (GEN_AOP_OR), SIMD16, old values back: mlen 4, rlen 2, BTI 253")
-(defconstant +be-atomic-add16+ #x0820A7FD "untyped atomic add (GEN_AOP_ADD), SIMD16, old values back: mlen 4, rlen 2, BTI 253")
-(defconstant +be-fence+ #x0219E000 "data port 0's memory fence, commit: a header, mlen 1, rlen 1")
+;; channel R alone (:mask #xE), SIMD16, BTI 253 (BE-BOUND puts the binding's)
+(defconstant +be-read16+ (isa.i915::eu-desc "untyped-read" :bti 253 :mask #xE :simd 1 :mlen 2 :rlen 2))
+(defconstant +be-write16+ (isa.i915::eu-desc "untyped-write" :bti 253 :mask #xE :simd 1 :mlen 4))
+;; the old values back
+(defconstant +be-atomic-and16+ (isa.i915::eu-desc "untyped-atomic" :bti 253 :aop "and" :return 1 :mlen 4 :rlen 2))
+(defconstant +be-atomic-or16+ (isa.i915::eu-desc "untyped-atomic" :bti 253 :aop "or" :return 1 :mlen 4 :rlen 2))
+(defconstant +be-atomic-add16+ (isa.i915::eu-desc "untyped-atomic" :bti 253 :aop "add" :return 1 :mlen 4 :rlen 2))
+(defconstant +be-fence+ (isa.i915::eu-desc "fence" :commit 1 :header 1 :mlen 1 :rlen 1))
+(defconstant +be-eot+ (isa.i915::eu-desc "end-of-thread" :bit4 1 :mlen 1))
 
 (defun be-send-dst (slot)
   "a send's destination: horizontal stride code 0 (bit 61 is also SEND_EX_DESC_IS_REG)"
@@ -593,8 +598,9 @@
 (defun be-typed-desc (write half bti)
   "the descriptor of a typed surface write (WRITE 1) or read of binding table index BTI, R only, half HALF"
   (declare (type u32 write half bti))
-  (logior (logand bti #xFF) (ash (logior #xE (ash (1+ half) 4)) 8) (ash (if (= write 1) 13 5) 14)
-          (ash (if (= write 1) 0 1) 20) (ash (if (= write 1) 3 2) 25)))
+  (if (= write 1)
+      (isa.i915::eu-desc "typed-write" :bti bti :mask #xE :slots (1+ half) :mlen 3)
+      (isa.i915::eu-desc "typed-read" :bti bti :mask #xE :slots (1+ half) :mlen 2 :rlen 1)))
 
 (defun be-half-mov (slot ref half)
   "the GRF at SLOT := half HALF of REF (a vector's GRF of it, a scalar or an immediate as it is), SIMD8"
@@ -800,6 +806,6 @@
            (isa.i915::eu-opnd isa.i915::+eu-grf+ 0 0 (isa.i915::eu-type "ud") (isa.i915::eu-stride 8)
                               (isa.i915::eu-width 8) (isa.i915::eu-stride 1))
            0)
-  (be-send (isa.i915::eu-opnd isa.i915::+eu-arf+ 0 0 (isa.i915::eu-type "ud") 0 0 0) (* 8 127) #x02000010 1)
+  (be-send (isa.i915::eu-opnd isa.i915::+eu-arf+ 0 0 (isa.i915::eu-type "ud") 0 0 0) (* 8 127) +be-eot+ 1)
   (setq *grvi915-why* *be-why*)
   (if (= *be-why* 0) *be-pc* 0))
