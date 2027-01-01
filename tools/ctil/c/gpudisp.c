@@ -3937,8 +3937,16 @@ static uint64_t nv_get_shader_va_locked(struct nv_slot_dev *nd, const uint32_t *
 			free(nd->kcache[i].words);
 		nd->nkcache = 0;
 		nd->kern_top = 0;
-		if (aligned > nd->kern.size)
-			return 0;
+		if (aligned > nd->kern.size) {
+			/* Submissions complete under this lock. Grow the empty cache in mapped
+			 * system memory, with room for the small kernels around a large one. */
+			struct nv_bo larger;
+			uint64_t size = nv_align_up(aligned + NV_KERN_BO_BYTES, NV_KERN_BO_BYTES);
+			if (size > UINT32_MAX || !nv_bo_alloc(nd, size, 1, &larger))
+				return 0;
+			nv_bo_free(nd, &nd->kern);
+			nd->kern = larger;
+		}
 	}
 	{
 		struct nv_kern_ent *ke = &nd->kcache[nd->nkcache];

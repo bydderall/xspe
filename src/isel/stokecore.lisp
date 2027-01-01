@@ -10,7 +10,7 @@
 ;;;; unit) and the acceptance test with its integer exp(-d) are those of ucas src/stoch.c [UCAS]
 ;;;; as tools/ctil/src/stoke.c had them, which this file replaces: one seed gives one result.
 ;;;;
-;;;; The chains are independent: STKK-CHAIN-ITEM is chain CID, a function of its index that reads
+;;;; The chains are independent: STKK-CHAIN-ITEM advances chain CID by one batch. It reads
 ;;;; the configuration and the tests from the store and writes only the store's slots of CID (its
 ;;;; programs, PRNG state, scratch and its output). It is the kernel. STKK-COLLECT then takes the
 ;;;; chains' best programs in chain order, as the C did: normalized to their live slots,
@@ -134,7 +134,7 @@
   (rng +stk-chains+ (unsigned-byte 64))
   (bad +stk-chains+)
   (live +stk-chain-slots+ (unsigned-byte 8)) (lmap +stk-chain-slots+ (unsigned-byte 8))
-  (c-dist +stk-chains+) (c-perf +stk-chains+) (c-live +stk-chains+)
+  (c-dist +stk-chains+) (c-perf +stk-chains+) (c-live +stk-chains+) (cur-cost +stk-chains+)
   ;; each chain's output (stoke.h's struct ctil_stoke_chain_out); its best program is in the pool
   (o-found +stk-chains+) (o-perf +stk-chains+) (o-props +stk-chains+) (o-acc +stk-chains+)
   (o-zeros +stk-chains+) (o-live +stk-chains+)
@@ -540,30 +540,31 @@
 ;;; ---- a chain: the kernel ------------------------------------------------------------------
 
 ;; kernel: one item per I
-(defun stkk-chain-item (cid)
-  "ctil_stoke_run_chain_cpu: chain CID from its seed, STEPS proposals; its best program of distance 0
-   into its best program, and its counts into the O-... slots of CID. It reads the configuration,
-   the tests and the start program, and writes only the store's slots of CID"
-  (declare (type u32 cid))
+(defun stkk-chain-item (cid start count)
+  "Advance chain CID by COUNT proposals from START. The first batch also scores the initial program."
+  (declare (type u32 cid start count))
   (let ((cur (stkk-pcur cid)) (prop (stkk-pprop cid)) (best (stkk-pbest cid)) (len (stks len))
         (ccur 0))
     (declare (type u32 cur prop best len ccur))
-    (setf (stks rng cid) (logxor (stks seed) (stkk-u64 (* (1+ cid) +stk-golden+))))
-    (when (= (stks rng cid) 0) (setf (stks rng cid) +stk-xs-mul+))
-    (setf (stks o-found cid) 0 (stks o-perf cid) 0 (stks o-props cid) 0 (stks o-acc cid) 0
-          (stks o-zeros cid) 0 (stks o-live cid) 0)
-    (stkk-zero-prog cur)
-    (if (and (/= (stks has-start) 0) (= cid 0))
-        (stkk-copy-prog cur +stkp-start+ +stk-maxlen+)
-        (dotimes (i len)
-          (when (/= (logand (stkk-rng32 cid) 1) 0)
-            (stkk-rand-ins cid (+ (* cur +stk-maxlen+) i) i))))
-    (setq ccur (stkk-cost cid cur))
-    (when (= (stks c-dist cid) 0)
-      (setf (stks o-found cid) 1 (stks o-perf cid) (stks c-perf cid) (stks o-live cid) (stks c-live cid)
-            (stks o-zeros cid) 1)
-      (stkk-copy-prog best cur len))
-    (dotimes (n (stks steps))
+    (if (/= start 0)
+        (setq ccur (stks cur-cost cid))
+        (progn
+          (setf (stks rng cid) (logxor (stks seed) (stkk-u64 (* (1+ cid) +stk-golden+))))
+          (when (= (stks rng cid) 0) (setf (stks rng cid) +stk-xs-mul+))
+          (setf (stks o-found cid) 0 (stks o-perf cid) 0 (stks o-props cid) 0 (stks o-acc cid) 0
+                (stks o-zeros cid) 0 (stks o-live cid) 0)
+          (stkk-zero-prog cur)
+          (if (and (/= (stks has-start) 0) (= cid 0))
+              (stkk-copy-prog cur +stkp-start+ +stk-maxlen+)
+              (dotimes (i len)
+                (when (/= (logand (stkk-rng32 cid) 1) 0)
+                  (stkk-rand-ins cid (+ (* cur +stk-maxlen+) i) i))))
+          (setq ccur (stkk-cost cid cur))
+          (when (= (stks c-dist cid) 0)
+            (setf (stks o-found cid) 1 (stks o-perf cid) (stks c-perf cid) (stks o-live cid) (stks c-live cid)
+                  (stks o-zeros cid) 1)
+            (stkk-copy-prog best cur len))))
+    (dotimes (n count)
       (stkk-copy-prog prop cur len)
       (stkk-propose cid prop)
       (setf (stks o-props cid) (stkk-u32 (+ (stks o-props cid) 1)))
@@ -587,6 +588,7 @@
                         (and (= nperf (stks o-perf cid)) (< nlive (stks o-live cid))))
                 (setf (stks o-found cid) 1 (stks o-perf cid) nperf (stks o-live cid) nlive)
                 (stkk-copy-prog best cur len)))))))
+    (setf (stks cur-cost cid) ccur)
     0))
 
 ;;; ---- the hits: in chain order, as the C ---------------------------------------------------
@@ -789,19 +791,23 @@
 (stk-entry stkc-chain "chain" (cid)
   "chain CID alone, after STKC-PREPARE"
   (declare (type u32 cid))
-  (if (< cid +stk-chains+) (stkk-chain-item cid) 0))
+  (if (< cid +stk-chains+) (stkk-chain-item cid 0 (stks steps)) 0))
 
 (stk-entry stkc-search "search" ()
   "ctil_stoke_search: the configuration prepared, each chain run, the hits collected -> the hits;
    0 and STKC-FAILED when the chains do not fit"
   (if (= (stkc-prepare) 0)
       0
-      (progn
-        ;; declared: a chain writes only its own rows and slots (STKK-CHAIN-ITEM), which the recogniser cannot prove of
-        ;; rows that an operand picks
-        (dotimes (cid (stks nchains))
-          (declare (independent))
-          (stkk-chain-item cid))
+      (let ((start 0) (count 0))
+        (declare (type u32 start count))
+        ;; Bound the work per dispatch. Score the initial program even at zero steps.
+        (loop
+          (setq count (min 64 (- (stks steps) start)))
+          (dotimes (cid (stks nchains))
+            (declare (independent))
+            (stkk-chain-item cid start count))
+          (incf start count)
+          (when (= start (stks steps)) (return)))
         (stkk-collect)
         (stks nhits))))
 
