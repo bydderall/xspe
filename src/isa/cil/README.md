@@ -32,6 +32,7 @@ records, the heap and the library are laid out with it, so all models of a build
 | `flow.lisp` | `.s` and 32-bit branches relative to next instruction, `switch`, calls, exceptions, prefixes |
 | `object.lisp` | Typed `ldind.*`, `stind.*`, `ldelem.*`, `stelem.*`, `cpblk`, `initblk`; the token instructions, as calls of `value.lisp` |
 | `exec.lisp` | `cil-prepare`, `cil-finish` and the executors of the typed meanings; 48-bit little-endian fetch, variable instruction length, per-model decoder/executor/`cil-step`/`cil-run` |
+| `simd.lisp` | Methods of the vector types by name, as operations on lanes |
 | `asm.lisp` | Lisp-form CIL assembler with label resolution and `cil-seed-method` helper |
 | `src/isel/cil.lisp` | Host ISA stack tiles (`cil-tiles`, `cil-moves`, `cil-host`, `cil-guest-result`) normalized from `DEFCIL` semantics |
 
@@ -74,4 +75,8 @@ Slots from low to high: arguments, locals, link (`+frame-link-words+`), one slot
 - Without a handler `cil-unhandled` is called before anything unwinds.
 
 State is one `cil` struct for each thread; nothing else is written but memory.
+
+## Vector types
+
+`simd.lisp` maps methods of `System.Numerics` and `System.Runtime.Intrinsics` by name onto core's operations on lanes: `(cil-vector-code namespace type method)` at compile time, `(cil-vector-run cpu op elem to a b c bytes)` at run time. The classes of one processor have no rows: their `IsSupported` is false.
 

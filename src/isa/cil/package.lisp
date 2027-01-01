@@ -45,6 +45,7 @@
     ;; what they may call
     #:cil-enter #:cil-invoke #:cil-throw #:cil-ptr-bytes #:cil-type-kind #:cil-type-bytes #:cil-stack-kind
     #:cil-load-value #:cil-store-value #:cil-coerce #:cil-frame-link #:cil-eval-base
+    #:cil-vector-code #:cil-vector-run
     #:cil-models #:cil-model-isa #:cil-model-prop #:cil-model-has #:with-cil-model
     #:cil-optab #:cil-op #:cil-op-opcode #:cil-op-prefix #:cil-op-mnemonic
     #:cil-op-name #:cil-op-operands #:cil-op-pops #:cil-op-pushes #:cil-op-length
