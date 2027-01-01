@@ -588,8 +588,9 @@
   nil)
 
 (defun rec-host-ready-p ()
-  "are the shared stubs there? A block of an earlier run calls them by the entry table"
-  (/= *rec-ppc-prolog-stub* 0))
+  "are the shared stubs there? A block of an earlier run calls them by the entry table. A kit whose blocks run on
+   several threads has none"
+  (or (= (host-rec-one-thread) 0) (/= *rec-ppc-prolog-stub* 0)))
 
 (define-rec-fixed-frame
   :a0 +ppc-a0+ :a1 +ppc-a1+

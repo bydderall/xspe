@@ -1126,6 +1126,18 @@
           *rec-ppc-chain-off* saved-off *rec-ppc-stubs-tried* saved-tried))
   (format t "ppc runtime-stubs: shared prolog(24 B)/epilogue(16 B)/fb-stub chain+continue+early-exit bit-exact~%"))
 
+;; a kept block waits for the shared stubs where there will be some (kept.lisp): not in a kit of several threads
+(let ((saved *rec-ppc-prolog-stub*) (orig (symbol-function 'host-rec-one-thread)) (got nil))
+  (dolist (one '(1 0))
+    (setf (symbol-function 'host-rec-one-thread) (lambda () one))
+    (dolist (stub '(0 #x1000))
+      (setq *rec-ppc-prolog-stub* stub)
+      (push (if (rec-host-ready-p) 1 0) got)))
+  (setf (symbol-function 'host-rec-one-thread) orig)
+  (setq *rec-ppc-prolog-stub* saved)
+  (unless (equal (reverse got) '(0 1 1 1)) (error "rec-host-ready-p: ~S" (reverse got)))
+  (format t "ppc kept blocks: wait for the stubs on one thread, not on several~%"))
+
 ;; a guest's barrier (src/core/order.lisp), for each mask of pairs: eieio, lwsync and sync
 (dotimes (m 15)
   (setq *rec-pos* 0)
