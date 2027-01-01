@@ -13,7 +13,7 @@ set(_eval_driver "${OUT_CBC}.eval.lisp")
 file(WRITE "${_eval_driver}"
     "(unless (fboundp 'cbc.direct.u64::fcvt32) (defun cbc.direct.u64::fcvt32 (x) (float x 1.0f0)))\n"
     "(unless (fboundp 'cbc.direct.u64::fcvt64) (defun cbc.direct.u64::fcvt64 (x) (float x 1.0d0)))\n"
-    "(let ((r (cbc.direct.u64::main))) (unless (= r 101) (error \"eval parity mismatch: ~D\" r)) (format t \"OK eval r=~D~%\" r))\n")
+    "(let ((r (cbc.direct.u64::main))) (unless (= r 103) (error \"eval parity mismatch: ~D\" r)) (format t \"OK eval r=~D~%\" r))\n")
 execute_process(
     COMMAND ${CTIL} --eval ${ctil_cache_args} ${EVAL_INPUT} "${PROG}" "${_eval_driver}"
     OUTPUT_VARIABLE eval_out
@@ -23,7 +23,7 @@ file(REMOVE "${_eval_driver}")
 if(NOT eval_rc EQUAL 0)
     message(FATAL_ERROR "ctil --eval parity check failed (rc=${eval_rc}):\n${eval_out}\n${eval_err}")
 endif()
-if(NOT eval_out MATCHES "OK eval r=101")
+if(NOT eval_out MATCHES "OK eval r=103")
     message(FATAL_ERROR "unexpected ctil --eval output:\n${eval_out}\n${eval_err}")
 endif()
 
@@ -50,7 +50,7 @@ file(REMOVE "${OUT_CBC}")
 if(NOT run_rc EQUAL 0)
     message(FATAL_ERROR "isa.cbc execution of emitted .cbc failed (rc=${run_rc}):\n${run_out}\n${run_err}")
 endif()
-if(NOT run_out MATCHES "OK cbc-direct-u64 r0=101 exc=3")
+if(NOT run_out MATCHES "OK cbc-direct-u64 r0=103 exc=3")
     message(FATAL_ERROR "unexpected isa.cbc output:\n${run_out}\n${run_err}")
 endif()
 
@@ -116,9 +116,9 @@ if(OUT_NATIVE_CBC)
                 RESULT_VARIABLE nrun_rc
                 TIMEOUT 120)
             file(REMOVE "${aot_exec_out}")
-            if(NOT nrun_rc EQUAL 101)
+            if(NOT nrun_rc EQUAL 103)
                 file(REMOVE "${OUT_NATIVE_CBC}")
-                message(FATAL_ERROR "native cbcaot binary returned ${nrun_rc}, expected 101:\n${nrun_out}\n${nrun_err}")
+                message(FATAL_ERROR "native cbcaot binary returned ${nrun_rc}, expected 103:\n${nrun_out}\n${nrun_err}")
             endif()
         endif()
     endif()
@@ -126,6 +126,7 @@ if(OUT_NATIVE_CBC)
 endif()
 
 # 4. Negative refusal checks: mixed 64-bit unsigned with signed or unknown-signedness operands
+string(REPEAT F 255 _long)   # the message has room for the longest integer there is
 set(_neg_cases
     "mix_cmp_u64_s64|(defpackage :cbc.neg.u64a (:use :cl :core)) (in-package :cbc.neg.u64a) (defun bad (u s) (declare (type (unsigned-byte 64) u) (type (signed-byte 64) s)) (if (< u s) 1 0)) (define-entry main \"main\" () (bad #x8000000000000000 -1))"
     "mix_cmp_u64_neg|(defpackage :cbc.neg.u64b (:use :cl :core)) (in-package :cbc.neg.u64b) (defun bad (u) (declare (type (unsigned-byte 64) u)) (if (< u -1) 1 0)) (define-entry main \"main\" () (bad #x8000000000000000))"
@@ -138,6 +139,7 @@ set(_neg_cases
     "wide_const|(defpackage :cbc.neg.wa (:use :cl :core)) (in-package :cbc.neg.wa) (define-entry main \"main\" () (if (= #x10000000000000005 5) 1 0))|has 65 bits"
     "wide_neg|(defpackage :cbc.neg.wb (:use :cl :core)) (in-package :cbc.neg.wb) (define-entry main \"main\" () (if (= #x-8000000000000001 #x7FFFFFFFFFFFFFFF) 1 0))|has 65 bits"
     "wide_global|(defpackage :cbc.neg.wc (:use :cl :core)) (in-package :cbc.neg.wc) (defvar *w* #x10000000000000005) (define-entry main \"main\" () (if (= *w* 5) 1 0))|has 65 bits"
+    "wide_long|(defpackage :cbc.neg.wh (:use :cl :core)) (in-package :cbc.neg.wh) (define-entry main \"main\" () (if (= #x${_long} 5) 1 0))|has 1020 bits"
     "wide_type|(defpackage :cbc.neg.wd (:use :cl :core)) (in-package :cbc.neg.wd) (defun bad (x) (declare (type (unsigned-byte 128) x)) (ldb (byte 8 0) x)) (define-entry main \"main\" () (bad 5))|more than the 64 bits"
     "int_if|(defpackage :cbc.neg.we (:use :cl :core)) (in-package :cbc.neg.we) (defun bad (x) (declare (type (unsigned-byte 32) x)) (if x 1 2)) (define-entry main \"main\" () (bad 0))|integer as a condition"
     "int_not|(defpackage :cbc.neg.wf (:use :cl :core)) (in-package :cbc.neg.wf) (defun bad (x) (declare (type (unsigned-byte 32) x)) (if (not x) 1 2)) (define-entry main \"main\" () (bad 0))|integer as a condition"

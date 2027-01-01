@@ -838,7 +838,7 @@ static int iv_word_p(iv v) { return iv_negp(v) ? iv_fits_i64(v) : iv_length(v) <
 
 static uint64_t iv_word(iv v, L form)
 {
-	char buf[280];
+	char buf[600];
 	if (!iv_word_p(v))
 		ctil_error(form, "cbc: the integer %s has %d bits, and a value has at most 64 here",
 			   iv_to_str(v, 10, buf), iv_length(v) + iv_negp(v));
@@ -1759,7 +1759,7 @@ static uint64_t encode_const_datum(L el, int val_kind, L form, const char *ctx_n
 		if (KIND(el) == K_FLT)
 			return (uint64_t)f32_to_bits((float)FLT_V(el));
 		if (INTP(el))
-			return (uint64_t)f32_to_bits((float)(int64_t)iv_word(INT_IV(el), form));
+			return (uint64_t)f32_to_bits(iv_to_float(INT_IV(el)));
 		if (el == NIL)
 			return 0;
 		ctil_error(form, "cbc: non-numeric initial f32 value in %s", ctx_name);
@@ -1768,7 +1768,7 @@ static uint64_t encode_const_datum(L el, int val_kind, L form, const char *ctx_n
 		if (KIND(el) == K_FLT)
 			return f64_to_bits(FLT_V(el));
 		if (INTP(el))
-			return f64_to_bits((double)(int64_t)iv_word(INT_IV(el), form));
+			return f64_to_bits(iv_to_double(INT_IV(el)));
 		if (el == NIL)
 			return 0;
 		ctil_error(form, "cbc: non-numeric initial f64 value in %s", ctx_name);
@@ -1943,9 +1943,9 @@ static int find_or_add_global(cbc_mod *m, L sym, L form)
 			initv = vk == VK_F64 ? f64_to_bits(FLT_V(val)) : (uint64_t)f32_to_bits((float)FLT_V(val));
 		} else if (INTP(val)) {
 			if (vk == VK_F64)
-				initv = f64_to_bits((double)(int64_t)iv_word(INT_IV(val), form));
+				initv = f64_to_bits(iv_to_double(INT_IV(val)));
 			else if (vk == VK_F32)
-				initv = (uint64_t)f32_to_bits((float)(int64_t)iv_word(INT_IV(val), form));
+				initv = (uint64_t)f32_to_bits(iv_to_float(INT_IV(val)));
 			else
 				initv = iv_word(INT_IV(val), form);
 		} else if (KIND(val) == K_CHR) {

@@ -91,6 +91,11 @@
     (when (= (/ u-even d2) #x4000000000000000) (incf ok))
     ok))
 
+;; an integer as a float's first value: past 2^63 it stays positive, and one of any width has its nearest float
+(declaim (type double-float *f64-2p63*) (type single-float *f32-2p100*))
+(defvar *f64-2p63* #x8000000000000000)
+(defvar *f32-2p100* #x10000000000000000000000000)
+
 (defun test-u64-float (u-2p63)
   (declare (type (unsigned-byte 64) u-2p63))
   (let ((ok 0))
@@ -104,6 +109,8 @@
     (when (= (f64-bits (fcvt64 u-2p63)) #x43E0000000000000) (incf ok))
     (when (= (int-to-f :f64 :rne u-2p63) #x43E0000000000000) (incf ok))
     (when (= (int-to-f :f32 :rne u-2p63) #x5F000000) (incf ok))
+    (when (= (f64-bits *f64-2p63*) #x43E0000000000000) (incf ok))
+    (when (= (f32-bits *f32-2p100*) #x71800000) (incf ok))
     ok))
 
 (defun test-s64-controls (sx sy unk)
