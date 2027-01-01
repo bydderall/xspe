@@ -31,7 +31,8 @@
     #:gxp-literal-count #:gxp-literals #:gxp-ubuf-count #:gxp-ubufs #:gxp-ubuf-buffer #:gxp-ubuf-register #:gxp-ubuf-start #:gxp-varying-location
     #:usse-shade-key #:make-usse-shade-key #:usk-attr-kind #:usk-tex-format #:usk-harness #:usk-local-read
     #:usk-depth-form #:ussegrv-key-hash #:ug-copy-key #:usse-say-why #:usse-vldst-bytes #:usse-ld-bank #:gxp-dep-count #:gxp-deps
-    #:gxp-container-count #:gxp-containers #:gxp-vo1 #:gxp-vo2 #:gxp-out-reg #:gxp-out-type #:gxp-in-count
+    #:gxp-container-count #:gxp-containers #:gxp-vo1 #:gxp-vo2
+    #:gxp-flag-p #:gxp-writes-p #:gxp-varying-components #:gxp-out-reg #:gxp-out-type #:gxp-in-count
     #:gxp-inputs #:gxp-sa-base #:gxp-param #:gxp-param-name #:gxp-param-category #:gxp-param-type
     #:gxp-param-components #:gxp-param-container #:gxp-param-semantic #:gxp-param-semantic-index
     #:gxp-param-array-size #:gxp-param-resource #:gxp-container #:gxp-param-store-type #:gxp-sampler-cube

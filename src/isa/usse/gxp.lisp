@@ -113,6 +113,34 @@
 
 (defun gxp-param (g i) "the address of parameter I" (declare (type gxp g) (type u32 i)) (wrap 32 (+ (gxp-params g) (* 16 i))))
 (defun gxp-param-name (p) "the address of a parameter's name" (declare (type u32 p)) (gxp-at p))
+;; the bits of the header's flags and of a vertex program's vo1 and vo2 (the head of this file)
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defparameter *gxp-flag-bits*
+    '((fragment 0) (discard 3) (depth 4) (sprite-coordinates 5) (native-color 6) (reads-color 7)) "(name bit)")
+  (defparameter *gxp-vo1-bits* '((color0 11 4) (color1 10 4) (fog 9 2) (point-size 8 1)) "(name bit components)"))
+
+(defmacro gxp-flag-p (name g)
+  "has the program G the flag NAME?"
+  `(logbitp ,(or (second (assoc name *gxp-flag-bits* :test #'string=)) (error "no GXP flag ~A" name)) (gxp-flags ,g)))
+
+(defmacro gxp-writes-p (name g)
+  "does the vertex program G write the output NAME of vo1?"
+  `(logbitp ,(or (second (assoc name *gxp-vo1-bits* :test #'string=)) (error "no GXP output ~A" name)) (gxp-vo1 ,g)))
+
+(defmacro define-gxp-varying-components ()
+  (let ((named (remove 'point-size *gxp-vo1-bits* :key #'first)))
+    `(defun gxp-varying-components (g i)
+       "the components of a vertex program's varying I, the colours, the fog and the texture coordinates 0-9 in the
+        order of its output registers; 0 for one it does not write"
+       (declare (type gxp g) (type u32 i))
+       (case i
+         ,@(loop for (name nil n) in named for k from 0 collect `(,k (if (gxp-writes-p ,name g) ,n 0)))
+         (otherwise
+          (let ((info (ldb (byte 3 (* 3 (- i ,(length named)))) (gxp-vo2 g))))
+            (declare (type u32 info))
+            (+ (if (logbitp 0 info) 2 0) (if (logbitp 1 info) 1 0) (if (logbitp 2 info) 1 0))))))))
+(define-gxp-varying-components)
+
 (defun gxp-param-category (p) (declare (type u32 p)) (ldb (byte 4 0) (gxp-u8 (+ p 4))))
 (defun gxp-param-type (p) (declare (type u32 p)) (ldb (byte 4 4) (gxp-u8 (+ p 4))))
 (defun gxp-param-components (p) (declare (type u32 p)) (ldb (byte 4 0) (gxp-u8 (+ p 5))))
