@@ -335,10 +335,10 @@ ldc1/1 value: proved
 ldc1/2 address: proved
 ldc1/2 value: proved
 vr4300 -> x86-64, loads: 30 coverings, 30 proved, 0 refuted, 0 unknown, 0 unsupported
-vr4300 -> x86-64: 184 of 237 instructions with a proved plan (309 variants), 3 of them partial; 2 with only plans that write nothing (2 variants); 51 refused; 14 proved given a case that is sampled, not proved: inexact as two directed results (14), a directed result from the result to nearest and its residual's sign (10), overflow to nearest as an infinite result of finite operands (10), exact integer conversion (1), finite results by the operands' facts (1)
+vr4300 -> x86-64: 184 of 237 instructions with a proved plan (309 variants), 3 of them partial; 2 with only plans that write nothing (2 variants); 51 refused; 14 proved given a case that is sampled, not proved: inexact as two directed results (14), a directed result from the result to nearest and its residual's sign (10), overflow to nearest as an infinite result of finite operands (10), what an operation's result says of its flags (10), exact integer conversion (1), finite results by the operands' facts (1)
   20 no covering: the host's tiles cover none of its cases: round.w.s round.w.d round.l.s round.l.d trunc.w.s trunc.w.d trunc.l.s trunc.l.d ceil.w.s ceil.w.d ceil.l.s ceil.l.d floor.w.s floor.w.d floor.l.s floor.l.d cvt.w.s cvt.w.d cvt.l.s cvt.l.d
   17 no case: a write it cannot take: (:EFFECT RAISE): syscall break bc2f bc2t bc2fl bc2tl c2 c2rsv lwc2 swc2 ldc2 sdc2 rfe dcfc1 dctc1 c1 c1x
-  10 warning: proved given a directed result from the result to nearest and its residual's sign; inexact as two directed results; overflow to nearest as an infinite result of finite operands: add.s add.d sub.s sub.d mul.s mul.d div.s div.d sqrt.s sqrt.d
+  10 warning: proved given a directed result from the result to nearest and its residual's sign; inexact as two directed results; overflow to nearest as an infinite result of finite operands; what an operation's result says of its flags: add.s add.d sub.s sub.d mul.s mul.d div.s div.d sqrt.s sqrt.d
   3 warning: proved given inexact as two directed results: cvt.s.w cvt.s.l cvt.d.l
   3 no case: a write it cannot take: (:PLACE (ISA.MIPS:MIPS-COP2L CPU)): mtc2 ctc2 dmtc2
   3 partial: no case for one of its forms, the plainest: a write it cannot take: (:EFFECT ISA.MIPS:MIPS-COP2L): mfc2 cfc2 dmfc2
