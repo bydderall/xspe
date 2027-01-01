@@ -63,11 +63,22 @@ if((XSPE_MACHINE STREQUAL "nx" OR XSPE_MACHINE STREQUAL "ounce") AND NOT XSPE_MO
             "the fonts of those files none.")
     endif()
     if(pl_font_deps)
-        add_executable(plfont ${PROJECT_SOURCE_DIR}/tools/plfont/plfont.c)
+        set(pl_font_tool plfont)
+        if(CMAKE_CROSSCOMPILING)
+            # it runs during the build: the building machine's compiler makes it
+            include(${PROJECT_SOURCE_DIR}/cmake/buildcc.cmake)
+            set(pl_font_tool ${XSPE_GEN_DIR}/plfont)
+            add_custom_command(OUTPUT ${pl_font_tool}
+                COMMAND ${xspe_build_cc} -O1 -o ${pl_font_tool} ${PROJECT_SOURCE_DIR}/tools/plfont/plfont.c
+                DEPENDS ${PROJECT_SOURCE_DIR}/tools/plfont/plfont.c
+                VERBATIM)
+        else()
+            add_executable(plfont ${PROJECT_SOURCE_DIR}/tools/plfont/plfont.c)
+        endif()
         set(XSPE_PL_FONTS_C ${XSPE_GEN_DIR}/xspe_plfont.c)
         add_custom_command(OUTPUT ${XSPE_PL_FONTS_C}
-            COMMAND plfont ${XSPE_PL_FONTS_C} ${pl_font_args}
-            DEPENDS plfont ${pl_font_deps}
+            COMMAND ${pl_font_tool} ${XSPE_PL_FONTS_C} ${pl_font_args}
+            DEPENDS ${pl_font_tool} ${pl_font_deps}
             COMMENT "plfont: Horizon's shared font stand-ins"
             VERBATIM)
     endif()

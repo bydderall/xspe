@@ -9,7 +9,7 @@
 #
 # Sets xspe_build_cc: the compiler as a list (the program, then the arguments a value gives, as in
 # CC_FOR_BUILD="zig cc" or -DXSPE_BUILD_CC="zig cc").
-include_guard(GLOBAL)
+include_guard() # for each scope: the variable is not seen outside the function that included this first
 if(NOT CMAKE_CROSSCOMPILING)
     set(xspe_build_cc ${CMAKE_C_COMPILER})
     return()

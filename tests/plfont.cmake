@@ -11,6 +11,20 @@ if(CONFIGURE)
     set(PROJECT_SOURCE_DIR ${BIN}/src)
     set(CPM_SOURCE_CACHE ${BIN}/cache)
     set(XSPE_GEN_DIR ${BIN}/gen)
+    if(CROSS)
+        # a script has no targets: this says what the build would be given. hostcpu.cmake looks for the building
+        # machine's compiler in a function, so the font tool's own look comes second
+        set(CMAKE_CROSSCOMPILING ON)
+        file(MAKE_DIRECTORY ${PROJECT_SOURCE_DIR}/cmake)
+        file(COPY ${SRC}/cmake/buildcc.cmake DESTINATION ${PROJECT_SOURCE_DIR}/cmake)
+        function(add_custom_command)
+            message(STATUS "custom: ${ARGV}")
+        endfunction()
+        function(first_look)
+            include(${PROJECT_SOURCE_DIR}/cmake/buildcc.cmake)
+        endfunction()
+        first_look()
+    endif()
     include(${SRC}/cmake/plfont.cmake)
     return()
 endif()
@@ -59,3 +73,22 @@ string(FIND "${flat}" "Horizon's shared font stand-ins NotoSansJP-Subset.ttf" at
 if(at EQUAL -1)
     message(SEND_ERROR "no missing-dir warning in:\n${output}")
 endif()
+
+# a cross build: the building machine's compiler makes the font tool, which runs during the build
+foreach(file NotoSansJP-Subset.ttf NotoSansSC-Subset.ttf NotoSansTC-Subset.ttf NotoSansKR-Subset.ttf
+        font_nintendo_extended.cpp)
+    file(WRITE ${BIN}/fonts/${file} "x")
+endforeach()
+execute_process(COMMAND ${CMAKE_COMMAND} -DSRC=${SRC} -DBIN=${BIN} -DCONFIGURE=ON -DCROSS=ON
+        "-DXSPE_PL_FONT_DIR=${BIN}/fonts" "-DXSPE_BUILD_CC=buildcc arg" -P ${CMAKE_CURRENT_LIST_FILE}
+    OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc)
+set(output "${o}${e}")
+if(NOT rc EQUAL 0)
+    message(FATAL_ERROR "the cross configure stopped (exit ${rc}):\n${output}")
+endif()
+foreach(want "COMMAND;buildcc;arg;-O1;-o;${BIN}/gen/plfont;" "COMMAND;${BIN}/gen/plfont;${BIN}/gen/xspe_plfont.c;")
+    string(FIND "${output}" "${want}" at)
+    if(at EQUAL -1)
+        message(SEND_ERROR "no \"${want}\" in:\n${output}")
+    endif()
+endforeach()
