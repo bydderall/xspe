@@ -1,4 +1,4 @@
-net8 -> net8: 101 net8 stack tiles, 8 local/arg moves
+net8 -> net8: 123 net8 stack tiles, 8 local/arg moves
 ldarg.0 [0] -> p0:
 ldarg.1 [0] -> p0:
 ldarg.2 [0] -> p0:
@@ -54,10 +54,33 @@ conv.i4 [1] -> s1: (%1 conv.i4 (reg s1))
 conv.i8 [0] -> s1:
 conv.u1 [1] -> s1: (%1 conv.u1 (reg s1))
 conv.u2 [1] -> s1: (%1 conv.u2 (reg s1))
-conv.u4 [1] -> s1: (%1 conv.u4 (reg s1))
+conv.u4 [1] -> s1: (%1 conv.i4 (reg s1))
 conv.u8 [0] -> s1:
-conv.i [1] -> s1: (%1 conv.i4 (reg s1))
-conv.u [1] -> s1: (%1 conv.u4 (reg s1))
+conv.r4 [1] -> s1: (%1 conv.r4 (reg s1))
+conv.r8 [1] -> s1: (%1 conv.r8 (reg s1))
+conv.r.un [1] -> s1: (%1 conv.r.un (reg s1))
+conv.i [0] -> s1:
+conv.u [0] -> s1:
+conv.ovf.i1 [1] -> s1: (%1 conv.i1 (reg s1))
+conv.ovf.i1.un [1] -> s1: (%1 conv.i1 (reg s1))
+conv.ovf.u1 [1] -> s1: (%1 conv.u1 (reg s1))
+conv.ovf.u1.un [1] -> s1: (%1 conv.u1 (reg s1))
+conv.ovf.i2 [1] -> s1: (%1 conv.i2 (reg s1))
+conv.ovf.i2.un [1] -> s1: (%1 conv.i2 (reg s1))
+conv.ovf.u2 [1] -> s1: (%1 conv.u2 (reg s1))
+conv.ovf.u2.un [1] -> s1: (%1 conv.u2 (reg s1))
+conv.ovf.i4 [1] -> s1: (%1 conv.i4 (reg s1))
+conv.ovf.i4.un [1] -> s1: (%1 conv.i4 (reg s1))
+conv.ovf.u4 [1] -> s1: (%1 conv.i4 (reg s1))
+conv.ovf.u4.un [1] -> s1: (%1 conv.i4 (reg s1))
+conv.ovf.i8 [0] -> s1:
+conv.ovf.i8.un [0] -> s1:
+conv.ovf.u8 [0] -> s1:
+conv.ovf.u8.un [0] -> s1:
+conv.ovf.i [0] -> s1:
+conv.ovf.i.un [0] -> s1:
+conv.ovf.u [0] -> s1:
+conv.ovf.u.un [0] -> s1:
 add.ovf [1] -> s2: (%1 add (reg s2) (reg s1))
 add.ovf.un [1] -> s2: (%1 add (reg s2) (reg s1))
 sub.ovf [1] -> s2: (%1 sub (reg s2) (reg s1))
@@ -74,48 +97,47 @@ ldind.u1 [2] -> s1: (%1 ldind.u1 (reg s1))
 ldind.i2 [2] -> s1: (%1 ldind.i2 (reg s1))
 ldind.u2 [2] -> s1: (%1 ldind.u2 (reg s1))
 ldind.i4 [2] -> s1: (%1 ldind.i4 (reg s1))
-ldind.u4 [2] -> s1: (%1 ldind.u4 (reg s1))
+ldind.u4 [2] -> s1: (%1 ldind.i4 (reg s1))
 ldind.i8 [2] -> s1: (%1 ldind.i8 (reg s1))
-ldind.i [2] -> s1: (%1 ldind.i4 (reg s1))
-ldind.r4 [2] -> s1: (%1 ldind.u4 (reg s1))
+ldind.r4 [2] -> s1: (%1 ldind.r4 (reg s1))
 ldind.r8 [2] -> s1: (%1 ldind.i8 (reg s1))
-ldind.ref [2] -> s1: (%1 ldind.u4 (reg s1))
 stind.i1 [2] -> memory: (%1 stind.i1 (reg s2) (reg s1))
 stind.i2 [2] -> memory: (%1 stind.i2 (reg s2) (reg s1))
 stind.i4 [2] -> memory: (%1 stind.i4 (reg s2) (reg s1))
 stind.i8 [2] -> memory: (%1 stind.i8 (reg s2) (reg s1))
 stind.r4 [2] -> memory: (%1 stind.i4 (reg s2) (reg s1))
 stind.r8 [2] -> memory: (%1 stind.i8 (reg s2) (reg s1))
-stind.i [2] -> memory: (%1 stind.i4 (reg s2) (reg s1))
-stind.ref [2] -> memory: (%1 stind.i4 (reg s2) (reg s1))
+ldind.i [2] -> s1: (%1 ldind.i8 (reg s1))
+ldind.ref [2] -> s1: (%1 ldind.i8 (reg s1))
+stind.i [2] -> memory: (%1 stind.i8 (reg s2) (reg s1))
+stind.ref [2] -> memory: (%1 stind.i8 (reg s2) (reg s1))
 ldlen [2] -> s1: (%1 ldlen (reg s1))
 ldelem.i1 [2] -> s2: (%1 ldelem.i1 (reg s2) (reg s1))
 ldelem.u1 [2] -> s2: (%1 ldelem.u1 (reg s2) (reg s1))
 ldelem.i2 [2] -> s2: (%1 ldelem.i2 (reg s2) (reg s1))
 ldelem.u2 [2] -> s2: (%1 ldelem.u2 (reg s2) (reg s1))
 ldelem.i4 [2] -> s2: (%1 ldelem.i4 (reg s2) (reg s1))
-ldelem.u4 [2] -> s2: (%1 ldelem.u4 (reg s2) (reg s1))
+ldelem.u4 [2] -> s2: (%1 ldelem.i4 (reg s2) (reg s1))
 ldelem.i8 [2] -> s2: (%1 ldelem.i8 (reg s2) (reg s1))
-ldelem.i [2] -> s2: (%1 ldelem.i4 (reg s2) (reg s1))
-ldelem.ref [2] -> s2: (%1 ldelem.u4 (reg s2) (reg s1))
-stelem.i [2] -> memory: (%1 stelem.i (reg s3) (reg s2) (reg s1))
+ldelem.r4 [2] -> s2: (%1 ldelem.r4 (reg s2) (reg s1))
+ldelem.r8 [2] -> s2: (%1 ldelem.i8 (reg s2) (reg s1))
 stelem.i1 [2] -> memory: (%1 stelem.i1 (reg s3) (reg s2) (reg s1))
 stelem.i2 [2] -> memory: (%1 stelem.i2 (reg s3) (reg s2) (reg s1))
-stelem.i4 [2] -> memory: (%1 stelem.i (reg s3) (reg s2) (reg s1))
+stelem.i4 [2] -> memory: (%1 stelem.i4 (reg s3) (reg s2) (reg s1))
 stelem.i8 [2] -> memory: (%1 stelem.i8 (reg s3) (reg s2) (reg s1))
-stelem.ref [2] -> memory: (%1 stelem.i (reg s3) (reg s2) (reg s1))
-ldfld [2] -> s1: (%1 ldfld (reg s1) tok)
-stfld [2] -> memory: (%1 stfld (reg s2) (reg s1) tok)
-ldsfld [1] -> p0: (%1 ldsfld tok)
-stsfld [1] -> memory: (%1 stsfld (reg s1) tok)
-net8: 109 instructions with one result, 109 covered
+stelem.r4 [2] -> memory: (%1 stelem.i4 (reg s3) (reg s2) (reg s1))
+stelem.r8 [2] -> memory: (%1 stelem.i8 (reg s3) (reg s2) (reg s1))
+ldelem.i [2] -> s2: (%1 ldelem.i8 (reg s2) (reg s1))
+ldelem.ref [2] -> s2: (%1 ldelem.i8 (reg s2) (reg s1))
+stelem.i [2] -> memory: (%1 stelem.i8 (reg s3) (reg s2) (reg s1))
+net8: 131 instructions with one result, 131 covered
 not covered:
-no result (writes): 3
-no result (control): 33
+no result (writes): 6
+no result (control): 82
 no result (state): 0
 no result (sp): 0
-no result (unknown): 2
-ecma335 -> net8: 101 net8 stack tiles, 8 local/arg moves
+no result (unknown): 0
+ecma335 -> net8: 123 net8 stack tiles, 8 local/arg moves
 ldarg.0 [0] -> p0:
 ldarg.1 [0] -> p0:
 ldarg.2 [0] -> p0:
@@ -171,10 +193,33 @@ conv.i4 [1] -> s1: (%1 conv.i4 (reg s1))
 conv.i8 [0] -> s1:
 conv.u1 [1] -> s1: (%1 conv.u1 (reg s1))
 conv.u2 [1] -> s1: (%1 conv.u2 (reg s1))
-conv.u4 [1] -> s1: (%1 conv.u4 (reg s1))
+conv.u4 [1] -> s1: (%1 conv.i4 (reg s1))
 conv.u8 [0] -> s1:
-conv.i [1] -> s1: (%1 conv.i4 (reg s1))
-conv.u [1] -> s1: (%1 conv.u4 (reg s1))
+conv.r4 [1] -> s1: (%1 conv.r4 (reg s1))
+conv.r8 [1] -> s1: (%1 conv.r8 (reg s1))
+conv.r.un [1] -> s1: (%1 conv.r.un (reg s1))
+conv.i [0] -> s1:
+conv.u [0] -> s1:
+conv.ovf.i1 [1] -> s1: (%1 conv.i1 (reg s1))
+conv.ovf.i1.un [1] -> s1: (%1 conv.i1 (reg s1))
+conv.ovf.u1 [1] -> s1: (%1 conv.u1 (reg s1))
+conv.ovf.u1.un [1] -> s1: (%1 conv.u1 (reg s1))
+conv.ovf.i2 [1] -> s1: (%1 conv.i2 (reg s1))
+conv.ovf.i2.un [1] -> s1: (%1 conv.i2 (reg s1))
+conv.ovf.u2 [1] -> s1: (%1 conv.u2 (reg s1))
+conv.ovf.u2.un [1] -> s1: (%1 conv.u2 (reg s1))
+conv.ovf.i4 [1] -> s1: (%1 conv.i4 (reg s1))
+conv.ovf.i4.un [1] -> s1: (%1 conv.i4 (reg s1))
+conv.ovf.u4 [1] -> s1: (%1 conv.i4 (reg s1))
+conv.ovf.u4.un [1] -> s1: (%1 conv.i4 (reg s1))
+conv.ovf.i8 [0] -> s1:
+conv.ovf.i8.un [0] -> s1:
+conv.ovf.u8 [0] -> s1:
+conv.ovf.u8.un [0] -> s1:
+conv.ovf.i [0] -> s1:
+conv.ovf.i.un [0] -> s1:
+conv.ovf.u [0] -> s1:
+conv.ovf.u.un [0] -> s1:
 add.ovf [1] -> s2: (%1 add (reg s2) (reg s1))
 add.ovf.un [1] -> s2: (%1 add (reg s2) (reg s1))
 sub.ovf [1] -> s2: (%1 sub (reg s2) (reg s1))
@@ -191,45 +236,44 @@ ldind.u1 [2] -> s1: (%1 ldind.u1 (reg s1))
 ldind.i2 [2] -> s1: (%1 ldind.i2 (reg s1))
 ldind.u2 [2] -> s1: (%1 ldind.u2 (reg s1))
 ldind.i4 [2] -> s1: (%1 ldind.i4 (reg s1))
-ldind.u4 [2] -> s1: (%1 ldind.u4 (reg s1))
+ldind.u4 [2] -> s1: (%1 ldind.i4 (reg s1))
 ldind.i8 [2] -> s1: (%1 ldind.i8 (reg s1))
-ldind.i [2] -> s1: (%1 ldind.i4 (reg s1))
-ldind.r4 [2] -> s1: (%1 ldind.u4 (reg s1))
+ldind.r4 [2] -> s1: (%1 ldind.r4 (reg s1))
 ldind.r8 [2] -> s1: (%1 ldind.i8 (reg s1))
-ldind.ref [2] -> s1: (%1 ldind.u4 (reg s1))
 stind.i1 [2] -> memory: (%1 stind.i1 (reg s2) (reg s1))
 stind.i2 [2] -> memory: (%1 stind.i2 (reg s2) (reg s1))
 stind.i4 [2] -> memory: (%1 stind.i4 (reg s2) (reg s1))
 stind.i8 [2] -> memory: (%1 stind.i8 (reg s2) (reg s1))
 stind.r4 [2] -> memory: (%1 stind.i4 (reg s2) (reg s1))
 stind.r8 [2] -> memory: (%1 stind.i8 (reg s2) (reg s1))
-stind.i [2] -> memory: (%1 stind.i4 (reg s2) (reg s1))
-stind.ref [2] -> memory: (%1 stind.i4 (reg s2) (reg s1))
+ldind.i [2] -> s1: (%1 ldind.i8 (reg s1))
+ldind.ref [2] -> s1: (%1 ldind.i8 (reg s1))
+stind.i [2] -> memory: (%1 stind.i8 (reg s2) (reg s1))
+stind.ref [2] -> memory: (%1 stind.i8 (reg s2) (reg s1))
 ldlen [2] -> s1: (%1 ldlen (reg s1))
 ldelem.i1 [2] -> s2: (%1 ldelem.i1 (reg s2) (reg s1))
 ldelem.u1 [2] -> s2: (%1 ldelem.u1 (reg s2) (reg s1))
 ldelem.i2 [2] -> s2: (%1 ldelem.i2 (reg s2) (reg s1))
 ldelem.u2 [2] -> s2: (%1 ldelem.u2 (reg s2) (reg s1))
 ldelem.i4 [2] -> s2: (%1 ldelem.i4 (reg s2) (reg s1))
-ldelem.u4 [2] -> s2: (%1 ldelem.u4 (reg s2) (reg s1))
+ldelem.u4 [2] -> s2: (%1 ldelem.i4 (reg s2) (reg s1))
 ldelem.i8 [2] -> s2: (%1 ldelem.i8 (reg s2) (reg s1))
-ldelem.i [2] -> s2: (%1 ldelem.i4 (reg s2) (reg s1))
-ldelem.ref [2] -> s2: (%1 ldelem.u4 (reg s2) (reg s1))
-stelem.i [2] -> memory: (%1 stelem.i (reg s3) (reg s2) (reg s1))
+ldelem.r4 [2] -> s2: (%1 ldelem.r4 (reg s2) (reg s1))
+ldelem.r8 [2] -> s2: (%1 ldelem.i8 (reg s2) (reg s1))
 stelem.i1 [2] -> memory: (%1 stelem.i1 (reg s3) (reg s2) (reg s1))
 stelem.i2 [2] -> memory: (%1 stelem.i2 (reg s3) (reg s2) (reg s1))
-stelem.i4 [2] -> memory: (%1 stelem.i (reg s3) (reg s2) (reg s1))
+stelem.i4 [2] -> memory: (%1 stelem.i4 (reg s3) (reg s2) (reg s1))
 stelem.i8 [2] -> memory: (%1 stelem.i8 (reg s3) (reg s2) (reg s1))
-stelem.ref [2] -> memory: (%1 stelem.i (reg s3) (reg s2) (reg s1))
-ldfld [2] -> s1: (%1 ldfld (reg s1) tok)
-stfld [2] -> memory: (%1 stfld (reg s2) (reg s1) tok)
-ldsfld [1] -> p0: (%1 ldsfld tok)
-stsfld [1] -> memory: (%1 stsfld (reg s1) tok)
-ecma335: 109 instructions with one result, 109 covered
+stelem.r4 [2] -> memory: (%1 stelem.i4 (reg s3) (reg s2) (reg s1))
+stelem.r8 [2] -> memory: (%1 stelem.i8 (reg s3) (reg s2) (reg s1))
+ldelem.i [2] -> s2: (%1 ldelem.i8 (reg s2) (reg s1))
+ldelem.ref [2] -> s2: (%1 ldelem.i8 (reg s2) (reg s1))
+stelem.i [2] -> memory: (%1 stelem.i8 (reg s3) (reg s2) (reg s1))
+ecma335: 131 instructions with one result, 131 covered
 not covered:
-no result (writes): 3
-no result (control): 33
+no result (writes): 6
+no result (control): 82
 no result (state): 0
 no result (sp): 0
-no result (unknown): 2
+no result (unknown): 0
 [exit 0]
