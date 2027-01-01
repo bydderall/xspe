@@ -59,6 +59,9 @@
     '((rsx-vpv :temp dtmp :out (vres) :mask (vmx vmy vmz vmw)) (rsx-vps :temp stmp :out nil :mask (smx smy smz smw)))
     "where a slot's result goes (VP-WRITE-VEC, VP-WRITE-SCA): the field of its temporary, all ones for none; the bits that
      send it to output DST; its write mask. With neither a temporary nor an output it goes to the condition register CCS")
+  (defparameter *vp-sources* '(:inputs (isrc) :constants (csrc) :literals 0)
+    "the word's fields that name the register of its input sources and of its constant ones, which the three sources
+     share (VP-OPERAND), and the words of literals that follow an instruction")
   (defun vp-encoding (vop sop)
     "the 128-bit encoding with the vector opcode VOP and the scalar SOP (nil: not decoded)"
     (flet ((bits5 (x) (if x (format nil "~5,'0B" x) "-----")))

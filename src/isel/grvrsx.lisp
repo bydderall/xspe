@@ -24,11 +24,9 @@
 ;;;; Not written here: which instruction serves a node (grvrules.lisp's plans on rsxfp.lisp's tiles, from the DEFINSNs), the
 ;;;; registers (core's grvalloc.lisp), instruction templates, word buffers, and field writes (core's grvenc.lisp:
 ;;;; GRV-ENC-TEMPLATE, GRV-ENC-MULTI-TEMPLATE, GRV-ENC-PUT, GRV-ENC-SET, DEFINE-GRV-ENC-WRITER, all from the encodings),
-;;;; where a result goes and how many registers there are (src/isa/rsx/vp.lisp, fp.lisp). What remains RSX's own and what
+;;;; where a result goes, which field names the register of an input or a constant source, and how many registers there are
+;;;; (src/isa/rsx/vp.lisp, fp.lisp). What remains RSX's own and what
 ;;;; the descriptions would have to state for more of this to go (issue #3988):
-;;;;   - a vertex program's word names one input and one constant register for its three sources: that an operand reads the
-;;;;     field ISRC or CSRC is said in VP-OPERAND's code alone; as a fact of the operand it is a rule for any host's words;
-;;;;     the same for the fragment program's ATTR;
 ;;;;   - the bits inside a source (type, temporary, component, sign) are in no DEFISA field, so VP-SRC-BITS and FP-SRC-BITS
 ;;;;     write them;
 ;;;;   - a bool is 1.0 or 0, and the choice is a write to a condition register and one under it: a tile of three words;
@@ -137,6 +135,15 @@
     (loop for swz in '("yxxx" "xyxx" "xxyx" "xxxy") collect (- (grx-src-bits prog :temp 0 swz nil) (grx-src-base prog :temp))))
   (dolist (prog *grx-progs*)
     (unless (= (reduce #'+ (grx-lane-steps prog)) (second (grx-src-steps prog))) (error "grvrsx: a component is no sum of its lanes")))
+
+  (defun grx-sources (prog) (ecase prog (:rsx-vp isa.rsx::*vp-sources*) (:rsx-fp isa.rsx::*fp-sources*)))
+  (defun grx-pack-limits (prog)
+    "GRV-PK-PACK's costs and limits for PROG. The cost is in slots, what cost.lisp's :fp-alu is measured by and a
+     program's length is limited in: an operation and a move are one instruction, a literal the slots that follow it.
+     The limits are the registers that one word names, and whether its constants are its own four words"
+    (destructuring-bind (&key inputs constants literals) (grx-sources prog)
+      (let ((words (grv-enc-word-count (ecase prog (:rsx-vp 'isa.rsx::rsx-vpv) (:rsx-fp 'isa.rsx::rsx-fp)))))
+        (list 1 1 (ceiling literals words) (length inputs) (length constants) (if (= literals 4) 1 0)))))
 
   (defun grx-samples ()
     "((instruction level flags source) ...): the fragment program's instructions that write a sample at source 0's four lanes,
@@ -251,6 +258,10 @@
 (defmacro grx-set (name v &optional (fragment name))
   `(grx-by ,(and name `(grv-enc-set *grx-w* isa.rsx::rsx-vpv isa.rsx::vnop ,name ,v))
            ,(and fragment `(grv-enc-set *grx-w* isa.rsx::rsx-fp isa.rsx::nop ,fragment ,v))))
+
+;; the field that names the word's input register (KEY :INPUTS) or its constant one (:CONSTANTS), of those that have one
+(defmacro grx-put-index (key v)
+  `(grx-put ,(first (getf (grx-sources :rsx-vp) key)) ,v ,(first (getf (grx-sources :rsx-fp) key))))
 
 (defmacro grx-type (type) (ecase type (:temp 1) (:input 2) (:const 3)))
 
@@ -452,7 +463,7 @@
               ((/= reg (aref *grx-si* j))
                (grx-begin-move)
                (grx-put "SRC0" (grx-src type 0 (aref *grx-sc* j) 0) "S0")
-               (if (= type (grx-type :input)) (grx-put "ISRC" (aref *grx-si* j) "ATTR") (grx-put "CSRC" (aref *grx-si* j) nil))
+               (if (= type (grx-type :input)) (grx-put-index :inputs (aref *grx-si* j)) (grx-put-index :constants (aref *grx-si* j)))
                (grx-put-place 0 0 (+ (* 4 *grx-move-reg*) (1- j)))
                (grx-end)
                (setf (aref *grx-st* j) (grx-type :temp) (aref *grx-si* j) *grx-move-reg* (aref *grx-sc* j) (1- j)))))))
@@ -474,8 +485,8 @@
         (setq in (aref si j))
         (grx-set nil isa.rsx::+fp-areg-input+ "AREG"))
       (when (= (aref st j) (grx-type :const)) (setq co (aref si j))))
-    (grx-put "ISRC" in "ATTR")
-    (grx-put "CSRC" co nil))
+    (grx-put-index :inputs in)
+    (grx-put-index :constants co))
   nil)
 
 (defun grx-put-sources ()
@@ -892,8 +903,8 @@
             (grx-node x)))
         (setq *grx-mode* 0)
         (when (= *grx-why* 0)
-          ;;; BY HAND (#3988): the packer's costs and the word's limits. Wanted: from cost.lisp and the operands' descriptions.
-          (let ((why (grv-pk-pack first-reg regs 1 1 (grx-by 0 1) 1 1 (grx-by 0 1))))
+          (let ((why (macrolet ((pack (prog) `(grv-pk-pack first-reg regs ,@(grx-pack-limits prog))))
+                       (grx-by (pack :rsx-vp) (pack :rsx-fp)))))
             (declare (type u32 why))
             (when (= why 0)
               (setq used-pack 1 *grx-packed-mode* 1))))))
