@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # ARM Virt board files in load order: package, subscribed :machine revisions, board & CPU.
 if(XSPE_MODE STREQUAL "hle")
+    list(APPEND XSPE_LISP ${PROJECT_SOURCE_DIR}/src/os/linux/process.lisp)
     return()
 endif()
 if(NOT DEFINED XSPE_VIRT_ARM_MODEL_FILES)

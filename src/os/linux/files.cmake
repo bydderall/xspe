@@ -12,6 +12,3 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/gen/o32.lisp
     ${CMAKE_CURRENT_LIST_DIR}/linux.lisp
     ${CMAKE_CURRENT_LIST_DIR}/struct.lisp)
-if(XSPE_MACHINE_OS STREQUAL "linux")
-    list(APPEND XSPE_LISP ${CMAKE_CURRENT_LIST_DIR}/process.lisp)
-endif()
