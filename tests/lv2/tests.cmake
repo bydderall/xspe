@@ -130,7 +130,15 @@ if(XSPE_MACHINE STREQUAL "ps3" AND NOT XSPE_MODE STREQUAL "lle" AND TARGET ${XSP
         set(lv2_core_args ${lv2_ctil} -DCC=${CMAKE_C_COMPILER} -DLLD=${XSPE_LLD}
             -DSRC=${PROJECT_SOURCE_DIR} -DKIT=$<TARGET_FILE:${XSPE_PREFIX}> -DFLASH=${XSPE_TEST_PS3_FLASH})
         foreach(t memory clock math round threads sched_pingpong files args args_kept trap pads port sound blocks ahead rename rename_cut fault fault_turns
-                newcode code code_mt rsxio rsxexit rsxexit_fatal rsxexit_refused spuexit spuexit_fatal watchdog watchdog_fire)
+                newcode code code_mt rsxio rsxexit rsxexit_fatal rsxexit_refused spuexit spuexit_fatal watchdog watchdog_fire
+                image_code_mt image_sound image_threads)
+            # image_*: the same program unsigned, started by the signed loader
+            set(test ${t})
+            set(image)
+            if(t MATCHES "^image_(.+)$")
+                set(t ${CMAKE_MATCH_1})
+                set(image -DIMAGE=ON)
+            endif()
             set(name ${t})
             set(want "${t}: PASS")
             set(status 0)
@@ -236,13 +244,18 @@ if(XSPE_MACHINE STREQUAL "ps3" AND NOT XSPE_MODE STREQUAL "lle" AND TARGET ${XSP
                     set(more -DMORE=lv2/audlv2.c -DSOUND=0c4a3a4abb30840b96f06c43b0e66ac50e7de4200c4bf574188c3fbb2a8d7066)
                 endif()
             endif()
-            add_test(NAME lv2_${t}
-                COMMAND ${CMAKE_COMMAND} ${lv2_core_args} -DCTIL_OPTS=@${xspe_ctil_optdir}/lv2_${t}.rsp -DNAME=${name}
-                    "-DTXT=${txt}" "-DWANT=${want}" -DSTATUS=${status} "-DDEFS=${defs}" ${more}
-                    -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lv2_${t}
+            add_test(NAME lv2_${test}
+                COMMAND ${CMAKE_COMMAND} ${lv2_core_args} -DCTIL_OPTS=@${xspe_ctil_optdir}/lv2_${test}.rsp -DNAME=${name}
+                    "-DTXT=${txt}" "-DWANT=${want}" -DSTATUS=${status} "-DDEFS=${defs}" ${more} ${image}
+                    -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lv2_${test}
                     -P ${xspe_tests}/lv2/core.cmake)
-            set_tests_properties(lv2_${t} PROPERTIES TIMEOUT 200)
+            set_tests_properties(lv2_${test} PROPERTIES TIMEOUT 200)
         endforeach()
+        # lv2_image: the smallest image in the signed loader, and the files that it refuses
+        add_test(NAME lv2_image
+            COMMAND ${CMAKE_COMMAND} ${lv2_core_args} -DCTIL_OPTS=@${xspe_ctil_optdir}/lv2_image.rsp
+                -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lv2_image -P ${xspe_tests}/lv2/image.cmake)
+        set_tests_properties(lv2_image PROPERTIES TIMEOUT 200)
         # lv2_spawn: two programs that start each other (spawn.cmake); hle's sysPrxForUser says which is to start
         if(XSPE_MODE STREQUAL "hle")
             add_test(NAME lv2_spawn

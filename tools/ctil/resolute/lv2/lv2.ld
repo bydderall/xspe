@@ -13,6 +13,11 @@
  * An imported module's entry is in .lib.stub, its NIDs in .rodata.sceFNID, the words LV2 fills with its functions'
  * descriptors in .data.sceFStub ([PSL1GHT]'s names). ld.lld alone makes it: it takes the TOC and an ELFv2 function's two
  * entries from the objects.
+ *
+ * A console with PS3HEN starts only a signed program, and nothing signs one there. So a program made on the console is an
+ * image: this same program at the addresses lv2_image_code and lv2_image_data, which the signed loader (tools/lv2/run.c)
+ * keeps free and fills. The loader's own link gives the same two as lv2_hole_code and lv2_hole_data, and they have to be
+ * where its room is (tools/lv2/lv2prog.cmake has the numbers).
  */
 ENTRY(lv2_start)
 
@@ -30,7 +35,7 @@ PHDRS
 
 SECTIONS
 {
-	. = 0x10000 + SIZEOF_HEADERS;
+	. = (DEFINED(lv2_image_code) ? lv2_image_code : 0x10000) + SIZEOF_HEADERS;
 	/* .stext: the hot loops, side by side (ctilrt.h, CTIL_HOT_SECTION) */
 	.text : { __lv2_text_start = .; *(.stext .stext.*) *(.text .text.*) __lv2_text_end = .; } :text
 	.rodata.sceFNID : { KEEP(*(.rodata.sceFNID .rodata.sceFNID.*)) } :text
@@ -63,7 +68,7 @@ SECTIONS
 	/* (.tbss takes no room of its own: with this behind it the segment is as large in memory as in the file) */
 	.data.room : { BYTE(0) . += 0xFFF; } :data
 
-	. = 0x10000000;
+	. = DEFINED(lv2_image_data) ? lv2_image_data : 0x10000000;
 	/* LV2 reads the entry's descriptor here, and a module those of what it calls */
 	.rodata.lv2opd : { KEEP(*(.rodata.lv2opd)) } :srodata
 	.rodata : { *(.rodata .rodata.*) } :srodata
@@ -72,8 +77,10 @@ SECTIONS
 	. = ALIGN(0x10000);
 	.data : { *(.data .data.*) } :sdata
 	.data.end : { BYTE(0) . += 0xFFF; } :sdata
-	.bss : { *(.bss .bss.* COMMON) } :sdata
+	.bss : { lv2_bss = .; *(.bss.hole) *(.bss .bss.* COMMON) } :sdata
 	_end = .;
+	ASSERT(!DEFINED(lv2_hole_code) || lv2_hole_code == lv2_codecache, "the loader's room for code is not where images are linked for")
+	ASSERT(!DEFINED(lv2_hole_data) || lv2_hole_data == lv2_bss, "the loader's room for data is not where images are linked for")
 
 	/* every section has its place here (--orphan-handling=error): one that has not is a mistake, not a guess */
 	.symtab 0 : { *(.symtab) }

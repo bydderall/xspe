@@ -8,15 +8,17 @@
 # building system's C library is read (-nostdlibinc): they are another machine's. The standard ones are the source's own
 # (tools/ctil/resolute/common/inc), stdint.h and stddef.h too: a clang need not bring them (FreeBSD's has none).
 #   XSPE_LV2_CFLAGS             the compile flags
-#   xspe_lv2_ldflags(OUT LD)    ld.lld's own flags, LD the linker script
+#   xspe_lv2_ldflags(OUT LD [IMAGE|LOADER])   ld.lld's own flags, LD the linker script; IMAGE: of a program that is not
+#                               started by LV2 but by the signed loader, LOADER: of that one (tools/lv2/run.c)
 #   xspe_lv2_nums(OUT SRC)      the files tools/isagen/buildgen.cmake reads to write lv2nums.h (tools/lv2/lv2nums.lisp)
 #   xspe_lv2_lisp_host(OUT SRC)   the host functions in Lisp over LV2's calls, a host layer (src/os/lv2/host.lisp), and
 #                               what it loads: for the C with -DCTIL_LV2_LISP_HOST
 #   xspe_lv2_spu_link(LIST SRC)   behind them, for a kit that gives an SPU work
 #   xspe_lv2_imports(OUT_INPUT SRC)   the files it reads to write lv2imp.S, the firmware functions that the program's C
 #                               files declare (LV2_PRX), those files its setting callers (tools/lv2/lv2imp.lisp)
-#   xspe_lv2_program(OUT CTIL CTIL_OPTS CC LLD SRC CFLAGS... -- SOURCES...)   in a script: OUT from SOURCES and
-#                               start.c, lv2nums.h and lv2imp.S made beside it
+#   xspe_lv2_program(OUT CTIL CTIL_OPTS CC LLD SRC [IMAGE|LOADER] CFLAGS... -- SOURCES... [-- CALLERS...])   in a script:
+#                               OUT from SOURCES and start.c, lv2nums.h and lv2imp.S made beside it, the latter with what
+#                               the files CALLERS declare too, which are not compiled
 # There is no C library, which __STDC_HOSTED__ 0 says to the files that ask, but not by -ffreestanding: that takes from
 # the compiler what it knows of memcpy, trunc and the others too, and each word of guest memory is a memcpy of 4 bytes,
 # which was then a call that copied byte by byte.
@@ -26,9 +28,19 @@ set(XSPE_LV2_CFLAGS --target=powerpc64-unknown-none-elf -mabi=elfv2 -mcpu=970 -D
     -U__STDC_HOSTED__ -D__STDC_HOSTED__=0 -Wno-builtin-macro-redefined
     -fno-pic -fno-stack-protector -ftls-model=local-exec -nostdlibinc -isystem ${xspe_lv2_inc})
 
+# where the loader keeps its room for an image's code and for its data: each the first page of 64 KiB behind what the
+# loader has of its own, which lv2.ld's ASSERTs hold
+set(XSPE_LV2_IMAGE_CODE 0x20000)
+set(XSPE_LV2_IMAGE_DATA 0x10020000)
 function(xspe_lv2_ldflags out ld)
+    set(at)
+    foreach(as image hole)
+        if((as STREQUAL "image" AND "IMAGE" IN_LIST ARGN) OR (as STREQUAL "hole" AND "LOADER" IN_LIST ARGN))
+            set(at --defsym=lv2_${as}_code=${XSPE_LV2_IMAGE_CODE} --defsym=lv2_${as}_data=${XSPE_LV2_IMAGE_DATA})
+        endif()
+    endforeach()
     # LV2 maps a program's segments in pages of 64 KiB
-    set(${out} -static -nostdlib -T ${ld} -z max-page-size=0x10000 --orphan-handling=error PARENT_SCOPE)
+    set(${out} -static -nostdlib -T ${ld} -z max-page-size=0x10000 --orphan-handling=error ${at} PARENT_SCOPE)
 endfunction()
 
 function(xspe_lv2_nums out src)
@@ -75,13 +87,22 @@ endfunction()
 
 function(xspe_lv2_program out ctil ctil_opts cc lld src)
     set(flags)
+    set(kind)
     set(srcs ${src}/tools/ctil/resolute/lv2/start.c)
+    set(callers ${srcs})
     set(in_src FALSE)
+    set(in_callers FALSE)
     foreach(a ${ARGN})
         if(a STREQUAL "--")
+            set(in_callers ${in_src})
             set(in_src TRUE)
+        elseif(in_callers)
+            list(APPEND callers ${a})
         elseif(in_src)
             list(APPEND srcs ${a})
+            list(APPEND callers ${a})
+        elseif(a MATCHES "^(IMAGE|LOADER)$")
+            set(kind ${a})
         else()
             list(APPEND flags ${a})
         endif()
@@ -90,7 +111,7 @@ function(xspe_lv2_program out ctil ctil_opts cc lld src)
     xspe_lv2_nums(input ${src})
     xspe_lv2_generate(${dir}/lv2nums.h "${ctil}" "${ctil_opts}" ${src} "" "" "${input}")
     xspe_lv2_imports(input ${src})
-    xspe_lv2_generate(${dir}/lv2imp.S "${ctil}" "${ctil_opts}" ${src} callers "${srcs}" "${input}")
+    xspe_lv2_generate(${dir}/lv2imp.S "${ctil}" "${ctil_opts}" ${src} callers "${callers}" "${input}")
     set(objs)
     foreach(s ${srcs} ${dir}/lv2imp.S)
         get_filename_component(b ${s} NAME_WE)
@@ -103,15 +124,15 @@ function(xspe_lv2_program out ctil ctil_opts cc lld src)
         endif()
         list(APPEND objs ${o})
     endforeach()
-    xspe_lv2_ldflags(ld ${src}/tools/ctil/resolute/lv2/lv2.ld)
+    xspe_lv2_ldflags(ld ${src}/tools/ctil/resolute/lv2/lv2.ld ${kind})
     execute_process(COMMAND ${lld} ${ld} -o ${out} ${objs}
         OUTPUT_VARIABLE lout ERROR_VARIABLE lerr RESULT_VARIABLE rc)
     if(NOT rc EQUAL 0)
         message(FATAL_ERROR "linking ${out} failed (${rc}): ${lerr}${lout}")
     endif()
-    # whether a console takes it: the packer's question
+    # whether a console takes it: the packer's question. (An image is the loader's to take, and it asks at each start)
     find_program(XSPE_PYTHON3 python3)
-    if(XSPE_PYTHON3)
+    if(XSPE_PYTHON3 AND NOT kind STREQUAL "IMAGE")
         execute_process(COMMAND ${XSPE_PYTHON3} ${src}/tools/lv2/lv2pack.py check ${out} RESULT_VARIABLE rc ERROR_VARIABLE err)
         if(NOT rc EQUAL 0)
             message(FATAL_ERROR "a console does not take it: ${err}")

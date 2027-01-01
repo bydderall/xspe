@@ -5,10 +5,12 @@
 #       -DCTIL=<ctil> [-DCTIL_OPTS=@<file>] -DCC=<clang> -DLLD=<ld.lld> -DSRC=<source> -DOUT=<dir> -DKIT=<PS3 kit>
 #       [-DFLASH=<a PS3's dev_flash>] [-DMORE=<more sources, under tools/ctil/resolute>] [-DSOUND=<sha256>]
 #       [-DSAID=<file>] [-DREAL=ON] [-DHOST=<n>] [-DLISP=<Lisp files> [-DHOSTDEF=<-D...>] [-DHOST_H=ON]]
-#       ["-DSPU=<the files of the core and of the SPU's description>"] -P core.cmake
+#       ["-DSPU=<the files of the core and of the SPU's description>"] [-DIMAGE=ON] -P core.cmake
 # SAID: the log has the lines of this file, one after the other but for the "TRYING" lines (probe.h).
 # It runs on the deterministic scheduler; with REAL on host threads and in real time instead; with HOST, then N times
 # more on host threads, where the host says who comes first.
+# IMAGE: the program is an image, and what the console starts is the signed programs' loader (tools/lv2/run.c), which finds
+# it at the path that the program has in every other test: what it says and keeps is the same.
 # SOUND: what the console played (the kit's --audio-out, stereo s16le) is of this hash.
 cmake_minimum_required(VERSION 3.28)
 include(${SRC}/tools/lv2/lv2prog.cmake)
@@ -44,11 +46,26 @@ endif()
 if(SPU)
     xspe_lv2_generate(${OUT}/${NAME}code.h ${CTIL} "${CTIL_OPTS}" ${SRC} "" "" "${SPU};${CMAKE_CURRENT_LIST_DIR}/${NAME}code.lisp")
 endif()
-xspe_lv2_program(${OUT}/${NAME}.elf ${CTIL} "${CTIL_OPTS}" ${CC} ${LLD} ${SRC}
+set(kind)
+if(IMAGE)
+    set(kind IMAGE)
+endif()
+xspe_lv2_program(${OUT}/${NAME}.elf ${CTIL} "${CTIL_OPTS}" ${CC} ${LLD} ${SRC} ${kind}
     -I${rt}/unix -I${rt}/console -I${rt}/common -I${CMAKE_CURRENT_LIST_DIR} -fno-builtin
     -DCTIL_PREFIX=kit "-DCTIL_ENV_PREFIX=\"KIT_\"" -DCTIL_ONE_THREAD -DCTIL_WINDOW_NO_VULKAN -DCTIL_AUDIO_NONE
     -DCTIL_INPUT_NONE -DCTIL_MEM_WINDOW=0x10000000u ${DEFS}
     -- ${rt}/lv2/lv2.c ${rt}/lv2/lv2rt.c ${more} ${lisp_c} ${CMAKE_CURRENT_LIST_DIR}/${NAME}.c)
+set(start ${OUT}/${NAME}.elf)
+if(IMAGE)
+    file(COPY_FILE ${OUT}/${NAME}.elf ${OUT}/fs/app_home/EBOOT.BIN)
+    set(start ${OUT}/run/run.elf)
+    execute_process(COMMAND ${CMAKE_COMMAND} -DCTIL=${CTIL} -DCTIL_OPTS=${CTIL_OPTS} -DCC=${CC} -DLLD=${LLD} -DSRC=${SRC}
+            -DOUT=${start} -DCODE_MIB=72 -DDATA_MIB=8 -DIMAGE=/app_home/EBOOT.BIN -P ${SRC}/tools/lv2/run.cmake
+        ERROR_VARIABLE err RESULT_VARIABLE rc)
+    if(NOT rc EQUAL 0)
+        message(FATAL_ERROR "the loader was not made (${rc}): ${err}")
+    endif()
+endif()
 set(flash)
 if(FLASH)
     set(flash --flash ${FLASH})
@@ -71,7 +88,7 @@ foreach(i RANGE ${HOST})
     endif()
     file(REMOVE ${OUT}/fs/app_home/xspe.log)
     execute_process(COMMAND ${CMAKE_COMMAND} -E env --unset=DISPLAY --unset=WAYLAND_DISPLAY XDG_DATA_HOME=${OUT}/data
-            ${KIT} --no-gpu ${how} --fs-root ${OUT}/fs ${flash} ${sound} --tty ${OUT}/tty.log ${OUT}/${NAME}.elf
+            ${KIT} --no-gpu ${how} --fs-root ${OUT}/fs ${flash} ${sound} --tty ${OUT}/tty.log ${start}
         OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc TIMEOUT 100)
     file(WRITE ${OUT}/log.txt "${out}${err}")
     if(NOT rc EQUAL 0)
