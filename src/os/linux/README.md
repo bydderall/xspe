@@ -47,7 +47,7 @@ declarations. The board supplies its step and trap handling.
 Programs currently use the interpreter. Step D will make the recompiler the default.
 
 The `linux_program` CTest runs the configured target. The native Linux
-`linux_programs` test builds and runs every target found by the resolver,
+`linux_programs_<target>` tests each build and run one resolved target,
 using the build's xcc and its backends. Each program writes to both streams
 and exits with status 7. The tests use `--standalone -nostdlib`. Dynamic
 loading, additional arguments, memory allocation calls, TLS and threads

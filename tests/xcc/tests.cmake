@@ -6,9 +6,9 @@
 # bitcode and run, each also built by the C compiler of the build.
 if(XSPE_BUILD_XCC AND TARGET xcc)
     set(cc_t ${CMAKE_CURRENT_LIST_DIR})
+    include(${PROJECT_SOURCE_DIR}/src/os/linux/program.cmake)
+    xspe_linux_programs("${PROJECT_SOURCE_DIR}/src/sys" programs)
     if(XSPE_MACHINE_OS STREQUAL "linux" AND TARGET ${XSPE_PREFIX})
-        include(${PROJECT_SOURCE_DIR}/src/os/linux/program.cmake)
-        xspe_linux_programs("${PROJECT_SOURCE_DIR}/src/sys" programs)
         foreach(program IN LISTS programs)
             if(XSPE_MACHINE_ABI STREQUAL "${${program}_ABI}")
                 set(linux_target "${${program}_TARGET}")
@@ -21,15 +21,20 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
     endif()
     if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_CROSSCOMPILING AND
        TARGET cbcaot AND TARGET cbcaot_a64 AND TARGET cbcaot_mop)
-        add_test(NAME linux_programs
-            COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DCTIL=$<TARGET_FILE:ctil>
-                -DSRC=${PROJECT_SOURCE_DIR} -DROOT=${CMAKE_CURRENT_BINARY_DIR}/linux-programs
-                -DCC=${CMAKE_C_COMPILER} -DPROCESSOR=${CMAKE_HOST_SYSTEM_PROCESSOR}
-                -DCPM=${CPM_SOURCE_CACHE} -DCACHE_DIR=${xspe_ctil_cache} -DSEARCH_DIR=${xspe_search_cache}
-                -P ${PROJECT_SOURCE_DIR}/tests/os/linux/programs.cmake)
-        cmake_host_system_information(RESULT linux_jobs QUERY NUMBER_OF_LOGICAL_CORES)
-        set_tests_properties(linux_programs PROPERTIES TIMEOUT 3600 PROCESSORS ${linux_jobs}
-            LABELS "build:cbcaot;build:cbcaot_a64;build:cbcaot_mop")
+        if(NOT programs)
+            message(FATAL_ERROR "No Linux program machines found")
+        endif()
+        foreach(program IN LISTS programs)
+            add_test(NAME linux_programs_${program}
+                COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DCTIL=$<TARGET_FILE:ctil>
+                    -DSRC=${PROJECT_SOURCE_DIR} -DROOT=${CMAKE_CURRENT_BINARY_DIR}/linux-programs
+                    -Dname=${program} -DTRIPLE=${${program}_TARGET}
+                    -DCC=${CMAKE_C_COMPILER} -DPROCESSOR=${CMAKE_HOST_SYSTEM_PROCESSOR}
+                    -DCPM=${CPM_SOURCE_CACHE} -DCACHE_DIR=${xspe_ctil_cache} -DSEARCH_DIR=${xspe_search_cache}
+                    -P ${PROJECT_SOURCE_DIR}/tests/os/linux/programs.cmake)
+            set_tests_properties(linux_programs_${program} PROPERTIES TIMEOUT 300
+                LABELS "build:cbcaot;build:cbcaot_a64;build:cbcaot_mop")
+        endforeach()
     endif()
     function(xspe_cc_test name mode input)
         set(nz_arg)
