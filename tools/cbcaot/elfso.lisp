@@ -1,6 +1,9 @@
-;;;; elfso.lisp - an AArch64 ELF64 shared library (ET_DYN) for Linux and Android SDK 29+: the object's sections
-;;;; with .dynamic, .dynsym, SysV .hash, .gnu.hash, GOT/PLT stubs for the runtime, R_AARCH64_RELATIVE for
-;;;; internal addresses, and exported entry cbc_aot_main(int argc, char **argv, char **envp).
+;;;; elfso.lisp - an x86-64 or AArch64 ELF64 file (ET_DYN) that takes its runtime from a shared library: the object's
+;;;; sections with .dynamic, .dynsym, SysV .hash, .gnu.hash, GOT/PLT stubs for the runtime, R_*_RELATIVE for
+;;;; internal addresses. --shared: a library for Linux and Android SDK 29+, whose exported entry is
+;;;; cbc_aot_main(int argc, char **argv, char **envp). --exec with --shared-runtime: a program of Linux that names
+;;;; shared libraries (the Vulkan loader), its runtime found beside it ($ORIGIN) and its libraries in the system.
+;;;; The process is then the system's own, threads and their thread-local storage with it.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; N2c of tools/xcc/README.md: an Android app targeting SDK 29 or later may execute files from its lib/<abi>
@@ -16,7 +19,9 @@
 ;;;; and cbc_aot_home in .bss is page-aligned. Internal ADRP/ADD pairs are load-bias invariant and resolved
 ;;;; statically with zero text relocations (no DT_TEXTREL). External calls go through 16-byte AArch64 PLT stubs
 ;;;; (adrp x16, got; ldr x16, [x16, :lo12:got]; br x16; nop) backed by R_AARCH64_GLOB_DAT GOT slots resolved
-;;;; eagerly (DF_BIND_NOW) from DT_NEEDED (default libcbcaot_lib_a64.so). When .text exceeds 127 MiB (N3b), a
+;;;; eagerly (DF_BIND_NOW) from DT_NEEDED (default libcbcaot_lib_a64.so); x86-64's are jmp *got(%rip), which reaches
+;;;; 2 GiB. A program has PT_INTERP too, and its entry gives the stack and the loader's function to the runtime's
+;;;; cbc_aot_shared_start, which starts the C library. When AArch64's .text exceeds 127 MiB (N3b), a
 ;;;; matching pre-.text PLT veneer island is also emitted so every BL/B in up to ~255 MiB of .text reaches a
 ;;;; stub within +-128 MiB.
 
@@ -26,12 +31,13 @@
 (defconstant +so-max-ext+ 4096 "maximum distinct imported external symbols")
 (defconstant +so-veneer-threshold+ #x7F00000 "127 MiB: emit pre-.text PLT veneer island above this")
 (defconstant +so-main-stub-size+ 32 "cbc_aot_main entry stub size (5 instructions padded to 32 bytes)")
-(defconstant +so-plt-entsize+ 16 "AArch64 PLT stub size (4 instructions)")
+(defconstant +so-plt-entsize+ 16 "PLT stub size (AArch64: 4 instructions; x86-64: a jump and padding)")
 (defconstant +so-link-size+ 56 "sizeof(struct cbc_aot_link_table): magic + 6 pointers")
 
 (defconstant +pt-gnu-stack+ #x6474E551)
 (defconstant +r-aarch64-glob-dat+ 1025)
 (defconstant +r-aarch64-relative+ 1027)
+(defconstant +r-x86-64-glob-dat+ 6)
 
 (defconstant +dt-null+ 0)
 (defconstant +dt-needed+ 1)
@@ -43,12 +49,15 @@
 (defconstant +dt-relaent+ 9)
 (defconstant +dt-strsz+ 10)
 (defconstant +dt-syment+ 11)
+(defconstant +dt-debug+ 21)
+(defconstant +dt-runpath+ 29)
 (defconstant +dt-flags+ 30)
 (defconstant +dt-gnu-hash+ #x6FFFFEF5)
 (defconstant +dt-relacount+ #x6FFFFFF9)
 (defconstant +dt-flags-1+ #x6FFFFFFB)
 (defconstant +df-bind-now+ 8)
 (defconstant +df-1-now+ 1)
+(defconstant +df-1-pie+ #x8000000)
 
 (defconstant +sht-progbits+ 1)
 (defconstant +sht-strtab+ 3)
@@ -162,7 +171,7 @@
   nil)
 
 (defun so-emit-plt-island (ea island-vaddr got-vaddr n-ext)
-  "emit 16-byte AArch64 PLT stubs at EA (runtime address ISLAND-VADDR) for every imported function -> 1 or 0"
+  "emit 16-byte PLT stubs at EA (runtime address ISLAND-VADDR) for every imported function -> 1 or 0"
   (declare (type u64 ea island-vaddr got-vaddr) (type u32 n-ext))
   (let ((ok 1))
     (declare (type u8 ok))
@@ -174,12 +183,60 @@
                (stub-va (+ island-vaddr (* +so-plt-entsize+ p)))
                (gva (+ got-vaddr (* 8 slot))))
           (declare (type u32 slot p) (type u64 stub-ea stub-va gva))
-          (when (= (so-emit-adrp stub-ea stub-va gva 16) 0)
-            (setq ok 0))
-          (so-emit-ldr-lo12-64 (+ stub-ea 4) gva 16 16)
-          (elf-put 4 (+ stub-ea 8) #xD61F0200)     ; br x16
-          (elf-put 4 (+ stub-ea 12) #xD503201F)))) ; nop
+          (cond ((= *elf-machine* +em-x86-64+)
+                 (elf-put 2 stub-ea #x25FF)            ; jmp *gva(%rip)
+                 (elf-put 4 (+ stub-ea 2) (ldb (byte 32 0) (wrap 64 (- gva (+ stub-va 6)))))
+                 (elf-put 8 (+ stub-ea 6) #xCCCCCCCCCCCCCCCC)
+                 (elf-put 2 (+ stub-ea 14) #xCCCC))
+                (t
+                 (when (= (so-emit-adrp stub-ea stub-va gva 16) 0)
+                   (setq ok 0))
+                 (so-emit-ldr-lo12-64 (+ stub-ea 4) gva 16 16)
+                 (elf-put 4 (+ stub-ea 8) #xD61F0200)        ; br x16
+                 (elf-put 4 (+ stub-ea 12) #xD503201F)))))) ; nop
     ok))
+
+(defun so-emit-entry (ea place link got program)
+  "the code that enters the runtime, at most +so-main-stub-size+ bytes at EA (runtime address PLACE), with the link
+   table's address LINK and the runtime's function in the slot GOT -> 1 or 0. A library's: cbc_aot_main(argc, argv,
+   envp), whose fourth argument is the table. A PROGRAM's: the process's first instruction, which gives the stack as
+   the kernel left it, the function that the loader wants called at the exit, and the table"
+  (declare (type u64 ea place link got) (type u32 program))
+  (let ((at ea))
+    (declare (type u64 at))
+    (flet ((op (bytes v) (declare (type u32 bytes) (type u64 v)) (elf-put bytes at v) (setq at (+ at bytes)) nil)
+           ;; a 32-bit distance from the end of the field
+           (rel (target) (declare (type u64 target))
+             (elf-put 4 at (ldb (byte 32 0) (wrap 64 (- target (+ place (- at ea) 4))))) (setq at (+ at 4)) nil))
+      (cond ((and (= *elf-machine* +em-x86-64+) (= program 1))
+             (op 2 #xED31)                                     ; xor %ebp, %ebp
+             (op 3 #xE78948)                                   ; mov %rsp, %rdi
+             (op 3 #xD68948)                                   ; mov %rdx, %rsi
+             (op 3 #x158D48) (rel link)                        ; lea link(%rip), %rdx
+             (op 4 #xF0E48348)                                 ; and $-16, %rsp
+             (op 2 #x15FF) (rel got)                           ; call *got(%rip)
+             (op 1 #xF4)                                       ; hlt
+             1)
+            ((= *elf-machine* +em-x86-64+)
+             (op 3 #x0D8D48) (rel link)                        ; lea link(%rip), %rcx
+             (op 2 #x25FF) (rel got)                           ; jmp *got(%rip)
+             1)
+            (t
+             (let ((table (if (= program 1) 2 3)))
+               (declare (type u64 table))
+               (when (= program 1)
+                 (op 4 #xAA0003E1)                             ; mov x1, x0
+                 (op 4 #x910003E0))                            ; mov x0, sp
+               (let ((p (+ place (- at ea))))
+                 (declare (type u64 p))
+                 (when (or (= (so-emit-adrp at p link table) 0) (= (so-emit-adrp (+ at 8) (+ p 8) got 16) 0))
+                   (return-from so-emit-entry 0))
+                 (so-emit-add-lo12 (+ at 4) link table table)
+                 (so-emit-ldr-lo12-64 (+ at 12) got 16 16)
+                 (setq at (+ at 16))
+                 (op 4 #xD61F0200)                             ; br x16
+                 (loop while (< at (+ ea +so-main-stub-size+)) do (op 4 #xD503201F))) ; nop
+               1))))))
 
 (defun so-cstr-len (s)
   (declare (type u64 s))
@@ -196,10 +253,24 @@
           ((= sec +elf-bss+) (+ bss-va val))
           (t 0))))
 
-(defun elf-shared-write (ea room needed-ea needed-len)
-  "Write an AArch64 ELF64 shared library (ET_DYN) at guest address EA in ROOM bytes, with DT_NEEDED named by
-   NEEDED-LEN bytes at NEEDED-EA -> its size in bytes, or 0 after saying why."
-  (declare (type u64 ea room needed-ea) (type u32 needed-len))
+(defun so-import (sym n-ext)
+  "SYM, which the object does not define, among the N-EXT imported -> its .dynsym index, or 0 after saying why"
+  (declare (type u32 sym n-ext))
+  (let ((d (aref *so-sym-dyn* sym)))
+    (declare (type u32 d))
+    (cond ((/= d 0) d)
+          ((>= n-ext +so-max-ext+) (so-say "more than 4096 imported symbols") (host-newline) 0)
+          (t (setf (aref *so-sym-dyn* sym) (+ n-ext 2)
+                   (aref *so-ext-sym* n-ext) sym
+                   (aref *so-ext-is-fn* n-ext) 0
+                   (aref *so-ext-got* n-ext) #xFFFFFFFF)
+             (+ n-ext 2)))))
+
+(defun elf-shared-write (ea room needed-ea needed-len program)
+  "Write an ELF64 file (ET_DYN) whose runtime is a shared library at guest address EA in ROOM bytes, with DT_NEEDED named
+   by NEEDED-LEN bytes at NEEDED-EA, the runtime first: a library, or with PROGRAM 1 an executable that the system's
+   loader starts -> its size in bytes, or 0 after saying why."
+  (declare (type u64 ea room needed-ea) (type u32 needed-len program))
   (when (or (= *elf-failed* 1) (> *elf-nsyms* +elf-max-syms+))
     (elf-full ".text's bytes" *elf-ntext* *elf-text-room*)
     (elf-full ".data's bytes" *elf-ndata* *elf-data-room*)
@@ -207,8 +278,8 @@
     (elf-full "the symbols" *elf-nsyms* (min *elf-max-syms* +elf-max-syms+))
     (elf-full "the relocations" *elf-nrel* *elf-max-relocs*)
     (return-from elf-shared-write 0))
-  (when (/= *elf-machine* +em-aarch64+)
-    (so-say "--shared writes AArch64 (cbcaot_a64) shared libraries only") (host-newline)
+  (when (and (/= *elf-machine* +em-aarch64+) (/= *elf-machine* +em-x86-64+))
+    (so-say "--shared and --shared-runtime write x86-64 and AArch64 files only") (host-newline)
     (return-from elf-shared-write 0))
   (when (= needed-len 0)
     (so-say "DT_NEEDED runtime library name is empty") (host-newline)
@@ -228,62 +299,58 @@
         (let* ((sec (elf-rel-sec-at k)) (sym (elf-rel-sym-at k))
                (type (elf-rel-type-at k)) (ssec (elf-sym-sec-at sym)))
           (declare (type u8 sec ssec) (type u32 sym) (type u16 type))
-          (cond ((or (= type +r-aarch64-call26+) (= type +r-aarch64-jump26+))
-                 (if (/= sec +elf-text+)
-                     (progn (so-say "CALL26/JUMP26 relocation outside .text") (host-newline) (setq bad 1))
-                     (when (= ssec +elf-undef+)
-                       (let ((d (aref *so-sym-dyn* sym)))
-                         (declare (type u32 d))
-                         (when (= d 0)
-                           (if (>= n-ext +so-max-ext+)
-                               (progn (so-say "more than 4096 imported symbols") (host-newline) (setq bad 1))
-                               (progn (setq d (+ n-ext 2))
-                                      (setf (aref *so-sym-dyn* sym) d
-                                            (aref *so-ext-sym* n-ext) sym
-                                            (aref *so-ext-is-fn* n-ext) 0
-                                            (aref *so-ext-got* n-ext) #xFFFFFFFF)
-                                      (setq n-ext (+ n-ext 1)))))
-                         (when (and (= bad 0) (= (aref *so-ext-is-fn* (- d 2)) 0))
-                           (setf (aref *so-ext-is-fn* (- d 2)) 1
-                                 (aref *so-ext-got* (- d 2)) n-got)
-                           (setq n-got (+ n-got 1) n-plt (+ n-plt 1)))))))
-                ((or (= type +r-aarch64-adr-prel-pg-hi21+) (= type +r-aarch64-add-abs-lo12-nc+))
-                 (when (or (/= sec +elf-text+) (= ssec +elf-undef+))
-                   (so-say "ADRP/ADD relocation must reference an internal symbol in .text") (host-newline)
-                   (setq bad 1)))
-                ((= type +r-aarch64-abs64+)
-                 (cond
-                   ((/= sec +elf-data+)
-                     (so-say "ABS64 relocation outside .data (text relocations are forbidden)")
-                     (host-newline)
-                     (setq bad 1))
-                   ((= ssec +elf-undef+)
-                     (when (= (aref *so-sym-dyn* sym) 0)
-                       (if (>= n-ext +so-max-ext+)
-                           (progn (so-say "more than 4096 imported symbols") (host-newline) (setq bad 1))
-                           (progn (setf (aref *so-sym-dyn* sym) (+ n-ext 2)
-                                        (aref *so-ext-sym* n-ext) sym
-                                        (aref *so-ext-is-fn* n-ext) 0
-                                        (aref *so-ext-got* n-ext) #xFFFFFFFF)
-                                  (setq n-ext (+ n-ext 1)))))
-                     (setq n-rel-abs (+ n-rel-abs 1)))
-                   (t (setq n-rel-rel (+ n-rel-rel 1)))))
-                (t
-                 (so-say "unsupported AArch64 relocation type ") (host-write-udec type) (host-newline)
-                 (setq bad 1)))))
+          ;; a function's reference has a stub by way of its slot; an address in .data is the loader's to write
+          (flet ((undefined (fn)
+                   (declare (type u8 fn))
+                   (let ((d (so-import sym n-ext)))
+                     (declare (type u32 d))
+                     (cond ((= d 0) (setq bad 1))
+                           (t (when (= d (+ n-ext 2)) (setq n-ext (+ n-ext 1)))
+                              (when (and (= fn 1) (= (aref *so-ext-is-fn* (- d 2)) 0))
+                                (setf (aref *so-ext-is-fn* (- d 2)) 1
+                                      (aref *so-ext-got* (- d 2)) n-got)
+                                (setq n-got (+ n-got 1) n-plt (+ n-plt 1)))))
+                     nil)))
+            (cond ((if (= *elf-machine* +em-x86-64+) (= type +r-x86-64-64+) (= type +r-aarch64-abs64+))
+                   (cond ((/= sec +elf-data+)
+                          (so-say "an absolute address outside .data (text relocations are forbidden)")
+                          (host-newline) (setq bad 1))
+                         ((= ssec +elf-undef+) (undefined 0) (setq n-rel-abs (+ n-rel-abs 1)))
+                         (t (setq n-rel-rel (+ n-rel-rel 1)))))
+                  ((if (= *elf-machine* +em-x86-64+)
+                       (or (= type +r-x86-64-plt32+) (= type +r-x86-64-pc32+))
+                       (or (= type +r-aarch64-call26+) (= type +r-aarch64-jump26+)))
+                   (cond ((/= sec +elf-text+)
+                          (so-say "a call's relocation outside .text") (host-newline) (setq bad 1))
+                         ((= ssec +elf-undef+) (undefined 1))))
+                  ((and (= *elf-machine* +em-aarch64+)
+                        (or (= type +r-aarch64-adr-prel-pg-hi21+) (= type +r-aarch64-add-abs-lo12-nc+)))
+                   (when (or (/= sec +elf-text+) (= ssec +elf-undef+))
+                     (so-say "ADRP/ADD relocation must reference an internal symbol in .text") (host-newline)
+                     (setq bad 1)))
+                  (t
+                   (so-say "unsupported relocation type ") (host-write-udec type)
+                   (host-write-string " of machine ") (host-write-udec *elf-machine*) (host-newline)
+                   (setq bad 1))))))
       (when (= bad 1)
         (return-from elf-shared-write 0))
       ;; Layout calculations:
-      ;; .dynsym: 0=UNDEF, 1="cbc_aot_shared_main", 2..(1+n-ext)=imported, (2+n-ext)="cbc_aot_main"
+      ;; .dynsym: 0=UNDEF, 1=the runtime's entry, 2..(1+n-ext)=imported, (2+n-ext)="cbc_aot_main"
       (let* ((symoffset (+ 2 n-ext))
              (n-dynsym (+ 3 n-ext))
              (n-rela (+ n-rel-rel n-got n-rel-abs))
-             ;; .dynstr size: "\0" + needed + "\0" + "cbc_aot_main\0" + "cbc_aot_shared_main\0" + ext names
+             ;; .dynstr: "\0" + needed + "\0" + "cbc_aot_main\0" + "cbc_aot_shared_main\0" (a program:
+             ;; "cbc_aot_shared_start\0" + "$ORIGIN\0") + ext names
              (str-needed 1)
              (str-main (+ str-needed needed-len 1))
              (str-shared-main (+ str-main 13))
-             (dynstr-size (+ str-shared-main 20)))
-        (declare (type u32 symoffset n-dynsym n-rela str-needed str-main str-shared-main dynstr-size))
+             (str-origin (+ str-shared-main (if (= program 1) 21 20)))
+             (dynstr-size (+ str-origin (if (= program 1) 8 0)))
+             (r-abs64 (if (= *elf-machine* +em-x86-64+) +r-x86-64-64+ +r-aarch64-abs64+))
+             (r-relative (if (= *elf-machine* +em-x86-64+) +exe-r-x86-64-relative+ +r-aarch64-relative+))
+             (r-glob-dat (if (= *elf-machine* +em-x86-64+) +r-x86-64-glob-dat+ +r-aarch64-glob-dat+)))
+        (declare (type u32 symoffset n-dynsym n-rela str-needed str-main str-shared-main str-origin dynstr-size
+                       r-abs64 r-relative r-glob-dat))
         (dotimes (j n-ext)
           (let* ((sym (aref *so-ext-sym* j))
                  (s (+ *elf-strtab* (elf-sym-name-at sym)))
@@ -291,14 +358,15 @@
             (declare (type u32 sym slen) (type u64 s))
             (setf (aref *so-ext-str* j) dynstr-size)
             (setq dynstr-size (+ dynstr-size slen 1))))
-        ;; Segment 0 (RO): header(64) + 6 phdrs(336) + .hash + .gnu.hash + .dynsym + .dynstr + .rela.dyn
+        ;; Segment 0 (RO): header(64) + 6 phdrs(336; a program: 7, and the loader's path) + .hash + .gnu.hash + .dynsym + .dynstr + .rela.dyn
         ;; NEEDED holds one name or more with a NUL between them: a DT_NEEDED each
         (let* ((n-needed (let ((n 1))
                            (declare (type u32 n))
                            (dotimes (i needed-len n)
                              (when (= (mem-read 8 (+ needed-ea i)) 0) (setq n (+ n 1))))))
-               (nph 6)
-               (off-hash (+ 64 (* 56 nph)))
+               (nph (if (= program 1) 7 6))
+               (off-interp (+ 64 (* 56 nph)))
+               (off-hash (+ off-interp (if (= program 1) 32 0)))
                (sz-hash (* 4 (+ 3 n-dynsym)))
                (off-gnuhash (elf-align (+ off-hash sz-hash) 8))
                (off-dynsym (elf-align (+ off-gnuhash 32) 8))
@@ -307,17 +375,18 @@
                (ro-end (+ off-rela (* 24 n-rela)))
                ;; Segment 1 (RX): [pre-.plt] + .text + cbc_aot_main stub + post-.plt
                (plt-size (* +so-plt-entsize+ n-plt))
-               (need-pre-plt (if (and (> n-plt 0) (> (+ *elf-ntext* +so-main-stub-size+ plt-size) +so-veneer-threshold+)) 1 0))
+               (need-pre-plt (if (and (> n-plt 0) (= *elf-machine* +em-aarch64+)
+                                      (> (+ *elf-ntext* +so-main-stub-size+ plt-size) +so-veneer-threshold+)) 1 0))
                (off-rx (elf-align ro-end +so-align+))
                (off-text (if (= need-pre-plt 1) (elf-align (+ off-rx plt-size) 16) off-rx))
                (off-main (elf-align (+ off-text *elf-ntext*) 16))
                (off-plt (+ off-main +so-main-stub-size+))
                (rx-end (+ off-plt plt-size))
                (rx-filesz (- rx-end off-rx))
-               ;; Segment 2 (RW): .dynamic((13 + n-needed) * 16) + .got + .data + cbc_aot_link_table(56) + .bss
+               ;; Segment 2 (RW): .dynamic((13 + n-needed) * 16; a program: two more) + .got + .data + cbc_aot_link_table(56) + .bss
                (off-rw (elf-align rx-end +so-align+))
                (off-dyn off-rw)
-               (sz-dyn (* 16 (+ 13 n-needed)))
+               (sz-dyn (* 16 (+ 13 n-needed (* 2 program))))
                (off-got (+ off-dyn sz-dyn))
                (sz-got (* 8 n-got))
                (off-data (elf-align (+ off-got sz-got) 16))
@@ -333,7 +402,7 @@
                (off-shdr (elf-align (+ off-shstr +so-shstrtab-len+) 8))
                (total-size (+ off-shdr (* 13 64))))
           (declare (type u32 n-needed nph need-pre-plt)
-                   (type u64 off-hash sz-hash off-gnuhash off-dynsym off-dynstr off-rela ro-end
+                   (type u64 off-interp off-hash sz-hash off-gnuhash off-dynsym off-dynstr off-rela ro-end
                          plt-size off-rx off-text off-main off-plt rx-end rx-filesz
                          off-rw off-dyn sz-dyn off-got sz-got off-data off-link rw-file-end rw-filesz
                          bss-align vaddr-bss rw-mem-end rw-memsz off-shstr off-shdr total-size))
@@ -344,17 +413,24 @@
           (dotimes (i total-size) (mem-write 8 (+ ea i) 0))
           (dotimes (i *elf-ntext*) (mem-write 8 (+ ea off-text i) (mem-read 8 (+ *elf-text* i))))
           (dotimes (i *elf-ndata*) (mem-write 8 (+ ea off-data i) (mem-read 8 (+ *elf-data* i))))
-          ;; ELF64 Header (ET_DYN = 3, EM_AARCH64 = 183)
+          ;; ELF64 Header (ET_DYN = 3)
           (elf-put 4 ea #x464C457F)
           (mem-write 8 (+ ea 4) 2) (mem-write 8 (+ ea 5) 1) (mem-write 8 (+ ea 6) 1)
-          (elf-put 2 (+ ea 16) 3) (elf-put 2 (+ ea 18) +em-aarch64+) (elf-put 4 (+ ea 20) 1)
-          (elf-put 8 (+ ea 24) 0) (elf-put 8 (+ ea 32) 64) (elf-put 8 (+ ea 40) off-shdr)
+          (elf-put 2 (+ ea 16) 3) (elf-put 2 (+ ea 18) *elf-machine*) (elf-put 4 (+ ea 20) 1)
+          (elf-put 8 (+ ea 24) (if (= program 1) off-main 0)) (elf-put 8 (+ ea 32) 64) (elf-put 8 (+ ea 40) off-shdr)
           (elf-put 4 (+ ea 48) 0) (elf-put 2 (+ ea 52) 64) (elf-put 2 (+ ea 54) 56) (elf-put 2 (+ ea 56) nph)
           (elf-put 2 (+ ea 58) 64) (elf-put 2 (+ ea 60) 13) (elf-put 2 (+ ea 62) 12)
-          ;; Program Headers (6 entries)
+          ;; Program Headers; PT_INTERP stands before the first PT_LOAD
           (let ((ph (+ ea 64)))
             (declare (type u64 ph))
             (exe-phdr ph +pt-phdr+ 4 64 64 (* 56 nph) (* 56 nph) 8)
+            (when (= program 1)
+              (let ((n (if (= *elf-machine* +em-x86-64+)
+                           (so-put-lit (+ ea off-interp) "/lib64/ld-linux-x86-64.so.2")
+                           (so-put-lit (+ ea off-interp) "/lib/ld-linux-aarch64.so.1"))))
+                (declare (type u64 n))
+                (setq ph (+ ph 56))
+                (exe-phdr ph +pt-interp+ 4 off-interp off-interp n n 1)))
             (exe-phdr (+ ph 56) +pt-load+ 4 0 0 ro-end ro-end +so-align+)
             (exe-phdr (+ ph 112) +pt-load+ 5 off-rx off-rx rx-filesz rx-filesz +so-align+)
             (exe-phdr (+ ph 168) +pt-load+ 6 off-rw off-rw rw-filesz rw-memsz +so-align+)
@@ -376,7 +452,10 @@
           (dotimes (i needed-len) (mem-write 8 (+ ea off-dynstr str-needed i) (mem-read 8 (+ needed-ea i))))
           (mem-write 8 (+ ea off-dynstr str-needed needed-len) 0)
           (so-put-lit (+ ea off-dynstr str-main) "cbc_aot_main")
-          (so-put-lit (+ ea off-dynstr str-shared-main) "cbc_aot_shared_main")
+          (cond ((= program 1)
+                 (so-put-lit (+ ea off-dynstr str-shared-main) "cbc_aot_shared_start")
+                 (so-put-lit (+ ea off-dynstr str-origin) "$ORIGIN"))
+                (t (so-put-lit (+ ea off-dynstr str-shared-main) "cbc_aot_shared_main")))
           (dotimes (j n-ext)
             (let* ((sym (aref *so-ext-sym* j))
                    (src (+ *elf-strtab* (elf-sym-name-at sym)))
@@ -384,7 +463,7 @@
                    (slen (so-cstr-len src)))
               (declare (type u32 sym slen) (type u64 src dst))
               (dotimes (i (+ slen 1)) (mem-write 8 (+ dst i) (mem-read 8 (+ src i))))))
-          ;; .dynsym: [1] cbc_aot_shared_main (UNDEF FUNC GLOBAL), [2..1+n-ext] imported, [symoffset] cbc_aot_main
+          ;; .dynsym: [1] the runtime's entry (UNDEF FUNC GLOBAL), [2..1+n-ext] imported, [symoffset] cbc_aot_main
           (let ((at (+ ea off-dynsym 24)))
             (declare (type u64 at))
             (elf-put 4 at str-shared-main)
@@ -423,9 +502,13 @@
             (so-dyn (+ d 144) +dt-relaent+ 24)
             (so-dyn (+ d 160) +dt-relacount+ n-rel-rel)
             (so-dyn (+ d 176) +dt-flags+ +df-bind-now+)
-            (so-dyn (+ d 192) +dt-flags-1+ +df-1-now+)
+            (so-dyn (+ d 192) +dt-flags-1+ (if (= program 1) (logior +df-1-now+ +df-1-pie+) +df-1-now+))
+            (when (= program 1)
+              (so-dyn (+ d 208) +dt-runpath+ str-origin)
+              (so-dyn (+ d 224) +dt-debug+ 0)
+              (setq d (+ d 32)))
             (so-dyn (+ d 208) +dt-null+ 0))
-          ;; cbc_aot_link_table in .data + its 6 R_AARCH64_RELATIVE relocations (first in .rela.dyn)
+          ;; cbc_aot_link_table in .data + its 6 R_*_RELATIVE relocations (first in .rela.dyn)
           (let ((va-image (so-internal-vaddr k-image off-text off-data vaddr-bss))
                 (va-desc (so-internal-vaddr k-desc off-text off-data vaddr-bss))
                 (va-table (so-internal-vaddr k-table off-text off-data vaddr-bss))
@@ -441,52 +524,42 @@
             (elf-put 8 (+ ea off-link 32) va-text)
             (elf-put 8 (+ ea off-link 40) va-home)
             (elf-put 8 (+ ea off-link 48) va-fns)
-            (so-rela rel-at (+ off-link 8) 0 +r-aarch64-relative+ va-image) (setq rel-at (+ rel-at 24))
-            (so-rela rel-at (+ off-link 16) 0 +r-aarch64-relative+ va-desc) (setq rel-at (+ rel-at 24))
-            (so-rela rel-at (+ off-link 24) 0 +r-aarch64-relative+ va-table) (setq rel-at (+ rel-at 24))
-            (so-rela rel-at (+ off-link 32) 0 +r-aarch64-relative+ va-text) (setq rel-at (+ rel-at 24))
-            (so-rela rel-at (+ off-link 40) 0 +r-aarch64-relative+ va-home) (setq rel-at (+ rel-at 24))
-            (so-rela rel-at (+ off-link 48) 0 +r-aarch64-relative+ va-fns) (setq rel-at (+ rel-at 24))
-            ;; cbc_aot_main(x0=argc, x1=argv, x2=envp): load x3=&link_table, tail-call GOT[0] (cbc_aot_shared_main)
-            (let ((mst (+ ea off-main)))
-              (declare (type u64 mst))
-              (when (or (= (so-emit-adrp mst off-main off-link 3) 0)
-                        (= (so-emit-adrp (+ mst 8) (+ off-main 8) off-got 16) 0))
-                (return-from elf-shared-write 0))
-              (so-emit-add-lo12 (+ mst 4) off-link 3 3)
-              (so-emit-ldr-lo12-64 (+ mst 12) off-got 16 16)
-              (elf-put 4 (+ mst 16) #xD61F0200)  ; br x16
-              (elf-put 4 (+ mst 20) #xD503201F)  ; nop
-              (elf-put 4 (+ mst 24) #xD503201F)  ; nop
-              (elf-put 4 (+ mst 28) #xD503201F)) ; nop
+            (so-rela rel-at (+ off-link 8) 0 r-relative va-image) (setq rel-at (+ rel-at 24))
+            (so-rela rel-at (+ off-link 16) 0 r-relative va-desc) (setq rel-at (+ rel-at 24))
+            (so-rela rel-at (+ off-link 24) 0 r-relative va-table) (setq rel-at (+ rel-at 24))
+            (so-rela rel-at (+ off-link 32) 0 r-relative va-text) (setq rel-at (+ rel-at 24))
+            (so-rela rel-at (+ off-link 40) 0 r-relative va-home) (setq rel-at (+ rel-at 24))
+            (so-rela rel-at (+ off-link 48) 0 r-relative va-fns) (setq rel-at (+ rel-at 24))
+            (when (= (so-emit-entry (+ ea off-main) off-main off-link off-got program) 0)
+              (return-from elf-shared-write 0))
             ;; PLT stub island(s)
             (when (and (> n-plt 0) (= (so-emit-plt-island (+ ea off-plt) off-plt off-got n-ext) 0))
               (return-from elf-shared-write 0))
             (when (and (= need-pre-plt 1) (= (so-emit-plt-island (+ ea off-rx) off-rx off-got n-ext) 0))
               (return-from elf-shared-write 0))
-            ;; Pass 2a: internal R_AARCH64_RELATIVE relocs in .data (must precede GLOB_DAT/ABS64 for DT_RELACOUNT)
+            ;; Pass 2a: internal R_*_RELATIVE relocs in .data (must precede GLOB_DAT/ABS64 for DT_RELACOUNT)
             (dotimes (k *elf-nrel*)
               (let* ((type (elf-rel-type-at k)) (sym (elf-rel-sym-at k))
                      (ssec (elf-sym-sec-at sym)))
                 (declare (type u16 type) (type u32 sym) (type u8 ssec))
-                (when (and (= type +r-aarch64-abs64+) (/= ssec +elf-undef+))
+                (when (and (= type r-abs64) (/= ssec +elf-undef+))
                   (let* ((off (elf-rel-offset-at k))
                          (val (wrap 64 (+ (so-internal-vaddr sym off-text off-data vaddr-bss)
                                           (elf-rel-addend-at k)))))
                     (declare (type u64 off val))
                     (elf-put 8 (+ ea off-data off) val)
-                    (so-rela rel-at (+ off-data off) 0 +r-aarch64-relative+ val)
+                    (so-rela rel-at (+ off-data off) 0 r-relative val)
                     (setq rel-at (+ rel-at 24))))))
-            ;; Pass 2b: R_AARCH64_GLOB_DAT relocs for GOT slots (slot 0 = cbc_aot_shared_main, 1..n-plt = imports)
-            (so-rela rel-at off-got 1 +r-aarch64-glob-dat+ 0)
+            ;; Pass 2b: R_*_GLOB_DAT relocs for GOT slots (slot 0 = the runtime's entry, 1..n-plt = imports)
+            (so-rela rel-at off-got 1 r-glob-dat 0)
             (setq rel-at (+ rel-at 24))
             (dotimes (j n-ext)
               (when (= (aref *so-ext-is-fn* j) 1)
                 (let ((slot (aref *so-ext-got* j)))
                   (declare (type u32 slot))
-                  (so-rela rel-at (+ off-got (* 8 slot)) (+ 2 j) +r-aarch64-glob-dat+ 0)
+                  (so-rela rel-at (+ off-got (* 8 slot)) (+ 2 j) r-glob-dat 0)
                   (setq rel-at (+ rel-at 24)))))
-            ;; Pass 2c: external R_AARCH64_ABS64 relocs in .data, and static patching of .text relocs
+            ;; Pass 2c: external absolute relocs in .data, and static patching of .text relocs
             (let ((ok 1))
               (declare (type u8 ok))
               (dotimes (k *elf-nrel*)
@@ -494,9 +567,23 @@
                        (sym (elf-rel-sym-at k)) (ssec (elf-sym-sec-at sym))
                        (type (elf-rel-type-at k)) (add (elf-rel-addend-at k)))
                   (declare (type u8 sec ssec) (type u16 type) (type u32 sym) (type u64 off add))
-                  (cond ((and (= type +r-aarch64-abs64+) (= ssec +elf-undef+))
-                         (so-rela rel-at (+ off-data off) (aref *so-sym-dyn* sym) +r-aarch64-abs64+ add)
-                         (setq rel-at (+ rel-at 24)))
+                  (cond ((= type r-abs64)
+                         (when (= ssec +elf-undef+)
+                           (so-rela rel-at (+ off-data off) (aref *so-sym-dyn* sym) r-abs64 add)
+                           (setq rel-at (+ rel-at 24))))
+                        ((= *elf-machine* +em-x86-64+)
+                         ;; PC32 and PLT32: a signed distance of less than 2 GiB, to the stub of an imported function
+                         (let* ((place (+ off-text off))
+                                (target (if (= ssec +elf-undef+)
+                                            (+ off-plt (* +so-plt-entsize+
+                                                          (- (aref *so-ext-got* (- (aref *so-sym-dyn* sym) 2)) 1)))
+                                            (so-internal-vaddr sym off-text off-data vaddr-bss)))
+                                (v (wrap 64 (- (+ target add) place))))
+                           (declare (type u64 place target v))
+                           (if (and (>= v #x80000000) (< v #xFFFFFFFF80000000))
+                               (progn (so-say "a relocation's distance does not fit 32 bits at ")
+                                      (host-write-hex place 8) (host-newline) (setq ok 0))
+                               (elf-put 4 (+ ea off-text off) (ldb (byte 32 0) v)))))
                         ((or (= type +r-aarch64-call26+) (= type +r-aarch64-jump26+))
                          (let ((place (+ off-text off)) (file (+ ea off-text off)))
                            (declare (type u64 place file))

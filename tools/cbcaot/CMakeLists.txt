@@ -630,6 +630,20 @@ elseif(cbcaot_host_rv64)
     add_dependencies(cbcaot_rv64 cbcaot_exe)
 else()
     add_dependencies(cbcaot cbcaot_exe)
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|amd64|AMD64)$"
+            AND NOT CMAKE_C_COMPILER_ID STREQUAL "XCC")
+        # libcbcaot_lib_x64.so: the runtime of a program that names shared libraries (cbcaot --exec --shared-runtime),
+        # beside it as libcbcaot_lib_a64.so is beside an AArch64 library
+        add_library(cbcaot_lib_x64 SHARED ${cbcaot_gen}/cbcaot_rt.c runtime.c unix-shared.c
+            ${xspe_rt}/unix/media.c ${xspe_rt}/unix/oss.c)
+        set_target_properties(cbcaot_lib_x64 PROPERTIES LIBRARY_OUTPUT_DIRECTORY ${cbcaot_gen})
+        target_compile_definitions(cbcaot_lib_x64 PRIVATE CTIL_PREFIX=aot "CTIL_ENV_PREFIX=\"AOT_\""
+            CTIL_WMEM_NATIVE=1 CTIL_NO_STOP_GRACE CBCAOT_SHARED)
+        target_include_directories(cbcaot_lib_x64 PRIVATE ${xspe_rt}/common ${xspe_rt}/unix ${XSPE_GEN_DIR}
+            ${CMAKE_CURRENT_SOURCE_DIR})
+        target_link_libraries(cbcaot_lib_x64 PRIVATE m Threads::Threads)
+        add_dependencies(cbcaot cbcaot_lib_x64)
+    endif()
 endif()
 # cbcaot_exe_a64, the runtime of cbcaot_a64's executables: runtime.c, the unix resolute and cbcaot_rt's C (the
 # same Lisp as cbcaot_exe's), compiled and linked static at 1.75 GiB by XSPE_XCC_A64_CC, an AArch64 C compiler

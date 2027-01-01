@@ -1024,6 +1024,26 @@ int cbc_aot_shared_main(int argc, char **argv, char **envp, const struct cbc_aot
 		environ = saved_env;
 	return rc;
 }
+
+#if defined(__linux__) && !defined(__ANDROID__)
+/* Entry of a program with this runtime (cbcaot --exec --shared-runtime, tools/cbcaot/elfso.lisp): SP the stack as the
+ * kernel left it, argc and then argv; FINI the loader's function for the exit. The C library starts as for any program */
+extern int __libc_start_main(int (*main)(int, char **, char **), int argc, char **argv, void (*init)(void),
+			     void (*fini)(void), void (*rtld_fini)(void), void *stack_end);
+static const struct cbc_aot_link_table *shared_start_table;
+
+static int shared_start_main(int argc, char **argv, char **envp)
+{
+	return cbc_aot_shared_main(argc, argv, envp, shared_start_table);
+}
+
+void cbc_aot_shared_start(long *sp, void (*fini)(void), const struct cbc_aot_link_table *tbl)
+{
+	shared_start_table = tbl;
+	__libc_start_main(shared_start_main, (int)sp[0], (char **)(sp + 1), NULL, NULL, fini, sp);
+	abort();
+}
+#endif
 #endif
 
 static void ensure_dispatched(void);

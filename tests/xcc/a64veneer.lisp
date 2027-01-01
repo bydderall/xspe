@@ -64,7 +64,7 @@
     (elf-reloc +elf-text+ 0 step +r-aarch64-call26+ 0)
     (elf-reloc +elf-text+ end-off step +r-aarch64-call26+ 0)
     (let* ((nlen (vt-put-needed))
-           (sz (elf-shared-write +vt-out+ +vt-room+ +vt-names+ nlen)))
+           (sz (elf-shared-write +vt-out+ +vt-room+ +vt-names+ nlen 0)))
       (declare (type u32 nlen) (type u64 sz))
       (when (= sz 0)
         (host-write-string "a64veneer: 136 MiB .text failed unexpectedly") (host-newline)
@@ -100,7 +100,7 @@
     (elf-put 4 (+ +vt-text+ mid-off) #x94000000)
     (elf-reloc +elf-text+ mid-off step +r-aarch64-call26+ 0)
     (let* ((nlen (vt-put-needed))
-           (sz (elf-shared-write +vt-out+ +vt-room+ +vt-names+ nlen)))
+           (sz (elf-shared-write +vt-out+ +vt-room+ +vt-names+ nlen 0)))
       (declare (type u32 nlen) (type u64 sz))
       (if (= sz 0)
           0

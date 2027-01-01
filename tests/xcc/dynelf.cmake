@@ -15,7 +15,7 @@ int adjust(int);
 static void say(const char *f, ...) { va_list a; va_start(a, f); vprintf(f, a); va_end(a); }
 int main(void) { say("own %d\n", adjust(35)); return 37; }
 ]=])
-    execute_process(COMMAND "${XCC}" -static --own-libc "${OUT}/main.c" "${OUT}/libfixture.so.1" -lm
+    execute_process(COMMAND "${XCC}" --syslib -static --own-libc "${OUT}/main.c" "${OUT}/libfixture.so.1" -lm
         -o "${OUT}/exe" COMMAND_ERROR_IS_FATAL ANY)
     execute_process(COMMAND "${READELF}" -W -d "${OUT}/exe" OUTPUT_VARIABLE headers COMMAND_ERROR_IS_FATAL ANY)
     if(NOT headers MATCHES "libfixture.so.1" OR headers MATCHES "libc.so.6|libm.so")

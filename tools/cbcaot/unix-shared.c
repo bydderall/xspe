@@ -1,4 +1,4 @@
-/* unix-shared.c - unix.c for libcbcaot_lib_a64.so (CBCAOT_SHARED): builds the unix resolute with
+/* unix-shared.c - unix.c for libcbcaot_lib_a64.so and libcbcaot_lib_x64.so (CBCAOT_SHARED): builds the unix resolute with
  * CTIL_NO_MAIN so the shared runtime exports no main(), and provides aot_resolute_main(argc, argv)
  * which sets the resolute's static argc/argv and invokes CTIL_N(main)().
  * SPDX-License-Identifier: GPL-3.0-or-later */
