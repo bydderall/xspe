@@ -246,3 +246,26 @@
         (incf met got)
         (unless (= got want) (incf wrong))))))))
   (format t "boxes of the memory that meet the two rows: ~D of 2304, ~D wrong; an instruction that reads nothing: ~D~%" met wrong (treach-meets #x2000 0 0 8 8)))
+
+;; Compile-time bytecode encoder validation guards (no output change -> golden preserved):
+;; 1) GRV op arity mismatch (args or okinds shorter/longer than declared :params) must be refused.
+;; 2) Instruction field exclusive end (+ start width) exceeding (min word-bits 128) must be refused.
+(let* ((base-insn (find-insn 'tpix 'step))
+       (bad-args-plan '(:op "add" :u32 (:u32 :u32) (:leaf v0)))
+       (bad-kinds-plan '(:op "add" :u32 (:u32) (:leaf v0) (:leaf v0))))
+  (dolist (bad-plan (list bad-args-plan bad-kinds-plan))
+    (let* ((*body-cover* (lambda (steps kinds) (declare (ignore steps kinds)) bad-plan))
+           (res (catch 'core::body-cut
+                  (setq core::*body-cut-why* nil)
+                  (core::pixel-insn-ops-1
+                   (list base-insn '((:value v1 (logand (+ v0 1) 63)) (:write (at) v1)) '(((at) . v0)))
+                   'tpix '((at)) nil (list nil)))))
+      (assert (null res))
+      (assert (and (consp core::*body-cut-why*) (search "arity" (first core::*body-cut-why*))))))
+  (dolist (fld '((bad 12 8) (bad 120 16)))
+    (let* ((bad-insn (core::make-insn-info :name 'bad-field :index 99 :mask 0 :match 0 :fields (list fld) :body nil))
+           (res (catch 'core::body-cut
+                  (setq core::*body-cut-why* nil)
+                  (core::pixel-insn-ops-1 (list bad-insn nil nil) 'tpix nil nil (list nil)))))
+      (assert (null res))
+      (assert (and (consp core::*body-cut-why*) (search "field out of word range" (first core::*body-cut-why*)))))))
