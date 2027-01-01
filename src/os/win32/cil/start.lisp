@@ -51,9 +51,10 @@
     (when (or (= type 0) (= (mc-settle type) 0)) (return-from mc-module-run 0))
     (dotimes (i (mc-w type +typ-n-methods+))
       (let ((x (mc-nth (mc-w type +typ-methods+) i))) (declare (type u32 x)) (when (mc-str= (mc-w x +mm-name+) name) (setq m x))))
-    (if (= m 0)
-        1
-        (if (or (= (mc-prepare m) 0) (= (mc-settle-all) 0)) 0 (isa.cil:cil-invoke *mc-cpu* m)))))
+    (cond
+      ((= m 0) 1)
+      ((or (= (mc-prepare m) 0) (= (mc-settle-all) 0)) 0)
+      (t (isa.cil:cil-invoke *mc-cpu* m)))))
 
 (defun mc-args-push ()
   "push Main's argument: the command line's words after the program's name -> 1, or 0"
@@ -291,7 +292,10 @@
   (let* ((sp (cpu-sp)) (at (mc-stack-room (* 2 (+ units 1)))) (h 0))
     (declare (type u64 sp at h))
     (guest-move at path (* 2 units))
-    (setq h (kb-create-file-w at (if (= mode 0) #x80000000 #x40000000) 1 (cond ((= mode 0) 3) ((= mode 1) 2) (t 4)) #x80))
+    (setq h (kb-create-file-w at (if (= mode 0) #x80000000 #x40000000) 1 (case mode
+                                                                           (0 3)
+                                                                           (1 2)
+                                                                           (t 4)) #x80))
     (cpu-set-sp sp)
     (cond ((> h #x7FFFFFFF) (if (<= 2 (w32-get-last-error) 3) -1 -2))
           (t (when (= mode 2) (kb-set-file-pointer-ex h 0 0 2))

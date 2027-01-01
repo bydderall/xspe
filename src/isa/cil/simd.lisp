@@ -105,10 +105,11 @@ raise, where the operation has no such lanes"
   "the N bytes at AT (4, 8, 12, or 16 and more), the first lowest"
   (declare (type cil cpu) (type (unsigned-byte 64) at n) (ignorable cpu))
   (with-isa (cil)
-    (cond ((= n 4) (mem 32 at))
-          ((= n 8) (mem 64 at))
-          ((= n 12) (logior (mem 64 at) (ash (mem 32 (+ at 8)) 64)))
-          (t (logior (mem 64 at) (ash (mem 64 (+ at 8)) 64))))))
+    (case n
+      (4 (mem 32 at))
+      (8 (mem 64 at))
+      (12 (logior (mem 64 at) (ash (mem 32 (+ at 8)) 64)))
+      (t (logior (mem 64 at) (ash (mem 64 (+ at 8)) 64))))))
 
 (defun cil-vector-run (cpu op elem to a b c bytes)
   "the operation OP on the vectors of BYTES bytes at A, B and C (0 for one it does not take), its result at TO.

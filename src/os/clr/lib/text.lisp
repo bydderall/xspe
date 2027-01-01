@@ -44,7 +44,9 @@
 (defun fold-case (style)
   "1 when the StringComparison STYLE ignores case"
   (declare (type s32 style))
-  (if (or (= style 1) (= style 3) (= style 5)) 1 0))
+  (case style
+    ((1 3 5) 1)
+    (t 0)))
 
 (defun units-compare (a an b bn fold)
   "the order of two rows of UTF-16 units"
@@ -138,7 +140,10 @@
   (if (and (/= obj 0) (= (type-of obj) (type-of this))) (str-eq this obj) 0))
 (defclr-method "System.String" "Equals" ((value :string)) :bool (:virtual) (if (= value 0) 0 (str-eq this value)))
 (defclr-method "System.String" "Equals" ((value :string) (style "System.StringComparison")) :bool ()
-  (if (= value 0) 0 (if (= (str-compare this value (fold-case style)) 0) 1 0)))
+  (cond
+    ((= value 0) 0)
+    ((= (str-compare this value (fold-case style)) 0) 1)
+    (t 0)))
 (defclr-method "System.String" "Equals" ((a :string) (b :string)) :bool (:static) (if (= (str-compare a b 0) 0) 1 0))
 (defclr-method "System.String" "Equals" ((a :string) (b :string) (style "System.StringComparison")) :bool (:static)
   (if (= (str-compare a b (fold-case style)) 0) 1 0))
@@ -683,7 +688,10 @@
 (defclr-method "System.Text.Encoding" "get_CodePage" () :i4 (:virtual) (get-i4 this "System.Text.Encoding" "_codePage"))
 (defclr-method "System.Text.Encoding" "GetPreamble" () (:array :u1) (:virtual)
   (let* ((page (get-i4 this "System.Text.Encoding" "_codePage")) (mark (rd8 (fat this "System.Text.Encoding" "_mark")))
-         (a (chk (new-array cpu (type-rec "System.Byte") (if (= mark 0) 0 (if (= page 1200) 2 3))))))
+         (a (chk (new-array cpu (type-rec "System.Byte") (cond
+                                                           ((= mark 0) 0)
+                                                           ((= page 1200) 2)
+                                                           (t 3))))))
     (declare (type s32 page) (type u32 mark a))
     (when (= mark 1)
       (if (= page 1200) (wr16 (+ a 8) #xFEFF) (progn (wr16 (+ a 8) #xBBEF) (wr8 (+ a 10) #xBF))))
@@ -691,12 +699,16 @@
 
 (defun encoded-bytes (page ea n)
   (declare (type s32 page) (type u32 ea n))
-  (cond ((= page 65001) (utf8-bytes-of ea n)) ((= page 1200) (w+ n n)) (t n)))
+  (case page
+    (65001 (utf8-bytes-of ea n))
+    (1200 (w+ n n))
+    (t n)))
 (defun encode-units (page ea n to)
   (declare (type s32 page) (type u32 ea n to))
-  (cond ((= page 65001) (utf8-encode ea n to))
-        ((= page 1200) (copy-bytes to ea (* 2 n)))
-        (t (dotimes (i n) (let ((c (rd16 (+ ea (* 2 i))))) (wr8 (+ to i) (if (< c 128) c 63))))))
+  (case page
+    (65001 (utf8-encode ea n to))
+    (1200 (copy-bytes to ea (* 2 n)))
+    (t (dotimes (i n) (let ((c (rd16 (+ ea (* 2 i))))) (wr8 (+ to i) (if (< c 128) c 63))))))
   nil)
 (defhelper decode-string ((page s32) (ea u32) (n u32)) u32
   (cond ((= n 0) (lit ""))

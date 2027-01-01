@@ -100,21 +100,22 @@
 (defun adv-ntstatus-to-win32 (st)
   "Map an NTSTATUS code to a Win32 ERROR_* code ([WINESRC] dlls/ntdll/error.c)."
   (declare (type u32 st))
-  (cond ((= st 0) +adv-err-success+)
-        ((= st #x00000106) +adv-err-not-all-assigned+)
-        ((= st #x8000001A) +adv-err-no-more-items+)
-        ((= st #xC0000005) +adv-err-noaccess+)
-        ((= st #xC0000008) +adv-err-invalid-handle+)
-        ((= st #xC000000D) +adv-err-invalid-parameter+)
-        ((= st #xC0000017) +adv-err-not-enough-memory+)
-        ((= st #xC0000022) +adv-err-access-denied+)
-        ((= st #xC0000023) +adv-err-insufficient-buffer+)
-        ((= st #xC0000034) +adv-err-file-not-found+)
-        ((= st #xC000003A) +adv-err-file-not-found+)
-        ((= st #xC000007C) +adv-err-no-token+)
-        ((= st #xC000009A) +adv-err-not-enough-memory+)
-        ((= st #xC0000121) +adv-err-access-denied+)
-        (t +adv-err-gen-failure+)))
+  (case st
+    (0 +adv-err-success+)
+    (#x00000106 +adv-err-not-all-assigned+)
+    (#x8000001A +adv-err-no-more-items+)
+    (#xC0000005 +adv-err-noaccess+)
+    (#xC0000008 +adv-err-invalid-handle+)
+    (#xC000000D +adv-err-invalid-parameter+)
+    (#xC0000017 +adv-err-not-enough-memory+)
+    (#xC0000022 +adv-err-access-denied+)
+    (#xC0000023 +adv-err-insufficient-buffer+)
+    (#xC0000034 +adv-err-file-not-found+)
+    (#xC000003A +adv-err-file-not-found+)
+    (#xC000007C +adv-err-no-token+)
+    (#xC000009A +adv-err-not-enough-memory+)
+    (#xC0000121 +adv-err-access-denied+)
+    (t +adv-err-gen-failure+)))
 
 (defun adv-scratch ()
   "32 KiB guest scratch buffer lazily allocated via vm-alloc."
@@ -221,7 +222,10 @@
             +adv-err-invalid-handle+
             (let* ((sc (+ (adv-scratch) #x1000))
                    (ga (if (= wide 1) subkey sc))
-                   (gn (if (= subkey 0) 0 (if (= wide 1) (adv-wlen subkey) (adv-ansi-to-wide-buf subkey sc 1024))))
+                   (gn (cond
+                         ((= subkey 0) 0)
+                         ((= wide 1) (adv-wlen subkey))
+                         (t (adv-ansi-to-wide-buf subkey sc 1024))))
                    (k (if (= gn 0) base (reg-walk base 0 ga gn))))
               (declare (type u64 sc ga) (type u32 gn) (type (signed-byte 32) k))
               (if (< k 0)
@@ -243,7 +247,10 @@
             +adv-err-invalid-handle+
             (let* ((sc (+ (adv-scratch) #x1000))
                    (ga (if (= wide 1) subkey sc))
-                   (gn (if (= subkey 0) 0 (if (= wide 1) (adv-wlen subkey) (adv-ansi-to-wide-buf subkey sc 1024))))
+                   (gn (cond
+                         ((= subkey 0) 0)
+                         ((= wide 1) (adv-wlen subkey))
+                         (t (adv-ansi-to-wide-buf subkey sc 1024))))
                    (k (if (= gn 0) (progn (setq *reg-created* 0) base) (reg-create-walk base 0 ga gn))))
               (declare (type u64 sc ga) (type u32 gn) (type (signed-byte 32) k))
               (cond ((= k -2) (adv-ntstatus-to-win32 *reg-err*))
@@ -260,7 +267,9 @@
 (defun adv-reg-string-type-p (ty)
   "1 when registry type TY is REG_SZ (1), REG_EXPAND_SZ (2), or REG_MULTI_SZ (7)."
   (declare (type u32 ty))
-  (if (or (= ty 1) (= ty 2) (= ty 7)) 1 0))
+  (case ty
+    ((1 2 7) 1)
+    (t 0)))
 
 (defun adv-reg-copy-val (v wide ptype pdata pcb)
   "Copy value index V's type and data (converting UTF-16LE -> ANSI for string types when WIDE=0)."
@@ -299,7 +308,10 @@
         +adv-err-invalid-handle+
         (let* ((sc (+ (adv-scratch) #x1000))
                (ga (if (= wide 1) name sc))
-               (gn (if (= name 0) 0 (if (= wide 1) (adv-wlen name) (adv-ansi-to-wide-buf name sc 1024))))
+               (gn (cond
+                     ((= name 0) 0)
+                     ((= wide 1) (adv-wlen name))
+                     (t (adv-ansi-to-wide-buf name sc 1024))))
                (v (reg-value-find k ga gn)))
           (declare (type u64 sc ga) (type u32 gn) (type (signed-byte 32) v))
           (if (< v 0)
@@ -340,7 +352,10 @@
                 (when (and (/= pdata 0) (/= (logand flags #x20000000) 0)) (guest-zero pdata orig-cap))
                 +adv-err-file-not-found+)
               (let* ((va (if (= wide 1) valname sc2))
-                     (vn (if (= valname 0) 0 (if (= wide 1) (adv-wlen valname) (adv-ansi-to-wide-buf valname sc2 1024))))
+                     (vn (cond
+                           ((= valname 0) 0)
+                           ((= wide 1) (adv-wlen valname))
+                           (t (adv-ansi-to-wide-buf valname sc2 1024))))
                      (v (reg-value-find k va vn)))
                 (declare (type u64 va) (type u32 vn) (type (signed-byte 32) v))
                 (cond ((< v 0)
@@ -365,7 +380,10 @@
         (let* ((sc-name (+ (adv-scratch) #x1000))
                (sc-data (+ (adv-scratch) #x2000))
                (ga (if (= wide 1) name sc-name))
-               (gn (if (= name 0) 0 (if (= wide 1) (adv-wlen name) (adv-ansi-to-wide-buf name sc-name 1024)))))
+               (gn (cond
+                     ((= name 0) 0)
+                     ((= wide 1) (adv-wlen name))
+                     (t (adv-ansi-to-wide-buf name sc-name 1024)))))
           (declare (type u64 sc-name sc-data ga) (type u32 gn))
           (if (and (= wide 0) (= (adv-reg-string-type-p type) 1) (/= data 0))
               (let* ((n (min cb 4094))
@@ -388,7 +406,10 @@
         +adv-err-invalid-handle+
         (let* ((sc (+ (adv-scratch) #x1000))
                (ga (if (= wide 1) name sc))
-               (gn (if (= name 0) 0 (if (= wide 1) (adv-wlen name) (adv-ansi-to-wide-buf name sc 1024))))
+               (gn (cond
+                     ((= name 0) 0)
+                     ((= wide 1) (adv-wlen name))
+                     (t (adv-ansi-to-wide-buf name sc 1024))))
                (v (reg-value-find k ga gn)))
           (declare (type u64 sc ga) (type u32 gn) (type (signed-byte 32) v))
           (if (< v 0)
@@ -404,7 +425,10 @@
         +adv-err-invalid-handle+
         (let* ((sc (+ (adv-scratch) #x1000))
                (ga (if (= wide 1) subkey sc))
-               (gn (if (= subkey 0) 0 (if (= wide 1) (adv-wlen subkey) (adv-ansi-to-wide-buf subkey sc 1024))))
+               (gn (cond
+                     ((= subkey 0) 0)
+                     ((= wide 1) (adv-wlen subkey))
+                     (t (adv-ansi-to-wide-buf subkey sc 1024))))
                (k (if (= gn 0) base (reg-walk base 0 ga gn))))
           (declare (type u64 sc ga) (type u32 gn) (type (signed-byte 32) k))
           (if (< k 0)
@@ -602,16 +626,17 @@
           (aref *adv-hash-alg* slot) alg
           (aref *adv-hash-fill* slot) 0
           (aref *adv-hash-total* slot) 0)
-    (cond ((= alg #x8003)
-           (setf (aref *adv-hash-st* soff) #x67452301 (aref *adv-hash-st* (1+ soff)) #xEFCDAB89
-                 (aref *adv-hash-st* (+ soff 2)) #x98BADCFE (aref *adv-hash-st* (+ soff 3)) #x10325476))
-          ((= alg #x8004)
-           (setf (aref *adv-hash-st* soff) #x67452301 (aref *adv-hash-st* (1+ soff)) #xEFCDAB89
-                 (aref *adv-hash-st* (+ soff 2)) #x98BADCFE (aref *adv-hash-st* (+ soff 3)) #x10325476
-                 (aref *adv-hash-st* (+ soff 4)) #xC3D2E1F0))
-          ((= alg #x800C)
-           (lib:sha256-init *adv-sha256-tmp*)
-           (dotimes (i 8) (setf (aref *adv-hash-st* (+ soff i)) (aref *adv-sha256-tmp* i))))))
+    (case alg
+      (#x8003
+        (setf (aref *adv-hash-st* soff) #x67452301 (aref *adv-hash-st* (1+ soff)) #xEFCDAB89
+              (aref *adv-hash-st* (+ soff 2)) #x98BADCFE (aref *adv-hash-st* (+ soff 3)) #x10325476))
+      (#x8004
+        (setf (aref *adv-hash-st* soff) #x67452301 (aref *adv-hash-st* (1+ soff)) #xEFCDAB89
+              (aref *adv-hash-st* (+ soff 2)) #x98BADCFE (aref *adv-hash-st* (+ soff 3)) #x10325476
+              (aref *adv-hash-st* (+ soff 4)) #xC3D2E1F0))
+      (#x800C
+        (lib:sha256-init *adv-sha256-tmp*)
+        (dotimes (i 8) (setf (aref *adv-hash-st* (+ soff i)) (aref *adv-sha256-tmp* i))))))
   nil)
 
 (defun adv-hash-byte (slot b)
@@ -626,9 +651,10 @@
     (when (= fill 64)
       (let ((alg (aref *adv-hash-alg* slot)))
         (declare (type u32 alg))
-        (cond ((= alg #x8003) (adv-md5-compress slot))
-              ((= alg #x8004) (adv-sha1-compress slot))
-              ((= alg #x800C) (adv-sha256-compress slot))))
+        (case alg
+          (#x8003 (adv-md5-compress slot))
+          (#x8004 (adv-sha1-compress slot))
+          (#x800C (adv-sha256-compress slot))))
       (setf (aref *adv-hash-fill* slot) 0)))
   nil)
 
@@ -649,22 +675,21 @@
 
 (defun adv-hash-digest-len (alg)
   (declare (type u32 alg))
-  (cond ((= alg #x8003) 16)
-        ((= alg #x8004) 20)
-        ((= alg #x800C) 32)
-        (t 0)))
+  (case alg
+    (#x8003 16)
+    (#x8004 20)
+    (#x800C 32)
+    (t 0)))
 
 (defun adv-hash-write-digest (slot dst)
   "Write finalized digest of SLOT to guest memory DST."
   (declare (type u32 slot) (type u64 dst))
   (let ((alg (aref *adv-hash-alg* slot)) (soff (* slot 8)))
     (declare (type u32 alg soff))
-    (cond ((= alg #x8003)
-           (dotimes (i 4) (mem-write 32 (+ dst (* 4 i)) (aref *adv-hash-st* (+ soff i)) :le)))
-          ((= alg #x8004)
-           (dotimes (i 5) (mem-write 32 (+ dst (* 4 i)) (aref *adv-hash-st* (+ soff i)) :be)))
-          ((= alg #x800C)
-           (dotimes (i 8) (mem-write 32 (+ dst (* 4 i)) (aref *adv-hash-st* (+ soff i)) :be)))))
+    (case alg
+      (#x8003 (dotimes (i 4) (mem-write 32 (+ dst (* 4 i)) (aref *adv-hash-st* (+ soff i)) :le)))
+      (#x8004 (dotimes (i 5) (mem-write 32 (+ dst (* 4 i)) (aref *adv-hash-st* (+ soff i)) :be)))
+      (#x800C (dotimes (i 8) (mem-write 32 (+ dst (* 4 i)) (aref *adv-hash-st* (+ soff i)) :be)))))
   nil)
 
 ;;; ---- SCM helpers (shared by advapi32.dll and sechost.dll) ---------------------------------------
@@ -858,7 +883,9 @@
   (let ((st (si-tok-adjust long1 (wrap 32 long2) ptr3 (wrap 32 long4) ptr5 ptr6)))
     (declare (type u32 st))
     (adv-set-last-error (adv-ntstatus-to-win32 st))
-    (if (or (= st 0) (= st #x00000106)) 1 0)))
+    (case st
+      ((0 #x00000106) 1)
+      (t 0))))
 
 (defwin32-stdcall "AllocateAndInitializeSid" :ret :i32 :args ((ptr1 :addr) (long2 :u8) (long3 :u32) (long4 :u32) (long5 :u32) (long6 :u32) (long7 :u32) (long8 :u32) (long9 :u32) (long10 :u32) (ptr11 :addr)) :win-ret win-bool :win-args (win-psid_identifier_authority win-byte win-dword win-dword win-dword win-dword win-dword win-dword win-dword win-dword win-psid*)
   (let ((n (logand long2 #xFF)))

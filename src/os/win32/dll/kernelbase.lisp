@@ -74,9 +74,14 @@
 (defun kb-ms-to-timeout (ms li-addr)
   "convert Win32 dwMilliseconds to Nt timeout ptr (0 for INFINITE, LI-ADDR for finite)"
   (declare (type u32 ms) (type u64 li-addr))
-  (cond ((= ms #xFFFFFFFF) 0)
-        ((= ms 0) (mem-write 64 li-addr 0 :le) li-addr)
-        (t (mem-write 64 li-addr (wrap 64 (- (* (wrap 64 ms) 10000))) :le) li-addr)))
+  (case ms
+    (#xFFFFFFFF 0)
+    (0
+      (mem-write 64 li-addr 0 :le)
+      li-addr)
+    (t
+      (mem-write 64 li-addr (wrap 64 (- (* (wrap 64 ms) 10000))) :le)
+      li-addr)))
 
 (defun kb-init-oa (oa us wbuf bytes)
   "populate OBJECT_ATTRIBUTES at OA pointing to UNICODE_STRING at US (WBUF, BYTES bytes)"
@@ -950,9 +955,10 @@
     (declare (type u32 slot))
     (cond ((>= slot +file-max+) (w32-set-last-error 6) 0)
           ((> method 2) (w32-set-last-error 87) 0)
-          (t (let* ((base (cond ((= method 0) 0)
-                                ((= method 1) (aref *fo-pos* slot))
-                                (t (file-size-of slot))))
+          (t (let* ((base (case method
+                            (0 0)
+                            (1 (aref *fo-pos* slot))
+                            (t (file-size-of slot))))
                     (np (+ base dist)))
                (declare (type s64 base np))
                (cond ((< np 0) (w32-set-last-error 131) 0) ; ERROR_NEGATIVE_SEEK
@@ -963,7 +969,10 @@
 (defun kb-set-file-pointer (file dist high-ptr method)
   (declare (type u64 file high-ptr) (type u32 dist method))
   (let* ((lo (wrap 64 dist))
-         (hi (if (/= high-ptr 0) (wrap 64 (mem-read 32 high-ptr :le)) (if (logbitp 31 dist) #xFFFFFFFF 0)))
+         (hi (cond
+               ((/= high-ptr 0) (wrap 64 (mem-read 32 high-ptr :le)))
+               ((logbitp 31 dist) #xFFFFFFFF)
+               (t 0)))
          (d64 (sext 64 (logior (logand lo #xFFFFFFFF) (ash hi 32))))
          (np (kb-li)))
     (declare (type u64 lo hi np) (type s64 d64))
@@ -1318,10 +1327,11 @@
 
 (defun kb-set-std-handle (which h prev-out)
   (declare (type u32 which) (type u64 h prev-out))
-  (let ((off (cond ((= which #xFFFFFFF6) (nt-at :params :std-input))
-                   ((= which #xFFFFFFF5) (nt-at :params :std-output))
-                   ((= which #xFFFFFFF4) (nt-at :params :std-error))
-                   (t 0))))
+  (let ((off (case which
+               (#xFFFFFFF6 (nt-at :params :std-input))
+               (#xFFFFFFF5 (nt-at :params :std-output))
+               (#xFFFFFFF4 (nt-at :params :std-error))
+               (t 0))))
     (declare (type u32 off))
     (cond ((= off 0) (w32-set-last-error 6) 0)
           (t (when (/= prev-out 0) (nt-set-ptr prev-out (nt-ptr (+ +params-base+ off))))
@@ -1815,7 +1825,8 @@
                                   adv 4)))
                          (t (setq cp32 #xFFFD adv 1)))
                    (setq i (+ i adv))
-                   (if (> cp32 #xFFFF)
+                   (cond
+                     ((> cp32 #xFFFF)
                        (let* ((u (- cp32 #x10000))
                               (hi (+ #xD800 (ash u -10)))
                               (lo (+ #xDC00 (logand u #x3FF))))
@@ -1825,12 +1836,12 @@
                                 (mem-write 16 (+ dst (* 2 out)) hi :le)
                                 (mem-write 16 (+ dst (* 2 (1+ out))) lo :le)
                                 (setq out (+ out 2)))
-                               (t (setq err 122))))
-                       (cond ((= dstlen 0) (setq out (1+ out)))
-                             ((< out (wrap 32 dstlen))
-                              (mem-write 16 (+ dst (* 2 out)) cp32 :le)
-                              (setq out (1+ out)))
-                             (t (setq err 122))))))
+                               (t (setq err 122)))))
+                     ((= dstlen 0) (setq out (1+ out)))
+                     ((< out (wrap 32 dstlen))
+                       (mem-write 16 (+ dst (* 2 out)) cp32 :le)
+                       (setq out (1+ out)))
+                     (t (setq err 122)))))
                ;; Single-byte codepages (CP_ACP / CP_OEMCP / 1252 / Latin-1)
                (cond ((= dstlen 0) (setq out slen))
                      ((< (wrap 32 dstlen) slen) (setq err 122))

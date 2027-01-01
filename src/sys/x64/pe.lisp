@@ -505,9 +505,11 @@
   (declare (type u32 m) (type u64 dll lookup iat))
   (let ((dllh (dll-hash dll (cstr-len dll 256))) (i 0) (set (api-set-p dll (cstr-len dll 256))))
     (declare (type u32 i))
-    (cond ((= set 1) (setq *link-api-sets* (+ *link-api-sets* 1)))
-          ((= set 2) (setq *link-api-sets-lacking* (+ *link-api-sets-lacking* 1))
-           (say 1 "pe: the API set " (text dll (cstr-len dll 256)) " has no host DLL in the table: its own name")))
+    (case set
+      (1 (setq *link-api-sets* (+ *link-api-sets* 1)))
+      (2
+        (setq *link-api-sets-lacking* (+ *link-api-sets-lacking* 1))
+        (say 1 "pe: the API set " (text dll (cstr-len dll 256)) " has no host DLL in the table: its own name")))
     (loop while (/= (pe-ptr (+ lookup (* +pe-word-bytes+ i))) 0)
           do (pe-set-ptr (+ iat (* +pe-word-bytes+ i)) (bind-import m dll dllh (pe-ptr (+ lookup (* +pe-word-bytes+ i)))))
              (setq i (+ i 1)))))

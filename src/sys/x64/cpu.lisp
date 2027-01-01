@@ -210,8 +210,9 @@
 (defun cpu-arg (i)
   "in a thunk's call: integer argument I (from 0) of the Windows x64 convention, a register or a stack slot"
   (declare (type u64 i))
-  (cond ((= i 0) (gpr 1))
-        ((= i 1) (gpr 2))
-        ((= i 2) (gpr 8))
-        ((= i 3) (gpr 9))
-        (t (mem-read 64 (+ (gpr 4) 8 (* 8 i)) :le))))
+  (case i
+    (0 (gpr 1))
+    (1 (gpr 2))
+    (2 (gpr 8))
+    (3 (gpr 9))
+    (t (mem-read 64 (+ (gpr 4) 8 (* 8 i)) :le))))

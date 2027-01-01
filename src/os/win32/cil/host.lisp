@@ -75,9 +75,10 @@
   (declare (type u64 clsid))
   (let ((w (mem-read 32 clsid :le)))
     (declare (type u32 w))
-    (cond ((= w #xCB2F6723) (mc-cor-index :corhost))
-          ((= w #x90F1A06E) (mc-cor-index :clrhost))
-          (t 99))))
+    (case w
+      (#xCB2F6723 (mc-cor-index :corhost))
+      (#x90F1A06E (mc-cor-index :clrhost))
+      (t 99))))
 
 (defun mc-cor-bind (clsid iid out)
   (declare (type u64 clsid iid out))
@@ -190,10 +191,11 @@
   "the function that hostfxr_get_runtime_delegate gives for TYPE (hostfxr.h: 5 load_assembly_and_get_function_pointer,
    6 get_function_pointer, 7 load_assembly)"
   (declare (type u32 type) (type u64 out))
-  (let ((p (cond ((= type 5) (mc-thunk "hostfxr.dll" "$fxr$load_assembly_and_get_function_pointer"))
-                 ((= type 6) (mc-thunk "hostfxr.dll" "$fxr$get_function_pointer"))
-                 ((= type 7) (mc-thunk "hostfxr.dll" "$fxr$load_assembly"))
-                 (t 0))))
+  (let ((p (case type
+             (5 (mc-thunk "hostfxr.dll" "$fxr$load_assembly_and_get_function_pointer"))
+             (6 (mc-thunk "hostfxr.dll" "$fxr$get_function_pointer"))
+             (7 (mc-thunk "hostfxr.dll" "$fxr$load_assembly"))
+             (t 0))))
     (declare (type u64 p))
     (cond ((= out 0) +hx-invalid-arg+)
           ((= p 0) (say 0 "cil: refused: the runtime delegate of the type " (udec type)) +hx-unsupported+)

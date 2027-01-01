@@ -188,12 +188,14 @@
   (let ((c (if (or (= fmt 0) (= (len-of fmt) 0)) 71 (logand (char-at fmt 0) #xDF))) (sb 0))
     (declare (type u32 c sb))
     (setq sb (chk (sb-new cpu)))
-    (cond ((or (= c 71) (= c 70)) (chk (sb-enum cpu sb type v)))
-          ((= c 68) (if (signed-kind-p (prim-kind type)) (chk (sb-dec cpu sb v)) (chk (sb-udec cpu sb (wrap 64 v) 1))))
-          ((= c 88) (let ((n (value-bytes type)))
-                      (declare (type u32 n))
-                      (chk (sb-hex cpu sb (if (= n 8) (wrap 64 v) (logand (wrap 64 v) (- (ash 1 (* 8 n)) 1))) (* 2 n) 1))))
-          (t (bad-format cpu)))
+    (case c
+      ((71 70) (chk (sb-enum cpu sb type v)))
+      (68 (if (signed-kind-p (prim-kind type)) (chk (sb-dec cpu sb v)) (chk (sb-udec cpu sb (wrap 64 v) 1))))
+      (88
+        (let ((n (value-bytes type)))
+          (declare (type u32 n))
+          (chk (sb-hex cpu sb (if (= n 8) (wrap 64 v) (logand (wrap 64 v) (- (ash 1 (* 8 n)) 1))) (* 2 n) 1))))
+      (t (bad-format cpu)))
     (chk 0)
     (sb-string cpu sb)))
 

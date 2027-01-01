@@ -216,18 +216,18 @@
     (if (<= n 0)
         fmt-e-io
         (let ((r (load-image +buf-base+ *prog-len*)))
-          (if (< r 0)
-              r
-              (if (wine-ntdll-p)
-                  (wine-load)
-                  (let ((m 0))
-                    (declare (type u32 m))
-                    (load-deps-of 0)
-                    (loop while (< m *mod-count*) do (pe-link m) (setq m (1+ m)))
-                    (dotimes (k *mod-count*) (vm-note-image (aref *mod-base* k) (aref *mod-size* k)))
-                    (say 1 "win32: " (udec *mod-count*) " modules; imports: " (udec *link-module*) " from modules, "
-                         (udec *link-hle*) " virtual, " (udec *link-unknown*) " unknown (" (udec *unk-count*) " functions)")
-                    fmt-ok)))))))
+          (cond
+            ((< r 0) r)
+            ((wine-ntdll-p) (wine-load))
+            (t
+              (let ((m 0))
+                (declare (type u32 m))
+                (load-deps-of 0)
+                (loop while (< m *mod-count*) do (pe-link m) (setq m (1+ m)))
+                (dotimes (k *mod-count*) (vm-note-image (aref *mod-base* k) (aref *mod-size* k)))
+                (say 1 "win32: " (udec *mod-count*) " modules; imports: " (udec *link-module*) " from modules, "
+                     (udec *link-hle*) " virtual, " (udec *link-unknown*) " unknown (" (udec *unk-count*) " functions)")
+                fmt-ok)))))))
 
 ;;; ---- the process's blocks -------------------------------------------------------------------------
 

@@ -946,12 +946,13 @@
                   (dotimes (k n)
                     (let* ((a (+ attr-list 8 (* 32 k))) (kind (mem-read 64 a :le)) (size (mem-read 64 (+ a 8) :le))
                            (v (mem-read 64 (+ a 16) :le)) (rl (mem-read 64 (+ a 24) :le)))
-                      (cond ((= kind #x10003)
-                             (when (>= size 16) (put-u64 v +pid+) (put-u64 (+ v 8) tid))
-                             (put-u64 rl (min size 16)))
-                            ((= kind #x10004)
-                             (when (>= size 8) (put-u64 v (thread-teb i)))
-                             (put-u64 rl (min size 8))))))))
+                      (case kind
+                        (#x10003
+                          (when (>= size 16) (put-u64 v +pid+) (put-u64 (+ v 8) tid))
+                          (put-u64 rl (min size 16)))
+                        (#x10004
+                          (when (>= size 8) (put-u64 v (thread-teb i)))
+                          (put-u64 rl (min size 8))))))))
               (say 1 "win32: thread " (hex tid 1) " at " (hex start 1) " (" (hex param 1) ")")
               +status-success+)))))
 
@@ -1738,11 +1739,12 @@
 ;; WaitOnAddress ([PROTON-WINE] dlls/ntdll/sync.c)
 (defun w32-mem-eq-n (a b size)
   (declare (type u64 a b size))
-  (cond ((= size 1) (if (= (mem-read 8 a) (mem-read 8 b)) 1 0))
-        ((= size 2) (if (= (mem-read 16 a :le) (mem-read 16 b :le)) 1 0))
-        ((= size 4) (if (= (mem-read 32 a :le) (mem-read 32 b :le)) 1 0))
-        ((= size 8) (if (= (mem-read 64 a :le) (mem-read 64 b :le)) 1 0))
-        (t 0)))
+  (case size
+    (1 (if (= (mem-read 8 a) (mem-read 8 b)) 1 0))
+    (2 (if (= (mem-read 16 a :le) (mem-read 16 b :le)) 1 0))
+    (4 (if (= (mem-read 32 a :le) (mem-read 32 b :le)) 1 0))
+    (8 (if (= (mem-read 64 a :le) (mem-read 64 b :le)) 1 0))
+    (t 0)))
 
 (defun w32-wait-on-address (addr cmp size timeout)
   (declare (type u64 addr cmp size timeout))
@@ -1754,11 +1756,12 @@
                     (cond ((= (w32-mem-eq-n addr cmp size) 0) +status-success+)
                           ((= us 1) +status-timeout+)
                           (t (setq w (w32-wt-alloc tid addr 0 0))
-                             (if (= w 64)
-                                 +status-insufficient-resources+
-                                 (if (= (sy-block +wait-keyed+ addr tid us 0) 1)
-                                     +status-success+
-                                     (progn (setf (aref *w32-wt-used* w) 0) +status-timeout+))))))
+                             (cond
+                               ((= w 64) +status-insufficient-resources+)
+                               ((= (sy-block +wait-keyed+ addr tid us 0) 1) +status-success+)
+                               (t
+                                 (setf (aref *w32-wt-used* w) 0)
+                                 +status-timeout+)))))
                    ((or (/= (aref *w32-wt-woken* w) 0) (= (w32-mem-eq-n addr cmp size) 0))
                     (setf (aref *w32-wt-used* w) 0)
                     (sy-done tid)
@@ -2143,14 +2146,15 @@
 (defun w32-ver-cond (cur req cond)
   "evaluate single version condition (1 EQ, 2 GT, 3 GE, 4 LT, 5 LE, 6 AND, 7 OR)"
   (declare (type u32 cur req cond))
-  (cond ((= cond 1) (if (= cur req) 1 0))
-        ((= cond 2) (if (> cur req) 1 0))
-        ((= cond 3) (if (>= cur req) 1 0))
-        ((= cond 4) (if (< cur req) 1 0))
-        ((= cond 5) (if (<= cur req) 1 0))
-        ((= cond 6) (if (= (logand cur req) req) 1 0))
-        ((= cond 7) (if (/= (logand cur req) 0) 1 0))
-        (t 0)))
+  (case cond
+    (1 (if (= cur req) 1 0))
+    (2 (if (> cur req) 1 0))
+    (3 (if (>= cur req) 1 0))
+    (4 (if (< cur req) 1 0))
+    (5 (if (<= cur req) 1 0))
+    (6 (if (= (logand cur req) req) 1 0))
+    (7 (if (/= (logand cur req) 0) 1 0))
+    (t 0)))
 
 (defun w32-verify-version (major minor build plat sp-maj sp-min suite prod type-mask cond-mask)
   "verify version fields against Windows 10.0.19045 lexicographically -> NTSTATUS"

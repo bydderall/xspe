@@ -288,9 +288,10 @@
   (let ((r +max-threads+) (n *thr-count*))
     (declare (type u32 r n))
     (dotimes (k n)
-      (let ((j (if (= flags 1)
-                   (if (= i +max-threads+) (- n 1 k) (- i 1 k))
-                   (if (= i +max-threads+) k (+ i 1 k)))))
+      (let ((j (cond
+                 ((= flags 1) (if (= i +max-threads+) (- n 1 k) (- i 1 k)))
+                 ((= i +max-threads+) k)
+                 (t (+ i 1 k)))))
         (declare (type (signed-byte 32) j))
         (when (and (= r +max-threads+) (>= j 0) (< j n)
                    (/= (aref *thr-state* j) +thr-free+) (/= (aref *thr-state* j) +thr-exited+))

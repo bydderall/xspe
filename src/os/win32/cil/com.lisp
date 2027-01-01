@@ -84,9 +84,11 @@
   (let* ((k (mc-type-attribute iface +attr-interface-type+)) (md (mc-w iface +typ-module+))
          (b (if (= k 0) 0 (cli-blob md (cli-ref md customattribute value k)))) (v (if (= b 0) 0 (mem-read 16 (+ b 2) :le))))
     (declare (type u32 k md b v))
-    (cond ((= v 0) 7)
-          ((= v 1) 3)
-          (t (mc-refuse "the interface " (mc-name-text (mc-w iface +typ-name+)) " of the kind " (udec v) " (IDispatch's Invoke, or the Windows Runtime's)")))))
+    (case v
+      (0 7)
+      (1 3)
+      (t
+        (mc-refuse "the interface " (mc-name-text (mc-w iface +typ-name+)) " of the kind " (udec v) " (IDispatch's Invoke, or the Windows Runtime's)")))))
 
 ;;; ---- pointers to objects -------------------------------------------------------------------------------
 

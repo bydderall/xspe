@@ -387,15 +387,42 @@
         (progn (wnd-err +wnd-err-invalid-window-handle+) 0)
         (let ((c (aref *wn-class* s)) (old 0))
           (declare (type u32 c) (type u64 old))
-          (cond ((= offset -34) (setq old (aref *wc-icon-sm* c)) (setf (aref *wc-icon-sm* c) newval) old)
-                ((= offset -24) (setq old (aref *wc-proc* c)) (setf (aref *wc-proc* c) newval) old)
-                ((= offset -14) (setq old (aref *wc-icon* c)) (setf (aref *wc-icon* c) newval) old)
-                ((= offset -12) (setq old (aref *wc-cursor* c)) (setf (aref *wc-cursor* c) newval) old)
-                ((= offset -10) (setq old (aref *wc-bg* c)) (setf (aref *wc-bg* c) newval) old)
-                ((= offset -8) (setq old (aref *wc-menu* c)) (setf (aref *wc-menu* c) newval) old)
-                ((= offset -16) (setq old (aref *wc-instance* c)) (setf (aref *wc-instance* c) newval) old)
-                ((= offset -26) (setq old (aref *wc-style* c)) (setf (aref *wc-style* c) (wrap 32 newval)) old)
-                (t (wnd-err +wnd-err-invalid-index+) 0))))))
+          (case offset
+            (-34
+              (setq old (aref *wc-icon-sm* c))
+              (setf (aref *wc-icon-sm* c) newval)
+              old)
+            (-24
+              (setq old (aref *wc-proc* c))
+              (setf (aref *wc-proc* c) newval)
+              old)
+            (-14
+              (setq old (aref *wc-icon* c))
+              (setf (aref *wc-icon* c) newval)
+              old)
+            (-12
+              (setq old (aref *wc-cursor* c))
+              (setf (aref *wc-cursor* c) newval)
+              old)
+            (-10
+              (setq old (aref *wc-bg* c))
+              (setf (aref *wc-bg* c) newval)
+              old)
+            (-8
+              (setq old (aref *wc-menu* c))
+              (setf (aref *wc-menu* c) newval)
+              old)
+            (-16
+              (setq old (aref *wc-instance* c))
+              (setf (aref *wc-instance* c) newval)
+              old)
+            (-26
+              (setq old (aref *wc-style* c))
+              (setf (aref *wc-style* c) (wrap 32 newval))
+              old)
+            (t
+              (wnd-err +wnd-err-invalid-index+)
+              0))))))
 
 ;;; ---- Painting & Invalidation ----
 
@@ -573,8 +600,10 @@
              (msg-set-cursor (aref *wc-cursor* (aref *wn-class* s))))
            1)
           ((= msg #x007F)                                        ; WM_GETICON
-           (if (= s +wnd-max+) 0
-               (if (= wparam 0) (aref *u32-wnd-icon-sm* s) (aref *u32-wnd-icon-big* s))))
+           (cond
+             ((= s +wnd-max+) 0)
+             ((= wparam 0) (aref *u32-wnd-icon-sm* s))
+             (t (aref *u32-wnd-icon-big* s))))
           ((= msg #x0080)                                        ; WM_SETICON
            (if (= s +wnd-max+) 0
                (let ((old (if (= wparam 0) (aref *u32-wnd-icon-sm* s) (aref *u32-wnd-icon-big* s))))
@@ -1172,19 +1201,20 @@
                                       do (setq si (1+ si))
                                          (setq c (if (/= wide 0) (mem-read 16 (+ spec (* 2 si)) :le) (mem-read 8 (+ spec si))))))
                               ;; length modifiers: l, ll, h, I64
-                              (cond ((= c 108)
-                                     (setq is-long 1 si (1+ si))
-                                     (setq c (if (/= wide 0) (mem-read 16 (+ spec (* 2 si)) :le) (mem-read 8 (+ spec si))))
-                                     (when (= c 108) (setq is64 1 si (1+ si))))
-                                    ((= c 104) (setq is-short 1 si (1+ si)))
-                                    ((= c 73)
-                                     (setq si (1+ si))
-                                     (let ((c1 (if (/= wide 0) (mem-read 16 (+ spec (* 2 si)) :le) (mem-read 8 (+ spec si)))))
-                                       (declare (type u32 c1))
-                                       (when (= c1 54)
-                                         (let ((c2 (if (/= wide 0) (mem-read 16 (+ spec (* 2 (1+ si))) :le) (mem-read 8 (+ spec (1+ si))))))
-                                           (declare (type u32 c2))
-                                           (when (= c2 52) (setq is64 1 si (+ si 2))))))))
+                              (case c
+                                (108
+                                  (setq is-long 1 si (1+ si))
+                                  (setq c (if (/= wide 0) (mem-read 16 (+ spec (* 2 si)) :le) (mem-read 8 (+ spec si))))
+                                  (when (= c 108) (setq is64 1 si (1+ si))))
+                                (104 (setq is-short 1 si (1+ si)))
+                                (73
+                                  (setq si (1+ si))
+                                  (let ((c1 (if (/= wide 0) (mem-read 16 (+ spec (* 2 si)) :le) (mem-read 8 (+ spec si)))))
+                                    (declare (type u32 c1))
+                                    (when (= c1 54)
+                                      (let ((c2 (if (/= wide 0) (mem-read 16 (+ spec (* 2 (1+ si))) :le) (mem-read 8 (+ spec (1+ si))))))
+                                        (declare (type u32 c2))
+                                        (when (= c2 52) (setq is64 1 si (+ si 2))))))))
                               (setq c (if (/= wide 0) (mem-read 16 (+ spec (* 2 si)) :le) (mem-read 8 (+ spec si))))
                               (when (/= c 0) (setq si (1+ si)))
                               (cond ((= c 37) (setq out (u32-fmt-putc dst out 37 wide)))
@@ -1202,7 +1232,9 @@
                                      (let* ((a (u32-fmt-arg argi is-va va-ptr))
                                             (uv (if (or (/= is64 0) (= c 112)) a (wrap 32 a)))
                                             (base (if (= c 117) 10 16))
-                                            (up (if (or (= c 88) (= c 112)) 1 0))
+                                            (up (case c
+                                                  ((88 112) 1)
+                                                  (t 0)))
                                             (w (if (and (= c 112) (= width 0)) 16 width))
                                             (zp (if (= c 112) 1 zpad)))
                                        (declare (type u64 a uv) (type u32 base up w zp))
@@ -1285,11 +1317,17 @@
 (defwin32-stdcall "IsWindowEnabled" :ret :i32 :args ((hwnd :addr)) :win-ret win-bool :win-args (win-hwnd)
   (let ((s (wnd-slot hwnd)))
     (declare (type u32 s))
-    (if (= s +wnd-max+) 0 (if (= (aref *u32-wnd-disabled* s) 0) 1 0))))
+    (cond
+      ((= s +wnd-max+) 0)
+      ((= (aref *u32-wnd-disabled* s) 0) 1)
+      (t 0))))
 (defwin32-stdcall "IsWindowUnicode" :ret :i32 :args ((hwnd :addr)) :win-ret win-bool :win-args (win-hwnd)
   (let ((s (wnd-slot hwnd)))
     (declare (type u32 s))
-    (if (= s +wnd-max+) 0 (if (= (aref *wn-ansi* s) 0) 1 0))))
+    (cond
+      ((= s +wnd-max+) 0)
+      ((= (aref *wn-ansi* s) 0) 1)
+      (t 0))))
 (defwin32-stdcall "IsIconic" :ret :i32 :args ((hwnd :addr)) :win-ret win-bool :win-args (win-hwnd)
   (let ((s (wnd-slot hwnd)))
     (declare (type u32 s))
@@ -1836,16 +1874,20 @@
   (progn hinst loadflags)
   (let ((ty (wrap 32 type)))
     (declare (type u32 ty))
-    (cond ((= ty 0) (g32-bmp-create (max 1 (sext 32 (wrap 32 desiredx))) (max 1 (sext 32 (wrap 32 desiredy))) 1 32 0 0 0))
-          ((= ty 2) (if (< name #x10000) (+ +u32-cursor-base+ name) (+ +u32-cursor-base+ 32512)))
-          (t (if (< name #x10000) (+ +u32-icon-base+ name) (+ +u32-icon-base+ 32512))))))
+    (case ty
+      (0
+        (g32-bmp-create (max 1 (sext 32 (wrap 32 desiredx))) (max 1 (sext 32 (wrap 32 desiredy))) 1 32 0 0 0))
+      (2 (if (< name #x10000) (+ +u32-cursor-base+ name) (+ +u32-cursor-base+ 32512)))
+      (t (if (< name #x10000) (+ +u32-icon-base+ name) (+ +u32-icon-base+ 32512))))))
 (defwin32-stdcall "LoadImageW" :ret :addr :args ((hinst :addr) (name :addr) (type :u32) (desiredx :i32) (desiredy :i32) (loadflags :u32)) :win-ret win-handle :win-args (win-hinstance win-lpcwstr win-uint win-int win-int win-uint)
   (progn hinst loadflags)
   (let ((ty (wrap 32 type)))
     (declare (type u32 ty))
-    (cond ((= ty 0) (g32-bmp-create (max 1 (sext 32 (wrap 32 desiredx))) (max 1 (sext 32 (wrap 32 desiredy))) 1 32 0 0 0))
-          ((= ty 2) (if (< name #x10000) (+ +u32-cursor-base+ name) (+ +u32-cursor-base+ 32512)))
-          (t (if (< name #x10000) (+ +u32-icon-base+ name) (+ +u32-icon-base+ 32512))))))
+    (case ty
+      (0
+        (g32-bmp-create (max 1 (sext 32 (wrap 32 desiredx))) (max 1 (sext 32 (wrap 32 desiredy))) 1 32 0 0 0))
+      (2 (if (< name #x10000) (+ +u32-cursor-base+ name) (+ +u32-cursor-base+ 32512)))
+      (t (if (< name #x10000) (+ +u32-icon-base+ name) (+ +u32-icon-base+ 32512))))))
 (defwin32-stdcall "DestroyCursor" :ret :i32 :args ((h-cursor :addr)) :win-ret win-bool :win-args (win-hcursor)
   (if (= h-cursor 0) 0 1))
 (defwin32-stdcall "DestroyIcon" :ret :i32 :args ((h-icon :addr)) :win-ret win-bool :win-args (win-hicon)
@@ -1947,18 +1989,19 @@
       0
       (let ((cb (mem-read 32 info :le)))
         (declare (type u32 cb))
-        (cond ((= cb 40) (disp-monitor-info monitor info))
-              ((= cb 72)
-               (let ((tmp (+ (u32-scratch) #x500)))
-                 (declare (type u64 tmp))
-                 (mem-write 32 tmp 104 :le)
-                 (if (= (disp-monitor-info monitor tmp) 0)
-                     0
-                     (progn
-                       (dotimes (i 9) (mem-write 32 (+ info 4 (* 4 i)) (mem-read 32 (+ tmp 4 (* 4 i)) :le) :le))
-                       (u32-wstr-to-cstr (+ tmp 40) (+ info 40) 32 1)
-                       1))))
-              (t 0)))))
+        (case cb
+          (40 (disp-monitor-info monitor info))
+          (72
+            (let ((tmp (+ (u32-scratch) #x500)))
+              (declare (type u64 tmp))
+              (mem-write 32 tmp 104 :le)
+              (if (= (disp-monitor-info monitor tmp) 0)
+                  0
+                  (progn
+                    (dotimes (i 9) (mem-write 32 (+ info 4 (* 4 i)) (mem-read 32 (+ tmp 4 (* 4 i)) :le) :le))
+                    (u32-wstr-to-cstr (+ tmp 40) (+ info 40) 32 1)
+                    1))))
+          (t 0)))))
 (defwin32-stdcall "GetMonitorInfoW" :ret :i32 :args ((monitor :addr) (info :addr)) :win-ret win-bool :win-args (win-hmonitor win-lpmonitorinfo)
   (disp-monitor-info monitor info))
 (defwin32-stdcall "MonitorFromWindow" :ret :addr :args ((hwnd :addr) (flags :u32)) :win-ret win-hmonitor :win-args (win-hwnd win-dword)
@@ -2061,9 +2104,10 @@
 (defwin32-stdcall "IsValidDpiAwarenessContext" :ret :i32 :args ((context :addr)) :win-ret win-bool :win-args (win-dpi_awareness_context)
   (u32-dpi-ctx-valid context))
 (defwin32-stdcall "GetDpiForWindow" :ret :u32 :args ((hwnd :addr)) :win-ret win-uint :win-args (win-hwnd)
-  (if (= (wnd-slot hwnd) +wnd-max+)
-      0
-      (if (= (logand (wnd-process-dpi-value) #xF) 0) +wnd-dpi-default+ (wnd-dpi-host))))
+  (cond
+    ((= (wnd-slot hwnd) +wnd-max+) 0)
+    ((= (logand (wnd-process-dpi-value) #xF) 0) +wnd-dpi-default+)
+    (t (wnd-dpi-host))))
 (defwin32-stdcall "GetDpiForSystem" :ret :u32 :args () :win-ret win-uint :win-args ()
   (if (= (logand (wnd-process-dpi-value) #xF) 0) +wnd-dpi-default+ (wnd-dpi-host)))
 (defwin32-stdcall "GetSystemDpiForProcess" :ret :u32 :args ((process :addr)) :win-ret win-ulong :win-args (win-handle)
@@ -2183,11 +2227,12 @@
         (declare (type s32 l tp r b))
         (if (or (<= r l) (<= b tp)) 1 0))))
 (defwin32-stdcall "EqualRect" :ret :i32 :args ((rect1 :addr) (rect2 :addr)) :win-ret win-bool :win-args (win-rect* win-rect*)
-  (if (or (= rect1 0) (= rect2 0))
-      0
-      (if (and (= (mem-read 64 rect1 :le) (mem-read 64 rect2 :le))
-               (= (mem-read 64 (+ rect1 8) :le) (mem-read 64 (+ rect2 8) :le)))
-          1 0)))
+  (cond
+    ((or (= rect1 0) (= rect2 0)) 0)
+    ((and (= (mem-read 64 rect1 :le) (mem-read 64 rect2 :le))
+          (= (mem-read 64 (+ rect1 8) :le) (mem-read 64 (+ rect2 8) :le)))
+      1)
+    (t 0)))
 (defwin32-stdcall "OffsetRect" :ret :i32 :args ((rect :addr) (x :i32) (y :i32)) :win-ret win-bool :win-args (win-lprect win-int win-int)
   (if (= rect 0)
       0
@@ -2265,32 +2310,44 @@
   (progn h-wnd text title
     (let ((btns (logand (wrap 32 type) #xF)))
       (declare (type u32 btns))
-      (if (or (= btns 3) (= btns 4)) 6 1)))) ; IDYES for MB_YESNO/MB_YESNOCANCEL, else IDOK
+      (case btns
+        ((3 4) 6)
+        (t 1))))) ; IDYES for MB_YESNO/MB_YESNOCANCEL, else IDOK
 (defwin32-stdcall "MessageBoxW" :ret :i32 :args ((hwnd :addr) (text :addr) (title :addr) (type :u32)) :win-ret win-int :win-args (win-hwnd win-lpcwstr win-lpcwstr win-uint)
   (progn hwnd text title
     (let ((btns (logand (wrap 32 type) #xF)))
       (declare (type u32 btns))
-      (if (or (= btns 3) (= btns 4)) 6 1))))
+      (case btns
+        ((3 4) 6)
+        (t 1)))))
 (defwin32-stdcall "MessageBoxExA" :ret :i32 :args ((h-wnd :addr) (text :addr) (title :addr) (type :u32) (langid :u16)) :win-ret win-int :win-args (win-hwnd win-lpcstr win-lpcstr win-uint win-word)
   (progn h-wnd text title langid
     (let ((btns (logand (wrap 32 type) #xF)))
       (declare (type u32 btns))
-      (if (or (= btns 3) (= btns 4)) 6 1))))
+      (case btns
+        ((3 4) 6)
+        (t 1)))))
 (defwin32-stdcall "MessageBoxExW" :ret :i32 :args ((h-wnd :addr) (text :addr) (title :addr) (type :u32) (langid :u16)) :win-ret win-int :win-args (win-hwnd win-lpcwstr win-lpcwstr win-uint win-word)
   (progn h-wnd text title langid
     (let ((btns (logand (wrap 32 type) #xF)))
       (declare (type u32 btns))
-      (if (or (= btns 3) (= btns 4)) 6 1))))
+      (case btns
+        ((3 4) 6)
+        (t 1)))))
 (defwin32-stdcall "MessageBoxTimeoutA" :ret :i32 :args ((h-wnd :addr) (text :addr) (title :addr) (type :u32) (langid :u16) (timeout :u32)) :win-ret win-int :win-args (win-hwnd win-lpcstr win-lpcstr win-uint win-word win-dword)
   (progn h-wnd text title langid timeout
     (let ((btns (logand (wrap 32 type) #xF)))
       (declare (type u32 btns))
-      (if (or (= btns 3) (= btns 4)) 6 1))))
+      (case btns
+        ((3 4) 6)
+        (t 1)))))
 (defwin32-stdcall "MessageBoxTimeoutW" :ret :i32 :args ((h-wnd :addr) (text :addr) (title :addr) (type :u32) (langid :u16) (timeout :u32)) :win-ret win-int :win-args (win-hwnd win-lpcwstr win-lpcwstr win-uint win-word win-dword)
   (progn h-wnd text title langid timeout
     (let ((btns (logand (wrap 32 type) #xF)))
       (declare (type u32 btns))
-      (if (or (= btns 3) (= btns 4)) 6 1))))
+      (case btns
+        ((3 4) 6)
+        (t 1)))))
 (defwin32-stdcall "MessageBeep" :ret :i32 :args ((long1 :u32)) :win-ret win-bool :win-args (win-uint)
   (progn long1 1))
 (defwin32-stdcall "OpenClipboard" :ret :i32 :args ((hwnd :addr)) :win-ret win-bool :win-args (win-hwnd)

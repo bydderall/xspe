@@ -474,9 +474,10 @@
     (setq most (wrap 64 (- (ash 1 (* 8 bytes)) 1)))
     (cond ((= hex 1)
            (when (> v most) (setq over 1))
-           (when (and (= signed 1) (< bytes 8)) (setq v (if (= bytes 4) (wrap 64 (sext 32 (wrap 32 v)))
-                                                            (if (= bytes 2) (wrap 64 (sext 16 (wrap 16 v)))
-                                                                (wrap 64 (sext 8 (wrap 8 v))))))))
+           (when (and (= signed 1) (< bytes 8)) (setq v (case bytes
+                                                          (4 (wrap 64 (sext 32 (wrap 32 v))))
+                                                          (2 (wrap 64 (sext 16 (wrap 16 v))))
+                                                          (t (wrap 64 (sext 8 (wrap 8 v))))))))
           ((= signed 1)
            (setq most (ash most -1))
            (when (> v (if (= neg 1) (+ most 1) most)) (setq over 1))

@@ -124,7 +124,10 @@
 (defun leap-p (y) (declare (type s64 y)) (and (= (rem y 4) 0) (or (/= (rem y 100) 0) (= (rem y 400) 0))))
 (defun month-days (y m)
   (declare (type s64 y m))
-  (cond ((= m 2) (if (leap-p y) 29 28)) ((or (= m 4) (= m 6) (= m 9) (= m 11)) 30) (t 31)))
+  (case m
+    (2 (if (leap-p y) 29 28))
+    ((4 6 9 11) 30)
+    (t 31)))
 (defhelper date-ticks ((y s64) (m s64) (d s64)) s64
   (when (or (< y 1) (> y 9999) (< m 1) (> m 12) (< d 1) (> d (month-days y m)))
     (throw-new :range "Year, Month, and Day parameters describe an un-representable DateTime."))
