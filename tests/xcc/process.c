@@ -143,10 +143,31 @@ main(int argc, char **argv)
 	n = getcwd(cwd, sizeof cwd) == cwd && d != NULL && strcmp(strrchr(cwd, '/'), d) == 0;
 	s = getcwd(small, sizeof small) == NULL && errno == ERANGE;
 	printf("getcwd here %d erange %d einval %d\n", n, s, getcwd(cwd, 0) == NULL && errno == EINVAL);
-	/* sigsetjmp and siglongjmp */
-	if (sigsetjmp(jb, 1) == 0) {
-		jumps++;
-		siglongjmp(jb, 3);
+	/* sigsetjmp and siglongjmp: savesigs=1 restores signal mask, savesigs=0 leaves it untouched */
+	{
+		sigset_t blk, cur;
+		int mask_ok = 1;
+
+		sigemptyset(&blk);
+		sigaddset(&blk, SIGUSR1);
+		if (sigsetjmp(jb, 1) == 0) {
+			jumps++;
+			sigprocmask(SIG_BLOCK, &blk, NULL);
+			siglongjmp(jb, 3);
+		}
+		sigemptyset(&cur);
+		if (sigprocmask(SIG_SETMASK, NULL, &cur) != 0 || sigismember(&cur, SIGUSR1) != 0)
+			mask_ok = 0;
+		if (sigsetjmp(jb, 0) == 0) {
+			sigprocmask(SIG_BLOCK, &blk, NULL);
+			siglongjmp(jb, 0);
+		}
+		sigemptyset(&cur);
+		if (sigprocmask(SIG_SETMASK, NULL, &cur) != 0 || sigismember(&cur, SIGUSR1) != 1)
+			mask_ok = 0;
+		sigprocmask(SIG_UNBLOCK, &blk, NULL);
+		if (!mask_ok)
+			jumps = -1;
 	}
 	printf("sigsetjmp %d\n", jumps);
 	return stat("/nonexistent/x", &st) == -1 && errno == ENOENT ? 0 : 9;

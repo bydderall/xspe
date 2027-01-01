@@ -34,7 +34,8 @@
       (6 . "__cbc_sys_stat")
       (7 . "__cbc_sys_raw")
       (8 . "__cbc_sys_spawn")
-      (9 . "__cbc_sys_start"))
+      (9 . "__cbc_sys_start")
+      (10 . "__cbc_sys_leave"))
     "standalone pure-Lisp helper routines resolved by elfstandalone.lisp")
 
   (defparameter *syslin-numbering* '((:x86-64 . os.unix::linux-x86-64) (:a64 . os.unix::linux-a64))
@@ -118,7 +119,8 @@
       (87 (:clear-cache))
       ;; of a program without the C runtime alone: what its library (src/os/linux/libc/calls.c) makes threads from
       (88 (:helper 8))                             ; spawn(struct spawn *) -> the new thread's number
-      (89 (:helper 9)))                            ; start() -> struct start *
+      (89 (:helper 9))                             ; start() -> struct start *
+      (90 (:helper 10)))                           ; leave(cpu, mask, in-sig) -> switches back to cpu, restores mask, jumps to cpu.pc
     "(K FORM ...): what cbc's sys K is on a kernel (the file's head)")
 
   (defun syslin-number (numbering name)

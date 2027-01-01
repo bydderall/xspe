@@ -282,19 +282,20 @@
                   (unless (isptr tb) (setq b (cv b (rr (+ d 1)) tb tu s))))
            (setq tu (ct-usual ta tb) a (cv a o ta tu s) b (cv b (rr (+ d 1)) tb tu s)))
        (setq w (need tu "a comparison") sg *sgn*)
-       (if (isflt tu)
+       (cond
+         ((isflt tu)
            (cond ((= op 60) (ir-flt w o a b))
                  ((= op 62) (ir-flt w o b a))
                  ((= op +co-le+) (ir-fle w o a b))
                  ((= op +co-ge+) (ir-fle w o b a))
                  ((= op +co-eq+) (ir-feq w o a b))
-                 (t (ir-fne w o a b)))
-           (cond ((= op 60) (ir-lt (= sg 1) w o a b))
-                 ((= op 62) (ir-lt (= sg 1) w o b a))
-                 ((= op +co-le+) (ir-le (= sg 1) w o a b))
-                 ((= op +co-ge+) (ir-le (= sg 1) w o b a))
-                 ((= op +co-eq+) (ir-eq w o a b))
-                 (t (ir-ne w o a b))))
+                 (t (ir-fne w o a b))))
+         ((= op 60) (ir-lt (= sg 1) w o a b))
+         ((= op 62) (ir-lt (= sg 1) w o b a))
+         ((= op +co-le+) (ir-le (= sg 1) w o a b))
+         ((= op +co-ge+) (ir-le (= sg 1) w o b a))
+         ((= op +co-eq+) (ir-eq w o a b))
+         (t (ir-ne w o a b)))
        (ct-basic +ct-int+))
       (t
        (setq tu (ct-usual ta tb) a (cv a o ta tu s) b (cv b (rr (+ d 1)) tb tu s) w (need tu "arithmetic") sg *sgn*)
@@ -430,8 +431,9 @@
    own (a call after it keeps its values in the frame's first slots, and a longjmp from that call comes back
    here); it gives 0. longjmp(b, v) puts them back and goes there, giving v, or 1 for a v of 0. Objects in
    registers come back as they were at the setjmp: those changed since are indeterminate in C (7.13.2.1), the
-   volatile ones live in the frame. sigsetjmp and siglongjmp ([POSIX]) are the same: a program of xcc has no
-   signal mask (no sigprocmask), so sigsetjmp's second argument, evaluated, has none to keep."
+   volatile ones live in the frame. On Unix, <setjmp.h> maps sigsetjmp(b, m) to _setjmp(__xcc_sigjmp_save(b, m))
+   and src/os/unix/libc/proc.c defines siglongjmp so the thread's signal mask (when m is non-zero) and
+   standalone signal handler depth are saved and restored."
   (declare (type (unsigned-byte 32) n d))
   (let ((nm (callee-builtin n)) (na (ca c n)) (pw (ptrw)) (arg (ca b n)))
     (declare (type (unsigned-byte 32) nm na arg) (type (signed-byte 32) pw))
@@ -474,7 +476,7 @@
          (keep n +ir-restore+)
          (dotimes (j d) (ir-load 3 (rr j) +r-sp+ (ir-frame-off (+ kept (* 8 j)))))
          1))
-      ((or (name-is nm "longjmp") (name-is nm "_longjmp") (name-is nm "siglongjmp"))
+      ((or (name-is nm "longjmp") (name-is nm "_longjmp"))
        (let ((one (ir-new-label)))
          (declare (type (unsigned-byte 32) one))
          (when (/= na 2)
@@ -850,13 +852,13 @@
                 (progn
                   (argument n ft 1 (+ d 1))
                   (unless (lw-ok) (return-from mem-call 1))
-                  (cond
-                    ((= sz 0) 0)
-                    ((or (= sz 1) (= sz 2) (= sz 4) (= sz 8))
-                     (let ((w (wcode sz)))
-                       (declare (type (signed-byte 32) w))
-                       (ir-load w (rr (+ d 2)) (rr (+ d 1)) 0)
-                       (ir-store w (rr (+ d 2)) (rr d) 0)))
+                  (case sz
+                    (0 0)
+                    ((1 2 4 8)
+                      (let ((w (wcode sz)))
+                        (declare (type (signed-byte 32) w))
+                        (ir-load w (rr (+ d 2)) (rr (+ d 1)) 0)
+                        (ir-store w (rr (+ d 2)) (rr d) 0)))
                     (t (ir-copy (rr d) (rr (+ d 1)) sz 8 (+ d 2))))))
             1))))))
 
@@ -964,7 +966,9 @@
         (when (= (const-int (ca lst arg)) 0)
           (lrefuse (:name nm) "'s size is not a constant")
           (return-from atomic-call 1))
-        (ir-const32 (rr d) (if (or (= *cv* 1) (= *cv* 2) (= *cv* 4) (= *cv* 8)) 1 0))
+        (ir-const32 (rr d) (case *cv*
+                             ((1 2 4 8) 1)
+                             (t 0)))
         (return-from atomic-call 1))
       (when (or (op-is "test_and_set") (op-is "clear"))
         (let ((clear (if (op-is "clear") 1 0)))
@@ -1316,12 +1320,12 @@
 
 (defun ctab-element (u esize esigned)
   (declare (type (unsigned-byte 64) u) (type (unsigned-byte 32) esize) (type (unsigned-byte 8) esigned))
-  (if (= esigned 0)
-      (the (signed-byte 64) u)
-      (cond ((= esize 1) (if (>= u 128) (- (the (signed-byte 64) u) 256) (the (signed-byte 64) u)))
-            ((= esize 2) (if (>= u 32768) (- (the (signed-byte 64) u) 65536) (the (signed-byte 64) u)))
-            ((= esize 4) (if (>= u #x80000000) (- (the (signed-byte 64) u) #x100000000) (the (signed-byte 64) u)))
-            (t (the (signed-byte 64) u)))))
+  (cond
+    ((= esigned 0) (the (signed-byte 64) u))
+    ((= esize 1) (if (>= u 128) (- (the (signed-byte 64) u) 256) (the (signed-byte 64) u)))
+    ((= esize 2) (if (>= u 32768) (- (the (signed-byte 64) u) 65536) (the (signed-byte 64) u)))
+    ((= esize 4) (if (>= u #x80000000) (- (the (signed-byte 64) u) #x100000000) (the (signed-byte 64) u)))
+    (t (the (signed-byte 64) u))))
 
 (defun ctab-read-init (init cnt esize esigned)
   "populate (LW CTAB-V 0..CNT-1) from an ordinary or packed initializer (identical in pass 1 and pass 2)
@@ -1371,12 +1375,11 @@
              (ext (logand (ash packed (- sh)) smask))
              (val 0))
         (declare (type (unsigned-byte 32) sh) (type (unsigned-byte 64) ext val))
-        (cond ((= sgn-w 8)
-               (setq val (u64 (if (>= ext 128) (- (the (signed-byte 64) ext) 256) (the (signed-byte 64) ext)))))
-              ((= sgn-w 16)
-               (setq val (u64 (if (>= ext 32768) (- (the (signed-byte 64) ext) 65536) (the (signed-byte 64) ext)))))
-              (t
-               (setq val (u64 (+ m-off (the (signed-byte 64) (u64 (* ext g-step))))))))
+        (case sgn-w
+          (8 (setq val (u64 (if (>= ext 128) (- (the (signed-byte 64) ext) 256) (the (signed-byte 64) ext)))))
+          (16
+            (setq val (u64 (if (>= ext 32768) (- (the (signed-byte 64) ext) 65536) (the (signed-byte 64) ext)))))
+          (t (setq val (u64 (+ m-off (the (signed-byte 64) (u64 (* ext g-step))))))))
         (when (/= (logand val emask) (logand (u64 (lw ctab-v i)) emask))
           (return-from ctab-verify-packed 0))))))
 
@@ -1403,18 +1406,19 @@
     (ir-const (rr (+ d 1)) (- (ash 1 stride) 1))
     (ir-and 3 (rr d) (rr d) (rr (+ d 1))))
   ;; Optional sign-extension or affine reconstruction (+ m-off (* g-step ext))
-  (cond ((= sgn-w 8)  (ir-sext 0 (rr d) (rr d)))
-        ((= sgn-w 16) (ir-sext 1 (rr d) (rr d)))
-        (t
-         (when (> g-step 1)
-           (if (ctab-is-pow2 g-step)
-               (progn (ir-const (rr (+ d 1)) (ctab-log2 g-step))
-                      (ir-shl 3 (rr d) (rr d) (rr (+ d 1))))
-               (progn (ir-const (rr (+ d 1)) g-step)
-                      (ir-mul 3 (rr d) (rr d) (rr (+ d 1))))))
-         (when (/= m-off 0)
-           (ir-const (rr (+ d 1)) (u64 m-off))
-           (ir-add 3 (rr d) (rr d) (rr (+ d 1))))))
+  (case sgn-w
+    (8 (ir-sext 0 (rr d) (rr d)))
+    (16 (ir-sext 1 (rr d) (rr d)))
+    (t
+      (when (> g-step 1)
+        (if (ctab-is-pow2 g-step)
+            (progn (ir-const (rr (+ d 1)) (ctab-log2 g-step))
+                   (ir-shl 3 (rr d) (rr d) (rr (+ d 1))))
+            (progn (ir-const (rr (+ d 1)) g-step)
+                   (ir-mul 3 (rr d) (rr d) (rr (+ d 1))))))
+      (when (/= m-off 0)
+        (ir-const (rr (+ d 1)) (u64 m-off))
+        (ir-add 3 (rr d) (rr d) (rr (+ d 1))))))
   (when (< ew 3)
     (ir-zext ew (rr d) (rr d)))
   1)
@@ -1731,7 +1735,10 @@
              (cond ((= (const-int b) 1) (setq m *cv*) (setq mask t))
                    ((= (const-int a) 1) (setq m *cv* x b) (setq mask t)))
              (when (and mask (or (= m #xFF) (= m #xFFFF) (= m #xFFFFFFFF)))
-               (setq code (cond ((= m #xFF) 0) ((= m #xFFFF) 1) (t 2)))
+               (setq code (case m
+                            (#xFF 0)
+                            (#xFFFF 1)
+                            (t 2)))
                (setq mask (< code (need tu "a mask")))
                (bail))
              (unless (or (= m #xFF) (= m #xFFFF) (= m #xFFFFFFFF)) (setq mask nil)))
@@ -1838,10 +1845,12 @@
       (when (and (= (ca kind a) +ca-id+) (/= (ir-vreg-reg (ca iv a)) 0))
         (let ((r (ir-vreg-reg (ca iv a))))
           (declare (type (unsigned-byte 32) r))
-          (if (or (= op 61) (= op 0))
-              (progn (gen b d)
-                     (bail)
-                     (conv (rr d) (ca ty b) (ca ty a) (rr (+ d 1))))
+          (case op
+            ((61 0)
+              (gen b d)
+              (bail)
+              (conv (rr d) (ca ty b) (ca ty a) (rr (+ d 1))))
+            (t
               (let ((ra r) (rb 0))
                 (declare (type (unsigned-byte 32) ra rb))
                 (unless (simple b)
@@ -1851,7 +1860,7 @@
                 (bail)
                 (setq tr (lbinary op (ca ty a) (ca ty b) d ra rb))
                 (bail)
-                (conv (rr d) tr (ca ty a) (rr (+ d 1)))))
+                (conv (rr d) tr (ca ty a) (rr (+ d 1))))))
           (ir-move r (rr d))
           (return-from gen-assign 0)))
       (setq off (addr-off a d))

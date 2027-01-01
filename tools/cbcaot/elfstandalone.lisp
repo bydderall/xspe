@@ -22,25 +22,27 @@
 
 (defconstant +sa-stack-size+ #x1000000 "16 MiB demand-zero bitcode stack in PT_LOAD BSS")
 (defconstant +sa-code-cap+ 4096 "capacity of pure-Lisp standalone stub buffer")
-(defconstant +sa-max-patches+ 64)
+(defconstant +sa-max-patches+ 96)
 
 (declaim (type (simple-array u8 (4096)) *sa-code*)
-         (type (simple-array u32 (64)) *sa-patch-at*)
-         (type (simple-array u8 (64)) *sa-patch-kind*)
+         (type (simple-array u32 (96)) *sa-patch-at*)
+         (type (simple-array u8 (96)) *sa-patch-kind*)
          (type u32 *sa-pos* *sa-npatch*
                *sa-off-start* *sa-off-arg* *sa-off-env* *sa-off-map* *sa-off-unmap*
-               *sa-off-open* *sa-off-auxv* *sa-off-stat* *sa-off-raw* *sa-off-trap*))
+               *sa-off-open* *sa-off-auxv* *sa-off-stat* *sa-off-raw* *sa-off-spawn*
+               *sa-off-begin* *sa-off-signal* *sa-off-leave* *sa-off-trap*))
 (defparameter *sa-code* (make-array 4096 :element-type '(unsigned-byte 8) :initial-element 0))
-(defparameter *sa-patch-at* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0)
+(defparameter *sa-patch-at* (make-array 96 :element-type '(unsigned-byte 32) :initial-element 0)
   "offset inside *sa-code* of each address patch site")
-(defparameter *sa-patch-kind* (make-array 64 :element-type '(unsigned-byte 8) :initial-element 0)
+(defparameter *sa-patch-kind* (make-array 96 :element-type '(unsigned-byte 8) :initial-element 0)
   "0=rt-vaddr, 1=stack-top-vaddr, 2=tls-vaddr, 3=entry-vaddr, 4=text-vaddr (rel32 on x86-64, 3 there the entry's
    place in .text; ADRP+ADD or BL on A64)")
 (defparameter *sa-pos* 0)
 (declaim (type u64 *sa-base*))
 (defparameter *sa-base* 0 "the address of the image's first instruction")
-(declaim (type u32 *sa-enter* *sa-after*))
+(declaim (type u32 *sa-enter* *sa-sig-enter* *sa-after*))
 (defparameter *sa-enter* 0 "where _start enters the bitcode, and another thread too")
+(defparameter *sa-sig-enter* 0 "where on_signal enters the bitcode (returns to sigreturn)")
 (defparameter *sa-after* 0 "where the program ends when its bitcode has")
 (defparameter *sa-npatch* 0)
 (defparameter *sa-off-start* 0)
@@ -55,6 +57,7 @@
 (defparameter *sa-off-spawn* 0)
 (defparameter *sa-off-begin* 0)
 (defparameter *sa-off-signal* 0)
+(defparameter *sa-off-leave* 0)
 (defparameter *sa-off-trap* 0)
 
 (defun sa-say (what)
@@ -334,6 +337,7 @@
     (x-lea-m 7 3 64))                                  ; restore rdi = &cpu
   (x-mov-imm64 0 entry)                                ; rax = entry
   (x-mov-mr 7 #x800 0)                                 ; cpu.pc = entry
+  (x-mov-mr 7 #x838 4)                                 ; host sp for siglongjmp
   (x-xor-rr32 6)                                       ; xor esi, esi (membase = 0)
   (sa-b #xBA) (sa-note *sa-pos* 3) (sa-u32 0)          ; mov edx, entry_block's place in .text
   (setq *sa-enter* *sa-pos*)
@@ -383,6 +387,7 @@
     (x-mov-rm 0 9 40) (x-mov-mr 7 #x7E0 0)
     (x-mov-rm 0 9 56) (x-mov-mr 7 0 0)
     (x-mov-rm 0 9 48) (x-mov-mr 7 #x800 0)
+    (x-mov-mr 7 #x838 4)                               ; host sp for siglongjmp
     (x-lea-m 3 7 -64)                                  ; rbx, as _start has it
     (sa-x86-place)
     (x-xor-rr32 6)
@@ -408,9 +413,11 @@
   (x-rex 0 0 0 9) (sa-b #xC6) (x-mem-tail 0 9 #x810) (sa-b 0) ; no exception
   (x-mov-rm 0 8 8) (x-mov-mr 9 #x800 0)                ; the pc
   (x-push 8) (x-push 8) (x-push 9)
+  (x-mov-mr 9 #x838 4)                                 ; host sp for siglongjmp back to this handler
   (sa-x86-place)
   (x-mov-rr 7 9)
   (x-xor-rr32 6)
+  (setq *sa-sig-enter* *sa-pos*)
   (sa-b #xE8) (sa-note *sa-pos* 4) (sa-u32 0)          ; call .text's first byte
   (x-pop 9) (x-pop 8) (x-pop 8)
   (x-rex 0 0 0 9) (sa-b #x0F) (sa-b #xB6) (x-mem-tail 0 9 #x810) ; movzx eax, its exception
@@ -424,6 +431,36 @@
     (x-lea-m 4 4 8)
     (x-mov-imm32 0 15)                                 ; SYS_rt_sigreturn
     (x-syscall))
+
+  ;; ---- __cbc_sys_leave (rdi = cpu: r0=target cpu, r1=signal mask, r2=in-sig) --------
+  ;; Leaves a signal handler via siglongjmp: switches host rsp back to the target state's
+  ;; stack (leaving sigaltstack before unmasking), restores the signal mask, and re-enters
+  ;; the bitcode at target->pc. Never returns.
+  (sa-align 16)
+  (setq *sa-off-leave* *sa-pos*)
+  (x-mov-rm 12 7 0)                                    ; r12 = target cpu
+  (x-mov-rm 13 7 8)                                    ; r13 = final signal mask
+  (x-mov-rm 14 7 16)                                   ; r14 = in-sig (target depth > 0)
+  (x-mov-rm 4 12 #x838)                                ; rsp = target host sp (16-byte aligned)
+  (x-push 13) (x-push 13)                              ; [rsp] = final signal mask
+  (x-mov-imm32 7 2)                                    ; rdi = SIG_SETMASK
+  (x-mov-rr 6 4)                                       ; rsi = &final_mask
+  (x-xor-rr32 2)                                       ; rdx = NULL
+  (x-mov-imm32 10 8)                                   ; r10 = 8
+  (x-mov-imm32 0 14)                                   ; SYS_rt_sigprocmask
+  (x-syscall)
+  (x-alu-ri8 0 4 16)                                   ; add rsp, 16
+  (x-xor-rr32 0)
+  (x-mov-mr 12 #x828 0)                                ; clear enclosing base/limit
+  (x-mov-mr 12 #x830 0)
+  (x-mov-rm 0 12 #x800)                                ; rax = target pc
+  (sa-x86-place)                                       ; edx = table[pc] - 1
+  (x-mov-rr 7 12)                                      ; rdi = target cpu
+  (x-xor-rr32 6)                                       ; rsi = 0 (membase)
+  (x-test-rr 14)
+  (let ((j (x-jcc #x85))) (declare (type u32 j)) (x-patch-to j *sa-sig-enter*))
+  (x-lea-m 3 12 -64)                                   ; rbx = target cpu - 64
+  (let ((j (x-jmp))) (declare (type u32 j)) (x-patch-to j *sa-enter*))
 
   ;; ---- __cbc_sys_arg (rdi = cpu -> rax = len or -ENOENT) ----------------------------
   (sa-align 16)
@@ -866,6 +903,7 @@
         (a-add-imm 9 9 1)
         (let ((jb (a-b))) (declare (type u32 jb)) (a-patch-to jb ltls))
         (a-patch done))))
+  (a-add-imm 4 31 0) (a-str64 4 0 #x838)               ; host sp for siglongjmp
   (a-mov-imm64 5 entry)
   (a-str64 5 0 #x800)                                  ; cpu.pc = entry
   (a-movz 1 0 0)                                       ; x1 = membase (0)
@@ -906,6 +944,7 @@
     (a-patch child)
     (a-movz 29 0 0) (a-movz 30 0 0)                    ; no frame above
     (a-ldr64 0 9 24)                                   ; x0 = its registers
+    (a-add-imm 4 31 0) (a-str64 4 0 #x838)             ; host sp for siglongjmp
     (a-ldr64 5 9 32) (a-str64 5 0 #x7F8)
     (a-ldr64 5 9 40) (a-str64 5 0 #x7E0)
     (a-ldr64 5 9 56) (a-str64 5 0 0)
@@ -934,9 +973,11 @@
   (a-strb 31 12 #x810)                                 ; no exception
   (a-ldr64 5 9 8) (a-str64 5 12 #x800)                 ; the pc
   (a-w (logior #xA9BF0000 (ash 12 10) (ash 31 5) 9))   ; stp x9, x12, [sp, #-16]!
+  (a-add-imm 4 31 0) (a-str64 4 12 #x838)              ; host sp for siglongjmp back to this handler
   (sa-a64-place)
   (a-mov-r 0 12)
   (a-movz 1 0 0)
+  (setq *sa-sig-enter* *sa-pos*)
   (a-w (logior #xD63F0000 (ash 5 5)))                  ; blr x5
   (a-w (logior #xA8C10000 (ash 12 10) (ash 31 5) 9))   ; ldp x9, x12, [sp], #16
   (a-ldrb 0 12 #x810)
@@ -948,6 +989,34 @@
     (a-ldr64 10 9 0) (a-movz 6 1 0) (a-sub-reg 10 10 6) (a-str64 10 9 0)
     (a-movz 8 139 0)                                   ; SYS_rt_sigreturn
     (a-svc))
+
+  ;; ---- __cbc_sys_leave (x0 = cpu: r0=target cpu, r1=signal mask, r2=in-sig) ---------
+  ;; Leaves a signal handler via siglongjmp: switches host sp back to the target state's
+  ;; stack (leaving sigaltstack before unmasking), restores the signal mask, and re-enters
+  ;; the bitcode at target->pc. Never returns.
+  (setq *sa-off-leave* *sa-pos*)
+  (a-ldr64 20 0 0)                                     ; x20 = target cpu
+  (a-ldr64 21 0 8)                                     ; x21 = final signal mask
+  (a-ldr64 22 0 16)                                    ; x22 = in-sig (target depth > 0)
+  (a-ldr64 4 20 #x838)                                 ; x4 = target host sp
+  (a-add-imm 31 4 0)                                   ; mov sp, x4
+  (a-w #xD10043FF)                                     ; sub sp, sp, #16
+  (a-str64 21 31 0)                                    ; [sp] = final signal mask
+  (a-movz 0 2 0)                                       ; x0 = SIG_SETMASK
+  (a-add-imm 1 31 0)                                   ; x1 = sp
+  (a-movz 2 0 0)                                       ; x2 = NULL
+  (a-movz 3 8 0)                                       ; x3 = 8
+  (a-movz 8 135 0)                                     ; SYS_rt_sigprocmask
+  (a-svc)
+  (a-add-imm 31 31 16)                                 ; add sp, sp, #16
+  (a-ldr64 5 20 #x800)                                 ; x5 = target pc
+  (sa-a64-place)                                       ; x5 = text + table[pc] - 1
+  (a-mov-r 0 20)                                       ; x0 = target cpu
+  (a-movz 1 0 0)                                       ; x1 = 0 (membase)
+  (let ((j (a-cbnz 22))) (declare (type u32 j)) (a-patch-to j *sa-sig-enter*))
+  (a-movz 6 64 0) (a-sub-reg 19 20 6)                  ; x19 = target cpu - 64
+  (a-w (logior #xD63F0000 (ash 5 5)))                  ; blr x5
+  (let ((j (a-b))) (declare (type u32 j)) (a-patch-to j *sa-after*))
 
   ;; ---- __cbc_sys_arg (x0 = cpu -> x0) -----------------------------------------------
   (setq *sa-off-arg* *sa-pos*)
@@ -1347,6 +1416,7 @@
                  (addr (cond ((exe-name-is s "aot_rec_step") (+ stub-vaddr *sa-off-trap*))
                              ((exe-name-is s "__cbc_sys_start") (+ stub-vaddr *sa-off-begin*))
                              ((exe-name-is s "__cbc_sys_spawn") (+ stub-vaddr *sa-off-spawn*))
+                             ((exe-name-is s "__cbc_sys_leave") (+ stub-vaddr *sa-off-leave*))
                              ((exe-name-is s "__cbc_sys_arg") (+ stub-vaddr *sa-off-arg*))
                              ((exe-name-is s "__cbc_sys_env") (+ stub-vaddr *sa-off-env*))
                              ((exe-name-is s "__cbc_sys_map") (+ stub-vaddr *sa-off-map*))

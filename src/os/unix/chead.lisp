@@ -503,7 +503,8 @@ int clock_gettime(clockid_t c, struct timespec *t); int nanosleep(const struct t
 ")
 
 (defcc-header unix "setjmp.h"
-  "typedef long sigjmp_buf[25]; int _setjmp(jmp_buf e); _Noreturn void _longjmp(jmp_buf e, int v); int sigsetjmp(sigjmp_buf e, int m); _Noreturn void siglongjmp(sigjmp_buf e, int v);
+  "typedef long sigjmp_buf[25]; int _setjmp(jmp_buf e); _Noreturn void _longjmp(jmp_buf e, int v); long *__xcc_sigjmp_save(sigjmp_buf e, int m); int sigsetjmp(sigjmp_buf e, int m); _Noreturn void siglongjmp(sigjmp_buf e, int v);
+#define sigsetjmp(e, m) _setjmp(__xcc_sigjmp_save((e), (m)))
 ")
 
 (defcc-header unix "limits.h"

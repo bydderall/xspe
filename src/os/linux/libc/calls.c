@@ -327,7 +327,7 @@ static struct {
 	uint32_t info; /* it takes the kernel's three arguments */
 } handlers[65];
 
-static int first_has_way;
+static struct signal_way *main_way;
 
 static void
 on_signal(uint64_t s, uint64_t info, uint64_t context)
@@ -376,12 +376,12 @@ first_way(void)
 {
 	uint64_t at;
 
-	if (first_has_way)
+	if (main_way != NULL)
 		return 0;
 	at = pages(SIGNAL_SIZE);
 	if (at == 0)
 		return -ENOMEM;
-	first_has_way = 1;
+	main_way = (struct signal_way *)(uintptr_t)at;
 	return signal_way(at, start()->r[252]);
 }
 
@@ -652,4 +652,50 @@ long long
 __xcc_sys_60(int k, long long a0, long long a1, long long a2, long long a3, long long a4, long long a5)
 {
 	return self != NULL ? P(self) : FIRST;
+}
+
+static struct signal_way *
+thread_way(void)
+{
+	return self != NULL ? (struct signal_way *)(uintptr_t)self->signals : main_way;
+}
+
+uint32_t __xcc_signal_depth(void);
+_Noreturn void __xcc_signal_leave(const long *env, int val, int has_mask, uint64_t mask, uint32_t target_depth);
+
+uint32_t
+__xcc_signal_depth(void)
+{
+	struct signal_way *w = thread_way();
+
+	return w != NULL ? (uint32_t)w->depth : 0;
+}
+
+/* Leave one or more nested signal handlers via siglongjmp: restore the target
+ * state's bitcode registers, lower signal_way.depth while signals are blocked,
+ * and hand off to __cbc_sys_leave to switch host SP off sigaltstack before
+ * unmasking. */
+_Noreturn void
+__xcc_signal_leave(const long *env, int val, int has_mask, uint64_t mask, uint32_t target_depth)
+{
+	struct signal_way *w = thread_way();
+	unsigned char *dst;
+	uint64_t *r;
+	uint64_t all = ~0ull, cur = 0;
+
+	if (target_depth == 0)
+		dst = self != NULL ? self->s.state : (unsigned char *)&start()->r[0];
+	else
+		dst = w->states + (uint64_t)(target_depth - 1) * STATE_SIZE;
+	r = (uint64_t *)dst;
+	r[0] = (uint64_t)(uint32_t)val;
+	r[255] = (uint64_t)env[0];
+	memcpy(&r[244], &env[2], 8 * sizeof(uint64_t));
+	r[256] = (uint64_t)env[1]; /* pc */
+	dst[0x810] = 0;            /* exc */
+	RAW(NR_RT_SIGPROCMASK, 2, &all, &cur, 8, 0);
+	w->depth = target_depth;
+	__xcc_sys(XCC_SYS_LEAVE, P(dst), (long long)(has_mask ? mask : cur), target_depth > 0 ? 1 : 0, 0, 0, 0);
+	for (;;)
+		;
 }

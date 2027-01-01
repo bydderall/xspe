@@ -18,6 +18,7 @@
 #include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <poll.h>
+#include <setjmp.h>
 #include <signal.h>
 #include <stdarg.h>
 #include <stddef.h>
@@ -734,6 +735,53 @@ pthread_sigmask(int how, const sigset_t *restrict set, sigset_t *restrict oldset
 		e = errno;
 	errno = saved;
 	return e;
+}
+
+/* sigsetjmp/siglongjmp metadata stored at byte offset 80 of sigjmp_buf (past
+ * _setjmp's 10 slots: SP, PC, and r244..r251; fits inside long[25] on 32-bit
+ * and 64-bit targets). */
+struct xcc_sigjmp_meta {
+	uint64_t mask;
+	uint32_t has_mask;
+	uint32_t depth;
+};
+
+#if defined __XCC_STANDALONE__ && defined __linux__
+uint32_t __xcc_signal_depth(void);
+_Noreturn void __xcc_signal_leave(const long *env, int val, int has_mask, uint64_t mask, uint32_t target_depth);
+#endif
+
+long *
+__xcc_sigjmp_save(sigjmp_buf e, int m)
+{
+	struct xcc_sigjmp_meta meta;
+
+	meta.mask = 0;
+	meta.has_mask = m != 0 ? 1u : 0u;
+	if (m != 0)
+		__xcc_sys(XCC_SYS_SIGPROCMASK, SIG_SETMASK, 0, (long long)(uintptr_t)&meta.mask, 0, 0, 0);
+#if defined __XCC_STANDALONE__ && defined __linux__
+	meta.depth = __xcc_signal_depth();
+#else
+	meta.depth = 0;
+#endif
+	memcpy((unsigned char *)e + 80, &meta, sizeof meta);
+	return e;
+}
+
+_Noreturn void
+siglongjmp(sigjmp_buf e, int v)
+{
+	struct xcc_sigjmp_meta meta;
+
+	memcpy(&meta, (const unsigned char *)e + 80, sizeof meta);
+#if defined __XCC_STANDALONE__ && defined __linux__
+	if (__xcc_signal_depth() > meta.depth)
+		__xcc_signal_leave(e, v != 0 ? v : 1, (int)meta.has_mask, meta.mask, meta.depth);
+#endif
+	if (meta.has_mask != 0)
+		__xcc_sys(XCC_SYS_SIGPROCMASK, SIG_SETMASK, (long long)(uintptr_t)&meta.mask, 0, 0, 0, 0);
+	_longjmp(e, v);
 }
 
 /* ---- B5: device ioctl and portable syscall (sys 54..55) ---- */

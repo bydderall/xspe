@@ -11,6 +11,7 @@
 #include <poll.h>
 #include <pthread.h>
 #include <sched.h>
+#include <setjmp.h>
 #include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -33,6 +34,8 @@ static __thread char zeros[300];
 static int counted, faults;
 static volatile sig_atomic_t seen, depth, deepest;
 static __thread volatile int mine;
+static __thread sigjmp_buf jmp_env, inner_env;
+static __thread volatile int jmp_hits, inner_ret;
 
 static void
 wrong(int line, const char *what)
@@ -206,6 +209,132 @@ signals_to_threads(void)
 	CHECK(right == 80);
 }
 
+static void
+jmp_out(int s)
+{
+	jmp_hits++;
+	siglongjmp(jmp_env, s);
+}
+
+static void
+jmp_inner_out(int s)
+{
+	siglongjmp(inner_env, s + 100);
+}
+
+static void
+jmp_outer(int s)
+{
+	int r = sigsetjmp(inner_env, 1);
+
+	if (r == 0) {
+		__xcc_sys(XCC_SYS_SYSCALL, 200, number(), SIGUSR2, 0, 0, 0);
+		inner_ret = -1;
+	} else {
+		inner_ret = r;
+	}
+	(void)s;
+}
+
+static void
+jmp_normal(int s)
+{
+	mine += s;
+}
+
+static int
+run_siglongjmp_loop(int n)
+{
+	volatile int i, ok = 1;
+	volatile long keep = 0x12345678L;
+	sigset_t mask, cur;
+
+	jmp_hits = 0;
+	for (i = 0; i < n; i++) {
+		int r = sigsetjmp(jmp_env, 1);
+
+		if (r == 0) {
+			/* Deliver to this exact thread (works in both main and pthreads). */
+			__xcc_sys(XCC_SYS_SYSCALL, 200, number(), SIGUSR1, 0, 0, 0);
+			ok = 0;
+		} else if (r != SIGUSR1) {
+			ok = 0;
+		}
+	}
+	if (jmp_hits != n || keep != 0x12345678L)
+		ok = 0;
+	/* SIGUSR1 must be unblocked again after the last siglongjmp. */
+	sigemptyset(&cur);
+	if (sigprocmask(SIG_SETMASK, NULL, &cur) != 0 || sigismember(&cur, SIGUSR1) != 0)
+		ok = 0;
+	/* A normal returning signal after siglongjmp must not clobber our restored state. */
+	mine = 0;
+	__xcc_sys(XCC_SYS_SYSCALL, 200, number(), SIGUSR2, 0, 0, 0);
+	if (mine != SIGUSR2 || keep != 0x12345678L)
+		ok = 0;
+	/* savesigs == 0 must leave the signal mask untouched; val == 0 must return 1. */
+	sigemptyset(&mask);
+	sigaddset(&mask, SIGUSR1);
+	if (sigsetjmp(jmp_env, 0) == 0) {
+		sigprocmask(SIG_BLOCK, &mask, NULL);
+		siglongjmp(jmp_env, 0);
+	}
+	sigemptyset(&cur);
+	if (sigprocmask(SIG_SETMASK, NULL, &cur) != 0 || sigismember(&cur, SIGUSR1) != 1)
+		ok = 0;
+	sigprocmask(SIG_UNBLOCK, &mask, NULL);
+	return ok;
+}
+
+static void *
+siglongjmp_thread(void *arg)
+{
+	(void)arg;
+	return (void *)(intptr_t)run_siglongjmp_loop(64);
+}
+
+static void
+signal_longjmp(void)
+{
+	struct sigaction a;
+	pthread_t t;
+	void *r = NULL;
+
+	/* Explicitly omit SA_NODEFER so the kernel blocks SIGUSR1 on handler entry. */
+	memset(&a, 0, sizeof a);
+	a.sa_handler = jmp_out;
+	CHECK(sigaction(SIGUSR1, &a, NULL) == 0);
+	a.sa_handler = jmp_normal;
+	CHECK(sigaction(SIGUSR2, &a, NULL) == 0);
+
+	/* >32 (and >sigaltstack/sigframe) jumps on main thread, plus a normal returning signal. */
+	CHECK(run_siglongjmp_loop(300) == 1);
+
+	/* >32 jumps on a spawned pthread as well. */
+	CHECK(pthread_create(&t, NULL, siglongjmp_thread, NULL) == 0);
+	CHECK(pthread_join(t, &r) == 0 && (intptr_t)r == 1);
+
+	/* Nested sigsetjmp inside an outer signal handler (depth 2 -> 1 -> normal rt_sigreturn -> 0). */
+	memset(&a, 0, sizeof a);
+	a.sa_handler = jmp_outer;
+	CHECK(sigaction(SIGUSR1, &a, NULL) == 0);
+	a.sa_handler = jmp_inner_out;
+	CHECK(sigaction(SIGUSR2, &a, NULL) == 0);
+	inner_ret = 0;
+	CHECK(raise(SIGUSR1) == 0 && inner_ret == SIGUSR2 + 100);
+	/* Verify depth returned cleanly to 0 by repeating >32 nested outer+inner jumps. */
+	{
+		int i, ok = 1;
+
+		for (i = 0; i < 40; i++) {
+			inner_ret = 0;
+			if (raise(SIGUSR1) != 0 || inner_ret != SIGUSR2 + 100)
+				ok = 0;
+		}
+		CHECK(ok == 1);
+	}
+}
+
 /* ---- files and processes ---- */
 
 static void
@@ -337,6 +466,7 @@ main(int argc, char **argv)
 		CHECK(alarm(0) >= 1);
 	}
 	signals();
+	signal_longjmp();
 	threads();
 	signals_to_threads();
 	folder(argv[1]);

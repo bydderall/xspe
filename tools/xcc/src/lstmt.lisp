@@ -1254,7 +1254,7 @@
       (name-starts nm "_mm_")
       (name-is nm "__rdtsc")
       (name-is nm "setjmp") (name-is nm "_setjmp") (name-is nm "sigsetjmp")
-      (name-is nm "longjmp") (name-is nm "_longjmp") (name-is nm "siglongjmp")))
+      (name-is nm "longjmp") (name-is nm "_longjmp")))
 
 (defun dead-check-undef (n fn-sym)
   "check unreachable non-static function body N for references to undefined non-weak external symbols"
