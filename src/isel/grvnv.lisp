@@ -173,7 +173,7 @@
            (setq gbar *nvg-bar-depth* gp (nvg-as-pred pv +sass-p0+))
            (let ((wt (sass-flush)))
              (declare (type u32 wt))
-             (setq idx-open (sass-if-open gbar))
+             (setq idx-open (sass-if-open gbar *grv-ra-barrier*))
              (unless (= idx-open #xFFFFFFFF) (incf *nvg-bar-depth*))
              (setq idx-bra-else (sass-branch wt 15)))))
        :gamma-else ((pv)

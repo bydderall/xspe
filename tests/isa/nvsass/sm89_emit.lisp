@@ -74,10 +74,18 @@
       (chk "branch-plop3" (sm89-ctrl-stall (word 2)) 13)
       (sass-reset)
       ;; At depth 16 a lane-local if still has to wait for the else arm's pending load.
-      (let ((idx (sass-if-open 16)))
+      (let ((idx (sass-if-open 16 0)))
         (sass-if-close idx *sass-pc* 16 3)
         (chk "deep-if-wait" (sm89-ctrl-wait-mask (word 0)) 3)
         (chk "deep-if-size" *sass-pc* 1))
+      (sass-reset)
+      (let ((idx (sass-if-open 4 1)))
+        (sass-if-close idx *sass-pc* 4 3)
+        (chk "deep-barrier-open" (logand (word 0) #xFFF) #x945)
+        (chk "deep-barrier-close" (logand (word 1) #xFFF) #x941)
+        (chk "deep-barrier-wait" (sm89-ctrl-wait-mask (word 1)) 3))
+      (sass-if-open +sass-max-scope+ 1)
+      (chk "deep-barrier-refused" *sass-why* 4)
       (sass-reset))
 
     ;; Static-subset sm89-module + sm89-emit128 little-endian byte emission

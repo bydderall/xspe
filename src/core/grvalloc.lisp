@@ -12,7 +12,7 @@
 (in-package :core)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (export '(*grv-ra-npred* *grv-ra-direct* grv-ra-direct-p *grv-ra-reg* *grv-ra-pred* *grv-ra-bind-reg* *grv-ra-used-bind* *grv-ra-pm-full* grv-ra-node-of
+  (export '(*grv-ra-npred* *grv-ra-direct* grv-ra-direct-p *grv-ra-reg* *grv-ra-pred* *grv-ra-bind-reg* *grv-ra-used-bind* *grv-ra-barrier* *grv-ra-pm-full* grv-ra-node-of
             grv-ra-wide-p grv-ra-bool-p grv-ra-alloc grv-ra-pm-reset grv-ra-pm-add define-grv-ra-moves
             define-grv-ra-few)
           :core))
@@ -32,10 +32,11 @@
          (type (simple-array (unsigned-byte 32) (8)) *grv-ra-act-p*)
          (type (simple-array (unsigned-byte 8) (512)) *grv-ra-pm-kind* *grv-ra-pm-wide* *grv-ra-pm-done*)
          (type (simple-array (unsigned-byte 32) (512)) *grv-ra-pm-dst* *grv-ra-pm-src*)
-         (type u32 *grv-ra-npred* *grv-ra-used-bind* *grv-ra-pos* *grv-ra-ncands* *grv-ra-nact-g* *grv-ra-nact-p* *grv-ra-pm-n*
+         (type u32 *grv-ra-npred* *grv-ra-used-bind* *grv-ra-barrier* *grv-ra-pos* *grv-ra-ncands* *grv-ra-nact-g* *grv-ra-nact-p* *grv-ra-pm-n*
                *grv-ra-pm-full* *grv-ra-max-regs*))
 (defvar *grv-ra-npred* 6 "the target's predicates, P1 up; 0: a boolean is in a register")
 (defvar *grv-ra-bind-reg* (make-array 8 :element-type 'u16 :initial-element #xFFFF) "the pair of a binding's address")
+(defvar *grv-ra-barrier* 0 "1 if a live workgroup barrier requires the lanes to meet")
 (defvar *grv-ra-used-bind* 0 "bit B: binding B is used")
 (defvar *grv-ra-max-regs* 0)
 (defvar *grv-ra-pos* 0)
@@ -246,7 +247,7 @@ register, 4 a constant")
   (declare (type u32 scratch max-regs))
   (setq *grv-ra-max-regs* max-regs)
   (dotimes (i 8) (setf (aref *grv-ra-bind-reg* i) #xFFFF))
-  (setq *grv-ra-used-bind* 0 *grv-ra-pos* 0 *grv-ra-ncands* 0)
+  (setq *grv-ra-used-bind* 0 *grv-ra-barrier* 0 *grv-ra-pos* 0 *grv-ra-ncands* 0)
   (when (/= (grv-p-outs 1 1 1) 0)
     (return-from grv-ra-alloc 4))
   (let ((n *grv-n*))
@@ -256,6 +257,7 @@ register, 4 a constant")
       (when (grv-live-p x)
         (let ((k (aref *grv-kind* x)))
           (declare (type u32 k))
+          (when (= k (grv-kind "barrier")) (setq *grv-ra-barrier* 1))
           (when (or (= k (grv-kind "load")) (= k (grv-kind "store"))
                     (and (>= k (grv-kind "atomic-add")) (<= k (grv-kind "atomic-or"))))
             (let ((b (logand (grv-imm-of x) #xFF)))

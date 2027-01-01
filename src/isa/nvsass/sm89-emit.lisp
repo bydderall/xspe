@@ -321,12 +321,14 @@
     (sass-keep-ctrl idx (sm89-enc-lo/bssy 0 +sass-pt+ rel30 bar 0 +sass-pt+)
                     (sm89-enc-hi/bssy 0 +sass-pt+ rel30 bar 0 +sass-pt+))))
 
-;; On independent-thread targets the arms need no warp operation at the join.
-;; Keep explicit reconvergence for the outer four scopes and reserve the rest
-;; for loops. Even an unscoped join must drain the else arm's pending accesses.
-(defun sass-if-open (bar)
-  (declare (type u32 bar))
-  (if (< bar 4) (sass-scope-open 0) #xFFFFFFFF))
+;; A wait mask drains a lane's accesses but cannot reunite the two arms
+;; before a workgroup barrier. Only reserve deep scopes for loops when
+;; the program has no such barrier.
+(defun sass-if-open (bar barrier)
+  (declare (type u32 bar barrier))
+  (cond ((and (= barrier 0) (>= bar 4)) #xFFFFFFFF)
+        ((>= bar +sass-max-scope+) (sass-refuse 4) #xFFFFFFFF)
+        (t (sass-scope-open 0))))
 
 (defun sass-if-close (idx join bar wt)
   (declare (type u32 idx join bar wt))

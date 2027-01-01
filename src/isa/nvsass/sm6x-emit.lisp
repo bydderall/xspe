@@ -373,8 +373,8 @@
   0)
 
 ;; Pascal needs a stack entry for each divergent branch.
-(defun sass-if-open (bar)
-  (declare (type u32 bar))
+(defun sass-if-open (bar barrier)
+  (declare (type u32 bar barrier) (ignore barrier))
   (if (< bar +sass-max-scope+) (sass-scope-open 0) (progn (sass-refuse 4) #xFFFFFFFF)))
 
 (defun sass-if-close (idx join bar wt)

@@ -116,6 +116,7 @@
     (grv-root (grv-out a1 2 +grv-state+))))
 (multiple-value-bind (w cnt gprs) (grvsm89-compile-words)
   (unless w (error "k3 compile failed: ~A" *grvsm89-why*))
+  (when (> (* 16 cnt) #x800) (error "k3 overlaps k7"))
   (emit-kernel-fn "grv-hw-write-k3" "grv-hw-k3-gprs" w cnt gprs))
 
 ;; Kernel 4: Wave 5 verification of previously-unverified GRVSM89 ops + carried-bool theta/gamma + fmin64/fmax64 qNaN:
@@ -317,3 +318,39 @@
 (multiple-value-bind (w cnt gprs) (grvsm89-compile-words)
   (unless w (error "k6 compile failed: ~A" *grvsm89-why*))
   (emit-kernel-fn "grv-hw-write-k6" "grv-hw-k6-gprs" w cnt gprs))
+
+;; Kernel 7: all 64 lanes enter four uniform branches. The fifth branch
+;; splits even and odd lanes. After the barrier, each reads a peer's store.
+(defun hwgen-end-arm (region state)
+  (grv-stage 0 state)
+  (grv-region-close region 1)
+  region)
+
+(defun hwgen-nested-barrier (depth s0 s1 tid off)
+  (if (< depth 4)
+      (let* ((p (grv-node (grv-kind "param") +grv-u32+ depth 0 0 0 0))
+             (pred (grv "ult" p (hwgen-c32 1)))
+             (rt (grv-region-open))
+             (out (hwgen-nested-barrier (1+ depth) s0 s1 tid off))
+             (then (hwgen-end-arm rt out))
+             (else (hwgen-end-arm (grv-region-open) s1)))
+        (grv-out (grv-gamma pred then else) 0 +grv-state+))
+      (let* ((even (grv "eq" (grv "and" tid (hwgen-c32 1)) (hwgen-c32 0)))
+             (rt (hwgen-end-arm (grv-region-open) (hwgen-st 0 s0 off (grv "add" tid (hwgen-c32 100)))))
+             (re (hwgen-end-arm (grv-region-open) (hwgen-st 0 s0 off (grv "add" tid (hwgen-c32 200)))))
+             (store (grv-out (grv-gamma even rt re) 0 +grv-state+))
+             (bar (progn (grv-stage 0 store) (grv-stage 1 s1) (grv-barrier 2)))
+             (mask (grv-node (grv-kind "param") +grv-u32+ 4 0 0 0 0))
+             (peer (grv "shl" (grv "xor" tid mask) (hwgen-c32 2)))
+             (v (hwgen-ld 0 (grv-out bar 0 +grv-state+) peer)))
+        (hwgen-st 1 (grv-out bar 1 +grv-state+) off v))))
+
+(grv-reset)
+(let ((s0 (grv-node (grv-kind "state0") +grv-state+ 0 0 0 0 0))
+      (s1 (grv-node (grv-kind "state0") +grv-state+ 1 0 0 0 0))
+      (tid (grv-node (grv-kind "local-id") +grv-u32+ 0 0 0 0 0)))
+  (grv-root (hwgen-nested-barrier 0 s0 s1 tid (grv "shl" tid (hwgen-c32 2)))))
+(multiple-value-bind (w cnt gprs) (grvsm89-compile-words)
+  (unless w (error "k7 compile failed: ~A" *grvsm89-why*))
+  (when (> (* 16 cnt) #x800) (error "k7 overlaps constant buffer"))
+  (emit-kernel-fn "grv-hw-write-k7" "grv-hw-k7-gprs" w cnt gprs))
