@@ -17,8 +17,9 @@ rest of this page is about `x64`.
 machine keeps its registers for a thread, so AVX is not told. `C:\users`, `C:\ProgramData` and `C:\windows\temp` are the directory `c` of
 `--fs-root`; the rest of `C:` is the program's directory.
 
-With Wine's DLLs (`--dll-dir`, `--nls-dir`), Eden's `eden-cli.exe --help` runs to its end. Its `eden.exe` makes its window and a second
-thread, and stops at the sockets: `\Device\Afd` is not there.
+With Wine's DLLs (`--dll-dir`, `--nls-dir`), Eden's `eden-cli.exe --help` runs to its end. With `--fonts-dir` too, its `eden.exe`
+(Qt) shows its main window and its dialogs, which the pointer works; no game was run in it. Its windows have no
+frames, and what a Direct3D 12 swap chain shows is not seen yet.
 
 `XSPE_MACHINE=win32` (`machine.cmake`) runs a Windows x64 PE32+ program on the shared x86-64 area
 (`src/sys/x64`: the CPU, the PE32+ loader `pe.lisp`, shared with the Xbox Series X|S) composed with
