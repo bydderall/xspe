@@ -11,6 +11,11 @@
 
 (in-package :os.unix)
 
+;; A machine can lend the dispatch the free tail of its staging area.
+(declaim (type u32 *unix-buffer* *unix-room*))
+(defparameter *unix-buffer* stage-base)
+(defparameter *unix-room* stage-size)
+
 (defconstant +unix-fds+ 64)
 
 (declaim (type (simple-array u32 (64)) *unix-fd*))
@@ -91,7 +96,7 @@
   (let ((out (eq direction :write)))
     `(let ((fd (wrap 32 ,fd)) (address ,buffer) (n ,count))
        (declare (type u32 fd) (type u64 address n))
-       ,@(when memory `((setq n (min n stage-size))))
+       ,@(when memory `((setq n (min n *unix-room*))))
        (cond
          ,@(unless out
              `(((= fd 0) (say 0 "unix: reading the console is not described") (unix-neg ,system "ENOSYS"))))
@@ -101,7 +106,7 @@
          ,@(when memory
              `(((= (,(first memory) address n ,(if out 1 0)) 0) (unix-neg ,system "EFAULT"))))
          (t
-          (let ((buf ,(if memory 'stage-base '(wrap 32 address)))
+          (let ((buf ,(if memory '*unix-buffer* '(wrap 32 address)))
                 (len (wrap 32 n)))
             (declare (type u32 buf len))
             ,(if out
@@ -139,7 +144,7 @@
                           (funcall may "O_NDELAY") (funcall may "O_LARGEFILE")))
          (known (logior nothing (funcall flag "O_ACCMODE") (funcall flag "O_CREAT") (funcall flag "O_EXCL")
                         (funcall flag "O_TRUNC") (funcall flag "O_APPEND"))))
-    `(let ((path ,(if memory 'stage-base `(wrap 32 ,path))) (flags (wrap 32 ,flags)) (fd (unix-fd-free)))
+    `(let ((path ,(if memory '*unix-buffer* `(wrap 32 ,path))) (flags (wrap 32 ,flags)) (fd (unix-fd-free)))
        (declare (type u32 path flags) (type s32 fd))
        (cond
          ((/= (logandc2 flags ,known) 0)
