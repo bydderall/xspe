@@ -1,0 +1,61 @@
+;;;; tests/os/clr/text.lisp - String, StringBuilder, numbers as text, Convert, Encoding.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+
+(in-package :os.clr)
+
+(defun s-call (name args &rest values) (apply #'call :string name args values))
+(chk= "concat" (txt (s-call "Concat" '(:string :string) (str "ab") (str "cd"))) "abcd")
+(chk= "concat-null" (txt (s-call "Concat" '(:string :string) 0 (str "cd"))) "cd")
+(chk= "substring" (txt (s-call "Substring" '(:i4 :i4) (str "hello") 1 3)) "ell")
+(chk= "substring-far" (s-call "Substring" '(:i4 :i4) (str "hello") 1 9) '(:exc "ArgumentOutOfRangeException"))
+(chk= "index-of" (int (s-call "IndexOf" '(:string) (str "banana") (str "nan"))) 2)
+(chk= "index-of-not" (int (s-call "IndexOf" '(:char) (str "banana") 122)) -1)
+(chk= "replace" (txt (s-call "Replace" '(:string :string) (str "a-b-c") (str "-") (str "+ "))) "a+ b+ c")
+(chk= "upper" (txt (s-call "ToUpperInvariant" () (str "aBz9"))) "ABZ9")
+(chk= "pad" (txt (s-call "PadLeft" '(:i4) (str "7") 3)) "  7")
+(chk= "equal" (int (s-call "op_Equality" '(:string :string) (str "xy") (str "xy"))) 1)
+(chk= "order" (< (int (s-call "CompareOrdinal" '(:string :string) (str "a") (str "b"))) 0) t)
+(chk= "hash" (= (int (s-call "GetHashCode" () (str "abc"))) (int (s-call "GetHashCode" () (str "abc")))) t)
+(chk= "intern" (= (s-call "Intern" '(:string) (str "abc")) (s-call "Intern" '(:string) (str "abc"))) t)
+
+(defun form (format &rest objects)
+  (txt (s-call "Format" '(:string (:array :object)) (str format) (an-array :object objects))))
+(chk= "format" (form "{0}|{1,4}|{2,-4}|{{}}" (str "a") (boxed :i4 42) (boxed :i4 -1)) "a|  42|-1  |{}")
+(chk= "format-hex" (form "{0:X4} {0:x} {0:D5}" (boxed :i4 255)) "00FF ff 00255")
+(chk= "format-few" (form "{1}" (boxed :i4 1)) '(:exc "FormatException"))
+
+(defun i4-text (v) (boxed :i4 v))
+(chk= "int" (txt (call "System.Int32" "ToString" () (+ 8 (i4-text -2147483648)))) "-2147483648")
+(chk= "int-n" (txt (call "System.Int32" "ToString" '(:string) (+ 8 (i4-text 1234567)) (str "N0"))) "1,234,567")
+(chk= "ulong" (txt (call "System.UInt64" "ToString" () (+ 8 (boxed :u8 #xFFFFFFFFFFFFFFFF)))) "18446744073709551615")
+(chk= "parse" (int (call "System.Int32" "Parse" '(:string) (str " -42 "))) -42)
+(chk= "parse-bad" (call "System.Int32" "Parse" '(:string) (str "4x")) '(:exc "FormatException"))
+(chk= "parse-far" (call "System.Int32" "Parse" '(:string) (str "2147483648")) '(:exc "OverflowException"))
+(defun r8-text (bits &optional format)
+  (if format
+      (txt (call "System.Double" "ToString" '(:string) (+ 8 (boxed :r8 bits)) (str format)))
+      (txt (call "System.Double" "ToString" () (+ 8 (boxed :r8 bits))))))
+;; the shortest digits that read back as the same number
+(chk= "double" (r8-text #x3FB999999999999A) "0.1")
+(chk= "double-sum" (r8-text #x3FD3333333333334) "0.30000000000000004")
+(chk= "double-big" (r8-text #x4415AF1D78B58C40) "1E+20")
+(chk= "double-neg" (r8-text #xC004000000000000) "-2.5")
+(chk= "double-f2" (r8-text #x400921FB54442D18 "F2") "3.14")
+(chk= "double-nan" (r8-text #x7FF8000000000000) "NaN")
+(chk= "parse-double" (call "System.Double" "Parse" '(:string) (str "2.5e-1")) #x3FD0000000000000)
+
+(chk= "to-hex" (txt (call "System.Convert" "ToString" '(:i4 :i4) 255 16)) "ff")
+(chk= "from-hex" (int (call "System.Convert" "ToInt32" '(:string :i4) (str "ff") 16)) 255)
+(chk= "base64" (txt (call "System.Convert" "ToBase64String" '((:array :u1)) (an-array :u1 '(77 97 110 33)))) "TWFuIQ==")
+(chk= "from-base64" (elements (call "System.Convert" "FromBase64String" '(:string) (str "TWFuIQ=="))) '(77 97 110 33))
+
+(let ((sb (new "System.Text.StringBuilder" ())))
+  (call "System.Text.StringBuilder" "Append" '(:string) sb (str "abc"))
+  (call "System.Text.StringBuilder" "Append" '(:i4) sb -5)
+  (call "System.Text.StringBuilder" "Insert" '(:i4 :string) sb 1 (str "--"))
+  (chk= "builder" (txt (call "System.Text.StringBuilder" "ToString" () sb)) "a--bc-5"))
+(let ((utf8 (call "System.Text.Encoding" "get_UTF8" ())))
+  (chk= "utf8" (elements (call "System.Text.Encoding" "GetBytes" '(:string) utf8 (str (coerce (list #\a (code-char #xE9) (code-char #x20AC)) 'string))))
+        '(97 #xC3 #xA9 #xE2 #x82 #xAC)))
+
+(chk-done "clr_text")

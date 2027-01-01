@@ -1,0 +1,61 @@
+;;;; tests/os/clr/coll.lisp - arrays, List, Dictionary, HashSet, Stack, Queue, Span, the vectors.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+
+(in-package :os.clr)
+
+(let ((a (an-array :i4 '(3 1 2))))
+  (call-gen "System.Array" "Sort" '((:array (:mvar 0))) '(:i4) a)
+  (chk= "sort" (elements a) '(1 2 3))
+  (call "System.Array" "Reverse" '("System.Array") a)
+  (chk= "reverse" (elements a) '(3 2 1))
+  (chk= "index-of" (int (call-gen "System.Array" "IndexOf" '((:array (:mvar 0)) (:mvar 0)) '(:i4) a 2)) 1))
+
+(defparameter *list* '(:inst "System.Collections.Generic.List`1" :i4))
+(let ((l (new *list* ())))
+  (dotimes (i 20) (call *list* "Add" '((:var 0)) l (- 20 i)))
+  (chk= "count" (int (call *list* "get_Count" () l)) 20)
+  (chk= "item" (int (call *list* "get_Item" '(:i4) l 3)) 17)
+  (chk= "item-far" (call *list* "get_Item" '(:i4) l 20) '(:exc "ArgumentOutOfRangeException"))
+  (call *list* "RemoveAt" '(:i4) l 0)
+  (call *list* "Insert" '(:i4 (:var 0)) l 0 99)
+  (call *list* "Sort" () l)
+  (let ((a (elements (call *list* "ToArray" () l))))
+    (chk= "list-sorted" (list (first a) (second a) (car (last a))) '(1 2 99)))
+  (chk= "contains" (int (call *list* "Contains" '((:var 0)) l 99)) 1))
+
+(defparameter *map* '(:inst "System.Collections.Generic.Dictionary`2" :string :i4))
+(let ((d (new *map* ())))
+  (loop for k in '("one" "two" "three") for v from 1 do (call *map* "Add" '((:var 0) (:var 1)) d (str k) v))
+  ;; a key is found by what it says, not by which object it is
+  (chk= "map" (int (call *map* "get_Item" '((:var 0)) d (str "two"))) 2)
+  (chk= "map-not" (call *map* "get_Item" '((:var 0)) d (str "four")) '(:exc "KeyNotFoundException"))
+  (chk= "map-twice" (call *map* "Add" '((:var 0) (:var 1)) d (str "one") 7) '(:exc "ArgumentException"))
+  (chk= "map-remove" (int (call *map* "Remove" '((:var 0)) d (str "one"))) 1)
+  (chk= "map-has" (int (call *map* "ContainsKey" '((:var 0)) d (str "one"))) 0)
+  (chk= "map-count" (int (call *map* "get_Count" () d)) 2))
+
+(defparameter *stack* '(:inst "System.Collections.Generic.Stack`1" :i4))
+(defparameter *queue* '(:inst "System.Collections.Generic.Queue`1" :i4))
+(let ((s (new *stack* ())) (q (new *queue* ())))
+  (dotimes (i 9) (call *stack* "Push" '((:var 0)) s i) (call *queue* "Enqueue" '((:var 0)) q i))
+  (chk= "pop" (int (call *stack* "Pop" () s)) 8)
+  (chk= "dequeue" (int (call *queue* "Dequeue" () q)) 0)
+  (chk= "pop-empty" (call *stack* "Pop" () (new *stack* ())) '(:exc "InvalidOperationException")))
+
+(defparameter *span* '(:inst "System.Span`1" :i4))
+(let* ((a (an-array :i4 '(1 2 3 4))) (span (call *span* "op_Implicit" '((:array (:var 0))) a))
+       (part (call *span* "Slice" '(:i4 :i4) (+ span 8) 1 2)))
+  (chk= "slice" (elements (call *span* "ToArray" () (+ part 8))) '(2 3))
+  (call *span* "Fill" '((:var 0)) (+ part 8) 9)
+  (chk= "fill" (elements a) '(1 9 9 4))
+  (chk= "slice-far" (call *span* "Slice" '(:i4 :i4) (+ span 8) 3 2) '(:exc "ArgumentOutOfRangeException")))
+
+(defparameter *v128* "System.Runtime.Intrinsics.Vector128")
+(let* ((a (call *v128* "Create" '(:i4 :i4 :i4 :i4) 1 2 3 4)) (b (call *v128* "Create" '(:i4) 10))
+       (args (list (list :inst "System.Runtime.Intrinsics.Vector128`1" '(:mvar 0)) (list :inst "System.Runtime.Intrinsics.Vector128`1" '(:mvar 0))))
+       (sum (call-gen *v128* "Add" args '(:i4) a b)))
+  (chk= "vector" (loop for i below 4 collect (rd32 (+ sum 8 (* 4 i)))) '(11 12 13 14))
+  (chk= "vector-dot" (int (call-gen *v128* "Dot" args '(:i4) a b)) 100)
+  (chk= "vector-sqrt" (call-gen *v128* "Sqrt" (list (first args)) '(:i4) a) '(:exc "NotSupportedException")))
+
+(chk-done "clr_coll")

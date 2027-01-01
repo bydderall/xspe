@@ -2059,6 +2059,7 @@ foreach(area
         sys/xone
         sys/xsx
         os/win32
+        os/clr
         sys/q35
         sys/subleq
         sys/wasm
