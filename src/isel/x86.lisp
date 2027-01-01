@@ -509,6 +509,10 @@
         (values (gethash op (cdr (setq *x86-tiles-by-op* (tiles-by-op (x86-tiles) *x86-tiles-by-op*)))))
         (find op (x86-ymm-tiles) :key (lambda (tl) (getf tl :op))) (x86-div-tile-of op)))
 
+  (defun x86-kept-tiles (plans)
+    "the host table's :plan-tiles: the variable of a later build's kept tiles, and PLANS's tiles for it"
+    (cons '*x86-plan-tiles* (x86-plan-tiles plans)))
+
   (defun x86-plan-tiles (plans)
     "((op . tile) ...) for every tile PLANS use"
     (mapcar (lambda (op) (cons op (x86-tile-of op))) (plans-ops-once plans (lambda (p) (mapcar #'second (ordered-operands p))))))
@@ -1497,7 +1501,7 @@
     :plan-cost x86-plan-cost :held-leaves x86-plan-pool-leaves :share-saving x86-share-saving :leaf-cost x86-leaf-cost :unify-hook x86-unify-hook :bind-target x86-bind-target
     :tile-local-choice x86-tile-local-choice :float-mode (isa.x86::x86 :mxcsr) :mode-tiles x86-float-tiles :mode-op-p isa.x86:x86-mode-op-p
     :operand x86-operand-value :lane-cover x86-vec-lane-cover :imm-forms x86-imm-forms :lane-forms x86-lane-forms
-    :lane-form-runs-p x86-lane-form-runs-p :wide-tiles x86-ymm-tiles
+    :lane-form-runs-p x86-lane-form-runs-p :wide-tiles x86-ymm-tiles :plan-tiles x86-kept-tiles
     :memory (:order :le :read le-mem :write le-store :address-width 32 :space-read x86-smem :space-write x86-sstore)
     :emitter (:rec "GEN-EMITTER")))
 

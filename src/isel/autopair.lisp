@@ -426,9 +426,14 @@
                (prin1 (equal-lists-once r))
                (format t ")) (setq ~S (cons (append (car ~S) (car p)) (append (cdr ~S) (cdr p)))))~%"
                        ',var ',var ',var)
-               (when (and (eq ,host :x86) (fboundp 'x86-plan-tiles))
-                 (format t "(setq isel::*x86-plan-tiles* (append '")
-                 (prin1 (equal-lists-once (x86-plan-tiles (loop for x in (car r) append (loop for v in ,(if multi '(cddr x) '(cdr x)) append (mapcar #'cdr (third v)))))))
-                 (format t " isel::*x86-plan-tiles*))~%"))))
+               ;; the tiles of those plans, for a host that keeps them (its table's :plan-tiles)
+               (let ((kept (host-entry (cdr (assoc ,host *isel-hosts*)) :plan-tiles nil)))
+                 (when kept
+                   (destructuring-bind (place . tiles)
+                       (funcall kept (loop for x in (car r)
+                                           append (loop for v in ,(if multi '(cddr x) '(cdr x)) append (mapcar #'cdr (third v)))))
+                     (format t "(setq ~S (append '" place)
+                     (prin1 (equal-lists-once tiles))
+                     (format t " ~S))~%" place))))))
            nil)
          (define-pair-plans ,name ,dump :parts ,parts)))))

@@ -481,6 +481,8 @@
   ;;   :trap-extend   (trap effects) -> TRAP, an instruction's trap conditions,
   ;;                  with the host's own where it leaves the instruction to
   ;;                  the interpreter (x86: -2^63 by -1); absent: TRAP
+  ;;   :plan-tiles    (plans) -> (variable . tiles): the tiles PLANS use, which a file of a pair's plans adds
+  ;;                  to VARIABLE (autopair.lisp), so that the build that loads it makes none; absent: none kept
   ;;   :emitter       what writes a plan as host code (x86: the recompiler's
   ;;                  GEN-EMITTER; SPIR-V: one SSA step's instruction)
   ;;   :fenv :policy  a SPIR-V host's float environment and policy (spv.lisp),
