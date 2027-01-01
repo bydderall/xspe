@@ -70,7 +70,7 @@
     #:*tb-enabled* #:*tb-inited* #:*tb-active* #:*tb-cur*
     #:*tb-start-ns* #:*tb-ts* #:*tb-total-ns* #:*tb-probes* #:*tb-probe-ns-x10*
     #:*tb-ns* #:*tb-calls*
-    #:define-time-buckets #:time-bucket-id
+    #:define-time-buckets #:time-bucket-id #:cpu-bucket
     #:time-buckets-clear #:time-buckets-reset #:time-buckets-enable #:time-buckets-init
     #:time-bucket-enter #:time-bucket-leave #:time-buckets-calibrate
     #:time-buckets-start #:time-buckets-finish #:time-buckets-probe-ns #:time-buckets-summary

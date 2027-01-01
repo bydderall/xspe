@@ -47,11 +47,17 @@
   (setq *insns* (+ *insns* 1))
   nil)
 
-(declaim (notinline ps1-cpu-run))
-(defun ps1-cpu-run (cpu)
-  (declare (type mips cpu))
-  (ps1-cpu-step cpu)
-  nil)
+;; the lines of the PS1's map (src/sys/ps1/bus.lisp) that the recompiler reads, without the map's functions
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (core::busmap-declare 'bus '(:bits 32 :order :le :sizes (8 16 32) :aligned t)
+    '((kseg2         #xC0000000 #x40000000 :read 0 :write :ignored)
+      (isolated      #x00000000 #xA0000000 :access :wo :when (logbitp 16 (aref (isa.mips::mips-cop0 cpu) 12)) :write :ignored)
+      (ram           (:decode #x1F800000 #x00000000) :ram 0 :mirror #x200000 :before-read (load-wait 6))
+      (no-scratchpad #xBF800000 #x400 :read 0 :write :ignored)
+      (scratchpad    (:decode #x1FFFFC00 #x1F800000) :ram #x1F800000 :mirror #x400))))
+(define-cpu-slice mips ps1-cpu-run :isa isa.mips::r3000a :costs ps1-cpu-step :insns *insns* :map bus
+  :takes isa.mips::r3000a-take-exception
+  :pending ((> *dma-busy-until* *now*) (isa.mips::r3000a-interrupt-pending-p cpu)))
 
 ;; Map KUSEG/KSEG0 scratchpad (1F800000h/9F800000h) to test guest memory #x2000..#x23FF, else RAM [0..2 MiB)
 (defun stub-addr-off (a)

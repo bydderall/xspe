@@ -9,7 +9,7 @@
 ;;;; register; mipsi386m.lisp: a register as two 32-bit halves) and the few
 ;;;; places below where the hosts differ, each a REC-HOST-CASE: a register's
 ;;;; offset and a branch's link. A machine's own part is its file of src/rec
-;;;; (n64.lisp, ps1.lisp, loaded after this one): where code and memory are
+;;;; (n64.lisp, or what it declares, cpuloop.lisp, loaded after this one): where code and memory are
 ;;;; in its map (REC-PHYS, REC-FETCH, REC-MEM-READ), the step entry that a
 ;;;; block calls the interpreter through (REC-STEP), and its run loop. The
 ;;;; emitters come from the isel plans of the host's pair for the model
@@ -1603,7 +1603,7 @@
 ;;; (*REC-SP-DIRECT*, with the RAM range *REC-SP-BASE*, *REC-SP-SIZE* the
 ;;; pointer is in): it tests, before a run, that the stack pointer is in that
 ;;; range and aligned to the widest access a block makes directly (the GPR's
-;;; bytes), and translates again otherwise (ps1.lisp). A block starts with
+;;; bytes), and translates again otherwise. A block starts with
 ;;; the fact that H is right (the entry computes it: REC-EMIT-ENTRY-FACTS).
 ;;; An instruction whose one result is the stack pointer plus a static value
 ;;; aligned as above (ADDIU sp, sp, n, as its semantics give it: REC-ADD-BASE)
@@ -1612,7 +1612,7 @@
 ;;; interpreter, or a load put in flight to it, ends the fact for the rest of
 ;;; the block, whose accesses through the stack pointer then take the generic
 ;;; way. A block whose fact ended tests the pointer again before it goes on
-;;; into another (ps1.lisp, REC-EMIT-LINK-GUARD). The first pass and the
+;;; into another (REC-EMIT-LINK-GUARD). The first pass and the
 ;;; second follow the fact alike (REC-STACK-AFTER), so that both see the same
 ;;; accesses as direct.
 ;;;

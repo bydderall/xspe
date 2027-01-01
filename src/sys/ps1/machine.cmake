@@ -3,7 +3,7 @@
 # GTE, the GPU (src/isa/psxgpu); the hardware around them
 # (src/sys/ps1/files.cmake), the HLE BIOS (src/os/ps1). The R3000A runs
 # in recompiled blocks on x86-64 and PowerPC64 by default (src/rec/mips.lisp
-# and ps1.lisp, mipsx86m.lisp's and mipsppc's maps, falling back per
+# and cpuloop.lisp, mipsx86m.lisp's and mipsppc's maps, falling back per
 # instruction to the interpreter when unmapped; --interp or the interp
 # switch interprets it; IA-32 has no map for it: interpreted), the GPU in
 # its interpreter; every CPU access goes through the PS1's memory map (the
@@ -48,5 +48,5 @@ set(XSPE_MACHINE_PICTURE_PIXELS 524288)
 # the calling convention its programs are compiled to (src/core/abi.lisp: the HLE's arguments, the stack's facts)
 set(XSPE_MACHINE_ABI mips-o32)
 # the RAM a well-behaved stack lives in, mapped directly: RAM's first 2 MiB through KUSEG, KSEG0 and KSEG1
-# (docs/relaxations.md, "The guest stack is always ours"; src/rec/ps1.lisp)
+# (docs/relaxations.md, "The guest stack is always ours"; src/rec/guest.lisp, DEFINE-REC-STACK-RAM)
 set(XSPE_MACHINE_STACK_RAM 0x00000000+0x200000 0x80000000+0x200000 0xA0000000+0x200000)

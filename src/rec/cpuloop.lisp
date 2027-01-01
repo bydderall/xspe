@@ -19,6 +19,9 @@
 ;;;; (DEFINE-CPU-SLICE :clock, :run) it is DEFINE-REC-MACHINE's (guest.lisp), from the same declarations: what halts the CPU
 ;;;; or leaves it between two instructions is the ISA's (DEFHALT), the RAM that a block reaches the map's line.
 ;;;;
+;;;; or, where the package's DEFINE-ACCESS-COSTS are a :pipeline's (DEFINE-CPU-SLICE :costs), DEFINE-REC-MACHINE's :costs: the
+;;;; RAM and the scratchpad that a block reaches by itself, and what it leaves for, are the map's (REC-MAP-MEMORY).
+;;;;
 ;;;; or, for an ISA whose machines step it within a budget of cycles (DEFINE-CPU-BUDGET-STEP, in the ISA's package), that step
 ;;;; for all of them. Code is where the machine's hook says so, byte by byte: an instruction with a byte outside ends the block
 ;;;; before it. A block stops before the instruction that would begin past the budget, and every block goes when the machine
@@ -55,7 +58,86 @@
           (error "define-rec-cpu-loop: ~S's first line, ~S, is not its code memory alone, mirrored" map (core::bl-name l)))
         `(:align (:mask ,(logior (car test) (1- size))) (:in ,(getf w :base) ,(+ (getf w :base) size)))))))
 
-(defmacro define-rec-clocked (machine state name &key (isa state) step insns run clock map pending takes translate)
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun rec-map-memory (machine map)
+    "MACHINE's code memory and the scratchpad beside it, as MAP (DEFBUSMAP) has them for the segments that its programs use
+     (DEFINE-CODE-WATCH :views) -> (:steps S :inside I :pending P): the steps of DEFINE-REC-RAM-READ, DEFINE-REC-OUTSIDE's
+     words, and the conditions of the lines before the RAM's, while which it is not there. An error for a map not so plain"
+    (destructuring-bind (prefix options lines) (core::find-busmap map)
+      (let* ((w (rec-code-watch-of machine "define-rec-cpu-loop")) (bits (getf options :bits 32)) (top (ash 1 bits))
+             (rows (mapcar (lambda (l) (core::parse-bus-line prefix bits l)) (core::bus-rows prefix lines)))
+             (ram (or (find-if (lambda (l) (and (core::bl l :ram) (eql (eval (core::bl l :ram)) (getf w :base)))) rows)
+                      (error "define-rec-cpu-loop: ~S has no line of ~S's code memory" map machine)))
+             (before (ldiff rows (member ram rows)))
+             (hides (remove-if (lambda (l) (core::bl l :when)) before)))
+        (labels ((decode (l)            ; (MASK . VALUE), every address bit that the line compares
+                   (let* ((lo (core::bl-lo l)) (size (- (core::bl-hi l) lo)) (test (or (core::bl-test l) '(0 . 0))))
+                     (unless (and (= (logcount size) 1) (= (logand lo (1- size)) 0))
+                       (error "define-rec-cpu-loop: ~S's ~S is no power of two" map (core::bl-name l)))
+                     (cons (logior (- top size) (car test)) (logior lo (cdr test)))))
+                 (in-p (a l)
+                   (and (<= (core::bl-lo l) a) (< a (core::bl-hi l))
+                        (or (null (core::bl-test l)) (= (logand a (car (core::bl-test l))) (cdr (core::bl-test l))))))
+                 (span (d) (logand (car d) (- (car d)))) ; the bytes below the bits compared
+                 (waits-p (l) (and (or (core::bl l :before-read) (core::bl l :before)) t))
+                 (seen (l base)         ; the views through which BASE is L's
+                   (remove-if-not (lambda (v) (eq (find-if (lambda (r) (in-p (+ base v) r)) (remove-if (lambda (r) (core::bl r :when)) rows)) l))
+                                  (getf w :views))))
+          (let* ((d (decode ram)) (mirror (core::bl ram :mirror))
+                 ;; what hides the RAM is at the top: below it every address that the RAM's bits match is the RAM's
+                 (below (reduce #'min hides :key #'core::bl-lo :initial-value top))
+                 (pads (remove-if-not (lambda (l) (and (core::bl l :ram) (not (eq l ram)) (not (core::bl l :when)))) rows))
+                 (pad (first pads)) (pd (and pad (decode pad)))
+                 (views (and pad (seen pad (cdr pd)))) (free (reduce #'logior views :initial-value 0)))
+            (unless (and (eql (getf w :base) 0) (= (cdr d) 0) mirror (= mirror (getf w :bytes)) (<= (length pads) 1)
+                         (getf options :aligned) (= (length (seen ram 0)) (length (getf w :views)))
+                         (every (lambda (l) (or (core::bl l :when) (>= (core::bl-lo l) below))) before))
+              (error "define-rec-cpu-loop: ~S's code memory is not one RAM at 0, mirrored, all of whose views ~S has" machine map))
+            (when pad
+              (unless (and (eql (eval (core::bl pad :ram)) (cdr pd)) (eql (core::bl pad :mirror) (span pd))
+                           (= (length views) (ash 1 (logcount free))) (= (logand free (car pd)) 0))
+                (error "define-rec-cpu-loop: ~S's ~S is not one memory at its place, seen through ~X" map (core::bl-name pad) views)))
+            `(:steps (:align ,@(when (< below top) `((:below ,below))) (:clear ,(car d)) (:mask ,(1- mirror)))
+              :window ,(when pad `((:window ,(cdr pd) ,(span pd) ,(logxor (1- top) free)
+                                            ;; a load there costs nothing where the RAM's waits
+                                            ,@(when (and (waits-p ram) (not (waits-p pad))) '(:zero-wait t)))))
+              :inside (:below ,below
+                       :mask ,(1- (ash 1 (integer-length (if pad (logand (car d) (car pd)) (car d)))))
+                       :ranges ((0 ,(span d)) ,@(when pad `((,(cdr pd) ,(span pd))))))
+              :pending ,(remove-duplicates (mapcan (lambda (l) (when (core::bl l :when) (list (core::bl l :when)))) before)
+                                           :test #'equal))))))))
+
+(defmacro define-rec-billed-step (name state step)
+  "(NAME cpu): STEP, an instruction of the interpreter, billed to :step (no-op when already in :step)"
+  `(defun ,name (cpu)
+     (declare (type ,state cpu))
+     (lib:with-time-bucket-void (:step) (,step cpu))
+     nil))
+
+(defmacro define-rec-cpu-bucket ()
+  `(defun lib:cpu-bucket ()
+     "the bucket of the machine's run loop: :cpu while its blocks run, :step under --interp"
+     (if (= *rec-enabled* 0) lib:+tb-step+ lib:+tb-cpu+)))
+
+(defmacro define-rec-costed (machine state name &key isa costs insns map takes pending)
+  (let ((m (rec-map-memory machine map)) (pkg (find-package machine)))
+    `(progn
+       (define-rec-ram-read ,@(getf m :steps) ,@(getf m :window))
+       (define-rec-ram-write ,@(getf m :steps) (:code ,machine) ,@(getf m :window))
+       (define-rec-billed-step rec-billed-step ,state ,costs)
+       (with-access-costs (,machine :one rec-billed-step :next-event ,(or (find-symbol "*NEXT-EVENT*" pkg)
+                                                                         (error "define-rec-cpu-loop: ~S has no *NEXT-EVENT*" machine)))
+         (define-rec-machine ,machine ,isa
+           :step ,(core::isa-step-function isa) :steps ,name :insns ,insns :takes ,takes :costs :access-costs
+           :inside ,(getf m :inside) :pending ,(mapcar (lambda (f) (core::cpu-form f 'cpu)) (append (getf m :pending) pending))))
+       (define-rec-cpu-bucket))))
+
+(defmacro define-rec-clocked (machine state name &rest facts &key costs &allow-other-keys)
+  (if costs
+      `(define-rec-costed ,machine ,state ,name ,@facts)
+      `(define-rec-clocked-run ,machine ,state ,name ,@facts)))
+
+(defmacro define-rec-clocked-run (machine state name &key (isa state) step insns run clock map pending takes translate)
   (let* ((halt (core:find-halt state nil)) (carried (getf (find-control state) :carried))
          (steps (when map (rec-ram-steps machine map)))
          ;; a guest whose glue is made after its machine's, by its name

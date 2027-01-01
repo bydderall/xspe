@@ -57,7 +57,7 @@
 (defparameter *ps1-stop* 0)            ; 1: the run ends (a limit; 2 the program halted; 3 a fault)
 
 ;;; ---- code lines (the recompiler) -------------------------------------------------------------
-;; A recompiler (src/rec/ps1.lisp) translates the CPU's code from RAM; what it translated must not change under
+;; A recompiler translates the CPU's code from RAM; what it translated must not change under
 ;; it. It marks the 256-byte lines of the 2 MiB it read code from (*CODE-LINES*); a write to RAM into a marked line
 ;; (every RAM-WRITE below: the CPU's stores, DMA, the HLE BIOS) unmarks it and queues it (*CODE-DIRTY*), and the
 ;; recompiler drops the blocks that may hold its code before it runs another (all of them when more lines were
@@ -397,26 +397,23 @@
   nil)
 
 ;; The instructions at the pc, their cycles on *NOW* and their count on *INSNS*: the interpreter steps one; the
-;; recompiler (src/rec/ps1.lisp, loaded after this) redefines it to run a block when one may run, which ends
-;; before anything the CPU would see happens (an event, an interrupt, a device access).
-(declaim (notinline ps1-cpu-run ps1-run-bucket ps1-wait-try))
-(defun ps1-cpu-run (cpu)
-  (declare (type mips cpu))
-  (ps1-cpu-step cpu))
+;; recompiler (src/rec/cpuloop.lisp) makes it again of blocks, which end before anything the CPU would see happens (an
+;; event, an interrupt, a device access). None runs while the cache is isolated (the map's condition, bus.lisp), while a DMA
+;; burst has the bus, which a CPU read would wait for, or with an interrupt to take
+(define-cpu-slice mips ps1-cpu-run :isa isa.mips::r3000a :costs ps1-cpu-step :insns *insns* :map bus
+  :takes isa.mips::r3000a-take-exception
+  :pending ((> *dma-busy-until* *now*) (isa.mips::r3000a-interrupt-pending-p cpu)))
 
+(declaim (notinline ps1-wait-try))
 (defun ps1-wait-try (cpu)
   "defined by waits.lisp: prove and count a waiting loop up to *NEXT-EVENT*"
   (declare (type mips cpu) (ignore cpu))
   0)
 
-(defun ps1-run-bucket ()
-  "the time bucket that PS1-RUN bills CPU execution to: :step without a recompiler"
-  +tb-step+)
-
 (defun ps1-run ()
   "run the machine until a limit (*FRAME-LIMIT*, *INSN-LIMIT*) or the end:
    *PS1-STOP* then says why (1 a limit, 2 the program ended)"
-  (with-time-bucket-id-void ((ps1-run-bucket))
+  (with-time-bucket-id-void ((cpu-bucket))
     (let ((cpu *cpu*))
       (loop
         (when (>= *now* *next-event*)

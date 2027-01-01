@@ -6,6 +6,7 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../core/sched/files.cmake)
 list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
     ${XSPE_CORE_ACCESSCOST}
+    ${XSPE_CORE_CPULOOP}
     ${XSPE_CORE_DEVREG}
     ${XSPE_CORE_COMMANDS}
     ${XSPE_CORE_UNIT}

@@ -300,7 +300,7 @@
   (say 0 "ok frame " (udec *frames*) " insns " (udec *insns*) " pc " (hex (mips-pc *cpu*) 8)
        " draws " (udec (gpu-draws *gpu*)) " bios calls " (udec *bios-calls*)))
 
-;; the recompiler's counts (src/rec/ps1.lisp, REC-SUMMARY), in a build that has it
+;; the recompiler's counts (src/rec/guest.lisp, REC-SUMMARY), in a build that has it
 (defmacro ps1-rec-summary ()
   (let ((f (and (find-package :rec) (find-symbol "REC-SUMMARY" :rec))))
     (and f (fboundp f) `(,f))))

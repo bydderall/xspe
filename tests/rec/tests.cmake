@@ -138,16 +138,18 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
         DEPENDS ctil USES_TERMINAL VERBATIM)
     # declarative CPU micro-benchmark on R3000A -> x86-64 (works in any x86-64 build via r3kps1stub.lisp)
     xspe_mips_files(rec_r3k_x86_mips "r3000a" ON)
-    set(rec_r3k_bench_x86_lisp ${XSPE_CORE} ${XSPE_CORE_ACCESSCOST} ${PROJECT_SOURCE_DIR}/src/lib/package.lisp
+    set(rec_r3k_bench_x86_lisp ${XSPE_CORE} ${XSPE_CORE_ACCESSCOST} ${XSPE_CORE_BUSMAP} ${XSPE_CORE_CPULOOP}
+        ${PROJECT_SOURCE_DIR}/src/lib/package.lisp
         ${PROJECT_SOURCE_DIR}/src/lib/timebuck.lisp ${CMAKE_CURRENT_LIST_DIR}/r3kps1.lisp ${rec_r3k_x86_mips}
         ${CMAKE_CURRENT_LIST_DIR}/r3kps1stub.lisp ${XSPE_X86_BUILD} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_MIPSX86})
     foreach(f package regmap)
         list(APPEND rec_r3k_bench_x86_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
     endforeach()
     xspe_rec_auto_regmap(rec_r3k_bench_x86_lisp "${rec_auto_gen}" mips x86)
-    foreach(f hosts emit emitcore ../isa/x86/shortwords emitx86 vec space known gen merge genx86 block kept guest memwin mips ps1)
+    foreach(f hosts emit emitcore ../isa/x86/shortwords emitx86 vec space known gen merge genx86 block kept guest memwin mips)
         list(APPEND rec_r3k_bench_x86_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
     endforeach()
+    xspe_rec_cpu_loop(rec_r3k_bench_x86_lisp "${rec_auto_gen}" "${PROJECT_SOURCE_DIR}" ps1)
     add_custom_target(rec_cpubench_r3000a_x86
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/rec_vr4300_x86.rsp
             -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG} -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute
@@ -224,7 +226,8 @@ block(PROPAGATE rec_r3k_ppc_rec)
     include(${PROJECT_SOURCE_DIR}/src/rec/files.cmake)
     set(rec_r3k_ppc_rec ${XSPE_LISP})
 endblock()
-set(rec_r3k_ppc_lisp ${XSPE_CORE} ${XSPE_CORE_ACCESSCOST} ${PROJECT_SOURCE_DIR}/src/lib/package.lisp
+set(rec_r3k_ppc_lisp ${XSPE_CORE} ${XSPE_CORE_ACCESSCOST} ${XSPE_CORE_BUSMAP} ${XSPE_CORE_CPULOOP}
+        ${PROJECT_SOURCE_DIR}/src/lib/package.lisp
     ${PROJECT_SOURCE_DIR}/src/lib/timebuck.lisp ${CMAKE_CURRENT_LIST_DIR}/r3kps1.lisp ${rec_r3k_ppc_mips}
     ${CMAKE_CURRENT_LIST_DIR}/r3kps1stub.lisp ${rec_r3k_ppc_isa} ${XSPE_ISEL_CORE} ${XSPE_ISEL_PPC}
     ${XSPE_ISEL_MIPSPPC} ${rec_r3k_ppc_rec})
@@ -436,7 +439,7 @@ set_tests_properties(rec_waitcode_drop PROPERTIES DEPENDS rec_waitcode PASS_REGU
             INPUT ${rec_bytes_vu1_search_lisp})
     endif()
 endif()
-# The PS1's R3000A recompiled onto x86-64 (src/rec/mips.lisp, ps1.lisp, mipsx86m.lisp) against its interpreter on
+# The PS1's R3000A recompiled onto x86-64 (src/rec/mips.lisp, cpuloop.lisp) against its interpreter on
 # the PS1 machine itself (its files, src/sys/ps1), in a PS1 build on an x86-64 machine: random programs run by the
 # machine's loop with the recompiler off and on end in the same state and at the same time (r3kdiff.lisp; the build
 # r3kps1.lisp describes, the recompiler on)
@@ -447,9 +450,10 @@ if(XSPE_MACHINE STREQUAL "ps1" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD6
         list(APPEND rec_r3k_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
     endforeach()
     xspe_rec_auto_regmap(rec_r3k_lisp "${rec_auto_gen}" mips x86)
-    foreach(f hosts emit emitcore ../isa/x86/shortwords emitx86 vec space known gen merge genx86 block kept guest memwin mips ps1)
+    foreach(f hosts emit emitcore ../isa/x86/shortwords emitx86 vec space known gen merge genx86 block kept guest memwin mips)
         list(APPEND rec_r3k_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
     endforeach()
+    xspe_rec_cpu_loop(rec_r3k_lisp "${rec_auto_gen}" "${PROJECT_SOURCE_DIR}" ps1)
     add_test(NAME rec_r3000a_ps1
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/rec_r3000a_ps1.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
             -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower
@@ -488,7 +492,7 @@ if(XSPE_MACHINE STREQUAL "ps1" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm
     set_tests_properties(rec_r3000a_a64 PROPERTIES TIMEOUT 1800 PROCESSORS ${XSPE_CTIL_WORKERS})
     xspe_ctil_opts(TESTS rec_r3000a_a64 OPTS --workers ${XSPE_CTIL_WORKERS})
 endif()
-# The PS1's R3000A recompiled onto IA-32 (src/rec/mips.lisp, ps1.lisp, mipsi386m.lisp: a 32-bit model's register in
+# The PS1's R3000A recompiled onto IA-32 (src/rec/mips.lisp, cpuloop.lisp: a 32-bit model's register in
 # a host register) against its interpreter, the same programs (r3kdiff.lisp), in a PS1 build: lowered to C with -m32
 # for a Pentium M (the i686 model with MMX and SSE, featsse.lisp, priced by pentm.lisp), the build the Windows 98
 # kit makes; no direct stack (the IA-32 map has no :stack-host register), its exits back to the run loop
@@ -502,9 +506,10 @@ if(XSPE_MACHINE STREQUAL "ps1" AND XSPE_HAVE_I486)
         list(APPEND rec_r3k_i386_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
     endforeach()
     xspe_rec_auto_regmap(rec_r3k_i386_lisp "${rec_auto_gen}" mips i386)
-    foreach(f hosts emit emitcore ../isa/x86/shortwords emitx86 vec space known gen merge genx86 block kept guest memwin mips ps1)
+    foreach(f hosts emit emitcore ../isa/x86/shortwords emitx86 vec space known gen merge genx86 block kept guest memwin mips)
         list(APPEND rec_r3k_i386_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
     endforeach()
+    xspe_rec_cpu_loop(rec_r3k_i386_lisp "${rec_auto_gen}" "${PROJECT_SOURCE_DIR}" ps1)
     string(REPLACE ";" "\\;" rec_r3k_cc "-DCC=${CMAKE_C_COMPILER};-m32;-march=pentium-m;${XSPE_I386_STACK_FLAGS}")
     add_test(NAME rec_r3000a_i386
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/rec_r3000a_i386.rsp -DPREFIX=${XSPE_PREFIX} ${rec_r3k_cc}

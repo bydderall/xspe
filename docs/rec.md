@@ -889,7 +889,7 @@ registers (counting committed blocks in `*rec-self-loops*` under `rec-lock` via 
 `*rec-blk-self-loop*`). On RV64 (`emitrv64.lisp`), `rec-emit-link`,
 fixed 8-word cell address repatching (`rec-cell-repatch-at`), and the RVWMO
 acquire-fenced table probe stub implement the same 2-way chaining protocol.
-The PS1 (`ps1.lisp`) keeps one way: it charges a run's time after the run, block
+The PS1 (`define-access-costs :pipeline`) keeps one way: it charges a run's time after the run, block
 after block through their cells (`rec-account`), and with two nothing says which
 side of a branch ran.
 
@@ -1673,8 +1673,10 @@ IA-32 exits link as x86-64 exits do. Test: `rec_r3000a_i386` (the
 programs of `r3kdiff.lisp`, lowered with `-m32` for a Pentium M).
 
 The glue is the VR4300's, `src/rec/mips.lisp`, for the build's CPU model
-(its `:cpu`, `XSPE_MACHINE_CPU`), and the PS1's own part,
-`src/rec/ps1.lisp`. A recompiled run is the interpreter's run instruction
+(its `:cpu`, `XSPE_MACHINE_CPU`), and the PS1's own part is made
+by `src/rec/cpuloop.lisp` from what the machine declares: `define-cpu-slice :costs`
+(`src/sys/ps1/sched.lisp`), its `define-access-costs`, its code watch and its bus map
+(`rec-map-memory`: RAM, the scratchpad, what hides them). A recompiled run is the interpreter's run instruction
 for instruction, its time included.
 
 | Part | Where |
@@ -1684,7 +1686,7 @@ for instruction, its time included.
 | a load or store in a delay slot as anywhere else, natively; its interpreter's way gets the state after the branch's step (as a delay slot the interpreter runs) and leaves the block after it, the slot's step having made pc, npc and nnpc | `rec-access-fallback`, `rec-emit-one` |
 | register jumps (JR, JALR) as a jump taken always with its delay slot: the target, the register's low 32 bits as the jump reads them (before its link and a value in flight land), into nnpc; the block's normal end goes on through its cell, whose test of the pc makes it a one-entry cache of the target for each jump | `mips-reg-jump-info`, `rec-emit-branch`, `rec-branch-next` |
 | the load delay: a load's value goes into flight (`ldv` and `ldr`, as the R3000A's load writes them); after the next instruction, native, the block lands it unless that instruction wrote the register (`rec-writes-gpr`, the step's own reading of what an instruction writes); an interpreted next one lands it itself. MFC0 and MFC2 put values in flight too | `rec-land`, `rec-inflight-rt`, `*rec-ld*` |
-| loads from RAM and scratchpad: the address a plan, then the RAM fast path (aligned, below C0000000h, physical below 800000h: guest memory at address AND 1FFFFFh); on RAM miss, KUSEG/KSEG0 scratchpad (`1F800000h`/`9F800000h`, excluding KSEG1 `BF800000h`) reads directly and records zero-waitstate loads in `*rec-zero-wait*` for cycle-exact `rec-account` deduction; the rest through the interpreter | `mips-load-info`, `rec-emit-load`, ps1.lisp's `rec-mem-read` |
+| loads from RAM and scratchpad: the address a plan, then the RAM fast path (aligned, below C0000000h, physical below 800000h: guest memory at address AND 1FFFFFh); on RAM miss, KUSEG/KSEG0 scratchpad (`1F800000h`/`9F800000h`, excluding KSEG1 `BF800000h`) reads directly and records zero-waitstate loads in `*rec-zero-wait*` for cycle-exact `rec-account` deduction; the rest through the interpreter | `mips-load-info`, `rec-emit-load`, `rec-map-memory`, `rec-mem-read` |
 | a device's access (a port, the ROM, an expansion region, KSEG2) leaves the block before the instruction; the loop steps it | `rec-io-p`, `*rec-unrun*` |
 | time: each instruction costs what the interpreter's step charges (its fetch through the instruction cache, a RAM load's 6, the multiplier's and GTE's waits); a block's native instructions are charged after they ran, in order, before each instruction the interpreter runs in the block and at its end, so the time is exact wherever it is read | `rec-account`, `rec-step`, sys.ps1's `ps1-cpu-charge` |
 | events: a block runs when the most its instructions but the last may cost (7 a fetch, 6 a load, SWL and SWR too, which read, 45 a wait) ends before the next event, so every event falls between two blocks as between the same two steps | `rec-worst`, `rec-run-block` |

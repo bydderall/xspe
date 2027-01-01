@@ -272,6 +272,11 @@
   (:present   "present"   "frame scanout, conversion, and display presentation")
   (:wait      "wait"      "frame pacing, host deadline waits, and idle sync"))
 
+(declaim (notinline cpu-bucket))
+(defun cpu-bucket ()
+  "the bucket of a machine's run loop: :step, and with a recompiler (src/rec), which defines this again, :cpu while it is on"
+  +tb-step+)
+
 (defmacro with-time-bucket ((bucket) &body body)
   "Execute BODY while billing exclusive monotonic time to declared BUCKET.
 Zero clock calls and zero consing when *TB-ENABLED* is 0.

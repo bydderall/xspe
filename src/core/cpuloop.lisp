@@ -35,6 +35,11 @@
 ;;;;       runs, as while the ISA's DEFHALT says so. MAP (DEFBUSMAP) has the RAM that a block may reach by itself. The
 ;;;;       rest is DEFINE-REC-MACHINE's (src/rec/guest.lisp), whose half of the recompiler this declares
 ;;;;
+;;;;   (define-cpu-slice STATE NAME :isa ISA :costs STEP :insns PLACE :map MAP [:takes FN] [:pending (FORM ...)])
+;;;;       of one whose instructions have the package's DEFINE-ACCESS-COSTS :pipeline: (NAME cpu), by default (STEP cpu), one
+;;;;       instruction and what it costs. MAP has the RAM and the scratchpads that a block may reach by itself, and the
+;;;;       conditions under which its RAM is not there: no block runs then. TAKES is called where one ended in an exception
+;;;;
 ;;;; A machine whose processor runs the operating system too, its code read through the tables of its MMU, says
 ;;;;
 ;;;;   (define-cpu-system-blocks STATE NAME :cpu VAR [:first FORM] [:say SAY])
@@ -127,16 +132,21 @@
          (declare (type ,state cpu))
          (,step cpu)))))
 
-(defmacro define-cpu-slice (state name &rest facts &key isa run clock once &allow-other-keys)
-  (when (and run clock) (error "DEFINE-CPU-SLICE ~S: :run and :clock both" name))
+(defmacro define-cpu-slice (state name &rest facts &key isa run clock costs once &allow-other-keys)
+  (when (> (count nil (list run clock costs) :test-not #'eq) 1) (error "DEFINE-CPU-SLICE ~S: one of :run, :clock and :costs" name))
   `(progn
      (eval-when (:compile-toplevel :load-toplevel :execute)
-       (note-cpu-loop ,(package-name *package*) '(:state ,state :slice ,name :once ,once ,@(when (or isa run clock) `(:facts ,facts)))))
+       (note-cpu-loop ,(package-name *package*) '(:state ,state :slice ,name :once ,once ,@(when (or isa run clock costs) `(:facts ,facts)))))
      (declaim (notinline ,name))
      ,(cond (clock `(defun ,name (cpu each)
                       "the instructions at CPU's pc, each of EACH cycles: one, unless the kit has a recompiler"
                       (declare (type ,state cpu) (type u32 each))
                       (,(getf clock :one) cpu each)
+                      nil))
+            (costs `(defun ,name (cpu)
+                      "the instructions at CPU's pc: one, unless the kit has a recompiler"
+                      (declare (type ,state cpu))
+                      (,costs cpu)
                       nil))
             (run `(defun ,name (cpu max)
                     "up to MAX instructions at CPU's pc -> how many ran: the interpreter's, unless the kit has a recompiler"

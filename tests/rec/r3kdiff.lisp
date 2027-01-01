@@ -1,4 +1,4 @@
-;; The PS1's R3000A recompiled (src/rec/mips.lisp, ps1.lisp: blocks of x86-64 code from the isel's plans,
+;; The PS1's R3000A recompiled (src/rec/mips.lisp, cpuloop.lisp: blocks of x86-64 code from the isel's plans,
 ;; src/isel/mipsx86.lisp) against its interpreter, on the PS1 machine itself (src/sys/ps1): the same programs
 ;; run by the machine's run loop with the recompiler off (every instruction stepped, as an interpreted build) and
 ;; on, from the same state, must end in the same state and at the same time: the CPU (its registers, the load in

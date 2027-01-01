@@ -159,7 +159,7 @@ Mega Drive, PC Engine, the Game Boy, the Atari machines, ...): their programs us
 will and run it over regions the bus decodes, so the stack pointer goes through the bus.
 
 **Status: the PS1.** The R3000A's recompiler addresses its stack directly (rec.md, "The R3000A on x86-64"). The
-exact rules (`src/rec/mips.lisp`, "The direct guest stack"; `src/rec/ps1.lisp`):
+exact rules (`src/rec/mips.lisp`, "The direct guest stack"; `src/rec/guest.lisp`, `define-rec-stack-ram`):
 
 * *The run loop's fact*: before each run of blocks, `sp` is tested to be in the RAM range blocks were translated for
   and aligned to 4 (the widest access a block makes directly): `(sp - BASE) AND (NOT (SIZE - 1) OR 3) = 0`. Where it
