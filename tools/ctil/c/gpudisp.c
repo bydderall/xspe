@@ -785,17 +785,20 @@ void ctil_gpu_prepare_fork(void) { (void)gpu_stuck_shm_get(); }
 static int gpu_all_stuck(void)
 {
 	struct gpu_stuck_shm *s = gpu_stuck_shm_peek();
-	return s ? (gpu_atomic_load_i(&s->all_stuck) != 0) : 0;
+	/* A signal before the first shared mapping marks only the local fallback.
+	 * A later mapping must not make the crashed backend eligible again. */
+	return gpu_atomic_load_i(&g_gpu_stuck_fallback.all_stuck) != 0 ||
+	       (s && gpu_atomic_load_i(&s->all_stuck) != 0);
 }
 
 static inline int gpu_dev_is_stuck(uint32_t vendor, uint32_t device)
 {
 	struct gpu_stuck_shm *s = gpu_stuck_shm_peek();
 	uint32_t i;
+	if (gpu_all_stuck())
+		return 1;
 	if (!s)
 		return 0;
-	if (gpu_atomic_load_i(&s->all_stuck) != 0)
-		return 1;
 	if (vendor == 0 && device == 0)
 		return 0;
 	for (i = 0; i < GPU_STUCK_DEVS_MAX; i++) {
@@ -845,10 +848,10 @@ static inline int gpu_all_vk_stuck(void)
 {
 	struct gpu_stuck_shm *s = gpu_stuck_shm_peek();
 	uint32_t i, known = 0;
+	if (gpu_all_stuck())
+		return 1;
 	if (!s)
 		return 0;
-	if (gpu_atomic_load_i(&s->all_stuck) != 0)
-		return 1;
 	for (i = 0; i < GPU_STUCK_DEVS_MAX; i++) {
 		int st = gpu_atomic_load_i(&s->known_vk[i].state);
 		if (st == 0)
@@ -866,7 +869,7 @@ static inline int gpu_has_healthy_known_vk(void)
 {
 	struct gpu_stuck_shm *s = gpu_stuck_shm_peek();
 	uint32_t i;
-	if (!s || gpu_atomic_load_i(&s->all_stuck) != 0)
+	if (!s || gpu_all_stuck())
 		return 0;
 	for (i = 0; i < GPU_STUCK_DEVS_MAX; i++) {
 		int st = gpu_atomic_load_i(&s->known_vk[i].state);

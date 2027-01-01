@@ -656,6 +656,10 @@ static void test_gpu_crash_fallback(void)
 		}
 	}
 
+	/* The first crash can precede the shared table. Mapping it must preserve the failure. */
+	check("crash-fb", "signal blocks all slots", (unsigned)gpu_all_stuck(), 1);
+	ctil_gpu_prepare_fork();
+	check("crash-fb", "still blocked after mapping", (unsigned)gpu_all_stuck(), 1);
 	/* Second batch must go straight to CPU without re-invoking crashed GPU backend */
 	memset(out, 0, sizeof out);
 	ctil_gpu_for(crash_cpu_fn, out, 64u, &kd, 0, 0, 0);
