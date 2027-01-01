@@ -3479,9 +3479,8 @@
            (defhost ,host ((lines (simple-array u8 (,(ash (getf w :bytes) (- (getf w :line-shift))))))) u64
              (declare (ignore lines))
              0)
-           ;; the blocks' stores hold that address: an entry of the table (REC-NOTE-ADDRESS), this group the last one
-           (define-rec-entry-group ,group (,lines (,host ,lines)))
-           (defun rec-place-entries () (,group) nil))))))
+           ;; the blocks' stores hold that address: an entry of the table (REC-NOTE-ADDRESS)
+           (define-rec-entry-group ,group (,lines (,host ,lines))))))))
 
 ;;; (define-rec-code-check MACHINE STATE): REC-CODE-CHECK and *REC-DROPPED* for a guest whose machine declared
 ;;; the memory it runs code from with core's DEFINE-CODE-WATCH in its package MACHINE (src/core/mem.lisp). From

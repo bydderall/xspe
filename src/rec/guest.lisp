@@ -4413,6 +4413,7 @@
                   (declare (type ,state cpu) (type u32 insn) (ignore insn))
                   (,step-fn cpu)
                   t)
+                (define-rec-entry-group rec-decoded-step-entries rec-step)
                 (defun rec-step-address (insn)
                   (declare (type u32 insn) (ignore insn))
                   (entry-address rec-step))
@@ -5592,6 +5593,7 @@
                               ,@(when costs '(:fetch t))
                               ,@(when second `(:prefix ,(symbol-name step-name))))))
                  (t `((declaim (notinline ,address))
+                      (define-rec-entry-group ,(rec-guest-name q "MACHINE-STEP-ENTRIES") ,step-name)
                       (defun ,address (insn) (declare (type u32 insn) (ignore insn)) (entry-address ,step-name)))))
          ;; the translator's, one for both CPUs
          ,@(unless (or second (eq entries :guest))
@@ -5707,6 +5709,7 @@
          (rec-account cpu *rec-blk-native*)
          (,step cpu)
          t)
+       (define-rec-entry-group rec-prefix-step-entries rec-step)
        (defun rec-step-address (insn)
          (declare (type u32 insn) (ignore insn))
          (entry-address rec-step))

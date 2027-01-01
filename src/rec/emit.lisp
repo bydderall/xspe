@@ -632,11 +632,13 @@
   "host address of *rec-entry-tab*"
   (host-rec-entry-tab-at *rec-entry-tab*))
 
+(declaim (notinline rec-place-entries))
 (defmacro define-rec-entry-group (name &body syms)
   "define thread-safe double-checked NAME to populate compile-time deterministic slots of *REC-ENTRY-TAB*
    (safe both inside and outside rec-lock: uses leaf *rec-entry-lock* with acquire/release flag).
    On its one-time slow path, calls the previously registered group first (before taking *rec-entry-lock*),
-   guaranteeing strictly increasing slot-index population order across threads even under linker ICF."
+   guaranteeing strictly increasing slot-index population order across threads even under linker ICF.
+   REC-PLACE-ENTRIES is then this group's: it fills every group there is, and blocks from the disk need them all."
   (let* ((pkg (symbol-package name))
          (flag (intern (format nil "*~A-DONE*" (symbol-name name)) pkg))
          (prev (car *rec-ct-entry-inits*))
@@ -654,6 +656,10 @@
                      ,@puts
                      (host-rec-entry-flag-store ,flag 1))
                    (host-rec-entry-unlock *rec-entry-lock*))
+                 nil)
+               (defun rec-place-entries ()
+                 "every group of the table so far is filled, the last one first asking for those before it"
+                 (,name)
                  nil))
              `((defun ,name () nil))))))
 
@@ -662,12 +668,6 @@
 (define-rec-entry-group rec-run-entries
   (rec-zero-wait (host-rec-u32-at *rec-zero-wait*))
   (rec-links (host-code-link-at 0)))
-
-(declaim (notinline rec-place-entries))
-(defun rec-place-entries ()
-  "those places are in the table, and the entries of every group before them (DEFINE-REC-LINES-AT adds its machine's)"
-  (rec-run-entries)
-  nil)
 
 (defconstant +rec-places+ 128 "addresses that one kept block may hold")
 (declaim (type (simple-array u32 (#.+rec-places+)) *rec-blk-place-at* *rec-blk-place-slot*))
