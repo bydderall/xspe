@@ -113,7 +113,7 @@
                   ((consp op) (error "plan-forms: a node kind this test does not know: ~S" op))
                   (t (list op))))
           ;; a write's kind is its guest's to say (gen.lisp, PLAN-KIND)
-          (let ((isel::*prove-isa* 'isa.ppc::ppu)) (variant-ops (third (second (find name *tilings* :key #'first)))))))
+          (let ((isel::*prove-isa* 'isa.ppc::ppu)) (variant-ops (third (second (find name *tilings* :key #'first))) :ppu))))
 
 (defun static-plans-p (name)
   (some (lambda (p) (isel::mentions-p p '(:static))) (variant-plans name)))
@@ -220,7 +220,8 @@
            (good (and ok (check-plan name forms))))
       (setq *largest* (max *largest* *rec-pos*))
       (unless good (incf *fails*))
-      (show (format nil "~(~A~)~@[ hot ~{r~D->~D~^ ~}~]~:[ MISMATCH~;~]" name aliases good) forms))))
+      (show (format nil "~(~A~)~@[ hot ~{r~D->~D~^ ~}~]~:[ MISMATCH~;~]" name aliases good) forms)
+      (unless good (format t "  expected:~{ ~(~A~)~}~%" (plan-forms name))))))
 
 ;; destination = source, in aliases: the two-address copy must not clobber
 (hot 3 11 4 12)

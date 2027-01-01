@@ -59,7 +59,7 @@
                           (list 'isa.x86::call.r/m64)
                           (mapcan (lambda (w) (unless (member (caar w) '(:call :call-arg)) (isel::plan-ops (cdr w))))
                                   writes))
-                  (variant-ops writes))))
+                  (variant-ops writes nil))))
     (mapcan (lambda (op)
               (cond ((and (consp op) (eq (car op) :cc))
                      (if (string= (subseq (isa.x86::x86-mnemonic (find-x86-form (third op))) 0 3) "set")

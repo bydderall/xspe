@@ -3090,24 +3090,36 @@
            (format nil "rec ~(~A~): of ~D instructions with proved plans ~D have none that fits, ~D have variants left out"
                    isa planned unfit less))))
 
-  (defun variant-ops (writes)
+  (defvar *rec-note-slot-masks* nil
+    "optional alist ((slot . tracked-u32-mask) ...) bound alongside *REC-NOTE-SLOTS* by DEFINE-REC-EMITTERS")
+  (defvar *rec-guest-notes* nil
+    "((guest slots masks) ...): GUEST's tracked flag registers, *REC-NOTE-SLOTS* and *REC-NOTE-SLOT-MASKS* of its emitters")
+
+  (defun variant-ops (writes guest)
     "the host operations the emitter of WRITES' plans writes, in order (in
      WRITES-ORDER's orders): a repeated subplan's once where VARIANT-SHARE
-     shares (what a test of the emitted code expects)"
-    (multiple-value-bind (order ordered fits plan) (writes-order writes)
-      (declare (ignore fits))
-      (with-operand-order (order) (variant-ops-1 ordered plan))))
+     shares (what a test of the emitted code expects). GUEST, a DEFINE-REC-GUEST's:
+     whose tracked flags come last, as a block may leave them out; nil for emitters
+     that no guest has, which track none"
+    (let* ((notes (and guest (rest (or (assoc guest *rec-guest-notes*)
+                                       (error "variant-ops: no DEFINE-REC-GUEST of ~S came before" guest)))))
+           (*rec-note-slots* (first notes)) (*rec-note-slot-masks* (second notes)))
+      (multiple-value-bind (order ordered fits plan) (writes-order writes)
+        (declare (ignore fits))
+        (with-operand-order (order) (variant-ops-1 ordered plan)))))
 
   (defun variant-ops-1 (writes &optional (plan :compute))
     "VARIANT-OPS in the operand order bound, with :WHEN emitted between its
      condition and its conditional effect (matching GEN-PLAN's REC-COND-SKIP)"
-    (let* ((plan (if (eq plan :compute) (writes-plan writes) plan))
-           (pw (writes-pool-operands writes))
-           (share (if (member plan '(nil :none)) nil (share-ensure-index plan pw)))
-           (ordered-pw (isel::write-order pw))
-           (fv-pairs (variant-flag-val-pairs ordered-pw share (flag-val-headroom pw ordered-pw share)))
+    (let* ((pw (writes-pool-operands writes))
+           (emitted (multiple-value-list (variant-emit-order pw (if (eq plan :compute) (writes-plan writes) plan))))
+           (share (second emitted))
+           (pw (cond ((find :call pw :key #'caar) (isel::write-order pw))
+                     ((trap-first-p pw) (cons (find :trap pw :key #'caar) (remove :trap (first emitted) :key #'caar)))
+                     (t (first emitted))))
+           (fv-pairs (variant-flag-val-pairs pw share (flag-val-headroom pw pw share)))
            (skip-vals (mapcar #'second fv-pairs)))
-      (if (member plan '(nil :none))
+      (if (null share)
           (labels ((ops (p)
                      (cond ((null p) nil)
                            ((member (car p) '(:leaf :call)) nil)
@@ -3121,7 +3133,7 @@
                               (append (ops (nth inner-idx (cddddr p))) (list (third (second p))))))
                            (t (append (mapcan (lambda (o) (ops (second o))) (isel::ordered-operands p))
                                       (list (second p)))))))
-            (mapcan (lambda (w) (ops (cdr w))) ordered-pw))
+            (mapcan (lambda (w) (ops (cdr w))) pw))
           (let* ((kinds (mapcar (lambda (w) (cons (car w) (plan-kind (car w) (cdr w)))) pw))
                  (s-ids (getf (cdr share) :ids))
                  (s-uses (getf (cdr share) :uses-ht))
@@ -3962,9 +3974,6 @@
                (when (cdr st)
                  (setq acc (combine-mask-forms acc (plan-slot-read-mask (cdr st) slot)))))))))
 
-  (defvar *rec-note-slot-masks* nil
-    "optional alist ((slot . tracked-u32-mask) ...) bound alongside *REC-NOTE-SLOTS* by DEFINE-REC-EMITTERS")
-
   (defun plan-root-shared-p (plan share)
     "is PLAN itself a shared node (used by another write or twice in the variant)?"
     (when share
@@ -4226,6 +4235,50 @@
               (mark (cdr w))
               (some (lambda (lw) (hit (cdr lw))) later)))))))
 
+  (defun trap-first-p (writes &optional early-trap)
+    "does the emitter of WRITES test their trap condition before it computes the others? EARLY-TRAP: asked for. A host
+     form that traps itself where the instruction's conditions hold (x86's DIV: isel's :traps tiles), and an access far
+     from the block's window, run only once they are tested; and a call, where the conditions read nothing that it
+     leaves (CALL-AFTER-TRAP-P): an instruction that traps does not make it"
+    (and (find :trap writes :key #'caar)
+         (or early-trap (call-after-trap-p writes)
+             (some (lambda (w)
+                     (> (plan-count (cdr w) (lambda (p kind)
+                                              (declare (ignore kind))
+                                              (and (eq (car p) :op)
+                                                   (or (host-tile-traps-p (second p)) (plan-far-access-p p)))))
+                        0))
+                   writes))
+         t))
+
+  (defun variant-emit-order (writes &optional (plan :compute))
+    "-> the order in which GEN-VARIANT-1 emits WRITES, a variant's with its pool operands, what they share in it, and T where
+     the writes of flags that a block may leave out came behind the others, :KEPT where they would but it needs a spill"
+    (let* ((calls (find :call writes :key #'caar))
+           (rest-writes (remove-if (lambda (w) (member (caar w) '(:call :call-arg))) writes))
+           (main (remove-if #'then-write-p rest-writes))
+           (main-non-store (remove :store main :key #'caar))
+           (stores (remove-if-not (lambda (w) (eq (caar w) :store)) main))
+           (thens (remove-if-not #'then-write-p rest-writes))
+           (order (writes-tests-first (append main-non-store stores thens)))
+           (plan (if (eq plan :compute) (writes-plan writes) plan))
+           (share (if (eq plan :none) nil (share-ensure-index plan writes)))
+           ;; a flag that one host operation gives with the value (XER.CA in ADDIC, ADDC and SUBFC) stays with it
+           (fv (variant-flag-val-pairs order share (flag-val-headroom writes order share)))
+           (late-p (lambda (w)
+                     (and (not calls)
+                          (or (decomposable-flag-write-p w)
+                              (and (rmw-flag-write-p w) (rmw-defines-shared-op-p w order share)))
+                          (not (write-in-flag-vals-p w fv)))))
+           (late (writes-tests-first (append (remove-if late-p main-non-store) (remove-if-not late-p main-non-store) stores thens)))
+           (late-plan (if (equal late order) :none (writes-plan late)))
+           (spills (lambda (p) (and (consp p) (getf (cdr p) :spill)))))
+      (cond ((equal late order) (values order share nil))
+            ((and (not (eq late-plan :none))
+                  (or (not (funcall spills late-plan)) (funcall spills share) (eq plan :none)))
+             (values late (share-ensure-index late-plan late) t))
+            (t (values order share :kept)))))
+
   (defun gen-variant-1 (writes &optional (plan :compute) cold-exact-p conservative-p early-trap (allow-fv-split t))
     "GEN-VARIANT in the operand order bound"
     (let* ((writes (writes-pool-operands writes))
@@ -4241,36 +4294,9 @@
                         (member (plan-kind (car (first main)) (cdr (first main))) '(:i64 :v128))))
            (main-non-store (remove :store main :key #'caar))
            (stores (loop for w in writes sum (plan-count (cdr w) #'space-store-p)))
-           (orig-order (writes-tests-first
-                        (append main-non-store
-                                (remove-if-not (lambda (w) (eq (caar w) :store)) main)
-                                (remove-if-not #'then-write-p rest-writes))))
-           (orig-plan (if (eq plan :compute) (writes-plan writes) plan))
-           (orig-share (if (eq orig-plan :none) nil (share-ensure-index orig-plan writes)))
-           (orig-spilled-p (and (consp orig-share) (getf (cdr orig-share) :spill)))
-           ;; Detect flag/value reuse pairs on original write order first so RMW flag producers (e.g. XER.CA in
-           ;; ADDIC/ADDC/SUBFC) retain single-op flag/value fusion when live while still allowing dead-flag elision!
-           (orig-fv (variant-flag-val-pairs orig-order orig-share (flag-val-headroom writes orig-order orig-share)))
-           (defer-flag-p (lambda (w)
-                           (and (not calls)
-                                (or (decomposable-flag-write-p w)
-                                    (and (rmw-flag-write-p w) (rmw-defines-shared-op-p w orig-order orig-share)))
-                                (not (write-in-flag-vals-p w orig-fv)))))
-           (cand-order (writes-tests-first
-                        (append (remove-if defer-flag-p main-non-store)
-                                (remove-if-not defer-flag-p main-non-store)
-                                (remove-if-not (lambda (w) (eq (caar w) :store)) main)
-                                (remove-if-not #'then-write-p rest-writes))))
-           (cand-reordered-p (not (equal cand-order orig-order)))
-           (cand-plan (and cand-reordered-p (writes-plan cand-order)))
-           (cand-spilled-p (and (consp cand-plan) (getf (cdr cand-plan) :spill)))
-           (reordered-p (and cand-reordered-p
-                             (not (eq cand-plan :none))
-                             (or (not cand-spilled-p) orig-spilled-p (eq orig-plan :none))))
-           (order (if reordered-p cand-order orig-order))
-           (share (if reordered-p
-                      (share-ensure-index cand-plan cand-order)
-                      orig-share))
+           (emitted (multiple-value-list (variant-emit-order writes plan)))
+           (order (first emitted)) (share (second emitted))
+           (reordered-p (eq (third emitted) t)) (kept-order-p (eq (third emitted) :kept))
            ;; a trap condition (isel's (:trap) write): its value's register once its plan ran,
            ;; its register class (:i64 or :v128), and where its test's jump to the cold/interpreter way is
            (trap (and (find :trap writes :key #'caar) t)) (trap-root nil) (trap-kind :i64) (trap-tested nil)
@@ -4288,21 +4314,8 @@
            (pre-dirty (and trap (gensym "PD")))
            (pre-vdirty (and trap (gensym "PVD")))
            (pre-fp (and trap (gensym "PFP")))
-           ;; a host form that traps itself where the instruction's conditions hold (x86's DIV: isel's
-           ;; :traps tiles) runs only once they are tested: the trap condition's plan first, and its test
-           ;; (EARLY). They come before the call too where they read nothing that it leaves (CALL-TRAP): an
-           ;; instruction that traps does not make it
            (call-trap (call-after-trap-p writes))
-           (early (and trap
-                       (or early-trap call-trap
-                           (some (lambda (w)
-                                   (> (plan-count (cdr w) (lambda (p kind)
-                                                            (declare (ignore kind))
-                                                            (and (eq (car p) :op)
-                                                                 (or (host-tile-traps-p (second p))
-                                                                     (plan-far-access-p p)))))
-                                      0))
-                                 writes))))
+           (early (trap-first-p writes early-trap))
            (has-gpr-write (and (> (length main) 1) (some (lambda (w) (eq (caar w) :gpr)) main)))
            (flag-vals (variant-flag-val-pairs order share (flag-val-headroom writes order share)))
            (fv-split-w (and allow-fv-split (not trap) (not calls) flag-vals
@@ -4338,8 +4351,7 @@
                         (rmw-p (and (not test) (not no-commit) (not calls) (not (then-write-p w))
                                     (not (write-in-flag-vals-p w flag-vals))
                                     (not (plan-root-shared-p plan share))
-                                    (not (and cand-reordered-p (not reordered-p)
-                                              (rmw-defines-shared-op-p w order share)))
+                                    (not (and kept-order-p (rmw-defines-shared-op-p w order share)))
                                     (rmw-flag-write-p w)))
                         (decomp-p (and (not rmw-p) (not test) (not no-commit) (not trap) (not calls) (not (then-write-p w))
                                        (not (write-in-flag-vals-p w flag-vals))

@@ -2238,6 +2238,7 @@
            (flag-tracks (and (eq table :address) (null pred) (not *rec-prefix-declared*)
                              (rec-guest-flag-tracks isa state plans-val
                                                     (append live-flags (and flag-branch (getf flag-branch :track-specs))))))
+           (notes (list (mapcar #'first flag-tracks) (mapcar (lambda (e) (cons (first e) (third e))) flag-tracks)))
            (fl-words (and flag-tracks (intern (format nil "*~A-FL-WORDS*" (symbol-name prefix)) :rec)))
            (fl-pcs (and flag-tracks (intern (format nil "*~A-FL-PCS*" (symbol-name prefix)) :rec)))
            (fl-skip (and flag-tracks (intern (format nil "*~A-FL-SKIP*" (symbol-name prefix)) :rec)))
@@ -2250,6 +2251,7 @@
            (heat (and (rec-heat-p) (list (funcall n "HEAT-ENTER") (funcall n "HEAT-NOTE") (funcall n "SAY-HEAT"))))
            ;; a block that counts itself has this run's number in its code
            (kept (and (not heat) kept)))
+      (push (cons guest notes) *rec-guest-notes*)
       (when (and chain (eq table :address) (not (rec-i386-p)) (null pred)
                  (= (regmap-value :npc-step 0) 0))
         (multiple-value-setq (tr-link tr-cases)
@@ -2258,9 +2260,7 @@
       `(progn
          (define-rec-emitters ,guest :isa ,isa :prefix ,prefix :decode ,decode :plans ',plans-val :mode ,(and mode-key t)
            :step (,step-address insn)
-           ,@(when flag-tracks
-               `(:note-slots ,(mapcar #'first flag-tracks)
-                 :note-slot-masks ,(mapcar (lambda (e) (cons (first e) (third e))) flag-tracks))))
+           ,@(when flag-tracks `(:note-slots ,(first notes) :note-slot-masks ,(second notes))))
          ,@(when flag-branch (rec-guest-slots (getf flag-branch :forms) state))
          ,@(when auto-fold
              `((define-rec-branch-fold ,auto-fold :isa ,isa :decode ,decode)))
