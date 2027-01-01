@@ -120,7 +120,8 @@
                (defconstant +reg-keys-max+ ,kmax)
                (defconstant +reg-values-max+ ,vmax)
                (defconstant +reg-pool-max+ ,pmax)
-               (declaim (type (simple-array u32 (,kmax)) *rk-off* *rk-len* *rk-link*)
+               (declaim (type (simple-array u64 (,kmax)) *rk-time*)
+                        (type (simple-array u32 (,kmax)) *rk-off* *rk-len* *rk-link*)
                         (type (simple-array (signed-byte 32) (,kmax)) *rk-parent*)
                         (type (simple-array u8 (,kmax)) *rk-used*)
                         (type (simple-array (signed-byte 32) (,vmax)) *rv-key*)
@@ -131,6 +132,7 @@
                         (type u32 *reg-pool-top*))
                (defparameter *rk-off* (make-array ,kmax :element-type 'u32 :initial-element 0))
                (defparameter *rk-len* (make-array ,kmax :element-type 'u32 :initial-element 0))
+               (defparameter *rk-time* (make-array ,kmax :element-type 'u64 :initial-element 0))
                (defparameter *rk-link* (make-array ,kmax :element-type 'u32 :initial-element 0))
                (defparameter *rk-parent* (make-array ,kmax :element-type '(signed-byte 32) :initial-element -1))
                (defparameter *rk-used* (make-array ,kmax :element-type 'u8 :initial-element 0))
@@ -351,6 +353,19 @@
   (dotimes (i n) (setf (aref *reg-pool* (+ off i)) (mem-read 8 (+ ga i))))
   nil)
 
+(defconstant +reg-loaded-time+ 132223104000000000 "the last write of a key as the table has it: 2020-01-01")
+
+(defun reg-time (k)
+  "when key K was last written, a FILETIME (never 0, which a program takes for a key not looked at yet)"
+  (declare (type (signed-byte 32) k))
+  (if (or (< k 0) (= (aref *rk-time* k) 0)) +reg-loaded-time+ (aref *rk-time* k)))
+
+(defun reg-touch (k)
+  "key K is written now: a value of it, or a key in it, is made, set or removed. Each write has a later time"
+  (declare (type (signed-byte 32) k))
+  (when (>= k 0) (setf (aref *rk-time* k) (max (nt-system-time) (+ 1 (reg-time k)))))
+  nil)
+
 (defun reg-key-new (parent ga gn)
   "a new key named by the GN units at GA under PARENT -> its index, -1 when no slot or pool is left"
   (declare (type (signed-byte 32) parent) (type u64 ga) (type u32 gn))
@@ -365,7 +380,9 @@
               (progn
                 (reg-pool-in-units off ga gn)
                 (setf (aref *rk-off* k) off (aref *rk-len* k) gn (aref *rk-parent* k) parent
-                      (aref *rk-link* k) 0 (aref *rk-used* k) 1)
+                      (aref *rk-link* k) 0 (aref *rk-used* k) 1 (aref *rk-time* k) 0)
+                (reg-touch k)
+                (reg-touch parent)
                 k))))))
 
 (defun reg-nth-child (k index)
@@ -409,6 +426,7 @@
   (declare (type (signed-byte 32) k) (type u64 ga data) (type u32 gn type count))
   (let ((v (reg-value-find k ga gn)))
     (declare (type (signed-byte 32) v))
+    (reg-touch k)
     (if (>= v 0)
         (let ((doff 0))
           (declare (type (signed-byte 32) doff))
@@ -608,7 +626,7 @@
            (if (< length 44)
                (progn (put-u32 retlen 44) +status-buffer-too-small+)
                (progn
-                 (mem-write 64 info 0 :le) (mem-write 32 (+ info 8) 0 :le)
+                 (mem-write 64 info (reg-time k) :le) (mem-write 32 (+ info 8) 0 :le)
                  (mem-write 32 (+ info 12) #xFFFFFFFF :le) (mem-write 32 (+ info 16) 0 :le)
                  (mem-write 32 (+ info 20) (aref *reg-stats* 0) :le)
                  (mem-write 32 (+ info 24) (aref *reg-stats* 1) :le)
@@ -634,7 +652,7 @@
            (if (< length 36)
                (progn (put-u32 retlen 36) +status-buffer-too-small+)
                (progn
-                 (mem-write 64 info 0 :le) (mem-write 32 (+ info 8) 0 :le)
+                 (mem-write 64 info (reg-time k) :le) (mem-write 32 (+ info 8) 0 :le)
                  (mem-write 32 (+ info 12) (aref *reg-stats* 0) :le)
                  (mem-write 32 (+ info 16) (aref *reg-stats* 1) :le)
                  (mem-write 32 (+ info 20) (aref *reg-stats* 2) :le)
@@ -653,7 +671,7 @@
     (if (< length need)
         (progn (put-u32 retlen need) +status-buffer-too-small+)
         (progn
-          (mem-write 64 info 0 :le) (mem-write 32 (+ info 8) 0 :le)
+          (mem-write 64 info (reg-time k) :le) (mem-write 32 (+ info 8) 0 :le)
           (if (= fixed 16)
               (mem-write 32 (+ info 12) (* 2 nlen) :le)
               (progn
@@ -809,7 +827,7 @@
         (declare (type (signed-byte 32) v))
         (if (< v 0)
             +status-object-name-not-found+
-            (progn (setf (aref *rv-used* v) 0) +status-success+)))))
+            (progn (reg-touch (obj-payload h)) (setf (aref *rv-used* v) 0) +status-success+)))))
 
 (defun reg-delete-key-handle (h)
   "NtDeleteKey: the key H names is removed with its values, when it has no subkeys"
@@ -821,6 +839,7 @@
         (declare (type (signed-byte 32) k))
         (cond ((>= (reg-nth-child k 0) 0) +status-cannot-delete+)
               (t (setf (aref *rk-used* k) 0)
+                 (reg-touch (aref *rk-parent* k))
                  (dotimes (v +reg-values-max+)
                    (when (= (aref *rv-key* v) k) (setf (aref *rv-used* v) 0)))
                  +status-success+)))))

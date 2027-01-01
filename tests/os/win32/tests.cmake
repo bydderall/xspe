@@ -400,7 +400,7 @@ add_test(NAME win32_font COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/win32_
          ${PROJECT_SOURCE_DIR}/src/os/win32/dll/kernelbase.lisp
          ${PROJECT_SOURCE_DIR}/src/os/win32/dll/user32.lisp ${PROJECT_SOURCE_DIR}/src/os/win32/dll/gdi32.lisp
          ${PROJECT_SOURCE_DIR}/src/os/win32/dll/ws2_32.lisp
-         ${CMAKE_CURRENT_LIST_DIR}/font.lisp)
+         ${CMAKE_CURRENT_LIST_DIR}/testfont.lisp ${CMAKE_CURRENT_LIST_DIR}/font.lisp)
 set_tests_properties(win32_font PROPERTIES PASS_REGULAR_EXPRESSION "PASS: the fonts of GDI" FAIL_REGULAR_EXPRESSION "FAIL:")
 # - win32_surface: the windows' surfaces (nt/surface.lisp): a child, a window on another, a new size, the frame
 add_test(NAME win32_surface COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/win32_decls.rsp --eval ${xspe_ctil_cache_args}
