@@ -43,5 +43,5 @@
     #:fnv-of #:fnv-step #:hle-boot #:hle-call #:hle-dll-p #:hle-name #:hle-resolve #:hle-bound #:export-forward #:hle-loaded #:hle-slice #:*link-api-sets* #:*link-api-sets-lacking* #:import-key-of #:load-deps
     #:lower-byte #:lower-prefix-p #:module-of-key #:name-hash #:opt-dir #:ordinal-hash #:ordinal-key-of
     #:pe-check #:pe-delay #:pe-export #:pe-import #:pe-keep #:pe-link #:pe-load #:pe-map #:pe-name
-    #:pe-relocate #:pe-reset #:pe-section #:pe-tls #:pe64-opt #:unknown-thunk
+    #:pe-relocate #:pe-reset #:pe-section #:pe-tls #:*pe-target* #:pe-ptr #:pe-set-ptr #:pe64-opt #:unknown-thunk
     #:unknown-call #:tls-block #:module-attach #:*tls-next*))

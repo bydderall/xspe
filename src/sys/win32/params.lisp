@@ -1,8 +1,8 @@
-;;;; params.lisp - Windows x64's build-time parameters of the shared x86-64 area (src/sys/x64).
+;;;; params.lisp - Windows' build-time parameters of the shared area that runs a program (src/sys/x64).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; The guest's calling convention is Microsoft's x64 one ([MSX64ABI],
-;;;; src/core/hook.lisp's :win64). The thunks are 2 MiB from #x10000, 16
+;;;; The guest's calling convention and its images are the NT target's (src/os/win32/target.lisp, loaded before this
+;;;; file; x64: Microsoft's convention, [MSX64ABI], and PE32+ images of machine 8664h). The thunks are 2 MiB from #x10000, 16
 ;;;; bytes each: one for each function of the virtual DLLs (+HLE-MAX+), then
 ;;;; the unknown imports' (src/sys/x64/pe.lisp), the exit and return thunks
 ;;;; the last two. The images go from +IMAGE-BASE+ to +IMAGE-END+, 256
@@ -13,7 +13,9 @@
 (in-package :sys.x64)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (defparameter *x64-abi* :win64 "the guest's calling convention, a constant of the build")
+  (defparameter *x64-abi* (os.nt:nt-abi :default) "the guest's calling convention, a constant of the build")
+  (defparameter *pe-target* (list* :word (os.nt:nt-word) (os.nt:nt-get (os.nt:nt-target-name) :pe))
+    "the images it loads (src/sys/x64/pe.lisp)")
   (defparameter *api-sets* nil "no prefixes: the API-set map"))
 
 (defconstant +thunk-base+ #x00010000)

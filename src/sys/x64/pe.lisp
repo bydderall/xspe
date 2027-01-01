@@ -1,4 +1,4 @@
-;;;; pe.lisp - the PE32+ loader: images mapped and rebased, imports bound to the HLE or to a loaded DLL, TLS.
+;;;; pe.lisp - the PE32+ and PE32 loader: images mapped and rebased, imports bound to the HLE or to a loaded DLL, TLS.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; The loader of the machines whose programs are x86-64 PE32+ images: the
@@ -49,8 +49,34 @@
 ;;;; zero bytes) at that index (boot.lisp). The exception directory (.pdata,
 ;;;; 12-byte RUNTIME_FUNCTION records) is kept, its address and size, for
 ;;;; an unwinder later.
+;;;;
+;;;; The images a machine takes are its *PE-TARGET*, a build-time constant; what is above is its default, x86-64. A
+;;;; machine of another CPU (src/sys/win32's params.lisp, from the NT target's declaration) sets it in its parameters:
+;;;; the COFF machine values, the optional header's magic, the pointer's width and the kinds of base relocation. In a
+;;;; PE32 image ([PECOFF], "Optional Header", "The .tls Section", "Import Lookup Table") ImageBase is 32 bits at 1Ch,
+;;;; the data directories are at 60h, the TLS directory's and the lookup tables' words are 32 bits and a lookup's
+;;;; ordinal flag is bit 31. A relocation of a kind the target does not list, or one listed that PE-RELOCATE has no
+;;;; case for (HIGHADJ, and the kinds of one CPU), is said and the image refused.
 
 (in-package :sys.x64)
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defvar *pe-target* '(:machines (#x8664) :magic #x20B :word 64 :relocs (:highlow :dir64))
+    "the images of the build's programs, a constant of the build")
+  (defparameter *pe-reloc-kinds* '((:high . 1) (:low . 2) (:highlow . 3) (:highadj . 4) (:mips-jmpaddr . 5) (:dir64 . 10))
+    "the base relocation types ([PECOFF], \"Base Relocation Types\")")
+  (defun pe-word () (getf *pe-target* :word)))
+
+(defmacro pe-case (&key w64 w32) "the form of the images' width" (if (= (pe-word) 64) w64 w32))
+(defmacro pe-ptr (ea) `(mem-read ,(pe-word) ,ea :le))
+(defmacro pe-set-ptr (ea v) (if (= (pe-word) 64) `(mem-write 64 ,ea ,v :le) `(mem-write 32 ,ea (wrap 32 ,v) :le)))
+(defmacro pe-magic () (getf *pe-target* :magic))
+(defmacro pe-ordinal-shift () (- 1 (pe-word)))
+(defconstant +pe-word-bytes+ (floor (pe-word) 8))
+(defmacro pe-machine-p (m) `(or ,@(mapcar (lambda (k) `(= ,m ,k)) (getf *pe-target* :machines))))
+(defmacro pe-reloc-p (ty kind)
+  "TY is the relocation type KIND and the target has it"
+  (if (member kind (getf *pe-target* :relocs)) `(= ,ty ,(cdr (assoc kind *pe-reloc-kinds*))) nil))
 
 ;; the HLE's functions are thunks 0 .. +hle-max+ - 1 (params.lisp), the unknown imports' the next +unk-max+
 (defconstant +unk-max+ 4096)
@@ -189,7 +215,14 @@
 (define-guest-struct pe-tls (:order :le)
   (start u64) (end u64) (index u64) (callbacks u64) (zero-fill u32) (flags u32))
 
-(defconstant +pe-opt-dirs+ 112)             ; the data directories' offset in the optional header
+(define-guest-struct pe-tls32 (:order :le)
+  (start u32) (end u32) (index u32) (callbacks u32) (zero-fill u32) (flags u32))
+(defmacro pe-tls-ref (field d) (if (= (pe-word) 64) `(guest-ref pe-tls ,field ,d) `(guest-ref pe-tls32 ,field ,d)))
+
+;; the optional header's fields that PE32 has elsewhere; the others PE64-OPT names are at its offsets in both
+(defconstant +pe-opt-base+ (pe-case :w64 #x18 :w32 #x1C))
+(defconstant +pe-opt-ndirs+ (pe-case :w64 #x6C :w32 #x5C))
+(defconstant +pe-opt-dirs+ (pe-case :w64 112 :w32 96))   ; the data directories' offset in the optional header
 (defconstant +dir-export+ 0)
 (defconstant +dir-import+ 1)
 (defconstant +dir-exception+ 3)
@@ -253,18 +286,21 @@
 
 (defun align-up (x a)
   (declare (type u64 x a))
-  (logand (+ x a -1) (lognot (1- a))))
+  (logand (+ x a -1) (lognot (- a 1))))
 
 (defun pe-check (f size)
-  "the offset of the COFF header of the SIZE bytes at F, an x86-64 PE32+ image -> it, or a negative fmt code"
+  "the offset of the COFF header of the SIZE bytes at F, an image of the target (*PE-TARGET*) -> it, or a negative fmt code"
   (declare (type u32 f) (type u64 size))
   (if (or (< size #x40) (/= (mem-read 16 f :le) #x5A4D))
       fmt-e-format
       (let ((pe (mem-read 32 (+ f #x3C) :le)))
-        (cond ((> (+ pe 24 (guest-sizeof pe64-opt)) size) fmt-e-format)
+        (cond ((> (+ pe 24 +pe-opt-dirs+) size) fmt-e-format)
               ((/= (mem-read 32 (+ f pe) :le) #x00004550) fmt-e-format)
-              ((/= (guest-ref coff-header machine (+ f pe 4)) #x8664) fmt-e-unsupported)
-              ((/= (guest-ref pe64-opt magic (+ f pe 24)) #x20B) fmt-e-unsupported)
+              ((not (pe-machine-p (guest-ref coff-header machine (+ f pe 4))))
+               (say 0 "pe: an image of machine " (hex (guest-ref coff-header machine (+ f pe 4)) 4)
+                    "h: this build's programs are of another CPU")
+               fmt-e-unsupported)
+              ((/= (guest-ref pe64-opt magic (+ f pe 24)) (pe-magic)) fmt-e-unsupported)
               (t (+ pe 4))))))
 
 (defun pe-relocate (base delta rva size)
@@ -281,15 +317,22 @@
                      (loop for e from 8 below n by 2
                            do (let* ((w (mem-read 16 (+ blk e) :le)) (ty (ash w -12)) (at (+ base page (logand w #xFFF))))
                                 (cond ((= ty 0) nil)
-                                      ((= ty 10) (mem-write 64 at (wrap 64 (+ (mem-read 64 at :le) delta)) :le))
-                                      ((= ty 3) (mem-write 32 at (wrap 32 (+ (mem-read 32 at :le) delta)) :le))
+                                      ((pe-reloc-p ty :dir64)
+                                       (mem-write 64 at (wrap 64 (+ (mem-read 64 at :le) delta)) :le))
+                                      ((pe-reloc-p ty :highlow)
+                                       (mem-write 32 at (wrap 32 (+ (mem-read 32 at :le) delta)) :le))
+                                      ;; the high, or the low, 16 bits of the difference to the 16 bits there
+                                      ((pe-reloc-p ty :high)
+                                       (mem-write 16 at (wrap 16 (+ (mem-read 16 at :le) (ldb (byte 16 16) delta))) :le))
+                                      ((pe-reloc-p ty :low)
+                                       (mem-write 16 at (wrap 16 (+ (mem-read 16 at :le) (ldb (byte 16 0) delta))) :le))
                                       (t (say 0 "pe: base relocation type " (udec ty) " is not described")
                                          (setq r fmt-e-unsupported)))))
                      (setq p (+ p n))))))
     r))
 
 (defun pe-load (path len)
-  "load the PE32+ image in the host file named by the LEN bytes at PATH -> its module index, or a negative code"
+  "load the image in the host file named by the LEN bytes at PATH -> its module index, or a negative code"
   (declare (type u32 path len))
   (let ((h (host-file-open path len)))
     (if (< h 0)
@@ -314,9 +357,9 @@
     (if (< coff 0)
         coff
         (let* ((c (+ f coff)) (opt (+ c (guest-sizeof coff-header))) (m *mod-count*)
-               (own (guest-ref pe64-opt image-base opt)) (isize (align-up (guest-ref pe64-opt image-size opt) #x10000))
+               (own (pe-ptr (+ opt +pe-opt-base+))) (isize (align-up (guest-ref pe64-opt image-size opt) #x10000))
                (stripped (or (/= (logand (guest-ref coff-header flags c) 1) 0)
-                             (<= (guest-ref pe64-opt ndirs opt) +dir-reloc+)
+                             (<= (mem-read 32 (+ opt +pe-opt-ndirs+) :le) +dir-reloc+)
                              (= (mem-read 32 (+ opt +pe-opt-dirs+ (* 8 +dir-reloc+) 4) :le) 0)))
                (base (if stripped own *mod-next*)))
           (declare (type u64 own isize base))
@@ -345,13 +388,13 @@
                               (pe-relocate base (wrap 64 (- base own)) (dir-rva m +dir-reloc+) (dir-size m +dir-reloc+)))))
                    ;; a relocated view's header names its own base ([WINESRC] dlls/ntdll/unix/virtual.c,
                    ;; map_image_into_view: OptionalHeader.ImageBase = map_addr), so a loader that reads it (Wine's
-                   ;; perform_relocations) does not relocate it again; ImageBase is at 18h of the PE32+ header
+                   ;; perform_relocations) does not relocate it again
                    (when (and (= r fmt-ok) (/= base own))
-                     (mem-write 64 (+ (aref *mod-opt* m) #x18) base :le))
+                     (pe-set-ptr (+ (aref *mod-opt* m) +pe-opt-base+) base))
                    (when (= r fmt-ok)
                      (pe-name m path len)
                      (pe-keep m)
-                     (setq *mod-count* (1+ m) *mod-next* (align-up (+ base isize) #x10000))
+                     (setq *mod-count* (+ m 1) *mod-next* (align-up (+ base isize) #x10000))
                      (say 1 "pe: module " (udec m) " " (text (aref *mod-name* m) (aref *mod-namelen* m)) " at "
                           (hex base 8) "-" (hex (+ base isize) 8) " entry " (hex (aref *mod-entry* m) 8)
                           " own base " (hex own 1)))
@@ -362,7 +405,7 @@
   (declare (type u32 m path len))
   (let ((s 0) (dst (+ +kdata-base+ (* m 256))))
     (declare (type u32 s))
-    (dotimes (i len) (when (= (mem-read 8 (+ path i)) 47) (setq s (1+ i))))
+    (dotimes (i len) (when (= (mem-read 8 (+ path i)) 47) (setq s (+ i 1))))
     (let ((n (min (- len s) 255)))
       (guest-move dst (+ path s) n)
       (mem-write 8 (+ dst n) 0)
@@ -376,12 +419,12 @@
       (setf (aref *mod-exc* m) (+ base (dir-rva m +dir-exception+)) (aref *mod-exc-size* m) (dir-size m +dir-exception+)))
     (when (/= (dir-size m +dir-tls+) 0)
       (let ((d (+ base (dir-rva m +dir-tls+))) (k *tls-count*))
-        (setq *tls-count* (1+ k))
+        (setq *tls-count* (+ k 1))
         (setf (aref *mod-tls-index* m) k
-              (aref *mod-tls-start* m) (guest-ref pe-tls start d) (aref *mod-tls-end* m) (guest-ref pe-tls end d)
-              (aref *mod-tls-zero* m) (guest-ref pe-tls zero-fill d)
-              (aref *mod-tls-callbacks* m) (guest-ref pe-tls callbacks d))
-        (when (/= (guest-ref pe-tls index d) 0) (mem-write 32 (guest-ref pe-tls index d) k :le))))
+              (aref *mod-tls-start* m) (pe-tls-ref start d) (aref *mod-tls-end* m) (pe-tls-ref end d)
+              (aref *mod-tls-zero* m) (pe-tls-ref zero-fill d)
+              (aref *mod-tls-callbacks* m) (pe-tls-ref callbacks d))
+        (when (/= (pe-tls-ref index d) 0) (mem-write 32 (pe-tls-ref index d) k :le))))
     nil))
 
 ;;; ---- linking --------------------------------------------------------------------------------
@@ -431,7 +474,7 @@
     (declare (type u32 j))
     (dotimes (i *unk-count*) (when (and (= j #xFFFFFFFF) (= (aref *unk-key* i) key)) (setq j i)))
     (when (and (= j #xFFFFFFFF) (< *unk-count* +unk-max+))
-      (setq j *unk-count* *unk-count* (1+ j))
+      (setq j *unk-count* *unk-count* (+ j 1))
       (setf (aref *unk-key* j) key (aref *unk-dll* j) dll (aref *unk-name* j) name (aref *unk-ordinal* j) ordinal
             (aref *unk-calls* j) 0))
     (if (= j #xFFFFFFFF) +exit-thunk+ (+ +thunk-base+ (* 16 (+ +hle-max+ j))))))
@@ -439,7 +482,7 @@
 (defun bind-import (m dll dllh entry)
   "the address an import lookup ENTRY of module M from the DLL (its name at DLL, its key DLLH) binds to"
   (declare (type u32 m) (type u64 dll dllh entry))
-  (let* ((by-ord (= (ash entry -63) 1)) (ordinal (if by-ord (logand entry #xFFFF) 0))
+  (let* ((by-ord (= (ash entry (pe-ordinal-shift)) 1)) (ordinal (if by-ord (logand entry #xFFFF) 0))
          (name (if by-ord 0 (+ (aref *mod-base* m) (logand entry #x7FFFFFFF) 2)))
          (key (if by-ord (ordinal-hash dllh ordinal) (name-hash dllh name (cstr-len name 4096))))
          (owner (module-of-key dllh)) (a 0))
@@ -461,9 +504,9 @@
     (cond ((= set 1) (setq *link-api-sets* (+ *link-api-sets* 1)))
           ((= set 2) (setq *link-api-sets-lacking* (+ *link-api-sets-lacking* 1))
            (say 1 "pe: the API set " (text dll (cstr-len dll 256)) " has no host DLL in the table: its own name")))
-    (loop while (/= (mem-read 64 (+ lookup (* 8 i)) :le) 0)
-          do (mem-write 64 (+ iat (* 8 i)) (bind-import m dll dllh (mem-read 64 (+ lookup (* 8 i)) :le)) :le)
-             (setq i (1+ i)))))
+    (loop while (/= (pe-ptr (+ lookup (* +pe-word-bytes+ i))) 0)
+          do (pe-set-ptr (+ iat (* +pe-word-bytes+ i)) (bind-import m dll dllh (pe-ptr (+ lookup (* +pe-word-bytes+ i)))))
+             (setq i (+ i 1)))))
 
 (defmacro do-imports ((m dll lookup iat) &body body)
   "BODY for each import descriptor and each delay-load descriptor of module M: DLL its name's address,
@@ -527,9 +570,9 @@
   (declare (type u32 m))
   (let ((cbs (aref *mod-tls-callbacks* m)) (base (aref *mod-base* m)))
     (when (/= cbs 0)
-      (loop while (/= (mem-read 64 cbs :le) 0)
-            do (guest-call (mem-read 64 cbs :le) base 1 0 0)
-               (setq cbs (+ cbs 8))))
+      (loop while (/= (pe-ptr cbs) 0)
+            do (guest-call (pe-ptr cbs) base 1 0 0)
+               (setq cbs (+ cbs +pe-word-bytes+))))
     (when (and (/= (logand (aref *mod-flags* m) #x2000) 0) (/= (aref *mod-entry* m) 0))
       (say 1 "pe: DllMain of " (text (aref *mod-name* m) (aref *mod-namelen* m)))
       (guest-call (aref *mod-entry* m) base 1 0 0))))
@@ -545,10 +588,10 @@
     (let ((dll (aref *unk-dll* j)) (name (aref *unk-name* j)))
       (if (= name 0)
           (say 1 "hle: unknown " (text dll (cstr-len dll 256)) " #" (udec (aref *unk-ordinal* j))
-               " from " (hex (mem-read 64 (gpr 4) :le) 8)
-               " (" (hex (gpr 1) 1) ", " (hex (gpr 2) 1) ", " (hex (gpr 8) 1) ", " (hex (gpr 9) 1) ")")
+               " from " (hex (cpu-return-address) 8)
+               " (" (hex (cpu-arg 0) 1) ", " (hex (cpu-arg 1) 1) ", " (hex (cpu-arg 2) 1) ", " (hex (cpu-arg 3) 1) ")")
           (say 1 "hle: unknown " (text dll (cstr-len dll 256)) "!" (text name (cstr-len name 256))
-               " from " (hex (mem-read 64 (gpr 4) :le) 8)
-               " (" (hex (gpr 1) 1) ", " (hex (gpr 2) 1) ", " (hex (gpr 8) 1) ", " (hex (gpr 9) 1) ")"))))
-  (setf (gpr 0) 0)
+               " from " (hex (cpu-return-address) 8)
+               " (" (hex (cpu-arg 0) 1) ", " (hex (cpu-arg 1) 1) ", " (hex (cpu-arg 2) 1) ", " (hex (cpu-arg 3) 1) ")"))))
+  (cpu-set-ret 0)
   nil)

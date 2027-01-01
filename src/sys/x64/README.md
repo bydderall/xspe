@@ -15,7 +15,8 @@ through its OS layer (the Xbox Series X|S, `src/sys/xsx`, through `src/os/xbox`)
   report.
 - the end of `cpu.lisp`: the CPU by names no ISA owns (`cpu-pc`, `cpu-sp`, `cpu-arg`, `cpu-teb`, `cpu-leave`, ...),
   for an operating system layer that runs on more than one CPU (`src/os/win32`)
-- `pe.lisp`: the PE32+ loader of the Xbox Series X|S and Windows (src/sys/win32): map,
+- `pe.lisp`: the PE loader of the Xbox Series X|S and Windows (src/sys/win32): PE32+ images of x86-64, or what the
+  machine's `*pe-target*` says (the machine values, PE32 or PE32+, the relocation kinds); map,
   rebase, imports bound to a loaded module, the HLE or an unknown thunk, TLS, DllMain; its HLE
   functions (HLE-RESOLVE, HLE-CALL, DLL-HASH, EXPORT-FORWARD, ...) are the machine's hooks.
 

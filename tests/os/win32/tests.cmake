@@ -32,6 +32,14 @@ add_test(NAME win32_targets COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/win
          ${PROJECT_SOURCE_DIR}/src/isa/arm/a64/abi.lisp ${PROJECT_SOURCE_DIR}/src/isa/ia64/abi.lisp
          ${win32_all_targets} ${PROJECT_SOURCE_DIR}/src/os/win32/abi.lisp ${CMAKE_CURRENT_LIST_DIR}/targets.lisp)
 set_tests_properties(win32_targets PROPERTIES PASS_REGULAR_EXPRESSION "PASS: 6 NT targets" FAIL_REGULAR_EXPRESSION "FAIL:")
+# - win32_pe32: the loader (src/sys/x64/pe.lisp) with the NT target x86: a PE32 image mapped, relocated and bound
+add_test(NAME win32_pe32 COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/win32_decls.rsp --eval ${xspe_ctil_cache_args}
+         ${XSPE_CORE} ${XSPE_CORE_ADDRSPACE} ${PROJECT_SOURCE_DIR}/src/lib/package.lisp ${PROJECT_SOURCE_DIR}/src/lib/util.lisp
+         ${PROJECT_SOURCE_DIR}/src/lib/hosts.lisp ${PROJECT_SOURCE_DIR}/src/lib/gstruct.lisp
+         ${PROJECT_SOURCE_DIR}/src/sys/x64/package.lisp ${PROJECT_SOURCE_DIR}/src/os/win32/target.lisp
+         ${PROJECT_SOURCE_DIR}/src/os/win32/model/x86.lisp ${PROJECT_SOURCE_DIR}/src/sys/win32/params.lisp
+         ${PROJECT_SOURCE_DIR}/src/sys/x64/pe.lisp ${CMAKE_CURRENT_LIST_DIR}/pe32.lisp)
+set_tests_properties(win32_pe32 PROPERTIES PASS_REGULAR_EXPRESSION "PASS: PE32 images" FAIL_REGULAR_EXPRESSION "FAIL:")
 # - win32_except: ctil evaluates nt/except.lisp: the exception layout's place and the floating-point codes
 add_test(NAME win32_except COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/win32_decls.rsp --eval ${xspe_ctil_cache_args}
          ${PROJECT_SOURCE_DIR}/src/core/package.lisp ${PROJECT_SOURCE_DIR}/src/core/types.lisp

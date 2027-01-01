@@ -1,4 +1,4 @@
-;;;; vdll.lisp - the virtual DLLs' images: a PE32+ DLL made for each, so a loader can map it.
+;;;; vdll.lisp - the virtual DLLs' images: a DLL of the NT target made for each, so a loader can map it.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; A virtual DLL (one file of src/os/win32/dll) has no file: its functions are thunks
@@ -9,12 +9,14 @@
 ;;;; --dll-override selects, the image section (vm.lisp, VM-IMAGE-SECTION) is this DLL's image,
 ;;;; made here, and not the file the path names.
 ;;;;
-;;;; The image ([PECOFF], the PE32+ headers, the section table and the export directory):
-;;;; - the headers (1000h bytes): an x86-64 DLL, relocations stripped, its ImageBase the
+;;;; The image ([PECOFF], the PE32+ or PE32 headers, the section table and the export directory):
+;;;; - the headers (1000h bytes): a DLL of the target's machine, relocations stripped, its ImageBase the
 ;;;;   loader's next free base, so it maps where it is made and needs no relocation;
 ;;;; - .text (from 1000h): one stub of 16 bytes an export, JMP [RIP+0] and the 64-bit address of
 ;;;;   its function's thunk (FF 25 00000000, then the address, then CC CC): a call of the export
 ;;;;   reaches the thunk with the caller's return address on the stack, as a bound import does;
+;;;;   x86: MOV EAX, imm32; JMP EAX (B8 imm32, FF E0: EAX holds nothing at a call, [MSX86ABI]); arm64: LDR X16, 8;
+;;;;   BR X16; the 64-bit address (X16 is a veneer's to use, [MSARM64ABI]);
 ;;;; - .edata: the export directory, the addresses (an ordinal's slot, 0 for an ordinal no
 ;;;;   function has), the names in byte order (the loader's search is a binary search with
 ;;;;   strcmp: [WINE1123] dlls/ntdll/loader.c, find_named_export), their ordinals, the DLL's name.
@@ -129,26 +131,26 @@
 (defconstant +vd-text+ #x1000 "the RVA of .text, the stubs; the headers fill the page before it")
 
 (defun vd-write-headers (f isize tsize esize eused base)
-  "the DOS stub's header, the PE32+ headers and the two sections' headers of an image of ISIZE bytes at F:
+  "the DOS stub's header, the PE headers and the two sections' headers of an image of ISIZE bytes at F:
    .text TSIZE bytes, .edata ESIZE bytes (EUSED of them the export directory's), its ImageBase BASE ([PECOFF])"
   (declare (type u64 f base) (type u32 isize tsize esize eused))
-  (let ((opt (+ f #x58)) (sec (+ f #x148)) (e (+ +vd-text+ tsize)))
+  (let ((opt (+ f #x58)) (sec (+ f #x58 (nt-at :opt :end))) (e (+ +vd-text+ tsize)))
     (declare (type u64 opt sec) (type u32 e))
     (mem-write 16 f #x5A4D :le)                         ; "MZ"
     (mem-write 32 (+ f #x3C) #x40 :le)                  ; e_lfanew
     (mem-write 32 (+ f #x40) #x00004550 :le)            ; "PE\0\0"
-    ;; the COFF header: x86-64, 2 sections, the optional header's 240 bytes, a DLL that is an executable image,
-    ;; large-address aware, its relocations stripped
-    (mem-write 16 (+ f #x44) #x8664 :le)
+    ;; the COFF header: the target's machine, 2 sections, the optional header's bytes, a DLL that is an executable
+    ;; image, large-address aware (32-bit: a machine of 32-bit words, 100h), its relocations stripped
+    (mem-write 16 (+ f #x44) (nt-machine) :le)
     (mem-write 16 (+ f #x46) 2 :le)
-    (mem-write 16 (+ f #x54) 240 :le)
-    (mem-write 16 (+ f #x56) #x2023 :le)
-    ;; the optional header (PE32+)
-    (mem-write 16 opt #x20B :le)
+    (mem-write 16 (+ f #x54) (nt-at :opt :end) :le)
+    (mem-write 16 (+ f #x56) (nt-case (:word64 #x2023) (t #x2103)) :le)
+    ;; the optional header
+    (mem-write 16 opt (nt-fact :pe :magic) :le)
     (mem-write 32 (+ opt 4) tsize :le)                  ; SizeOfCode
     (mem-write 32 (+ opt 8) esize :le)                  ; SizeOfInitializedData
     (mem-write 32 (+ opt 20) +vd-text+ :le)             ; BaseOfCode
-    (mem-write 64 (+ opt 24) base :le)                  ; ImageBase
+    (nt-set-ptr (+ opt (nt-at :opt :image-base)) base)
     (mem-write 32 (+ opt 32) #x1000 :le)                ; SectionAlignment
     (mem-write 32 (+ opt 36) #x1000 :le)                ; FileAlignment
     (mem-write 16 (+ opt 40) 6 :le)                     ; the OS's version 6.0
@@ -157,11 +159,11 @@
     (mem-write 32 (+ opt 60) +vd-text+ :le)             ; SizeOfHeaders
     (mem-write 16 (+ opt 68) 2 :le)                     ; IMAGE_SUBSYSTEM_WINDOWS_GUI
     (mem-write 16 (+ opt 70) #x100 :le)                 ; IMAGE_DLLCHARACTERISTICS_NX_COMPAT
-    (mem-write 64 (+ opt 72) #x100000 :le)              ; the stack's reserve and commit, the heap's
-    (mem-write 64 (+ opt 80) #x1000 :le)
-    (mem-write 64 (+ opt 88) #x100000 :le)
-    (mem-write 64 (+ opt 96) #x1000 :le)
-    (mem-write 32 (+ opt 108) 16 :le)                   ; NumberOfRvaAndSizes
+    (nt-set-ptr (+ opt (nt-at :opt :stack-reserve)) #x100000)
+    (nt-set-ptr (+ opt (nt-at :opt :stack-commit)) #x1000)
+    (nt-set-ptr (+ opt (nt-at :opt :heap-reserve)) #x100000)
+    (nt-set-ptr (+ opt (nt-at :opt :heap-commit)) #x1000)
+    (mem-write 32 (+ opt (nt-at :opt :directory-count)) 16 :le)
     (mem-write 32 (+ opt +pe-opt-dirs+) e :le)          ; the export directory
     (mem-write 32 (+ opt +pe-opt-dirs+ 4) eused :le)
     ;; the sections: .text (code, execute, read), .edata (initialized data, read)
@@ -178,6 +180,26 @@
     (mem-write 32 (+ sec 60) e :le)
     (mem-write 32 (+ sec 76) #x40000040 :le)
     nil))
+
+(defun vd-write-stub (at thunk)
+  "the 16 bytes at AT that jump to THUNK"
+  (declare (type u64 at thunk))
+  (nt-case
+   ;; JMP [RIP+0], the address, two INT3
+   (:x64 (mem-write 16 at #x25FF :le)
+         (mem-write 64 (+ at 6) thunk :le)
+         (mem-write 16 (+ at 14) #xCCCC :le))
+   ;; MOV EAX, imm32; JMP EAX; INT3s
+   (:x86 (mem-write 8 at #xB8)
+         (mem-write 32 (+ at 1) (wrap 32 thunk) :le)
+         (mem-write 16 (+ at 5) #xE0FF :le)
+         (mem-write 8 (+ at 7) #xCC)
+         (mem-write 64 (+ at 8) #xCCCCCCCCCCCCCCCC :le))
+   ;; LDR X16, .+8; BR X16 ([ARMARM] C6.2, LDR (literal) and BR)
+   (:arm64 (mem-write 32 at #x58000050 :le)
+           (mem-write 32 (+ at 4) #xD61F0200 :le)
+           (mem-write 64 (+ at 8) thunk :le)))
+  nil)
 
 (defun vdll-image (path n s)
   "the image of the virtual DLL whose file is named by the N bytes at PATH (its name from offset S) made and
@@ -228,10 +250,7 @@
                  (let* ((ent (aref *vd-entry* (+ fst j))) (stub (+ +vd-text+ (* 16 j)))
                         (ord (wrap 32 (ash ent -32))))
                    (declare (type u64 ent) (type u32 stub ord))
-                   ;; the stub: JMP [RIP+0], the thunk's address, two INT3
-                   (mem-write 16 (+ f stub) #x25FF :le)
-                   (mem-write 64 (+ f stub 6) (+ +thunk-base+ (* 16 (logand ent #xFFFFFFFF))) :le)
-                   (mem-write 16 (+ f stub 14) #xCCCC :le)
+                   (vd-write-stub (+ f stub) (+ +thunk-base+ (* 16 (logand ent #xFFFFFFFF))))
                    (mem-write 32 (+ f funcs (* 4 (- ord obase))) stub :le)
                    (when (< j named)
                      (mem-write 32 (+ f names (* 4 j)) at :le)
