@@ -46,12 +46,18 @@
     (when (>= h 0) (host-file-close h))
     (>= h 0)))
 
+(declaim (notinline cil-image-load))
+(defun cil-image-load (path len)
+  "PE-LOAD; src/os/win32/cil defines it again and finds the managed images (a COM descriptor directory)"
+  (declare (type u32 path len))
+  (pe-load path len))
+
 (defun load-image (path len)
   "the PE32+ image of the host file named by the LEN bytes at PATH loaded -> its module, or a negative code;
    the staging area made empty again"
   (declare (type u32 path len))
   (stage-reset)
-  (let ((r (pe-load path len)))
+  (let ((r (cil-image-load path len)))
     (stage-reset)
     r))
 
