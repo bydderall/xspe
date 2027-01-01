@@ -17,7 +17,7 @@
     ;; ir3, the shader ISA (defir3.lisp, gen/ir3.lisp, ir3.lisp)
     #:defir3-enum #:defir3-expr #:defir3-root #:defir3-leaf
     #:ir3-leaves #:ir3-leaf #:ir3-leaf-name #:ir3-leaf-fields #:ir3-type-leaves
-    #:ir3-decode #:ir3-say-op #:ir3-encode #:ir3-field #:ir3-encode-ct #:ir3-fields-ct
+    #:ir3-decode #:ir3-say-op #:ir3-encode #:ir3-field #:ir3-enum #:ir3-place #:ir3-replace #:ir3-encode-ct #:ir3-fields-ct
     ;; ir3's ALU and instruction semantics (alu.lisp, ir3sem.lisp)
     #:defir3sem #:defir3cov #:defir3none #:defir3opnone
     #:ir3-sem #:ir3s-name #:ir3s-width #:ir3s-class #:ir3s-mods #:ir3s-fact #:ir3s-body

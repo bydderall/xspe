@@ -50,14 +50,6 @@
 ;;; ---- build time: the plans file's form
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (defun ad-leaf-fields-at (name fields)
-    "check that ir3 leaf NAME has FIELDS ((name low high) ...) where the emitters put them"
-    (let ((leaf (isa.adreno:ir3-leaf name)))
-      (dolist (f fields name)
-        (let ((g (find (first f) (isa.adreno:ir3-leaf-fields leaf) :key #'first :test #'string=)))
-          (unless (and g (= (second g) (second f)) (= (third g) (third f)))
-            (error "grvadreno: ~A's field ~A is not at ~D..~D (gen/ir3.lisp)" name (first f) (second f) (third f)))))))
-
   (defun ad-form-word (op)
     "the fixed word of form OP (ir3.lisp's tile) and its category: 2 a cat2 of two sources, 1 a cat2 of one,
      3 a cat3 (sources all registers), 0 a cat4 (the SFU's: one source, a register)"
@@ -68,18 +60,12 @@
              (cat3 (member "#instruction-cat3" chain :test #'string=))
              (cat4 (member "#instruction-cat4" chain :test #'string=))
              (one (member "#instruction-cat2-1src" chain :test #'string=)))
-        (when cat4
-          (ad-leaf-fields-at name '(("DST" 32 39) ("SRC" 0 15) ("FULL" 52 52)))
-          (return-from ad-form-word (list (isa.adreno:ir3-encode-ct name :full 1) 0)))
-        (if cat3
-            (progn (ad-leaf-fields-at name '(("DST" 32 39) ("SRC1" 0 12) ("SRC2" 47 54) ("SRC3" 16 28)))
-                   (list (isa.adreno:ir3-encode-ct name) 3))
-            (progn (ad-leaf-fields-at name '(("DST" 32 39) ("SRC1" 0 15) ("FULL" 52 52)))
-                   (unless one (ad-leaf-fields-at name '(("SRC2" 16 31))))
-                   (list (if cond
-                             (isa.adreno:ir3-encode-ct name :full 1 :cond cond)
-                             (isa.adreno:ir3-encode-ct name :full 1))
-                         (if one 1 2)))))))
+        (cond (cat4 (list (isa.adreno:ir3-encode-ct name :full 1) 0))
+              (cat3 (list (isa.adreno:ir3-encode-ct name) 3))
+              (t (list (if cond
+                           (isa.adreno:ir3-encode-ct name :full 1 :cond cond)
+                           (isa.adreno:ir3-encode-ct name :full 1))
+                       (if one 1 2)))))))
 
   (defun ad-commutative-p (op)
     (member (first (ir3-tile-emit op))
@@ -189,6 +175,11 @@
 
 (defmacro ad-k (name) `(grv-kind ,name))
 
+;; VALUE in FIELD's place of an instruction of category CAT (isaspec's #instruction-cat<n>)
+(defmacro ad-at (cat field value)
+  `(isa.adreno:ir3-place ,(format nil "#instruction~@[-cat~D~]" cat) ,field ,value))
+(defmacro ad-type (name) `(isa.adreno:ir3-enum "#type" ,name))
+
 ;;; ---- components (outputs, aliases, and fusions are shared in grvpass.lisp)
 
 (defun ad-valued-p (x)
@@ -239,8 +230,9 @@
     (if (>= *ad-pc* +ad-max-instr+)
         (ad-refuse 3)
         (setf (aref *ad-code* *ad-pc*)
-              (logior word (if (/= (logand *ad-flags* 1) 0) (ash 1 60) 0) (if (/= (logand *ad-flags* 2) 0) (ash 1 44) 0)
-                      (if (/= (logand *ad-flags* 4) 0) (ash 1 59) 0)))))
+              (logior word (if (/= (logand *ad-flags* 1) 0) (ad-at nil "SY" 1) 0)
+                      (if (/= (logand *ad-flags* 2) 0) (ad-at nil "SS" 1) 0)
+                      (if (/= (logand *ad-flags* 4) 0) (ad-at nil "JP" 1) 0)))))
   (setq *ad-flags* 0 *ad-pc* (+ *ad-pc* 1) *ad-cycle* (+ *ad-cycle* 1))
   nil)
 
@@ -365,15 +357,15 @@
   (declare (type u32 c) (type u64 ref))
   (cond ((= (ad-imm-ref-p ref) 1)
          (ad-write c 4)
-         (ad-put (isa.adreno:ir3-encode "mov-immed" :src_type 3 :dst_type 3 :dst c :src (ad-imm-value ref))))
+         (ad-put (isa.adreno:ir3-encode "mov-immed" :src_type "u32" :dst_type "u32" :dst c :src (ad-imm-value ref))))
         ((= (ad-const-ref-p ref) 1)
          (ad-write c 4)
-         (ad-put (isa.adreno:ir3-encode "mov-const" :src_type 3 :dst_type 3 :dst c :src (ad-const-slot ref))))
+         (ad-put (isa.adreno:ir3-encode "mov-const" :src_type "u32" :dst_type "u32" :dst c :src (ad-const-slot ref))))
         (t (let ((s (ad-comp-of ref)))
              (declare (type u32 s))
              (ad-read s)
              (ad-write c 4)
-             (ad-put (isa.adreno:ir3-encode "mov-gpr" :src_type 3 :dst_type 3 :dst c :src s)))))
+             (ad-put (isa.adreno:ir3-encode "mov-gpr" :src_type "u32" :dst_type "u32" :dst c :src s)))))
   nil)
 
 (defun ad-src16 (ref imm-ok)
@@ -388,6 +380,10 @@
              (declare (type u32 c))
              (ad-read c)
              (isa.adreno:ir3-encode "#multisrc-gpr" :src c)))))
+
+(defmacro ad-src16-neg (on)
+  "a #multisrc's (neg) where ON is not 0"
+  `(if (/= ,on 0) (isa.adreno:ir3-place "#multisrc" "ABSNEG" "(neg)") 0))
 
 (defun ad-cat3-src (ref)
   "the 13-bit #cat3-src of REF: c[K] (constant file) or GPR (its read waited for)"
@@ -427,7 +423,7 @@
   (declare (type u64 word) (type u32 d c))
   (ad-read-far c)
   (ad-write-async d)
-  (ad-put (logior word (ash d 32) (isa.adreno:ir3-encode "#multisrc-gpr" :src c)))
+  (ad-put (logior word (ad-at 4 "DST" d) (ad-at 4 "SRC" (isa.adreno:ir3-encode "#multisrc-gpr" :src c))))
   (when (< d 256) (setf (aref *ad-ss* d) 1))
   (when (< c 256) (setf (aref *ad-war-ss* c) 1))
   nil)
@@ -465,16 +461,17 @@
            (declare (type u64 s1 s3) (type u32 cb))
            (ad-read cb)
            (ad-write d 4)
-           (ad-put (logior word (ash d 32) s1 (ash cb 47) (ash s3 16)
-                           (if (/= (logand negs 1) 0) (ash 1 14) 0) (if (/= (logand negs 2) 0) (ash 1 30) 0)
-                           (if (/= (logand negs 4) 0) (ash 1 31) 0))))
+           (ad-put (logior word (ad-at 3 "DST" d) (ad-at 3 "SRC1" s1) (ad-at 3 "SRC2" cb) (ad-at 3 "SRC3" s3)
+                           (if (/= (logand negs 1) 0) (ad-at 3 "SRC1_NEG" 1) 0)
+                           (if (/= (logand negs 2) 0) (ad-at 3 "SRC2_NEG" 1) 0)
+                           (if (/= (logand negs 4) 0) (ad-at 3 "SRC3_NEG" 1) 0))))
          (ad-free-tmp c r2) (ad-free-tmp b r1) (ad-free-tmp a r0)))
       ((= cat 1)
        (let* ((a (if (= (ad-imm-ref-p r0) 1) (ad-in-reg r0) r0))
-              (s (logior (ad-src16 a 0) (if (/= (logand negs 1) 0) (ash 1 14) 0))))
+              (s (logior (ad-src16 a 0) (ad-src16-neg (logand negs 1)))))
          (declare (type u64 a s))
          (ad-write d 4)
-         (ad-put (logior word (ash d 32) s))
+         (ad-put (logior word (ad-at 2 "DST" d) (ad-at 2 "SRC1" s)))
          (ad-free-tmp a r0)))
       (t
        (let ((a r0) (b r1))
@@ -489,16 +486,16 @@
            ;; ir3 cat2 allows at most one constant-file source per instruction (const + imm is valid)
            (when (and (= (ad-const-ref-p ta) 1) (= (ad-const-ref-p tb) 1))
              (setq ta (ad-in-reg ta)))
-           (let ((s1 (logior (ad-src16 ta 0) (if (/= (logand negs 1) 0) (ash 1 14) 0)))
-                 (s2 (logior (ad-src16 tb (- 1 fl)) (if (/= (logand negs 2) 0) (ash 1 14) 0))))
+           (let ((s1 (logior (ad-src16 ta 0) (ad-src16-neg (logand negs 1))))
+                 (s2 (logior (ad-src16 tb (- 1 fl)) (ad-src16-neg (logand negs 2)))))
              (declare (type u64 s1 s2))
              (ad-write d 4)
-             (ad-put (logior word (ash d 32) s1 (ash s2 16))))
+             (ad-put (logior word (ad-at 2 "DST" d) (ad-at 2 "SRC1" s1) (ad-at 2 "SRC2" s2))))
            (ad-free-tmp tb b) (ad-free-tmp ta a))))))
   nil)
 
 (defun ad-cov (x src-type dst-type round)
-  "node X := native 1-instruction cat1 cov from SRC-TYPE to DST-TYPE with ROUND (0 rtz, 1 rte)"
+  "node X := native 1-instruction cat1 cov from SRC-TYPE to DST-TYPE (#type) with ROUND (#round; 0 toward zero)"
   (declare (type u32 x src-type dst-type round))
   (let* ((a (grv-arg-of x 0)) (d (ad-dst x)))
     (declare (type u32 a d))
@@ -545,7 +542,7 @@
     (ad-mov-to t0 #x13B808081)
     (ad-read d)
     (ad-write d 4)
-    (ad-put (isa.adreno:ir3-encode "mov-gpr" :src_type 3 :dst_type 1 :round 1 :dst d :src d))
+    (ad-put (isa.adreno:ir3-encode "mov-gpr" :src_type "u32" :dst_type "f32" :round "(even)" :dst d :src d))
     (ad-read t0)
     (ad-mulf d d (isa.adreno:ir3-encode "#multisrc-gpr" :src t0))
     (ad-temp-free t0))
@@ -578,12 +575,14 @@
         (progn
           (ad-read ca)
           (ad-write t0 4)
-          ;; types: f16 0, f32 1, u16 2, u32 3 (instr-a3xx.h)
-          (ad-put (isa.adreno:ir3-encode "mov-gpr" :src_type (if (= h2f 1) 3 1) :dst_type (if (= h2f 1) 2 0)
-                                         :round (if (= h2f 1) 0 1) :dst h :src ca))
+          (ad-put (isa.adreno:ir3-encode "mov-gpr" :src_type (if (= h2f 1) (ad-type "u32") (ad-type "f32"))
+                                         :dst_type (if (= h2f 1) (ad-type "u16") (ad-type "f16"))
+                                         :round (if (= h2f 1) 0 (isa.adreno:ir3-enum "#round" "(even)"))
+                                         :dst h :src ca))
           (ad-read t0)
           (ad-write d 4)
-          (ad-put (isa.adreno:ir3-encode "mov-gpr" :src_type (if (= f2h 1) 2 0) :dst_type (if (= f2h 1) 3 1)
+          (ad-put (isa.adreno:ir3-encode "mov-gpr" :src_type (if (= f2h 1) (ad-type "u16") (ad-type "f16"))
+                                         :dst_type (if (= f2h 1) (ad-type "u32") (ad-type "f32"))
                                          :dst d :src h))))
     (ad-temp-free t0)
     (ad-free-tmp ra a))
@@ -628,7 +627,8 @@
   (let* ((rc (ad-in-reg c)) (s (ad-src16 rc 0)))
     (declare (type u64 rc s))
     (ad-write +ad-p0+ 7)
-    (ad-put (isa.adreno:ir3-encode "cmps.u" :full 1 :cond (if (= inv 1) 4 5) :dst +ad-p0+ :src1 s
+    (ad-put (isa.adreno:ir3-encode "cmps.u" :full 1 :dst +ad-p0+ :src1 s
+                        :cond (if (= inv 1) (isa.adreno:ir3-enum "#cond" "eq") (isa.adreno:ir3-enum "#cond" "ne"))
                         :src2 (isa.adreno:ir3-encode "#mulitsrc-immed" :immed 0)))
     (ad-read +ad-p0+)
     (ad-free-tmp rc c))
@@ -661,7 +661,8 @@
   (let ((t0 (ad-index (grv-arg-of x 1))) (d (ad-dst x)))
     (declare (type u32 t0 d))
     (ad-write-async d)
-    (ad-put (isa.adreno:ir3-encode "ldib.b" :type 3 :src1 d :src2 t0 :bindless 1 :base 0 :uav (logand (grv-imm-of x) #xFF)))
+    (ad-put (isa.adreno:ir3-encode "ldib.b" :type "u32" :src1 d :src2 t0 :bindless 1 :base 0
+                                   :uav (logand (grv-imm-of x) #xFF)))
     (setf (aref *ad-sy* d) 1)
     (ad-mem-pending t0)
     (ad-temp-free t0))
@@ -672,7 +673,8 @@
   (let* ((t0 (ad-index (grv-arg-of x 1))) (v (ad-in-reg (grv-arg-of x 2))) (cv (ad-comp-of v)))
     (declare (type u32 t0 cv) (type u64 v))
     (ad-read-far cv)
-    (ad-put (isa.adreno:ir3-encode "stib.b" :type 3 :src1 cv :src2 t0 :bindless 1 :base 0 :uav (logand (grv-imm-of x) #xFF)))
+    (ad-put (isa.adreno:ir3-encode "stib.b" :type "u32" :src1 cv :src2 t0 :bindless 1 :base 0
+                                   :uav (logand (grv-imm-of x) #xFF)))
     (ad-mem-pending t0) (ad-mem-pending cv)
     (ad-free-tmp v (grv-arg-of x 2))
     (ad-temp-free t0))
@@ -702,9 +704,11 @@
     (ad-mov-to (1+ p) (grv-arg-of x (1+ n)))
     (ad-read-far (1+ p))
     (ad-write-async p)
-    (ad-put (cond ((= op 1) (isa.adreno:ir3-encode "atomic.b.and" :type 3 :src1 p :src2 t0 :bindless 1 :base 0 :uav uav))
-                  ((= op 2) (isa.adreno:ir3-encode "atomic.b.or" :type 3 :src1 p :src2 t0 :bindless 1 :base 0 :uav uav))
-                  (t (isa.adreno:ir3-encode "atomic.b.add" :type 3 :src1 p :src2 t0 :bindless 1 :base 0 :uav uav))))
+    (macrolet ((word (name)
+                 `(isa.adreno:ir3-encode ,name :type "u32" :src1 p :src2 t0 :bindless 1 :base 0 :uav uav)))
+      (ad-put (cond ((= op 1) (word "atomic.b.and"))
+                    ((= op 2) (word "atomic.b.or"))
+                    (t (word "atomic.b.add")))))
     (setf (aref *ad-sy* p) 1)
     (ad-mem-pending t0) (ad-mem-pending p) (ad-mem-pending (1+ p))
     (ad-mov-to d (logior #x200000000 p))
@@ -741,7 +745,7 @@
   "branch K's offset: TARGET - K instructions"
   (declare (type u32 k target))
   (when (and (= *ad-mode* 1) (< k +ad-max-instr+))
-    (setf (aref *ad-code* k) (logior (logand (aref *ad-code* k) #xFFFFFFFF00000000) (wrap 32 (- target k)))))
+    (setf (aref *ad-code* k) (isa.adreno:ir3-replace "#instruction-cat0" "IMMED" (aref *ad-code* k) (wrap 32 (- target k)))))
   nil)
 
 (defun ad-join ()
@@ -1083,10 +1087,10 @@
     (ad-write-async d)
     (setq *ad-full-quad* 1)
     (if (= dy 0)
-        (progn (ad-put (isa.adreno:ir3-encode "dsxpp.1" :full 1 :type 1 :wrmask 1 :dst d :src1 s))
-               (ad-put (isa.adreno:ir3-encode "dsxpp.1" :full 1 :type 1 :wrmask 1 :p 1 :dst d :src1 s)))
-        (progn (ad-put (isa.adreno:ir3-encode "dsypp.1" :full 1 :type 1 :wrmask 1 :dst d :src1 s))
-               (ad-put (isa.adreno:ir3-encode "dsypp.1" :full 1 :type 1 :wrmask 1 :p 1 :dst d :src1 s))))
+        (progn (ad-put (isa.adreno:ir3-encode "dsxpp.1" :full 1 :type "f32" :wrmask "x" :dst d :src1 s))
+               (ad-put (isa.adreno:ir3-encode "dsxpp.1" :full 1 :type "f32" :wrmask "x" :p 1 :dst d :src1 s)))
+        (progn (ad-put (isa.adreno:ir3-encode "dsypp.1" :full 1 :type "f32" :wrmask "x" :dst d :src1 s))
+               (ad-put (isa.adreno:ir3-encode "dsypp.1" :full 1 :type "f32" :wrmask "x" :p 1 :dst d :src1 s))))
     (setf (aref *ad-sy* d) 1)
     (ad-mem-pending s)
     (ad-free-tmp v (grv-arg-of x 0)))
@@ -1146,16 +1150,16 @@
     (let ((tx (logior u #x60)))
       (declare (type u32 tx))
       (cond ((= gq 1)
-             (ad-put (isa.adreno:ir3-encode "samgq" :full 1 :type 1 :wrmask mask :dst dst :src1 src
+             (ad-put (isa.adreno:ir3-encode "samgq" :full 1 :type "f32" :wrmask mask :dst dst :src1 src
                                             :s2en_bindless 1 :samp (+ 8 u) :tex tx)))
             ((= lk (gfx-code shade-lod bias))
-             (ad-put (isa.adreno:ir3-encode "samb" :full 1 :type 1 :wrmask mask :dst dst :src1 src :src2 lod
+             (ad-put (isa.adreno:ir3-encode "samb" :full 1 :type "f32" :wrmask mask :dst dst :src1 src :src2 lod
                                             :s2en_bindless 1 :samp (+ 8 u) :tex tx)))
             ((= lk (gfx-code shade-lod explicit))
-             (ad-put (isa.adreno:ir3-encode "saml" :full 1 :type 1 :wrmask mask :dst dst :src1 src :src2 lod
+             (ad-put (isa.adreno:ir3-encode "saml" :full 1 :type "f32" :wrmask mask :dst dst :src1 src :src2 lod
                                             :s2en_bindless 1 :samp (+ 8 u) :tex tx)))
             (t
-             (ad-put (isa.adreno:ir3-encode "sam" :full 1 :type 1 :wrmask mask :dst dst :src1 src
+             (ad-put (isa.adreno:ir3-encode "sam" :full 1 :type "f32" :wrmask mask :dst dst :src1 src
                                             :s2en_bindless 1 :samp (+ 8 u) :tex tx)))))
     ;; the results under (sy); the sources are read after the issue: a write to one waits (as a load's)
     (dotimes (k 4) (setf (aref *ad-sy* (+ dst k)) 1))
@@ -1234,16 +1238,16 @@
            (when (= *ad-mode* 1) (ad-half x k)))
           ((= k (ad-k "f2i"))
            (grv-p-uses-of x grvadreno-fuse-inner grvadreno-fuse-leaf ad-use) (ad-def x)
-           (when (= *ad-mode* 1) (ad-cov x 1 5 0)))
+           (when (= *ad-mode* 1) (ad-cov x (ad-type "f32") (ad-type "s32") 0)))
           ((= k (ad-k "f2u"))
            (grv-p-uses-of x grvadreno-fuse-inner grvadreno-fuse-leaf ad-use) (ad-def x)
-           (when (= *ad-mode* 1) (ad-cov x 1 3 0)))
+           (when (= *ad-mode* 1) (ad-cov x (ad-type "f32") (ad-type "u32") 0)))
           ((= k (ad-k "i2f"))
            (grv-p-uses-of x grvadreno-fuse-inner grvadreno-fuse-leaf ad-use) (ad-def x)
-           (when (= *ad-mode* 1) (ad-cov x 5 1 1)))
+           (when (= *ad-mode* 1) (ad-cov x (ad-type "s32") (ad-type "f32") (isa.adreno:ir3-enum "#round" "(even)"))))
           ((= k (ad-k "u2f"))
            (grv-p-uses-of x grvadreno-fuse-inner grvadreno-fuse-leaf ad-use) (ad-def x)
-           (when (= *ad-mode* 1) (ad-cov x 3 1 1)))
+           (when (= *ad-mode* 1) (ad-cov x (ad-type "u32") (ad-type "f32") (isa.adreno:ir3-enum "#round" "(even)"))))
           ((= k (ad-k "fsub"))
            (grv-p-uses-of x grvadreno-fuse-inner grvadreno-fuse-leaf ad-use) (ad-def x)
            (when (= *ad-mode* 1)

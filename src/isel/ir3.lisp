@@ -15,9 +15,10 @@
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun ir3-tile (spec)
     "the tile of SPEC (an entry of *IR3-TILE-SPECS*): what its DEFINSN writes with SPEC's choices in the word's fields"
-    (destructuring-bind (op name cond rkind okinds &key (cost 1) float mods approx) spec
-      (declare (ignore cost float))
-      (let* ((insn (find-insn 'isa.adreno:adreno (isa.adreno:ir3-insn-name name)))
+    (multiple-value-bind (name rkind okinds) (ir3-form (if (consp spec) (car spec) spec))
+      (let* ((op (if (consp spec) (car spec) spec)) (options (ir3-form-options op))
+             (cond (getf options :cond)) (mods (getf options :mods)) (approx (getf options :approx))
+             (insn (find-insn 'isa.adreno:adreno (isa.adreno:ir3-insn-name name)))
              (params (subseq '(s0 s1 s2) 0 (length okinds)))
              ;; computed only near: its kind's meaning as a host that flushes computes it, as gen 9's MATH is its
              ;; kind's (eusem.lisp); alu.lisp's FAPPROX states the bound
@@ -44,7 +45,7 @@
 
   (defun ir3-tile-cost (op kind)
     (declare (ignore kind))
-    (or (getf (nthcdr 5 (assoc op *ir3-tile-specs* :test #'string=)) :cost) 1))
+    (getf (ir3-form-options op) :cost 1))
 
   ;; A float kind's meaning on a host that flushes f32 denormals is core's GRV-FLUSH-MEANING (src/core/grvpass.lisp):
   ;; it reads the operands as alu.lisp's IR3-FIN does and writes the result as IR3-FOUT does

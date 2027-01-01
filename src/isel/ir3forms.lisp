@@ -1,57 +1,65 @@
 ;;;; ir3forms.lisp - the ir3 forms grv's Adreno plans name: each form's instruction and condition (ir3.lisp's tiles, grvadreno.lisp's emission).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; Data alone, so the run time (grvadreno.lisp, its plans file) reads it without isel's core; ir3.lisp makes
-;;;; the tiles from it at build time.
+;;;; The run time (grvadreno.lisp, its plans file) reads it without isel's core; ir3.lisp makes the tiles from it at
+;;;; build time.
 
 (in-package :isel)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (export '(ir3-tile ir3-tiles ir3-tile-cost ir3-tile-emit))
 
-  (defparameter *ir3-conds* '(("lt" . 0) ("le" . 1) ("gt" . 2) ("ge" . 3) ("eq" . 4) ("ne" . 5))
-    "the #cond enum's values (alu.lisp's IR3-COND-VALUE)")
-
-  ;; the tiles: (op ir3-name cond rkind okinds &key cost float mods approx); the sources named s0 s1 s2 in the
-  ;; semantics' order
+  ;; the tiles: an instruction's name, or (op &key name cond bool cost mods approx): the instruction NAME where OP is
+  ;; not it, with COND a compare's #cond and MODS its sources' modifiers; BOOL, a logic operation on bools; APPROX, the
+  ;; grv kind whose meaning the form takes for the approximate match. IR3-FORM reads the rest from the semantics
+  ;; (src/isa/adreno/alu.lisp)
   (defparameter *ir3-tile-specs*
-    (append
-     '(("add.u" "add.u" nil :u32 (:u32 :u32)) ("sub.u" "sub.u" nil :u32 (:u32 :u32))
-       ("min.u" "min.u" nil :u32 (:u32 :u32)) ("max.u" "max.u" nil :u32 (:u32 :u32))
-       ("min.s" "min.s" nil :u32 (:u32 :u32)) ("max.s" "max.s" nil :u32 (:u32 :u32))
-       ("and.b" "and.b" nil :u32 (:u32 :u32)) ("or.b" "or.b" nil :u32 (:u32 :u32))
-       ("xor.b" "xor.b" nil :u32 (:u32 :u32)) ("not.b" "not.b" nil :u32 (:u32))
-       ("shl.b" "shl.b" nil :u32 (:u32 :u32)) ("shr.b" "shr.b" nil :u32 (:u32 :u32))
-       ("ashr.b" "ashr.b" nil :u32 (:u32 :u32)) ("bfrev.b" "bfrev.b" nil :u32 (:u32))
-       ("clz.b" "clz.b" nil :u32 (:u32))
-       ("mull.u" "mull.u" nil :u32 (:u32 :u32) :cost 2)
-       ("madsh.m16" "madsh.m16" nil :u32 (:u32 :u32 :u32) :cost 2)
-       ("sel.b32" "sel.b32" nil :u32 (:u32 :bool :u32))
-       ("and.bool" "and.b" nil :bool (:bool :bool)) ("or.bool" "or.b" nil :bool (:bool :bool))
-       ("xor.bool" "xor.b" nil :bool (:bool :bool)))
-     (loop for (c . k) in *ir3-conds*
-           collect (list (format nil "cmps.u.~A" c) "cmps.u" k :bool '(:u32 :u32))
-           collect (list (format nil "cmps.s.~A" c) "cmps.s" k :bool '(:u32 :u32)))
-     ;; floats (f32 patterns in 32-bit lanes; a :float form takes no immediate: ir3 reads one as no f32)
-     '(("add.f" "add.f" nil :u32 (:u32 :u32) :float t) ("sub.f" "add.f" nil :u32 (:u32 :u32) :float t :mods (nil (:fneg)))
-       ("mul.f" "mul.f" nil :u32 (:u32 :u32) :float t) ("min.f" "min.f" nil :u32 (:u32 :u32) :float t)
-       ("max.f" "max.f" nil :u32 (:u32 :u32) :float t) ("mad.f32" "mad.f32" nil :u32 (:u32 :u32 :u32) :float t)
-       ("floor.f" "floor.f" nil :u32 (:u32) :float t) ("ceil.f" "ceil.f" nil :u32 (:u32) :float t)
-       ("rndne.f" "rndne.f" nil :u32 (:u32) :float t) ("trunc.f" "trunc.f" nil :u32 (:u32) :float t))
-     ;; the SFU's functions (cat4), approximate: each is the grv kind it computes near (:approx), a plan only for a kind
-     ;; of :approx-ok under the unsafe float model, the Adreno's own (DraVee, 09/12: "Tudo nativo, de preferencia pra
-     ;; GPU"); the CPU's draws keep the exact ones
-     '(("rcp" "rcp" nil :u32 (:u32) :float t :approx "frcp" :cost 4) ("rsq" "rsq" nil :u32 (:u32) :float t :approx "frsq" :cost 4)
-       ("sqrt" "sqrt" nil :u32 (:u32) :float t :approx "fsqrt" :cost 4) ("log2" "log2" nil :u32 (:u32) :float t :approx "flg2" :cost 4)
-       ("exp2" "exp2" nil :u32 (:u32) :float t :approx "fex2" :cost 4) ("sin" "sin" nil :u32 (:u32) :float t :approx "fsin" :cost 4)
-       ("cos" "cos" nil :u32 (:u32) :float t :approx "fcos" :cost 4))
-     (loop for (c . k) in *ir3-conds*
-           collect (list (format nil "cmps.f.~A" c) "cmps.f" k :bool '(:u32 :u32) :float t))))
+    (flet ((compares (name)
+             (loop for (value cond) in (rest (assoc "#cond" isa.adreno::*ir3-enums* :test #'string=))
+                   collect (list (format nil "~A.~A" name cond) :name name :cond value))))
+      (append
+       '("add.u" "sub.u" "min.u" "max.u" "min.s" "max.s" "and.b" "or.b" "xor.b" "not.b" "shl.b" "shr.b" "ashr.b"
+         "bfrev.b" "clz.b" ("mull.u" :cost 2) ("madsh.m16" :cost 2) "sel.b32"
+         ("and.bool" :name "and.b" :bool t) ("or.bool" :name "or.b" :bool t) ("xor.bool" :name "xor.b" :bool t))
+       (loop for u in (compares "cmps.u") for s in (compares "cmps.s") collect u collect s)
+       '("add.f" ("sub.f" :name "add.f" :mods (nil (:fneg))) "mul.f" "min.f" "max.f" "mad.f32"
+         "floor.f" "ceil.f" "rndne.f" "trunc.f"
+         ;; the SFU's functions (cat4), approximate: each is the grv kind it computes near (:approx), a plan only for a
+         ;; kind of :approx-ok under the unsafe float model, the Adreno's own (DraVee, 09/12: "Tudo nativo, de
+         ;; preferencia pra GPU"); the CPU's draws keep the exact ones
+         ("rcp" :approx "frcp" :cost 4) ("rsq" :approx "frsq" :cost 4) ("sqrt" :approx "fsqrt" :cost 4)
+         ("log2" :approx "flg2" :cost 4) ("exp2" :approx "fex2" :cost 4) ("sin" :approx "fsin" :cost 4)
+         ("cos" :approx "fcos" :cost 4))
+       (compares "cmps.f"))))
+
+  (defun ir3-form-options (op)
+    "the options of form OP"
+    (let ((s (or (find op *ir3-tile-specs* :key (lambda (e) (if (consp e) (car e) e)) :test #'string=)
+                 (error "ir3.lisp: no form ~A" op))))
+      (if (consp s) (cdr s) nil)))
+
+  (defun ir3-form (op)
+    "form OP -> its instruction's name, its result's kind, its operands' kinds in the semantics' order (s0 s1 s2), and
+     whether it is a float form, which takes no immediate: ir3 reads one as no f32. A compare gives a :bool, and what
+     an instruction of class :sel chooses by, its second source, is one"
+    (let* ((options (ir3-form-options op))
+           (name (getf options :name op)) (cond (getf options :cond)) (bool (getf options :bool))
+           (sem (or (isa.adreno:find-ir3-sem name 32) (error "ir3.lisp: ~A has no semantics at 32 bits" name)))
+           (class (isa.adreno:ir3s-class sem)) (sources 0))
+      (labels ((walk (form)
+                 (cond ((atom form) nil)
+                       ((eq (car form) 'isa.adreno:ir3-s) (setq sources (max sources (1+ (second form)))))
+                       (t (mapc #'walk form)))))
+        (walk (isa.adreno:ir3s-body sem)))
+      (values name (if (or cond bool) :bool :u32)
+              (loop for i below sources collect (if (or bool (and (eq class :sel) (= i 1))) :bool :u32))
+              (and (member class '(:float :fneg)) t))))
 
   (defun ir3-tile-emit (op)
     "(ir3-name cond float negs) of form OP: the instruction grvadreno.lisp writes, its #cond (nil: none), 1 when it
      is a float form (no immediate), its sources' (neg) as bits (1 the first, 2 the second, 4 the third)"
-    (let* ((s (or (assoc op *ir3-tile-specs* :test #'string=) (error "ir3.lisp: no form ~A" op)))
-           (k (nthcdr 5 s)))
-      (list (second s) (third s) (if (getf k :float) 1 0)
-            (loop for m in (getf k :mods) for i from 0 sum (if (member :fneg m) (ash 1 i) 0))))))
+    (multiple-value-bind (name rkind okinds float) (ir3-form op)
+      (declare (ignore rkind okinds))
+      (list name (getf (ir3-form-options op) :cond) (if float 1 0)
+            (loop for m in (getf (ir3-form-options op) :mods) for i from 0
+                  sum (if (member :fneg m) (ash 1 i) 0))))))

@@ -24,7 +24,8 @@
 ;;;;   (ir3-leaf "add.f" [type])       the leaf of that name on the model
 ;;;;   (ir3-overlaps type)             the pairs of TYPE's leaves one word can match both (isaspec refuses
 ;;;;                                   such a word: "bitset conflict"; so does IR3-DECODE)
-;;;;   (ir3-encode-ct name :field v ...)  a word, the assert bits at their value, a field not named 0
+;;;;   (ir3-encode-ct name :field v ...)  a word, the assert bits at their value, a field not named 0; a string V
+;;;;                                   is a name of the field's enum ("u32")
 ;;;;   (ir3-with-asserts leaf word)    WORD with the leaf's assert bits at their value
 ;;;;   (ir3-case-of leaf word)         the override cases WORD is in (their expressions evaluated: IR3-EVAL),
 ;;;;                                   with the fields and asserts it has then
@@ -130,6 +131,30 @@
         (error "the ir3 ~A has no field ~A (its fields: ~{~A~^ ~})" (ir3-leaf-name leaf) field
                (mapcar #'first (ir3-leaf-fields leaf)))))
 
+  (defun ir3-enum-ct (enum name)
+    "the value that ENUM calls NAME; ENUM may be a sub-encoding of one field (#cat5-type), its field's then"
+    (let ((values (assoc enum *ir3-enums* :test #'string=)))
+      (if values
+          (or (first (find-if (lambda (v) (member name (rest v) :test #'equal)) (rest values)))
+              (error "the ir3 enum ~A has no value ~S (gen/ir3.lisp)" enum name))
+          (let ((fields (ir3-leaf-fields (find enum *ir3-all-leaves* :key #'first :test #'string=))))
+            (unless (= (length fields) 1) (error "~A is no ir3 enum (gen/ir3.lisp): ~S" enum name))
+            (ir3-enum-ct (fourth (first fields)) name)))))
+
+  (defun ir3-field-number (field v)
+    "V as FIELD's value: a name of its type's enum as its number"
+    (if (stringp v) (ir3-enum-ct (fourth field) v) v))
+
+  (defun ir3-class-field (class field)
+    "FIELD's entry in the leaves of CLASS (a root, or a bitset their :chain holds), which have it in one place"
+    (let ((fs (loop for l in (ir3-type-leaves class)
+                    for f = (find field (ir3-leaf-fields l) :key #'first :test #'string=)
+                    when f collect f)))
+      (unless fs (error "no leaf of the ir3 type ~A has a field ~A" class field))
+      (dolist (f fs (first fs))
+        (unless (and (= (second f) (second (first fs))) (= (third f) (third (first fs))))
+          (error "the ir3 type ~A has field ~A in two places" class field)))))
+
   (defun ir3-assert-bits (leaf)
     "the bits LEAF's asserts set: its :asserts at their values"
     (let ((w 0))
@@ -148,6 +173,7 @@
            (w (logior (ir3-leaf-prop leaf :match) (ir3-assert-bits leaf))))
       (loop for (k v) on fields by #'cddr
             do (let* ((f (ir3-field-of leaf (if (symbolp k) (symbol-name k) k)))
+                      (v (ir3-field-number f v))
                       (width (1+ (- (third f) (second f)))))
                  (unless (< -1 v (ash 1 width))
                    (error "~A.~A is ~D bits: ~D does not fit" (ir3-leaf-name leaf) (first f) width v))

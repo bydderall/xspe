@@ -11,6 +11,11 @@
 ;;;;                                   named its value (a constant is checked against the field's width at
 ;;;;                                   compile time, a run-time value gives its low bits), the others 0;
 ;;;;                                   a sub-encoding leaf ("#multisrc-gpr") gives that field's value
+;;;;                                   a value may be a name of the field's enum: :src_type "u32"
+;;;;   (ir3-enum "#cond" "lt")         that number alone
+;;;;   (ir3-place "#instruction-cat2" "DST" d)   D in the place that the field has in every leaf of the class, for a
+;;;;                                   word whose leaf the run time chose
+;;;;   (ir3-replace "#instruction-cat0" "IMMED" word v)   WORD with that field V
 ;;;;   (ir3-field "add.f" "DST" word)  a field of a word
 ;;;;
 ;;;; The decoder is core's decision tree (DECODE-TREE) over the leaves' fixed bits, a leaf with an
@@ -74,13 +79,26 @@
          (const (logior (ir3-leaf-prop leaf :match) (ir3-assert-bits leaf)))
          (terms nil))
     (loop for (k v) on fields by #'cddr
-          do (let* ((f (ir3-field-of leaf (symbol-name k))) (low (second f)) (w (1+ (- (third f) low))))
+          do (let* ((f (ir3-field-of leaf (symbol-name k))) (v (ir3-field-number f v))
+                    (low (second f)) (w (1+ (- (third f) low))))
                (if (integerp v)
                    (progn (unless (< -1 v (ash 1 w))
                             (error "~A.~A is ~D bits: ~D does not fit (0 to ~D)" name (first f) w v (1- (ash 1 w))))
                           (setq const (logior const (ash v low))))
                    (push `(ash (ldb (byte ,w 0) ,v) ,low) terms))))
     (if terms `(logior ,const ,@(reverse terms)) const)))
+
+(defmacro ir3-enum (enum name) (ir3-enum-ct enum name))
+
+(defmacro ir3-place (class field value)
+  "VALUE (a form, or a name of the field's enum) in FIELD's place, one in every leaf of CLASS that has it"
+  (let* ((f (ir3-class-field class field)) (v (ir3-field-number f value)) (low (second f)))
+    (if (integerp v) (ash v low) `(ash (ldb (byte ,(1+ (- (third f) low)) 0) ,v) ,low))))
+
+(defmacro ir3-replace (class field word value)
+  "WORD with CLASS's FIELD VALUE"
+  (let* ((f (ir3-class-field class field)) (low (second f)) (mask (ash (1- (ash 1 (1+ (- (third f) low)))) low)))
+    `(logior (logand ,word ,(logxor #xFFFFFFFFFFFFFFFF mask)) (ir3-place ,class ,field ,value))))
 
 (defmacro ir3-field (name field word)
   "field FIELD of instruction NAME's WORD"
