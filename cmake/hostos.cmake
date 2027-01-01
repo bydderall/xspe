@@ -145,7 +145,6 @@ function(xspe_write_hostos out_path net_host_val)
        AND NOT XSPE_PLATFORM STREQUAL "android"
        AND NOT (XSPE_PLATFORM STREQUAL "win32" AND NOT WIN32)
        AND NOT XSPE_HOST STREQUAL "i386"
-       AND NOT CMAKE_C_COMPILER_ID STREQUAL "XCC"
        AND _sys MATCHES "^(linux|freebsd|darwin|dragonfly|openbsd|netbsd|sunos|windows)$")
         set(_probe_tz 1)
     endif()

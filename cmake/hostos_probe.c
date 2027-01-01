@@ -606,13 +606,13 @@ XABIU(ur_cqe_res,     "ur-cqe-res",     offsetof(struct io_uring_cqe, res));
 #endif /* _WIN32 */
 
 /* ---- local time / timezone ABI (src/hostisa/platform/{unix,win}body.lisp) -------------------- */
-#if defined(XSPE_PROBE_TZ)
+#if defined(XSPE_PROBE_TZ) && !defined(__xspe_cc__)
 #if defined(_WIN32)
 XABIU(tzi_size,         "tzi-size",         sizeof(TIME_ZONE_INFORMATION));
 XABIU(tzi_bias_off,     "tzi-bias-off",     offsetof(TIME_ZONE_INFORMATION, Bias));
 XABIU(tzi_std_bias_off, "tzi-std-bias-off", offsetof(TIME_ZONE_INFORMATION, StandardBias));
 XABIU(tzi_dst_bias_off, "tzi-dst-bias-off", offsetof(TIME_ZONE_INFORMATION, DaylightBias));
-#elif !defined(__xspe_cc__)
+#else
 XABIU(time_t_size,  "time-t-size",  sizeof(time_t));
 XABIU(tm_size,      "tm-size",      sizeof(struct tm));
 XABIU(tm_isdst_off, "tm-isdst-off", offsetof(struct tm, tm_isdst));
