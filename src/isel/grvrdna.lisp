@@ -50,49 +50,15 @@
 ;;; ---- build time: checked instruction encoders & plan macro ---------------------------------------
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (defun rd-check-fields (fmt expected)
-    "verify that RDNA2 format FMT has EXPECTED ((name lsb width) ...) matching gen/fmt-rdna2.lisp"
-    (let* ((f (isa.rdna::rdna-format fmt))
-           (fields (nth-value 1 (isa.rdna::rdna-encoding-fields (third f) (second f)))))
-      (dolist (e expected)
-        (let ((g (find (first e) fields :key (lambda (x) (string-downcase (string (first x)))) :test #'string=)))
-          (unless (and g (= (second g) (second e)) (= (third g) (third e)))
-            (error "grvrdna: format ~A field ~A is not at ~D..~D (got ~S)" fmt (first e) (second e) (third e) g))))))
-
-  ;; Verify all field layouts once when grvrdna.lisp loads
-  (rd-check-fields 'isa.rdna::sop2   '(("ssrc0" 0 8) ("ssrc1" 8 8) ("sdst" 16 7)))
-  (rd-check-fields 'isa.rdna::sop1   '(("ssrc0" 0 8) ("sdst" 16 7)))
-  (rd-check-fields 'isa.rdna::sopp   '(("simm16" 0 16)))
-  (rd-check-fields 'isa.rdna::vop2   '(("src0" 0 9) ("vsrc1" 9 8) ("vdst" 17 8)))
-  (rd-check-fields 'isa.rdna::vop1   '(("src0" 0 9) ("vdst" 17 8)))
-  (rd-check-fields 'isa.rdna::vop3a  '(("vdst" 0 8) ("abs" 8 3) ("clmp" 15 1) ("src0" 32 9) ("src1" 41 9) ("src2" 50 9) ("omod" 59 2) ("neg" 61 3)))
-  (rd-check-fields 'isa.rdna::vop3b  '(("vdst" 0 8) ("sdst" 8 7) ("clmp" 15 1) ("src0" 32 9) ("src1" 41 9) ("src2" 50 9) ("omod" 59 2) ("neg" 61 3)))
-  (cond
-    ((>= (isa.rdna:rdna-gfx) 12)
-     (rd-check-fields 'isa.rdna::smem    '(("sbase" 0 6) ("sdata" 6 7) ("ioffset" 32 24) ("soffset" 57 7)))
-     (rd-check-fields 'isa.rdna::vglobal '(("saddr" 0 7) ("vdst" 32 8) ("scope" 50 2) ("th" 52 3) ("vsrc" 55 8) ("vaddr" 64 8) ("ioffset" 72 24))))
-    ((= (isa.rdna:rdna-gfx) 11)
-     (rd-check-fields 'isa.rdna::smem    '(("sbase" 0 6) ("sdata" 6 7) ("offset" 32 21) ("soffset" 57 7)))
-     (rd-check-fields 'isa.rdna::global  '(("offset" 0 13) ("glc" 14 1) ("addr" 32 8) ("data" 40 8) ("saddr" 48 7) ("vdst" 56 8))))
-    ((< (isa.rdna:rdna-gfx) 10)
-     (rd-check-fields 'isa.rdna::smem    '(("sbase" 0 6) ("sdata" 6 7) ("imm" 17 1) ("offset" 32 21)))
-     (rd-check-fields 'isa.rdna::global  '(("offset" 0 13) ("glc" 16 1) ("addr" 32 8) ("data" 40 8) ("saddr" 48 7) ("vdst" 56 8))))
-    (t
-     (rd-check-fields 'isa.rdna::smem    '(("sbase" 0 6) ("sdata" 6 7) ("offset" 32 21) ("soffset" 57 7)))
-     (rd-check-fields 'isa.rdna::global  '(("offset" 0 12) ("glc" 16 1) ("addr" 32 8) ("data" 40 8) ("saddr" 48 7) ("vdst" 56 8)))))
-
   (defun rd-gfx-sym (sym) (isa.rdna:rdna-gfx-sym sym))
 
   (defun rd-base-vop3 (sym)
-    "64-bit base word of VOP3A form of SYM with src0/src1/src2 = 0 (cleared for OR-ing)"
-    (let ((w (isa.rdna:rdna-encode-vop3 (rd-gfx-sym sym))))
-      ;; clear src0[40:32], src1[49:41], src2[58:50] so runtime ORs exact 9-bit operands
-      (logand w (lognot (ash #x7FFFFFF 32)))))
+    "64-bit base word of VOP3A form of SYM, its sources 0: the run time writes all three"
+    (values (isa.rdna:rdna-encode-vop3 (rd-gfx-sym sym) :src0 0 :src1 0 :src2 0)))
 
   (defun rd-base-vop3b (sym)
-    "64-bit base word of VOP3B form of SYM with vdst/sdst/src0/src1/src2 cleared"
-    (let ((w (isa.rdna:rdna-encode-vop3 (rd-gfx-sym sym) :sdst 0)))
-      (logand w (lognot (logior #x7FFF (ash #x7FFFFFF 32))))))
+    "64-bit base word of VOP3B form of SYM, its sources 0"
+    (values (isa.rdna:rdna-encode-vop3 (rd-gfx-sym sym) :sdst 0 :src0 0 :src1 0 :src2 0)))
 
   (defun rd-base-enc (sym)
     "base word (32, 64, or 96 bits) of SYM with all variable fields zeroed"
@@ -127,11 +93,7 @@
 (defmacro rd-op-vop3b  (sym) (rd-base-vop3b sym))
 (defmacro rd-op-bool-mov ()
   (rd-base-enc (if (< (isa.rdna:rdna-gfx) 10) 'isa.rdna::s_mov_b64 'isa.rdna::s_mov_b32)))
-(defmacro rd-op-global (sym)
-  (if (>= (isa.rdna:rdna-gfx) 12)
-      ;; VGLOBAL fixed bits (encoding + op) live in word 0 (bits 31..0)
-      (ldb (byte 32 0) (rd-base-enc sym))
-      (rd-base-enc sym)))
+(defmacro rd-op-global (sym) (rd-base-enc sym)) ; (VGLOBAL's 96 bits: the fixed ones are all in dword 0)
 
 (define-grv-expand-table grvrdna :rdna)
 
@@ -269,67 +231,48 @@
 
 (defun rd-emit-sopp (base simm16)
   (declare (type u32 base simm16))
-  (rd-put32 (logior base (logand simm16 #xFFFF)))
+  (rd-put32 (isa.rdna:rdna-word sopp base :simm16 simm16))
   nil)
 
 (defun rd-emit-sop1 (base sdst ssrc0)
   (declare (type u32 base sdst ssrc0))
-  (rd-put32 (logior base (ash (logand sdst #x7F) 16) (logand ssrc0 #xFF)))
+  (rd-put32 (isa.rdna:rdna-word sop1 base :sdst sdst :ssrc0 ssrc0))
   nil)
 
 (defun rd-emit-sop2 (base sdst ssrc0 ssrc1)
   (declare (type u32 base sdst ssrc0 ssrc1))
-  (rd-put32 (logior base (ash (logand sdst #x7F) 16) (ash (logand ssrc1 #xFF) 8) (logand ssrc0 #xFF)))
+  (rd-put32 (isa.rdna:rdna-word sop2 base :sdst sdst :ssrc1 ssrc1 :ssrc0 ssrc0))
   nil)
-
-(defmacro rd-smem-word (base sdata sbase offset)
-  (if (< (isa.rdna:rdna-gfx) 10)
-      `(logior ,base (logand ,sbase #x3F) (ash (logand ,sdata #x7F) 6) (ash 1 17)
-               (ash (logand ,offset #x1FFFFF) 32))
-      `(logior ,base (logand ,sbase #x3F) (ash (logand ,sdata #x7F) 6)
-               (ash (logand ,offset #x1FFFFF) 32) (ash +rd-s-null+ 57))))
 
 (defun rd-emit-smem (base sdata sbase offset)
   (declare (type u64 base) (type u32 sdata sbase offset))
-  (rd-put64 (rd-smem-word base sdata sbase offset))
+  (rd-put64 (isa.rdna:rdna-smem-word base sdata sbase offset))
   nil)
 
 (defun rd-emit-vop1-raw (base vdst src0)
   (declare (type u32 base vdst src0))
-  (rd-put32 (logior base (ash (logand vdst #xFF) 17) (logand src0 #x1FF)))
+  (rd-put32 (isa.rdna:rdna-word vop1 base :vdst vdst :src0 src0))
   nil)
 
 (defun rd-emit-vop2-raw (base vdst src0 vsrc1)
   (declare (type u32 base vdst src0 vsrc1))
-  (rd-put32 (logior base (ash (logand vdst #xFF) 17) (ash (logand vsrc1 #xFF) 9) (logand src0 #x1FF)))
+  (rd-put32 (isa.rdna:rdna-word vop2 base :vdst vdst :vsrc1 vsrc1 :src0 src0))
   nil)
 
 (defun rd-emit-vop3-raw (base vdst s0 s1 s2 neg)
   (declare (type u64 base) (type u32 vdst s0 s1 s2 neg))
-  (rd-put64 (logior base
-                    (logand vdst #xFF)
-                    (ash (logand s0 #x1FF) 32)
-                    (ash (logand s1 #x1FF) 41)
-                    (ash (logand s2 #x1FF) 50)
-                    (ash (logand neg 7) 61)))
+  (rd-put64 (isa.rdna:rdna-word vop3a base :vdst vdst :src0 s0 :src1 s1 :src2 s2 :neg neg))
   nil)
 
 (defun rd-emit-vop3b-raw (base vdst sdst s0 s1 s2 neg)
   (declare (type u64 base) (type u32 vdst sdst s0 s1 s2 neg))
-  (rd-put64 (logior base
-                    (logand vdst #xFF)
-                    (ash (logand sdst #x7F) 8)
-                    (ash (logand s0 #x1FF) 32)
-                    (ash (logand s1 #x1FF) 41)
-                    (ash (logand s2 #x1FF) 50)
-                    (ash (logand neg 7) 61)))
+  (rd-put64 (isa.rdna:rdna-word vop3b base :vdst vdst :sdst sdst :src0 s0 :src1 s1 :src2 s2 :neg neg))
   nil)
 
 (defun rd-emit-exp (target en compr done vm v0 v1 v2 v3)
-  "emit GFX10/GFX11 64-bit EXP instruction"
+  "emit a 64-bit EXP instruction"
   (declare (type u32 target en compr done vm v0 v1 v2 v3))
-  (rd-put32 (isa.rdna:rdna-gfx-exp-w0 target en compr done vm))
-  (rd-put32 (isa.rdna:rdna-gfx-exp-w1 v0 v1 v2 v3))
+  (rd-put64 (isa.rdna:rdna-gfx-exp target en compr done vm v0 v1 v2 v3))
   nil)
 
 (defmacro rd-emit-ps-interp (mode d attr chan vi)
@@ -344,65 +287,57 @@
          (rd-note-s-bool +rd-s-tmp0+)
          (rd-emit-sop1 (rd-op-sop1 isa.rdna::s_mov_b32) +rd-s-tmp0+ +rd-s-exec+)
          (rd-emit-sop1 (rd-op-sop1 isa.rdna::s_wqm_b32) +rd-s-exec+ +rd-s-exec+)
-         (rd-put32 (isa.rdna:rdna-gfx11-lds-param +rd-v-tmp0+ ,attr ,chan))
+         (rd-put32 (isa.rdna:rdna-gfx-lds-param +rd-v-tmp0+ ,attr ,chan))
          (if (= ,mode 0)
              (progn
-               (rd-emit-sopp (rd-op-sopp isa.rdna::s_waitcnt) #xFFF0)
-               (rd-put32 (isa.rdna:rdna-gfx11-vmov-dpp-quad0-w0 ,d))
-               (rd-put32 (isa.rdna:rdna-gfx11-vmov-dpp-quad0-w1 +rd-v-tmp0+)))
+               (rd-emit-sopp (rd-op-sopp isa.rdna::s_waitcnt) (isa.rdna:rdna-waitcnt-simm16 exp))
+               (rd-put32 (isa.rdna:rdna-gfx-vmov-quad0-w0 ,d))
+               (rd-put32 (isa.rdna:rdna-gfx-vmov-quad0-w1 +rd-v-tmp0+)))
              (progn
-               (rd-put32 (isa.rdna:rdna-gfx11-vinterp-w0 0 0 ,d))
-               (rd-put32 (isa.rdna:rdna-gfx11-vinterp-w1 (+ 256 +rd-v-tmp0+) (+ 256 ,vi) (+ 256 +rd-v-tmp0+)))
-               (rd-put32 (isa.rdna:rdna-gfx11-vinterp-w0 1 7 ,d))
-               (rd-put32 (isa.rdna:rdna-gfx11-vinterp-w1 (+ 256 +rd-v-tmp0+) (+ 256 ,vi 1) (+ 256 ,d)))))
+               (rd-put64 (isa.rdna:rdna-gfx-vinterp isa.rdna::v_interp_p10_f32 0 ,d
+                                                    (+ 256 +rd-v-tmp0+) (+ 256 ,vi) (+ 256 +rd-v-tmp0+)))
+               (rd-put64 (isa.rdna:rdna-gfx-vinterp isa.rdna::v_interp_p2_f32 7 ,d
+                                                    (+ 256 +rd-v-tmp0+) (+ 256 ,vi 1) (+ 256 ,d)))))
          (rd-emit-sop1 (rd-op-sop1 isa.rdna::s_mov_b32) +rd-s-exec+ +rd-s-tmp0+)
          (rd-note-v +rd-v-tmp0+)))
     (t
       `(if (= ,mode 0)
-           (rd-put32 (isa.rdna:rdna-gfx10-vintrp 2 ,d ,attr ,chan 2))
+           (rd-put32 (isa.rdna:rdna-gfx-vintrp isa.rdna::v_interp_mov_f32 ,d ,attr ,chan isa.rdna:+gfx-vintrp-p0+))
            (progn
-             (rd-put32 (isa.rdna:rdna-gfx10-vintrp 0 ,d ,attr ,chan ,vi))
-             (rd-put32 (isa.rdna:rdna-gfx10-vintrp 1 ,d ,attr ,chan (+ ,vi 1))))))))
+             (rd-put32 (isa.rdna:rdna-gfx-vintrp isa.rdna::v_interp_p1_f32 ,d ,attr ,chan ,vi))
+             (rd-put32 (isa.rdna:rdna-gfx-vintrp isa.rdna::v_interp_p2_f32 ,d ,attr ,chan (+ ,vi 1))))))))
 
-(defun rd-emit-mimg-sample-2d (vdst vaddr srsrc ssamp)
-  "emit GFX10/GFX11 64-bit MIMG image_sample_lz dmask:0xf dim:SQ_RSRC_IMG_2D"
-  (declare (type u32 vdst vaddr srsrc ssamp))
-  (rd-put32 (isa.rdna:rdna-gfx-mimg-sample-2d-w0))
-  (rd-put32 (isa.rdna:rdna-gfx-mimg-sample-2d-w1 vdst vaddr srsrc ssamp))
-  nil)
+(defmacro rd-emit-mimg-sample-2d (vdst vaddr srsrc ssamp)
+  "emit 64-bit MIMG image_sample_lz dmask:0xf dim:SQ_RSRC_IMG_2D; refused on GFX12, whose VSAMPLE has other operands"
+  (if (>= (isa.rdna:rdna-gfx) 12)
+      `(progn ,vdst ,vaddr ,srsrc ,ssamp (rd-refuse 6))
+      `(rd-put64 (isa.rdna:rdna-gfx-mimg-sample-2d ,vdst ,vaddr ,srsrc ,ssamp))))
 
 (defmacro rd-define-gen-emitters ()
   "define generation-specific global memory, waitcnt, and barrier emitters for GFX9, GFX10, GFX11, and GFX12"
   (let* ((gfx (isa.rdna:rdna-gfx))
          (g12 (>= gfx 12))
-         (g11 (= gfx 11))
-         (g9 (< gfx 10))
-         (off-mask (if (or g9 g11) #x1FFF #xFFF))
-         (glc-bit  (if g11 14 16))
-         (km-imm   (if g11 #xFC07 #xC07F))
-         (vm-imm   (cond (g9 #x0F70) (g11 #x03F7) (t #x3F70)))
-         (exp-imm  (if g11 #xFFF0 #xFF0F)))
+         (g9 (< gfx 10)))
     `(progn
        (defun rd-note-store () (setq *rd-vs-pending* 1) nil)
        (defun rd-emit-global-raw (base vdst addr data saddr glc offset)
          (declare (type u64 base) (type u32 vdst addr data saddr glc offset))
          ,(if g12
               '(progn
-                 (rd-put32 (logior (wrap 32 base) (logand saddr #x7F)))
-                 (rd-put32 (logior (logand vdst #xFF) (ash (if (/= glc 0) 2 0) 18)
-                                   (ash (logand glc 1) 20) (ash (logand data #xFF) 23)))
-                 (rd-put32 (logior (logand addr #xFF) (ash (logand offset #xFFFFFF) 8))))
-              `(rd-put64 (logior base (logand offset ,off-mask) (ash (logand glc 1) ,glc-bit)
-                                 (ash (logand addr #xFF) 32) (ash (logand data #xFF) 40)
-                                 (ash (logand saddr #x7F) 48) (ash (logand vdst #xFF) 56))))
+                 (rd-put32 (isa.rdna:rdna-dword vglobal 0 (wrap 32 base) :saddr saddr))
+                 (rd-put32 (isa.rdna:rdna-dword vglobal 1 0 :vdst vdst :scope (if (/= glc 0) 2 0)
+                                                            :th (logand glc 1) :vsrc data))
+                 (rd-put32 (isa.rdna:rdna-dword vglobal 2 0 :vaddr addr :ioffset offset)))
+              '(rd-put64 (isa.rdna:rdna-word global base :offset offset :glc glc :addr addr :data data
+                                                         :saddr saddr :vdst vdst)))
          nil)
        (defun rd-wait-kmcnt ()
          ,(if g12 '(rd-emit-sopp (rd-op-sopp isa.rdna::s_wait_kmcnt) 0)
-              `(rd-emit-sopp (rd-op-sopp isa.rdna::s_waitcnt) ,km-imm))
+              '(rd-emit-sopp (rd-op-sopp isa.rdna::s_waitcnt) (isa.rdna:rdna-waitcnt-simm16 lgkm)))
          nil)
        (defun rd-wait-expcnt ()
          ,(if g12 '(rd-emit-sopp (rd-op-sopp isa.rdna::s_wait_expcnt) 0)
-              `(rd-emit-sopp (rd-op-sopp isa.rdna::s_waitcnt) ,exp-imm))
+              '(rd-emit-sopp (rd-op-sopp isa.rdna::s_waitcnt) (isa.rdna:rdna-waitcnt-simm16 exp)))
          nil)
        ,@(when (and (not g12) (not g9))
            `((defconstant +rd-wait-vscnt0+
@@ -410,7 +345,7 @@
        (defun rd-wait-vscnt ()
          (when (/= *rd-vs-pending* 0)
            ,(cond (g12 '(rd-emit-sopp (rd-op-sopp isa.rdna::s_wait_storecnt) 0))
-                  (g9 '(progn (rd-emit-sopp (rd-op-sopp isa.rdna::s_waitcnt) #x0F70)
+                  (g9 '(progn (rd-emit-sopp (rd-op-sopp isa.rdna::s_waitcnt) (isa.rdna:rdna-waitcnt-simm16 vm))
                               (setq *rd-vm-pending* 0)
                               (grv-p-slot-mark *rd-vwait* 0 256 0)))
                   (t '(rd-put32 +rd-wait-vscnt0+)))
@@ -419,7 +354,7 @@
        (defun rd-wait-vmcnt ()
          (when ,(if g9 '(or (/= *rd-vm-pending* 0) (/= *rd-vs-pending* 0)) '(/= *rd-vm-pending* 0))
            ,(if g12 '(rd-emit-sopp (rd-op-sopp isa.rdna::s_wait_loadcnt) 0)
-                `(rd-emit-sopp (rd-op-sopp isa.rdna::s_waitcnt) ,vm-imm))
+                '(rd-emit-sopp (rd-op-sopp isa.rdna::s_waitcnt) (isa.rdna:rdna-waitcnt-simm16 vm)))
            (setq *rd-vm-pending* 0 ,@(when g9 '(*rd-vs-pending* 0)))
            (grv-p-slot-mark *rd-vwait* 0 256 0))
          ,@(unless g9 '((rd-wait-vscnt)))
@@ -1221,7 +1156,7 @@
       (if (or (< off -32768) (> off 32767))
           (rd-refuse 3)
           (setf (aref *rd-code* k)
-                (logior (logand (aref *rd-code* k) #xFFFF0000) (logand (wrap 32 off) #xFFFF))))))
+                (isa.rdna:rdna-dword-replace sopp simm16 (aref *rd-code* k) (wrap 32 off))))))
   nil)
 
 (defun rd-exec-push (and-p p)

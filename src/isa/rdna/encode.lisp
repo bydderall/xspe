@@ -126,3 +126,66 @@
          (global_atomic_or    'global_atomic_or_b32)
          (t sym)))
       (t sym))))
+
+;;; ---- the same words at run time ----------------------------------------------------------------
+;;; (rdna-word fmt base :field value ...): BASE, an instruction's fixed bits (RDNA-ENCODE at build time), with each
+;;; VALUE cut to its FIELD of family FMT and put in its place, so that the run time writes what the family's string
+;;; says. (rdna-dword fmt n base :field value ...): dword N of it alone, BASE being that dword's bits; every field
+;;; given has to lie in it. (rdna-dword-replace fmt field dword value): DWORD, an instruction's first, with FIELD as
+;;; VALUE. Each value is read once, in the order given.
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun rdna-field-p (fmt field)
+    "whether family FMT has FIELD in the build's model"
+    (and (assoc field (rdna-format-fields fmt) :test #'string=) t))
+
+  (defun rdna-place (fmt field value &optional dword)
+    "the form of VALUE in FIELD's place of family FMT, or of its dword DWORD"
+    (destructuring-bind (name lsb width) (rdna-field-spec fmt field)
+      (let ((at (- lsb (* 32 (or dword 0)))) (cut `(logand ,value ,(1- (ash 1 width)))))
+        (when (and dword (not (<= 0 at (- 32 width))))
+          (error "RDNA ~(~A~)'s field ~(~A~) is not in dword ~D" fmt name dword))
+        (if (zerop at) cut `(ash ,cut ,at))))))
+
+(defmacro rdna-word (fmt base &rest values)
+  `(logior ,base ,@(loop for (k v) on values by #'cddr collect (rdna-place fmt k v))))
+
+(defmacro rdna-dword (fmt n base &rest values)
+  `(logior ,base ,@(loop for (k v) on values by #'cddr collect (rdna-place fmt k v n))))
+
+(defmacro rdna-dword-replace (fmt field dword value)
+  (destructuring-bind (name lsb width) (rdna-field-spec fmt field)
+    (declare (ignore name))
+    `(logior (logand ,dword ,(logxor #xFFFFFFFF (ash (1- (ash 1 width)) lsb))) ,(rdna-place fmt field value 0))))
+
+;; a scalar load at SBASE (an SGPR pair's number) plus the immediate OFFSET alone: a family with IMM (gfx9's) says so
+;; with it, the others with SOFFSET NULL ([RDNA2ISA] 13.2.1); gfx12's calls the offset IOFFSET
+(defmacro rdna-smem-word (base sdata sbase offset)
+  `(rdna-word smem ,base :sbase ,sbase :sdata ,sdata ,(if (rdna-field-p 'smem 'ioffset) :ioffset :offset) ,offset
+     ,@(if (rdna-field-p 'smem 'imm) '(:imm 1) '(:soffset +src-null+))))
+
+;;; ---- S_WAITCNT's immediate -------------------------------------------------------------------------
+;;; SIMM16 holds the value each counter has to fall to, and a counter's greatest value waits for nothing ([RDNA2ISA]
+;;; 12.4, S_WAITCNT). The counters' places differ by generation and the specification does not give them: gfx9's are
+;;; VMCNT [15:14] [3:0], EXPCNT [6:4], LGKMCNT [11:8]; gfx10 widens LGKMCNT to [13:8]; gfx11 moves all three ([MESADEV],
+;;; ACO's wait_imm::pack). gfx12 has an instruction for each counter instead.
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defparameter *rdna-waitcnt-simm16*
+    '((9 . "vm-hi:2 .. lgkm:4 . exp:3 vm:4") (10 . "vm-hi:2 lgkm:6 . exp:3 vm:4") (11 . "vm:6 lgkm:6 . exp:3"))
+    "((generation . S_WAITCNT's SIMM16 in DEFRDNAFMT's notation) ...)")
+
+  (defun rdna-waitcnt-imm (counter)
+    "the SIMM16 that waits for COUNTER (VM, EXP or LGKM) to be 0, and for no other"
+    (let ((fields (nth-value 2 (parse-encoding (or (cdr (assoc (rdna-gfx) *rdna-waitcnt-simm16*))
+                                                   (error "RDNA gfx~D has no S_WAITCNT" (rdna-gfx)))
+                                               16)))
+          (hi (format nil "~A-HI" counter)))
+      (unless (find counter fields :key #'first :test #'string=) (error "S_WAITCNT has no counter ~S" counter))
+      (reduce #'logior (mapcar (lambda (f)
+                                 (if (or (string= (first f) counter) (string= (first f) hi))
+                                     0
+                                     (ash (1- (ash 1 (third f))) (second f))))
+                               fields)))))
+
+(defmacro rdna-waitcnt-simm16 (counter) (rdna-waitcnt-imm counter))

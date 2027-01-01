@@ -62,6 +62,7 @@
     #:host-amdgpu-now-ns #:host-amdgpu-map-to-guest #:host-amdgpu-map-from-guest #:host-amdgpu-map-to-guest-rgba32 #:host-amdgpu-map-to-host #:amdgpu-const
     ;; the encoder (encode.lisp): a kernel of our own written at build time (src/present/amframe.lisp)
     #:rdna-encode #:rdna-encode-vop3 #:rdna-inline-operand #:rdna-vgpr-operand
+    #:rdna-field-p #:rdna-word #:rdna-dword #:rdna-dword-replace #:rdna-smem-word #:rdna-waitcnt-simm16
     #:rdna-ib #:make-rdna-ib #:rdna-ib-base #:rdna-ib-pos #:rdna-ib-reset #:rdna-ib-reset-at #:rdna-ib-emit #:rdna-cp-body #:rdna-cp-dispatch-body #:+pm4-nop-1dw+ #:rdna-ib-write-data32
     #:rdna-ib-cs-flush #:rdna-ib-acquire-mem #:rdna-ib-acquire-mem-range #:rdna-ib-acquire-mem-discard
     #:rdna-ib-release-ts #:rdna-ib-wait-reg-mem-eq #:rdna-ib-wait-reg-mem-ge
@@ -71,9 +72,9 @@
     #:rdna-pm4-gfx-hdr #:rdna-ib-set-ctx #:rdna-ib-set-ctx2 #:rdna-ib-set-ctx4 #:rdna-ib-set-ctx-seq-hdr
     #:rdna-ib-set-gfx-sh #:rdna-ib-set-gfx-sh2 #:rdna-ib-set-gfx-sh4 #:rdna-ib-set-ucfg #:rdna-ib-set-ucfg4 #:rdna-ib-set-ucfg-idx
     #:rdna-ib-context-control #:rdna-ib-clear-state #:rdna-ib-gfx-event #:rdna-ib-gfx11-pixel-pipe-stat
-    #:rdna-gfx-exp-w0 #:rdna-gfx-exp-w1 #:rdna-gfx10-vintrp
-    #:rdna-gfx11-lds-param #:rdna-gfx11-vinterp-w0 #:rdna-gfx11-vinterp-w1 #:rdna-gfx11-vmov-dpp-quad0-w0 #:rdna-gfx11-vmov-dpp-quad0-w1
-    #:rdna-gfx-mimg-sample-2d-w0 #:rdna-gfx-mimg-sample-2d-w1
+    #:+gfx-exp-mrt0+ #:+gfx-exp-mrtz+ #:+gfx-exp-null+ #:+gfx-vintrp-p0+
+    #:rdna-gfx-exp #:rdna-gfx-vintrp #:rdna-gfx-lds-param #:rdna-gfx-vinterp
+    #:rdna-gfx-vmov-quad0-w0 #:rdna-gfx-vmov-quad0-w1 #:rdna-gfx-mimg-sample-2d
     #:*rdna-gfx-last-vgprs* #:*rdna-gfx-last-sgprs*
     #:rdna-build-gfx-clear-vs #:rdna-build-gfx-clear-ps #:rdna-build-gfx-clear-ps32 #:rdna-build-gfx-resolve-ps #:rdna-build-gfx-vs
     #:rdna-ib-gfx-acquire-mem #:rdna-ib-gfx-acquire-mem-range #:rdna-ib-gfx-flush-cb-db-wait
