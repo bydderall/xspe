@@ -335,7 +335,7 @@
     #:mem-struct-size #:mem-struct-offset #:mem-struct-bit-offset #:with-mem-struct
     ;; a machine's memory map under an ISA's accesses (bus.lisp)
     #:defbus #:defbusmap #:defbus-fault-host #:bus-mmio-mechanism
-    #:host-fmem-share #:host-fmem-display #:host-fmem-alias #:host-fmem-unalias #:host-wmem-alias #:host-wmem-unalias #:host-wmem-zero #:host-mem-guard #:host-mem-plain-p #:host-wmem-plain-p
+    #:host-fmem-share #:host-fmem-display #:host-fmem-alias #:host-fmem-unalias #:host-wmem-alias #:host-wmem-unalias #:host-wmem-share-zero #:host-wmem-unshare #:host-wmem-zero #:host-mem-guard #:host-mem-plain-p #:host-wmem-plain-p
     #:host-wmem-copy-from-flat #:host-wmem-copy-to-flat
     ;; CPU, GPU and machine revision models (model.lisp): docs/norm.md, topic 9
     #:defmodel #:with-model #:model-case #:feature-case #:model-value #:model-has

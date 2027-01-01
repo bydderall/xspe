@@ -8492,9 +8492,9 @@ static uint8_t *alias_at(uint8_t *base, uint64_t off)
 
 /* the memory behind the SIZE bytes at FROM of the space at BASE: the part of a shared range that holds them (its
    offset in *OFF), else a new range of them, which takes the place of a smaller one at FROM. TABLE has MAX entries,
-   *N of them used. -> its fd */
+   *N of them used. FRESH: the new range is zeros, and what was there is not read. -> its fd */
 static int alias_share(struct alias_range *table, unsigned *n, unsigned max, uint8_t *base, uint64_t from,
-		       uint64_t size, uint64_t *off, const char *who, int lock_watch)
+		       uint64_t size, uint64_t *off, const char *who, int lock_watch, int fresh)
 {
 	unsigned i;
 	int fd;
@@ -8531,10 +8531,10 @@ static int alias_share(struct alias_range *table, unsigned *n, unsigned max, uin
 #endif
 		/* the bytes at from now, then the memory in their place. A page of zeros is not copied: the memory has
 		   zeros there already, and a page the guest never touched gets no memory */
-		view = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+		view = fresh ? NULL : mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
 		if (view == MAP_FAILED)
 			CTIL_TRAP_HOST("mmap of an alias failed", who);
-		for (k = 0; k < size; k += 4096) {
+		for (k = 0; !fresh && k < size; k += 4096) {
 			const uint8_t *p = alias_at(base, from + k);
 			unsigned j;
 			for (j = 0; j < 4096 && p[j] == 0; j++)
@@ -8542,7 +8542,8 @@ static int alias_share(struct alias_range *table, unsigned *n, unsigned max, uin
 			if (j < 4096)
 				memcpy(view + k, p, 4096);
 		}
-		munmap(view, size);
+		if (view)
+			munmap(view, size);
 		if (lock_watch) {
 			pthread_mutex_lock(&wmem_watch_lock);
 			for (i = 0; i < *n; i++)
@@ -8564,7 +8565,7 @@ static int alias_share(struct alias_range *table, unsigned *n, unsigned max, uin
 			wmem_watch_fault_begin();
 			/* Close TOCTOU: if a page in [from, from + size) was re-guarded while copying,
 			 * drop watch lock/fault_begin and retry so the newly guarded page faults and lands cleanly. */
-			if (wmem_noaccess_any(from >> 12, (from + size - 1u) >> 12)) {
+			if (!fresh && wmem_noaccess_any(from >> 12, (from + size - 1u) >> 12)) {
 				wmem_watch_fault_end();
 				pthread_mutex_unlock(&wmem_watch_lock);
 				close(fd);
@@ -8637,7 +8638,7 @@ void CTIL_N(host_wmem_alias)(uint64_t to, uint64_t from, uint64_t size)
 	}
 #endif
 	fd = alias_share(wmem_shared, &wmem_nshared, CTIL_WMEM_ALIASES, CTIL_N(wmem), from, size, &off,
-			 "CTIL_N(host_wmem_alias)", 1);
+			 "CTIL_N(host_wmem_alias)", 1, 0);
 	wmem_watch_clear_range(to, size);
 	if (from != to)
 		wmem_watch_clear_range(from, size);
@@ -8679,6 +8680,51 @@ void CTIL_N(host_wmem_unalias)(uint64_t to, uint64_t size)
 		wmem_watch_note_write(to, size);
 	wmem_watch_fault_end();
 	pthread_mutex_unlock(&wmem_watch_lock);
+}
+
+void CTIL_N(host_wmem_share_zero)(uint64_t from, uint64_t size)
+{
+	uint64_t off;
+	if (size == 0)
+		return;
+	wmem_check(from, size, "CTIL_N(host_wmem_share_zero)");
+#if CTIL_SOFT_ALIAS
+	if (alias_use_soft()) { /* the page table shares single pages: nothing to make before */
+		CTIL_N(host_wmem_zero)(from, size);
+		return;
+	}
+#endif
+	(void)alias_share(wmem_shared, &wmem_nshared, CTIL_WMEM_ALIASES, CTIL_N(wmem), from, size, &off,
+			  "CTIL_N(host_wmem_share_zero)", 1, 1);
+	if (__atomic_load_n(&wmem_watch_active, __ATOMIC_ACQUIRE) != 0u)
+		wmem_watch_note_write(from, size);
+	wmem_watch_fault_end();
+	pthread_mutex_unlock(&wmem_watch_lock);
+}
+
+void CTIL_N(host_wmem_unshare)(uint64_t from, uint64_t size)
+{
+	unsigned i;
+	if (size == 0)
+		return;
+#if CTIL_SOFT_ALIAS
+	if (alias_use_soft()) {
+		CTIL_N(host_wmem_unalias)(from, size);
+		return;
+	}
+#endif
+	pthread_mutex_lock(&wmem_watch_lock);
+	for (i = 0; i < wmem_nshared; i++)
+		if (wmem_shared[i].from == from && wmem_shared[i].size == size)
+			break;
+	if (i == wmem_nshared) {
+		pthread_mutex_unlock(&wmem_watch_lock);
+		CTIL_TRAP_HOST("the range is not one that host_wmem_share_zero made", "CTIL_N(host_wmem_unshare)");
+	}
+	close(wmem_shared[i].fd); /* the aliases' maps hold the memory */
+	wmem_shared[i] = wmem_shared[--wmem_nshared];
+	pthread_mutex_unlock(&wmem_watch_lock);
+	CTIL_N(host_wmem_unalias)(from, size);
 }
 
 void CTIL_N(host_wmem_zero)(uint64_t to, uint64_t size)
@@ -9040,7 +9086,7 @@ void CTIL_N(host_fmem_share)(uint32_t from, uint32_t size)
 		return;
 #endif
 	(void)alias_share(fmem_shared, &fmem_nshared, CTIL_FMEM_ALIASES, CTIL_N(mem), from, size, &off,
-			  "CTIL_N(host_fmem_share)", 0);
+			  "CTIL_N(host_fmem_share)", 0, 0);
 }
 
 /* Display memory (src/core/mem.lisp, HOST-FMEM-DISPLAY): shared where the window shows a display buffer in place,
@@ -9121,7 +9167,7 @@ void CTIL_N(host_fmem_alias)(uint32_t to, uint32_t from, uint32_t size)
 	}
 #endif
 	fd = alias_share(fmem_shared, &fmem_nshared, CTIL_FMEM_ALIASES, CTIL_N(mem), from, size, &off,
-			 "CTIL_N(host_fmem_alias)", 0);
+			 "CTIL_N(host_fmem_alias)", 0, 0);
 	alias_map(CTIL_N(mem), to, size, fd, off, "CTIL_N(host_fmem_alias)");
 }
 

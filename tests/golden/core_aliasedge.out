@@ -71,4 +71,11 @@ wmem l1 low CAFE1111
 wmem l1 high BABE2222
 wmem l1 high at from DEAD3333
 wmem l1 high after unalias 00000000
+wmem share fresh 00000000
+wmem share at from 12345678
+wmem share at the other 12345678
+wmem unshare from 00000000
+wmem unshare aliases still shared 9ABCDEF0
+wmem shared again is fresh 00000000
+wmem shared again leaves the old alias 12345678
 [exit 0]

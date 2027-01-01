@@ -2468,7 +2468,7 @@ static void alias_unmap_chunks(uint8_t *base, uint64_t to, uint64_t size, const 
 }
 
 static HANDLE alias_share(struct alias_range *table, unsigned *n, unsigned max, uint8_t *base, int has_ph,
-			  uint64_t from, uint64_t size, uint64_t *off, const char *who, int watch_remap)
+			  uint64_t from, uint64_t size, uint64_t *off, const char *who, int watch_remap, int fresh)
 {
 	unsigned i;
 	HANDLE sec;
@@ -2502,7 +2502,7 @@ static HANDLE alias_share(struct alias_range *table, unsigned *n, unsigned max, 
 		}
 		/* Copy guest pages BEFORE entering wmem_watch_fault_begin() so any PAGE_NOACCESS fault on a
 		 * GPU-owned page can land via guard_fault -> gpuown_mbox without deadlocking wmem_watch_wait_no_faults(). */
-		for (k = 0; k < size; k += 4096u) {
+		for (k = 0; !fresh && k < size; k += 4096u) {
 			const uint8_t *p = (const uint8_t *)((uintptr_t)base + (uintptr_t)from + (uintptr_t)k);
 			if (page_is_committed_nonzero(p)) {
 				if (!VirtualAlloc(tmp + k, 4096u, MEM_COMMIT, PAGE_READWRITE)) {
@@ -2519,7 +2519,7 @@ static HANDLE alias_share(struct alias_range *table, unsigned *n, unsigned max, 
 			wmem_watch_fault_begin();
 			/* Close TOCTOU: if a page in [from, from + size) was re-guarded while copying,
 			 * drop watch lock/fault_begin and retry so the newly guarded page faults and lands cleanly. */
-			if (wmem_noaccess_any(from >> 12, (from + size - 1u) >> 12)) {
+			if (!fresh && wmem_noaccess_any(from >> 12, (from + size - 1u) >> 12)) {
 				wmem_watch_fault_end();
 				ReleaseSRWLockExclusive(&wmem_watch_lock);
 				CloseHandle(sec);
@@ -2617,7 +2617,7 @@ void CTIL_N(host_wmem_alias)(uint64_t to, uint64_t from, uint64_t size)
 	}
 #endif
 	sec = alias_share(wmem_shared, &wmem_nshared, CTIL_WMEM_ALIASES, CTIL_N(wmem), wmem_has_ph, from, size, &off,
-			  "CTIL_N(host_wmem_alias)", 1);
+			  "CTIL_N(host_wmem_alias)", 1, 0);
 	wmem_watch_clear_range(to, size);
 	if (from != to)
 		wmem_watch_clear_range(from, size);
@@ -2655,6 +2655,51 @@ void CTIL_N(host_wmem_unalias)(uint64_t to, uint64_t size)
 	ReleaseSRWLockExclusive(&wmem_watch_lock);
 }
 
+void CTIL_N(host_wmem_share_zero)(uint64_t from, uint64_t size)
+{
+	uint64_t off;
+	if (size == 0)
+		return;
+	wmem_check(from, size, "CTIL_N(host_wmem_share_zero)");
+#if CTIL_SOFT_ALIAS
+	if (alias_use_soft()) { /* the page table shares single pages: nothing to make before */
+		CTIL_N(host_wmem_zero)(from, size);
+		return;
+	}
+#endif
+	(void)alias_share(wmem_shared, &wmem_nshared, CTIL_WMEM_ALIASES, CTIL_N(wmem), wmem_has_ph, from, size, &off,
+			  "CTIL_N(host_wmem_share_zero)", 1, 1);
+	if (__atomic_load_n(&wmem_watch_active, __ATOMIC_ACQUIRE) != 0u)
+		wmem_watch_note_write(from, size);
+	wmem_watch_fault_end();
+	ReleaseSRWLockExclusive(&wmem_watch_lock);
+}
+
+void CTIL_N(host_wmem_unshare)(uint64_t from, uint64_t size)
+{
+	unsigned i;
+	if (size == 0)
+		return;
+#if CTIL_SOFT_ALIAS
+	if (alias_use_soft()) {
+		CTIL_N(host_wmem_unalias)(from, size);
+		return;
+	}
+#endif
+	AcquireSRWLockExclusive(&wmem_watch_lock);
+	for (i = 0; i < wmem_nshared; i++)
+		if (wmem_shared[i].from == from && wmem_shared[i].size == size)
+			break;
+	if (i == wmem_nshared) {
+		ReleaseSRWLockExclusive(&wmem_watch_lock);
+		CTIL_TRAP_HOST("the range is not one that host_wmem_share_zero made", "CTIL_N(host_wmem_unshare)");
+	}
+	CloseHandle(wmem_shared[i].sec); /* the aliases' views hold the memory */
+	wmem_shared[i] = wmem_shared[--wmem_nshared];
+	ReleaseSRWLockExclusive(&wmem_watch_lock);
+	CTIL_N(host_wmem_unalias)(from, size);
+}
+
 void CTIL_N(host_fmem_share)(uint32_t from, uint32_t size)
 {
 	uint64_t off;
@@ -2666,7 +2711,7 @@ void CTIL_N(host_fmem_share)(uint32_t from, uint32_t size)
 		return;
 #endif
 	(void)alias_share(fmem_shared, &fmem_nshared, CTIL_FMEM_ALIASES, CTIL_N(mem), mem_has_ph, from, size, &off,
-			  "CTIL_N(host_fmem_share)", 0);
+			  "CTIL_N(host_fmem_share)", 0, 0);
 }
 
 /* display memory (src/core/mem.lisp, HOST-FMEM-DISPLAY): no window here shows a display buffer in place */
@@ -2693,7 +2738,7 @@ void CTIL_N(host_fmem_alias)(uint32_t to, uint32_t from, uint32_t size)
 	}
 #endif
 	sec = alias_share(fmem_shared, &fmem_nshared, CTIL_FMEM_ALIASES, CTIL_N(mem), mem_has_ph, from, size, &off,
-			  "CTIL_N(host_fmem_alias)", 0);
+			  "CTIL_N(host_fmem_alias)", 0, 0);
 	if (to != from)
 		alias_map_chunks(CTIL_N(mem), to, size, sec, off, "CTIL_N(host_fmem_alias)");
 }

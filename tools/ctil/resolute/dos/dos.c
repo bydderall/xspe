@@ -2447,6 +2447,17 @@ void CTIL_N(host_wmem_zero)(uint64_t to, uint64_t size)
 	memset(CTIL_N(wmem) + at + (bytes - tail), 0, tail);
 }
 
+/* zeros; an alias of them stops the run (host_wmem_alias) */
+void CTIL_N(host_wmem_share_zero)(uint64_t from, uint64_t size)
+{
+	CTIL_N(host_wmem_zero)(from, size);
+}
+
+void CTIL_N(host_wmem_unshare)(uint64_t from, uint64_t size)
+{
+	CTIL_N(host_wmem_zero)(from, size);
+}
+
 uint32_t CTIL_N(host_wmem_copy_from_flat)(uint64_t dst, uint32_t src, uint32_t n)
 {
 	uint32_t i;

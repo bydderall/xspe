@@ -375,6 +375,8 @@ void CTIL_N(host_wmem_write128)(uint64_t ea, CTIL_N(u128) v)
 
 void CTIL_N(host_wmem_alias)(uint64_t to, uint64_t from, uint64_t size) { (void)to; (void)from; (void)size; }
 void CTIL_N(host_wmem_unalias)(uint64_t to, uint64_t size) { (void)to; (void)size; }
+void CTIL_N(host_wmem_share_zero)(uint64_t from, uint64_t size) { CTIL_N(host_wmem_zero)(from, size); }
+void CTIL_N(host_wmem_unshare)(uint64_t from, uint64_t size) { CTIL_N(host_wmem_zero)(from, size); }
 
 void CTIL_N(host_wmem_zero)(uint64_t to, uint64_t size)
 {

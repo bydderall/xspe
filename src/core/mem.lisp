@@ -137,13 +137,21 @@
 ;;;   * (host-wmem-alias to from size): the SIZE bytes at TO are the pages
 ;;;     at FROM from now on: a write at either shows at both. What was at
 ;;;     TO goes. FROM may have several aliases (code memory's owner and
-;;;     slave), and at most 32 ranges are FROM of an alias in a run (the
+;;;     slave), and at most 288 ranges are FROM of an alias at one time (the
 ;;;     unix resolute's table, CTIL_WMEM_ALIASES: one more stops the run,
 ;;;     with a message). The Switch's are its kernel's backing blocks of
 ;;;     shared memory and of code memory (src/os/horizon/kernel/shmem.lisp
 ;;;     and codemem.lisp, the shm-alias and codemem-alias switches).
 ;;;   * (host-wmem-unalias to size): the SIZE bytes at TO are pages of their
 ;;;     own again, zeroed. FROM keeps its bytes.
+;;;   * (host-wmem-share-zero from size): the SIZE bytes at FROM become
+;;;     zeros, and one memory that later aliases show in part. What was at
+;;;     FROM goes, unread, so a large range costs only the pages that are
+;;;     touched later (a Windows section, src/os/win32/nt/vm.lisp). No page
+;;;     of it is in a shared range or an alias's TO.
+;;;   * (host-wmem-unshare from size): the range that HOST-WMEM-SHARE-ZERO
+;;;     made, the same FROM and SIZE, is pages of its own again, zeroed. Its
+;;;     aliases keep the memory and go on sharing it with each other.
 ;;;   * (host-wmem-zero to size): the SIZE bytes at TO become zero, as a
 ;;;     program's freed memory does (the Switch's heap that SetHeapSize
 ;;;     shrinks, src/os/horizon/kernel/vmem.lisp). The host gives the
@@ -194,6 +202,16 @@
 (defhost host-wmem-unalias ((to (unsigned-byte 64)) (size (unsigned-byte 64))) nil
   (dotimes (i (ash size -12))
     (remhash (+ (ash to -12) i) *guest-wide-memory*))
+  nil)
+
+(defhost host-wmem-share-zero ((from (unsigned-byte 64)) (size (unsigned-byte 64))) nil
+  (dotimes (i (ash size -12))
+    (remhash (+ (ash from -12) i) *guest-wide-memory*))
+  nil)
+
+(defhost host-wmem-unshare ((from (unsigned-byte 64)) (size (unsigned-byte 64))) nil
+  (dotimes (i (ash size -12))
+    (remhash (+ (ash from -12) i) *guest-wide-memory*))
   nil)
 
 (defhost host-wmem-zero ((to (unsigned-byte 64)) (size (unsigned-byte 64))) nil

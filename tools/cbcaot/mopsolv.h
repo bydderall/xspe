@@ -51,6 +51,8 @@ void mop_host_wmem_write64(uint64_t ea, uint64_t v);
 void mop_host_wmem_write128(uint64_t ea, mop_u128 v);
 void mop_host_wmem_alias(uint64_t to, uint64_t from, uint64_t size);
 void mop_host_wmem_unalias(uint64_t to, uint64_t size);
+void mop_host_wmem_share_zero(uint64_t from, uint64_t size);
+void mop_host_wmem_unshare(uint64_t from, uint64_t size);
 void mop_host_wmem_zero(uint64_t to, uint64_t size);
 void mop_host_wmem_copy_from_flat(uint64_t dst, uint32_t src, uint32_t n);
 void mop_host_wmem_copy_to_flat(uint32_t dst, uint64_t src, uint32_t n);
