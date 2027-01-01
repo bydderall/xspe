@@ -6,7 +6,8 @@
 ;;;; (ttf-advance f glyph px) the pixels to the next one, for letters of PX pixels to the em. (ttf-draw f glyph px dst
 ;;;; cap) draws the glyph as a picture of one byte a pixel, 0 to 255 of it covered, *TTF-W* by *TTF-H* at DST; its
 ;;;; first pixel is *TTF-LEFT* right of the pen and *TTF-TOP* below the base line (so mostly negative). (ttf-measure f
-;;;; glyph px) says these four and draws nothing.
+;;;; glyph px) says these four and draws nothing. Both go by a matrix, which a caller may set (*TTF-XX* and the others, each
+;;;; 16 at most) and sets back with TTF-UPRIGHT; (ttf-path f glyph px dst cap) gives the lines and curves themselves.
 ;;;;
 ;;;; The outlines are glyf's: straight lines and quadratic curves, alone or put together from other glyphs. Those of
 ;;;; an OpenType file with a CFF table are not read. No hinting programs are run and nothing is moved to the pixel
@@ -36,7 +37,8 @@
   "the steps for one glyph: a Latin letter takes some hundred at 24 pixels, and less than 30000 at 2000")
 
 (declaim (type s32 *ttf-left* *ttf-top*) (type u32 *ttf-w* *ttf-h* *ttf-parts* *ttf-cells* *ttf-draws* *ttf-work*)
-         (type s64 *ttf-x0* *ttf-y0* *ttf-x1* *ttf-y1*))
+         (type s64 *ttf-x0* *ttf-y0* *ttf-x1* *ttf-y1* *ttf-xx* *ttf-xy* *ttf-yx* *ttf-yy*)
+         (type u32 *ttf-path* *ttf-path-cap* *ttf-path-n* *ttf-path-open*))
 (defparameter *ttf-left* 0)
 (defparameter *ttf-top* 0)
 (defparameter *ttf-w* 0)
@@ -49,6 +51,14 @@
 (defparameter *ttf-y0* 0)
 (defparameter *ttf-x1* 0)
 (defparameter *ttf-y1* 0)
+(defparameter *ttf-xx* 65536)           ; the matrix, in 1/65536: a point (x, y) of the letter as large as asked for is at
+(defparameter *ttf-xy* 0)               ; (XX x + YX y, XY x + YY y), rows down
+(defparameter *ttf-yx* 0)
+(defparameter *ttf-yy* -65536)
+(defparameter *ttf-path* 0)             ; TTF-PATH's bytes: where, how many there may be, how many there are
+(defparameter *ttf-path-cap* 0)
+(defparameter *ttf-path-n* 0)
+(defparameter *ttf-path-open* 0)        ; 1: a contour of the path is begun
 
 (defun ttf-u8 (f at)
   (declare (type ttf f) (type u64 at))
@@ -93,17 +103,22 @@
   0)
 
 (defun ttf-choose-cmap (f cmap)
-  "the subtable of Unicode characters: format 12 (all of them) before 4 (the first 65536)"
+  "the subtable of Unicode characters: format 12 (all of them) before 4 (the first 65536), and where there is neither
+   the symbols' of Windows (platform 3, encoding 0), whose characters are mostly at F000h and on"
   (declare (type ttf f) (type u32 cmap))
   (setf (ttf-cmap f) 0 (ttf-cmap-format f) 0)
+  (let ((best 0))
+    (declare (type u32 best))
   (dotimes (i (ttf-u16 f (+ cmap 2)))
     (let* ((at (+ cmap 4 (* 8 i))) (platform (ttf-u16 f at)) (encoding (ttf-u16 f (+ at 2)))
-           (sub (wrap 32 (+ cmap (ttf-u32 f (+ at 4))))) (format (ttf-u16 f sub)))
-      (declare (type u32 sub format platform encoding))
-      (when (and (or (= platform 0) (and (= platform 3) (or (= encoding 1) (= encoding 10))))
+           (sub (wrap 32 (+ cmap (ttf-u32 f (+ at 4))))) (format (ttf-u16 f sub))
+           (rank (if (and (= platform 3) (= encoding 0)) 1 format)))
+      (declare (type u32 sub format platform encoding rank))
+      (when (and (or (= platform 0) (and (= platform 3) (or (<= encoding 1) (= encoding 10))))
                  (or (= format 4) (= format 12))
-                 (> format (ttf-cmap-format f)))
-        (setf (ttf-cmap f) sub (ttf-cmap-format f) format)))))
+                 (> rank best))
+        (setq best rank)
+        (setf (ttf-cmap f) sub (ttf-cmap-format f) format))))))
 
 (defun ttf-open (f ea n)
   "read the font at EA, N bytes, into F -> 0, or FMT-E-FORMAT with a line that says what is wrong"
@@ -136,7 +151,7 @@
       (when (= (ttf-hmetrics f) 0) (return-from ttf-open (ttf-fail f "no glyph has a width")))
       (ttf-choose-cmap f cmap)
       (when (= (ttf-cmap f) 0)
-        (return-from ttf-open (ttf-fail f "no table of Unicode characters in format 4 or 12")))))
+        (return-from ttf-open (ttf-fail f "no table of Unicode or symbol characters in format 4 or 12")))))
   0)
 
 (defun ttf-glyph (f code)
@@ -214,6 +229,10 @@
   "a line of the outline, in 1/256 of a pixel, Y down"
   (declare (type s64 x0 y0 x1 y1))
   (when (= 0 (ttf-spend 1)) (return-from ttf-line nil))
+  (when (= *ttf-draws* 2)
+    (ttf-path-from x0 y0)
+    (ttf-path-put 1 x1 y1)
+    (return-from ttf-line nil))
   (when (= *ttf-draws* 0)
     (setq *ttf-x0* (min *ttf-x0* x0 x1) *ttf-x1* (max *ttf-x1* x0 x1)
           *ttf-y0* (min *ttf-y0* y0 y1) *ttf-y1* (max *ttf-y1* y0 y1))
@@ -234,9 +253,34 @@
         (setq x nx y ny))))
   nil)
 
+(defun ttf-path-put (kind x y)
+  "one word KIND, and the point (X, Y), to the path"
+  (declare (type u32 kind) (type s64 x y))
+  (when (<= (+ *ttf-path-n* 12) *ttf-path-cap*)
+    (let ((at (+ *ttf-path* *ttf-path-n*)))
+      (declare (type u32 at))
+      (mem-write 32 at kind :le)
+      (mem-write 32 (+ at 4) (wrap 32 x) :le)
+      (mem-write 32 (+ at 8) (wrap 32 y) :le)))
+  (setq *ttf-path-n* (+ *ttf-path-n* 12))
+  nil)
+
+(defun ttf-path-from (x y)
+  "a line begins at (X, Y): the contour's first"
+  (declare (type s64 x y))
+  (when (= *ttf-path-open* 0)
+    (setq *ttf-path-open* 1)
+    (ttf-path-put 0 x y))
+  nil)
+
 (defun ttf-curve (x0 y0 x1 y1 x2 y2)
   "a quadratic curve from the first point to the third, as lines"
   (declare (type s64 x0 y0 x1 y1 x2 y2))
+  (when (= *ttf-draws* 2)
+    (ttf-path-from x0 y0)
+    (ttf-path-put 2 x1 y1)
+    (ttf-path-put 1 x2 y2)
+    (return-from ttf-curve nil))
   (let ((off (max (abs (+ (- x0 (* 2 x1)) x2)) (abs (+ (- y0 (* 2 y1)) y2)))) (s 0) (x x0) (y y0))
     (declare (type s64 off x y) (type u32 s))
     ;; the middle of the curve is OFF / 4 from the line, and each halving divides that by 4
@@ -331,7 +375,10 @@
           (setq i (1+ i)))
         (when (= begun 1)
           (when (= skipped 1) (ttf-beside fx fy))
-          (if (= bent 1) (ttf-curve cx cy qx qy sx sy) (ttf-line cx cy sx sy))))))
+          (if (= bent 1) (ttf-curve cx cy qx qy sx sy) (ttf-line cx cy sx sy))
+          (when (= *ttf-path-open* 1)
+            (setq *ttf-path-open* 0)
+            (ttf-path-put 3 sx sy))))))
   nil)
 
 (defun ttf-part (f glyph depth xx xy yx yy dx dy)
@@ -374,13 +421,27 @@
           (when (/= r 0) (return-from ttf-part r)))))
     0))
 
+(defun ttf-upright ()
+  "the matrix of letters as they are in the font: y up, and a picture's rows go down"
+  (setq *ttf-xx* 65536 *ttf-xy* 0 *ttf-yx* 0 *ttf-yy* -65536)
+  nil)
+
 (defun ttf-lines (f glyph px draws)
-  "GLYPH's lines at PX pixels to the em, measured or drawn"
+  "GLYPH's lines at PX pixels to the em by the matrix, measured (DRAWS 0), drawn (1) or put in the path (2)"
   (declare (type ttf f) (type u32 glyph px draws))
   (let ((scale (floor (+ (* 2 px 16777216) (ttf-upem f)) (* 2 (ttf-upem f)))))
     (declare (type s64 scale))
-    (setq *ttf-draws* draws *ttf-parts* 0 *ttf-work* ttf-max-work)
-    (ttf-part f glyph 0 scale 0 0 (- scale) 32768 32768))) ; each point to the nearest 1/256 of a pixel
+    (setq *ttf-draws* draws *ttf-parts* 0 *ttf-work* ttf-max-work *ttf-path-open* 0)
+    (ttf-part f glyph 0 (ash (* scale *ttf-xx*) -16) (ash (* scale *ttf-xy*) -16) (ash (* scale *ttf-yx*) -16)
+              (ash (* scale *ttf-yy*) -16) 32768 32768))) ; each point to the nearest 1/256 of a pixel
+
+(defun ttf-path (f glyph px dst cap)
+  "GLYPH's lines and curves as a path at DST, CAP bytes at most -> its bytes, more than CAP when it does not fit.
+   A path is words of 32 bits, three an entry: what it is, x, y (1/256 of a pixel): 0 a contour begins here, 1 a line
+   to here, 2 a curve's point beside it, whose end is the next entry, 3 the contour is closed, here"
+  (declare (type ttf f) (type u32 glyph px dst cap))
+  (setq *ttf-path* dst *ttf-path-cap* cap *ttf-path-n* 0)
+  (if (or (= px 0) (> px 65536) (/= (ttf-lines f glyph px 2) 0)) 0 *ttf-path-n*))
 
 (defun ttf-measure (f glyph px)
   "GLYPH's box at PX pixels to the em, which may be more than a picture's -> 0, or FMT-E-FORMAT with a line and an
