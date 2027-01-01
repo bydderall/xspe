@@ -10,10 +10,17 @@
 ;;;; read see them.
 ;;;;
 ;;;; Sections (the kind +OBJ-SECTION+, the payload the slot of *SEC-KIND*):
-;;;; - an anonymous section and a file section keep a backing region (vm-alloc). A file section reads
-;;;;   its file into it (host-file-read). A view is a private copy of the backing bytes: the core's
-;;;;   memory has no aliasing, so a write through one view does not reach another view, the backing or
-;;;;   the file. This is a gap, said once (vm-say-once 20).
+;;;; - an anonymous section and a file section keep a backing region (SEC-STORE). A file section reads
+;;;;   its file into it (host-file-read). In a build with the wide guest memory a view is the backing's
+;;;;   own pages (src/core/mem.lisp, HOST-WMEM-ALIAS): a write through one view is in every other. A
+;;;;   PAGE_WRITECOPY view, and each view in a build of the flat 4 GiB, is a copy (a gap in the second,
+;;;;   said once: vm-say-once 20). No write reaches a file (a gap).
+;;;;
+;;;; A placeholder ([WINESRC] dlls/ntdll/unix/virtual.c, VPROT_PLACEHOLDER; MEM_RESERVE_PLACEHOLDER of
+;;;; NtAllocateVirtualMemoryEx) is a reserved range that only MEM_REPLACE_PLACEHOLDER, with the same base
+;;;; and size, puts memory or a view in. NtFreeVirtualMemory cuts one in two or three
+;;;; (MEM_PRESERVE_PLACEHOLDER) and makes adjacent ones one (MEM_COALESCE_PLACEHOLDERS). Each is an
+;;;; allocation of its own; *VM-PH* marks it.
 ;;;; - an image section names a module: the module of the same file name when one is loaded, else a new
 ;;;;   one (load-image). Its base and size are the module's. It maps one time (STATUS_IMAGE_ALREADY_LOADED).
 ;;;; - named sections are refused at creation (a gap, said once); an open by name finds none.
@@ -29,17 +36,21 @@
   "the lowest address the allocator gives out: above the fixed areas of layout.lisp, packed low as the PS4's
    are (the images, the stacks, the TEBs and PEB, the kernel data, the API-set map). The staging area and
    KUSER_SHARED_DATA are fixed entries of the table, so the gap search steps over them")
-(defconstant +vm-top+ (if (mem-wide-p) (ash 1 +mem-wide-bits+) #x100000000)
-  "the end of the guest's space: the wide guest memory's 512 GiB in a build with it (the switch mem-wide,
+(defconstant +vm-top+ (if (mem-wide-p) (ash 1 (mem-wide-bits)) #x100000000)
+  "the end of the guest's space: the wide guest memory's 4 TiB in a build with it (the switch mem-wide,
    src/core/mem.lisp; src/sys/win32/machine.cmake turns it on), else the flat 4 GiB")
+(defmacro vm-if-wide (wide flat)
+  "WIDE in a build with the wide guest memory, whose pages can be shown twice (src/core/mem.lisp, HOST-WMEM-ALIAS), FLAT
+   in one of the flat 4 GiB"
+  (if (mem-wide-p) wide flat))
 (defconstant +vm-hi+ (- +vm-top+ #x10000)
   "the end of the allocator's range (not given out): the space but its last 64 KiB, as a Windows process's last
    64 KiB below its top are not given ([WINESRC] dlls/ntdll/unix/virtual.c, user_space_limit, facts). A Windows x64
-   process's own top is 7FFFFFFEFFFFh; 512 GiB is what this build's guest memory holds")
+   process's own top is 7FFFFFFEFFFFh; 4 TiB is what this build's guest memory holds")
 (defconstant +vm-flat-hi+ #xFFFF0000 "the allocator's top in the flat 4 GiB (the physical pages sysinfo.lisp reports)")
 (defconstant +vm-gran+ #x10000 "the allocation granularity")
 (defconstant +vm-page+ #x1000)
-(defconstant +vm-max+ 1024 "the region table's entries")
+(defconstant +vm-max+ 8192 "the region table's entries")
 (defconstant +sec-max+ 256 "the sections")
 (defconstant +vm-none+ #xFFFFFFFF "no slot, no module")
 (defconstant +vm-scratch+ (+ +buf-base+ #x20000) "the file names' scratch, 64 KiB")
@@ -59,6 +70,14 @@
 (defconstant +vm-reset-flag+ #x80000)
 (defconstant +vm-top-down-flag+ #x100000)
 (defconstant +vm-write-watch-flag+ #x200000)
+(defconstant +vm-replace-ph-flag+ #x4000 "MEM_REPLACE_PLACEHOLDER (of an allocation or a view)")
+(defconstant +vm-reserve-ph-flag+ #x40000 "MEM_RESERVE_PLACEHOLDER")
+(defconstant +vm-coalesce-ph-flag+ 1 "MEM_COALESCE_PLACEHOLDERS (with MEM_RELEASE)")
+(defconstant +vm-preserve-ph-flag+ 2 "MEM_PRESERVE_PLACEHOLDER (with MEM_RELEASE, or of an unmap)")
+;; *VM-PH*'s bits
+(defconstant +vm-ph-free+ 1 "a placeholder")
+(defconstant +vm-ph-taken+ 2 "memory or a view in the place of one")
+(defconstant +vm-ph-alias+ 4 "a view that is the section's own pages")
 ;; the section flags
 (defconstant +vm-sec-file+ #x800000)
 ;; a view's source: the file of a file section, or an anonymous section
@@ -85,7 +104,7 @@
 ;;; ---- the tables ------------------------------------------------------------------------------------
 
 (declaim (type (simple-array u64 (#.+vm-max+)) *vm-base* *vm-size* *vm-alloc*)
-         (type (simple-array u32 (#.+vm-max+)) *vm-state* *vm-prot* *vm-aprot* *vm-type* *vm-src* *vm-sec*)
+         (type (simple-array u32 (#.+vm-max+)) *vm-state* *vm-prot* *vm-aprot* *vm-type* *vm-src* *vm-sec* *vm-ph*)
          (type u32 *vm-n*)
          (type (simple-array u8 (64)) *vm-said*)
          (type (simple-array u8 (#.+sec-max+)) *sec-kind*)
@@ -100,6 +119,7 @@
 (defparameter *vm-type* (make-array +vm-max+ :element-type 'u32 :initial-element 0))     ; the MEM_ type
 (defparameter *vm-src* (make-array +vm-max+ :element-type 'u32 :initial-element 0))      ; a view's source
 (defparameter *vm-sec* (make-array +vm-max+ :element-type 'u32 :initial-element 0))      ; a view's section
+(defparameter *vm-ph* (make-array +vm-max+ :element-type 'u32 :initial-element 0))       ; +VM-PH-...+
 (defparameter *vm-n* 0)
 (defparameter *vm-said* (make-array 64 :element-type 'u8 :initial-element 0))            ; the messages said
 ;; the sections: kind 0 free, 1 anonymous, 2 file, 3 image (its module *sec-mod*). For an image, *sec-views*
@@ -194,14 +214,15 @@
   (+ (aref *vm-base* i) (aref *vm-size* i)))
 
 (defun vm-find (a)
-  "the index of the entry containing the address A, -1 when none"
+  "the index of the entry containing the address A, -1 when none (the entries are sorted by base)"
   (declare (type u64 a))
-  (let ((r -1))
-    (declare (type (signed-byte 32) r))
-    (dotimes (i *vm-n*)
-      (when (and (< r 0) (<= (aref *vm-base* i) a) (< a (vm-end i)))
-        (setq r i)))
-    r))
+  (let ((lo 0) (hi *vm-n*))
+    (declare (type u32 lo hi))
+    (loop while (< lo hi) do                   ; LO: the count of the bases that are at most A
+      (let ((m (ash (+ lo hi) -1)))
+        (declare (type u32 m))
+        (if (<= (aref *vm-base* m) a) (setq lo (+ m 1)) (setq hi m))))
+    (if (and (> lo 0) (< a (vm-end (- lo 1)))) (- lo 1) -1)))
 
 (defun vm-set-entry (i base size alloc state prot aprot type src sec)
   "table entry I: its range, AllocationBase, state, Protect, AllocationProtect, type, source, section"
@@ -209,7 +230,7 @@
   (vm-pr-flush)
   (setf (aref *vm-base* i) base (aref *vm-size* i) size (aref *vm-alloc* i) alloc
         (aref *vm-state* i) state (aref *vm-prot* i) prot (aref *vm-aprot* i) aprot
-        (aref *vm-type* i) type (aref *vm-src* i) src (aref *vm-sec* i) sec)
+        (aref *vm-type* i) type (aref *vm-src* i) src (aref *vm-sec* i) sec (aref *vm-ph* i) 0)
   nil)
 
 (defun vm-copy-entry (to from)
@@ -220,7 +241,7 @@
         (aref *vm-alloc* to) (aref *vm-alloc* from) (aref *vm-state* to) (aref *vm-state* from)
         (aref *vm-prot* to) (aref *vm-prot* from) (aref *vm-aprot* to) (aref *vm-aprot* from)
         (aref *vm-type* to) (aref *vm-type* from) (aref *vm-src* to) (aref *vm-src* from)
-        (aref *vm-sec* to) (aref *vm-sec* from))
+        (aref *vm-sec* to) (aref *vm-sec* from) (aref *vm-ph* to) (aref *vm-ph* from))
   nil)
 
 (defun vm-open-slot (p)
@@ -288,7 +309,7 @@
   (and (= (aref *vm-alloc* i) (aref *vm-alloc* j)) (= (aref *vm-state* i) (aref *vm-state* j))
        (= (aref *vm-prot* i) (aref *vm-prot* j)) (= (aref *vm-aprot* i) (aref *vm-aprot* j))
        (= (aref *vm-type* i) (aref *vm-type* j)) (= (aref *vm-src* i) (aref *vm-src* j))
-       (= (aref *vm-sec* i) (aref *vm-sec* j))))
+       (= (aref *vm-sec* i) (aref *vm-sec* j)) (= (aref *vm-ph* i) (aref *vm-ph* j))))
 
 (defun vm-coalesce ()
   "adjacent entries with the same attributes made one: a query reports the whole region"
@@ -369,6 +390,16 @@
   (declare (type u64 a n))
   (or (= n 0) (vm-covered-p a n +vm-committed+)))
 
+(defun vm-placeholder-in-p (a n)
+  "a placeholder overlaps [A, A+N)"
+  (declare (type u64 a n))
+  (let ((r 0))
+    (declare (type u32 r))
+    (dotimes (i *vm-n*)
+      (when (and (< (aref *vm-base* i) (+ a n)) (> (vm-end i) a) (/= (logand (aref *vm-ph* i) +vm-ph-free+) 0))
+        (setq r 1)))
+    (= r 1)))
+
 (defun vm-all-private-p (a n)
   "every entry that overlaps [A, A+N) is private memory"
   (declare (type u64 a n))
@@ -428,6 +459,13 @@
         (setq n (+ n (ash (aref *vm-size* i) -12)))))
     n))
 
+(defun vm-zero (ea n)
+  "the N bytes of private memory at EA zero: a large range's pages are given back, not written"
+  (declare (type u64 ea n))
+  (vm-if-wide (if (>= n #x100000) (host-wmem-zero ea n) (guest-zero ea n))
+              (guest-zero ea n))
+  nil)
+
 (defun vm-alloc (size)
   "commit SIZE bytes read-write, 64 KiB aligned. Return the base address, 0 when no space is free."
   (declare (type u64 size))
@@ -438,7 +476,7 @@
         0
         (let ((got (vm-claim base n +vm-committed+ 4 4)))
           (declare (type u64 got))
-          (when (/= got 0) (guest-zero base n))
+          (when (/= got 0) (vm-zero base n))
           (say 3 "win32: vm-alloc: " (hex base 8) " " (hex n 1) " (a section's store or a view)")
           got))))
 
@@ -560,7 +598,7 @@
   (if (= got 0)
       +status-no-memory+
       (progn
-        (when (/= commit 0) (guest-zero b n))
+        (when (/= commit 0) (vm-zero b n))
         (if (/= commit 0)
             (say 3 "win32: NtAllocateVirtualMemory: " (hex b 8) " " (hex n 1) " committed")
             (say 3 "win32: NtAllocateVirtualMemory: " (hex b 8) " " (hex n 1) " reserved"))
@@ -569,6 +607,53 @@
         +status-success+)))
 
 ;; [WINESRC] dlls/ntdll/unix/virtual.c, NtAllocateVirtualMemory (the size, the type mask, zero_bits)
+(defun vm-placeholder-at (base n)
+  "the index of the placeholder that is [BASE, BASE+N) and no more, -1 when none"
+  (declare (type u64 base n))
+  (let ((i (vm-find base)))
+    (declare (type (signed-byte 32) i))
+    (if (and (>= i 0) (= (aref *vm-base* i) base) (= (aref *vm-size* i) n)
+             (/= (logand (aref *vm-ph* i) +vm-ph-free+) 0))
+        i
+        -1)))
+
+(defun vm-put-placeholder (base n)
+  "a placeholder [BASE, BASE+N), which no entry overlaps -> 1, 0 when the table is full"
+  (declare (type u64 base n))
+  (let ((i (vm-insert base n base +vm-reserved+ 0 1 +vm-private+ 0 +vm-none+)))
+    (declare (type (signed-byte 32) i))
+    (if (< i 0) 0 (progn (setf (aref *vm-ph* i) +vm-ph-free+) 1))))
+
+;; [WINESRC] dlls/ntdll/unix/virtual.c, NtAllocateVirtualMemoryEx and allocate_virtual_memory (the placeholder types)
+(defun vm-allocate-ex (ret size-ptr type protect)
+  "NtAllocateVirtualMemoryEx with no extended parameters -> the status"
+  (declare (type u64 ret size-ptr) (type u32 type protect))
+  (let ((ph (logand type (logior +vm-reserve-ph-flag+ +vm-replace-ph-flag+))))
+    (declare (type u32 ph))
+    (cond ((= ph 0) (vm-allocate ret size-ptr 0 type protect))
+          ((or (= ret 0) (= size-ptr 0)) +status-access-violation+)
+          ((or (= (logand type +vm-reserve-flag+) 0) (= ph (logior +vm-reserve-ph-flag+ +vm-replace-ph-flag+)))
+           +status-invalid-parameter+)
+          ((= ph +vm-reserve-ph-flag+)
+           (cond ((/= (logand type +vm-commit-flag+) 0) +status-invalid-parameter+)
+                 ((/= protect 1) +status-invalid-page-protection+)
+                 (t (let ((st (vm-allocate ret size-ptr 0 (logxor type ph) protect)))
+                      (declare (type u64 st))
+                      (when (= st 0)
+                        (setf (aref *vm-ph* (vm-find (mem-read 64 ret :le))) +vm-ph-free+))
+                      st))))
+          (t (let* ((base (mem-read 64 ret :le)) (size (mem-read 64 size-ptr :le))
+                    (i (vm-placeholder-at base size))
+                    (commit (/= (logand type +vm-commit-flag+) 0)))
+               (declare (type u64 base size) (type (signed-byte 32) i))
+               (cond ((not (vm-prot-ok protect)) +status-invalid-page-protection+)
+                     ((< i 0) +status-conflicting-addresses+)
+                     (t (vm-set-entry i base size base (if commit +vm-committed+ +vm-reserved+) (if commit protect 0)
+                                      protect +vm-private+ 0 +vm-none+)
+                        (setf (aref *vm-ph* i) +vm-ph-taken+)
+                        (when commit (vm-zero base size))
+                        +status-success+)))))))
+
 (defun vm-allocate (ret size-ptr zero-bits type protect)
   "NtAllocateVirtualMemory: the base written at RET, the page-rounded size at SIZE-PTR -> the status"
   (declare (type u64 ret size-ptr zero-bits) (type u32 type protect))
@@ -634,7 +719,7 @@
            (setq n (- (vm-up (+ req size) +vm-page+) b))
            (cond ((vm-free-range-p b n)
                   (vm-alloc-done ret size-ptr b n cflag (vm-claim b n state prot protect)))
-                 ((and (vm-covered-p b n +vm-reserved+) (vm-all-private-p b n))
+                 ((and (vm-covered-p b n +vm-reserved+) (vm-all-private-p b n) (not (vm-placeholder-in-p b n)))
                   (vm-alloc-done ret size-ptr b n cflag
                                  (if (= (vm-set-range b n +vm-committed+ protect) 0) 0 b)))
                  (t (say 2 "win32: NtAllocateVirtualMemory: the commit at " (hex b 8) " of " (hex n 1)
@@ -676,8 +761,68 @@
             (size (mem-read 64 size-ptr :le)))
         (declare (type u32 rel dec) (type u64 req size))
         (cond ((= rel dec) +status-invalid-parameter+)
+              ((= type (logior +vm-release-flag+ +vm-preserve-ph-flag+)) (vm-preserve addr-ptr size-ptr req size))
+              ((= type (logior +vm-release-flag+ +vm-coalesce-ph-flag+)) (vm-coalesce-ph addr-ptr size-ptr req size))
+              ((/= (logand type 3) 0) +status-invalid-parameter+)
               ((= rel 1) (vm-release-alloc addr-ptr size-ptr req size))
               (t (vm-decommit addr-ptr size-ptr req size))))))
+
+;; [WINESRC] dlls/ntdll/unix/virtual.c, free_pages_preserve_placeholder
+(defun vm-preserve (addr-ptr size-ptr req size)
+  "MEM_RELEASE | MEM_PRESERVE_PLACEHOLDER: [REQ, REQ+SIZE) of one placeholder, or of memory in the place of one, is a
+   placeholder of its own, and what is before and after it in a placeholder are others -> the status"
+  (declare (type u64 addr-ptr size-ptr req size))
+  (let ((i (vm-find req)))
+    (declare (type (signed-byte 32) i))
+    (cond ((= size 0) +status-invalid-parameter-3+)
+          ((or (/= (logand req #xFFF) 0) (/= (logand size #xFFF) 0)) +status-invalid-parameter+)
+          ((< i 0) +status-memory-not-allocated+)
+          (t (let* ((alloc (aref *vm-alloc* i)) (lo (vm-alloc-low alloc)) (hi (vm-alloc-high alloc))
+                    (whole (and (= req lo) (= (+ req size) hi))))
+               (declare (type u64 alloc lo hi))
+               (cond ((/= (aref *vm-type* i) +vm-private+) +status-invalid-parameter+)
+                     ((= (aref *vm-ph* i) 0) +status-conflicting-addresses+)
+                     ((> (+ req size) hi) +status-conflicting-addresses+)
+                     ((/= (logand (aref *vm-ph* i) +vm-ph-taken+) 0)
+                      (if whole
+                          (progn (vm-zero lo size) (vm-free alloc) (vm-put-placeholder lo size) +status-success+)
+                          (vm-todo 28 "a part of an allocation made a placeholder again")))
+                     (whole +status-conflicting-addresses+)
+                     ((> (+ *vm-n* 2) +vm-max+) +status-no-memory+)
+                     (t (vm-free alloc)
+                        (when (> req lo) (vm-put-placeholder lo (- req lo)))
+                        (vm-put-placeholder req size)
+                        (when (> hi (+ req size)) (vm-put-placeholder (+ req size) (- hi (+ req size))))
+                        (mem-write 64 addr-ptr req :le)
+                        (mem-write 64 size-ptr size :le)
+                        +status-success+)))))))
+
+;; [WINESRC] dlls/ntdll/unix/virtual.c, coalesce_placeholders
+(defun vm-coalesce-ph (addr-ptr size-ptr req size)
+  "MEM_RELEASE | MEM_COALESCE_PLACEHOLDERS: two or more placeholders that are [REQ, REQ+SIZE) become one -> the status"
+  (declare (type u64 addr-ptr size-ptr req size))
+  (let ((p req) (ok 1) (count 0))
+    (declare (type u64 p) (type u32 ok count))
+    (cond ((= size 0) +status-invalid-parameter-3+)
+          ((> size (- +vm-top+ (min req +vm-top+))) +status-invalid-parameter+)
+          (t (loop while (and (= ok 1) (< p (+ req size))) do
+               (let ((i (vm-find p)))
+                 (declare (type (signed-byte 32) i))
+                 (if (or (< i 0) (/= (aref *vm-base* i) p) (= (logand (aref *vm-ph* i) +vm-ph-free+) 0))
+                     (setq ok 0)
+                     (setq p (vm-end i) count (+ count 1)))))
+             (if (or (= ok 0) (/= p (+ req size)) (< count 2))
+                 +status-conflicting-addresses+
+                 (progn (setq p req)
+                        (loop while (< p (+ req size)) do
+                          (let ((e (vm-end (vm-find p))))
+                            (declare (type u64 e))
+                            (vm-free p)
+                            (setq p e)))
+                        (vm-put-placeholder req size)
+                        (mem-write 64 addr-ptr req :le)
+                        (mem-write 64 size-ptr size :le)
+                        +status-success+))))))
 
 (defun vm-release-alloc (addr-ptr size-ptr req size)
   "MEM_RELEASE: the whole allocation whose base is REQ is released (SIZE 0)"
@@ -691,6 +836,7 @@
           ((= (aref *vm-type* i) +vm-mapped+) +status-invalid-parameter+)
           (t (let ((span (- (vm-alloc-high req) (vm-alloc-low req))))
                (declare (type u64 span))
+               (when (and (>= span #x100000) (> (vm-alloc-committed req) 0)) (vm-zero req span))      ; the host has its pages back
                (vm-free req)
                (mem-write 64 addr-ptr req :le)
                (mem-write 64 size-ptr span :le)
@@ -705,6 +851,7 @@
     (cond ((= size 0) +status-invalid-parameter+)
           ((not (vm-covered-p b n 0)) +status-memory-not-allocated+)
           ((not (vm-all-private-p b n)) (vm-todo 7 "decommitting a mapped range"))
+          ((vm-placeholder-in-p b n) +status-conflicting-addresses+)
           ((= (vm-set-range b n +vm-reserved+ 0) 0) +status-no-memory+)
           (t (mem-write 64 addr-ptr b :le)
              (mem-write 64 size-ptr n :le)
@@ -958,6 +1105,22 @@
           (host-file-close h)
           s))))
 
+(defun sec-store (size)
+  "the backing region of a section of SIZE bytes, zeros: one memory that its views show in a build with the wide guest
+   memory -> its base, 0 when there is no room"
+  (declare (type u64 size))
+  (let ((base (vm-alloc size)))
+    (declare (type u64 base))
+    (vm-if-wide (when (/= base 0) (host-wmem-share-zero base (vm-up size +vm-page+))) nil)
+    base))
+
+(defun sec-store-free (base)
+  "the backing region at BASE released; a view of it that is still mapped keeps the memory"
+  (declare (type u64 base))
+  (vm-if-wide (host-wmem-unshare base (- (vm-alloc-high base) base)) nil)
+  (vm-free base)
+  nil)
+
 (defun sec-new (kind base size fsize modu flags prot)
   "a section slot for KIND, the backing BASE (SIZE bytes, its file FSIZE) -> the slot, -1 when none is free"
   (declare (type u32 kind modu flags prot) (type u64 base size fsize))
@@ -978,7 +1141,10 @@
   (when (< payload +sec-max+)
     (when (and (/= (aref *sec-kind* payload) 0) (/= (aref *sec-kind* payload) 3)
                (/= (aref *sec-base* payload) 0))
-      (vm-free (aref *sec-base* payload)))
+      (sec-store-free (aref *sec-base* payload)))
+    ;; its views stay mapped, and the slot is another section's next
+    (dotimes (i *vm-n*)
+      (when (and (= (aref *vm-type* i) +vm-mapped+) (= (aref *vm-sec* i) payload)) (setf (aref *vm-sec* i) +vm-none+)))
     (setf (aref *sec-kind* payload) 0))
   nil)
 
@@ -988,7 +1154,7 @@
   (let ((slot (sec-new kind base size fsize modu flags protect)))
     (declare (type (signed-byte 32) slot))
     (cond ((< slot 0)
-           (when (and (< kind 3) (/= base 0)) (vm-free base))
+           (when (and (< kind 3) (/= base 0)) (sec-store-free base))
            +status-insufficient-resources+)
           (t (let ((h (obj-new +obj-section+ (wrap 32 slot) (wrap 32 access))))
                (declare (type u64 h))
@@ -1004,7 +1170,7 @@
   (cond ((= size 0) +status-invalid-parameter+)
         ((/= (logand flags +vm-image+) 0) +status-invalid-file-for-section+)
         (t (let* ((n (vm-up size +vm-page+))
-                  (base (vm-alloc n)))
+                  (base (sec-store n)))
              (declare (type u64 n base))
              (if (= base 0)
                  +status-no-memory+
@@ -1021,14 +1187,14 @@
                (want (if (= size 0) fsize size)))
           (cond ((<= want 0) (host-file-close h) +status-mapped-file-size-zero+)
                 (t (let* ((cnt (min fsize want))
-                          (base (vm-alloc (vm-up want +vm-page+))))
+                          (base (sec-store (vm-up want +vm-page+))))
                      (declare (type u64 base))
                      (if (= base 0)
                          (progn (host-file-close h) +status-no-memory+)
                          (let ((got (file-read-guest h 0 base cnt)))
                            (host-file-close h)
                            (if (/= got cnt)
-                               (progn (vm-free base) +status-unsuccessful+)
+                               (progn (sec-store-free base) +status-unsuccessful+)
                                (vm-section-publish out access 2 base want fsize +vm-none+ flags protect)))))))))))
 
 (defun vm-image-section (out access path n flags protect)
@@ -1124,9 +1290,9 @@
              (image-mapped m)
              +status-success+))))
 
-;; [WINESRC] dlls/ntdll/unix/virtual.c, map_view (the view of a file or an anonymous section: a copy)
+;; [WINESRC] dlls/ntdll/unix/virtual.c, map_view (the view of a file or an anonymous section)
 (defun vm-map-data (sec addr-ptr offset-ptr size-ptr alloc-type protect)
-  "NtMapViewOfSection of the file or anonymous section SEC: a private copy of the bytes at the view"
+  "NtMapViewOfSection of the file or anonymous section SEC: its own pages at the view, or a copy of them"
   (declare (type u32 sec alloc-type protect) (type u64 addr-ptr offset-ptr size-ptr))
   (let* ((ssize (aref *sec-size* sec))
          (offset (if (= offset-ptr 0) 0 (mem-read 64 offset-ptr :le)))
@@ -1136,25 +1302,31 @@
          (want (if (= size-ptr 0) 0 (mem-read 64 size-ptr :le))))
     (declare (type u64 ssize offset req avail want) (type u32 p))
     (when (= want 0) (setq want avail))
-    (let ((n (vm-up want +vm-page+)))
+    (let* ((n (vm-up want +vm-page+))
+           (replace (/= (logand alloc-type +vm-replace-ph-flag+) 0))
+           (copy (vm-if-wide (/= (logand p #x88) 0) t)))       ; PAGE_WRITECOPY, PAGE_EXECUTE_WRITECOPY
       (declare (type u64 n))
       (cond ((/= (logand alloc-type +vm-reserve-flag+) 0) (vm-todo 6 "a view made with MEM_RESERVE"))
             ((/= (logand offset #xFFF) 0) +status-mapped-alignment+)
             ((or (= want 0) (> want avail)) +status-invalid-view-size+)
             ((not (vm-prot-ok p)) +status-invalid-page-protection+)
-            ((and (/= req 0) (/= (logand req #xFFFF) 0)) +status-mapped-alignment+)
-            ((and (/= req 0) (not (vm-free-range-p req n))) +status-conflicting-addresses+)
-            (t (let ((base (if (= req 0)
-                               (vm-alloc n)
-                               (vm-claim req n +vm-committed+ p (aref *sec-prot* sec)))))
+            ((and replace (< (vm-placeholder-at req n) 0)) +status-conflicting-addresses+)
+            ((and (not replace) (/= req 0) (/= (logand req #xFFFF) 0)) +status-mapped-alignment+)
+            ((and (not replace) (/= req 0) (not (vm-free-range-p req n))) +status-conflicting-addresses+)
+            (t (let ((base (cond (replace (vm-free req) (vm-claim req n +vm-committed+ p (aref *sec-prot* sec)))
+                                 ((= req 0) (vm-alloc n))
+                                 (t (vm-claim req n +vm-committed+ p (aref *sec-prot* sec))))))
                  (declare (type u64 base))
                  (if (= base 0)
                      +status-no-memory+
                      (progn
-                       (guest-zero base n)
-                       (guest-move base (+ (aref *sec-base* sec) offset) want)
+                       (if copy
+                           (progn (vm-zero base n) (guest-move base (+ (aref *sec-base* sec) offset) want))
+                           (vm-if-wide (host-wmem-alias base (+ (aref *sec-base* sec) offset) n) nil))
                        (vm-set-view base sec p)
-                       (when (/= (aref *sec-views* sec) 0)
+                       (setf (aref *vm-ph* (vm-find base))
+                             (logior (if replace +vm-ph-taken+ 0) (if copy 0 +vm-ph-alias+)))
+                       (when (vm-if-wide nil (/= (aref *sec-views* sec) 0))
                          (vm-say-once 20 "win32: a second view of a section is a copy: the views do not share their bytes"))
                        (setf (aref *sec-views* sec) (+ (aref *sec-views* sec) 1))
                        (mem-write 64 addr-ptr base :le)
@@ -1176,20 +1348,24 @@
                    (vm-map-data sec addr-ptr offset-ptr size-ptr alloc-type protect)))))))
 
 ;; [WINESRC] dlls/ntdll/unix/virtual.c, unmap_view_of_section
-(defun vm-unmap (addr)
-  "NtUnmapViewOfSection: the view at ADDR removed -> the status"
-  (declare (type u64 addr))
-  (let ((i (vm-find addr)))
+(defun vm-unmap (addr flags)
+  "NtUnmapViewOfSectionEx: the view that holds ADDR removed; with MEM_PRESERVE_PLACEHOLDER in FLAGS a placeholder is there
+   again -> the status"
+  (declare (type u64 addr) (type u32 flags))
+  (let ((i (vm-find addr)) (keep (/= (logand flags +vm-preserve-ph-flag+) 0)))
     (declare (type (signed-byte 32) i))
-    (cond ((< i 0) +status-not-mapped-view+)
-          ((/= (aref *vm-base* i) addr) +status-not-mapped-view+)
+    (cond ((/= (logand flags (lognot 3)) 0) +status-invalid-parameter+)    ; 1: MEM_UNMAP_WITH_TRANSIENT_BOOST, a hint
+          ((< i 0) +status-not-mapped-view+)
           ((= (aref *vm-type* i) +vm-private+) +status-not-mapped-view+)
           ((= (aref *vm-type* i) +vm-image+) (vm-todo 18 "unmapping an image (the module stays loaded)"))
-          (t (let ((sec (aref *vm-sec* i)))
-               (declare (type u32 sec))
+          ((and keep (= (logand (aref *vm-ph* i) +vm-ph-taken+) 0)) +status-conflicting-addresses+)
+          (t (let* ((sec (aref *vm-sec* i)) (alloc (aref *vm-alloc* i)) (n (- (vm-alloc-high alloc) alloc)))
+               (declare (type u32 sec) (type u64 alloc n))
                (when (and (< sec +sec-max+) (/= (aref *sec-views* sec) 0))
                  (setf (aref *sec-views* sec) (- (aref *sec-views* sec) 1)))
-               (vm-free addr)
+               (vm-if-wide (when (/= (logand (aref *vm-ph* i) +vm-ph-alias+) 0) (host-wmem-unalias alloc n)) nil)
+               (vm-free alloc)
+               (when keep (vm-put-placeholder alloc n))
                +status-success+)))))
 
 (defun vm-image-info (buf s res)
@@ -1271,12 +1447,12 @@
                       +status-section-not-extended+)
                      (t (let* ((old (aref *sec-base* s))
                                (oldn (vm-up (aref *sec-size* s) +vm-page+))
-                               (base (vm-alloc (vm-up new +vm-page+))))
+                               (base (sec-store (vm-up new +vm-page+))))
                           (declare (type u64 old oldn base))
                           (if (= base 0)
                               +status-no-memory+
                               (progn
                                 (guest-move base old oldn)
-                                (vm-free old)
+                                (sec-store-free old)
                                 (setf (aref *sec-base* s) base (aref *sec-size* s) new)
                                 +status-success+))))))))))

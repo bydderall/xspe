@@ -19,7 +19,7 @@
   (vm-in-process process
     (if (/= count 0)
         (vm-todo 22 "NtAllocateVirtualMemoryEx with extended parameters")
-        (vm-allocate ret size-ptr 0 type protect))))
+        (vm-allocate-ex ret size-ptr type protect))))
 ;; [WINESRC] dlls/ntdll/unix/virtual.c, NtAreMappedFilesTheSame
 (defwin32-stdcall "NtAreMappedFilesTheSame" :ret :i32 :args ((addr1 :addr) (addr2 :addr))
   (vm-same-file addr1 addr2))
@@ -86,13 +86,10 @@
   (vm-in-process process (vm-lock-range addr size)))
 ;; [WINESRC] dlls/ntdll/unix/virtual.c, NtUnmapViewOfSection
 (defwin32-stdcall "NtUnmapViewOfSection" :ret :i32 :args ((process :addr) (addr :addr))
-  (vm-in-process process (vm-unmap addr)))
-;; [WINESRC] dlls/ntdll/unix/virtual.c, NtUnmapViewOfSectionEx (its flags: not yet made)
+  (vm-in-process process (vm-unmap addr 0)))
+;; [WINESRC] dlls/ntdll/unix/virtual.c, NtUnmapViewOfSectionEx
 (defwin32-stdcall "NtUnmapViewOfSectionEx" :ret :i32 :args ((process :addr) (addr :addr) (flags :u32))
-  (vm-in-process process
-    (if (/= flags 0)
-        (vm-todo 25 "NtUnmapViewOfSectionEx with flags")
-        (vm-unmap addr))))
+  (vm-in-process process (vm-unmap addr flags)))
 ;; [WINESRC] dlls/ntdll/unix/virtual.c, NtWriteVirtualMemory
 (defwin32-stdcall "NtWriteVirtualMemory" :ret :i32 :args ((process :addr) (addr :addr) (buffer :addr) (size :usize) (bytes-written :addr))
   (vm-in-process process (vm-write addr buffer size bytes-written)))

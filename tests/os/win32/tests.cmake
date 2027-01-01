@@ -248,6 +248,15 @@ add_test(NAME win32_vmpage COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/win3
          ${PROJECT_SOURCE_DIR}/src/os/win32/nt/bus-x64.lisp
          ${CMAKE_CURRENT_LIST_DIR}/vmpage.lisp)
 set_tests_properties(win32_vmpage PROPERTIES PASS_REGULAR_EXPRESSION "PASS: page rights" FAIL_REGULAR_EXPRESSION "FAIL:")
+# - win32_sections: the views of a section share its bytes, and placeholders (nt/vm.lisp), on the wide guest memory
+add_test(NAME win32_sections COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/win32_decls.rsp --eval ${xspe_ctil_cache_args}
+         ${XSPE_CORE} ${CMAKE_CURRENT_LIST_DIR}/widebuild.lisp ${XSPE_X86} ${win32_decls_in} ${XSPE_CORE_ADDRSPACE}
+         ${PROJECT_SOURCE_DIR}/src/lib/util.lisp ${PROJECT_SOURCE_DIR}/src/lib/hosts.lisp
+         ${PROJECT_SOURCE_DIR}/src/sys/win32/params.lisp ${PROJECT_SOURCE_DIR}/src/sys/x64/cpu.lisp
+         ${PROJECT_SOURCE_DIR}/src/os/win32/nt/layout.lisp ${PROJECT_SOURCE_DIR}/src/os/win32/nt/object.lisp
+         ${PROJECT_SOURCE_DIR}/src/os/win32/nt/thread.lisp ${PROJECT_SOURCE_DIR}/src/os/win32/nt/context.lisp
+         ${PROJECT_SOURCE_DIR}/src/os/win32/nt/vm.lisp ${CMAKE_CURRENT_LIST_DIR}/sections.lisp)
+set_tests_properties(win32_sections PROPERTIES PASS_REGULAR_EXPRESSION "PASS: sections" FAIL_REGULAR_EXPRESSION "FAIL:")
 # - win32_audit5165: post-merge audit fixes for the 55 virtual DLLs (issue #5165)
 add_test(NAME win32_audit5165 COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/win32_decls.rsp --eval ${xspe_ctil_cache_args}
          ${XSPE_CORE} ${XSPE_X86} ${XSPE_CORE_ADDRSPACE}
