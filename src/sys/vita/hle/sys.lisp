@@ -165,15 +165,27 @@
 (defvhle "scePowerIsBatteryCharging" :ret :u32 :args () 0)
 (defvhle "scePowerIsPowerOnline" :ret :u32 :args () 1)
 
-;;; ---- SceFios2Kernel: no overlays ----------------------------------------------------------------------
+;;; ---- SceFios2Kernel and SceFios2User: no overlays -----------------------------------------------------
 
-;; (pid, flags, in, opt): opt holds the output buffer and its size; the path resolves to itself
+;; libfios3 resolves through the kernel call (pid, flags, in, opt), opt holding the output buffer and its size; a path
+;; resolves to itself
 (defvhle "_sceFiosKernelOverlayResolveWithRangeSync" :ret :u32 :args ((pid :u32) (flags :u32) (in :addr) (opt :addr))
   (let ((out (mem-read 32 opt :le)) (cap (mem-read 32 (+ opt 4) :le)) (n (+ (cstr-len in 1023) 1)))
     (if (> n cap) +kerr-error+ (progn (guest-move out in n) 0))))
 (defvhle "_sceFiosKernelOverlayGetList" :ret :u32 :args () 0)
 (defvhle "_sceFiosKernelOverlayGetRecommendedScheduler" :ret :u32 :args () 0)
 (defvhle "_sceFiosKernelOverlayThreadSetDisabled" :ret :u32 :args () 0)
+
+;; libfios2 takes the output buffer and its size as the fourth and fifth arguments; it reads the buffer only when
+;; the call returns 0
+(defvhle "sceFiosOverlayResolveWithRangeSync02" :ret :u32 :args ((pid :u32) (flags :u32) (in :addr) (out :addr) (cap :u32))
+  (let ((n (+ (cstr-len in 1023) 1)))
+    (if (> n cap) +kerr-error+ (progn (guest-move out in n) 0))))
+(defvhle "sceFiosOverlayGetList02" :ret :u32 :args ((pid :u32) (lo :u32) (hi :u32) (ids :addr) (cap :u32) (count :addr))
+  (when (/= count 0) (mem-write 32 count 0 :le))
+  0)
+(defvhle "sceFiosOverlayGetRecommendedScheduler02" :ret :u32 :args () 0)
+(defvhle "sceFiosOverlayThreadSetDisabled02" :ret :u32 :args () 0)
 
 ;;; ---- the summary --------------------------------------------------------------------------------------
 
