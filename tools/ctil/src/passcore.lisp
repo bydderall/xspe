@@ -61,4 +61,9 @@
   (pass-names-ready)
   (weak-wait-hoist body))
 
+(define-engine-entry passcore pas-parts "parts" (nparts part0-bytes specs)
+  "LPT min-load assignment ((idx . part) ...) of SPECS across NPARTS seeded with PART0-BYTES on part 0"
+  (declare (type u32 nparts part0-bytes specs))
+  (assign-kit-parts nparts part0-bytes specs))
+
 #+ctil (%engine 'passcore)

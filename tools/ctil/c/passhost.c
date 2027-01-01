@@ -19,6 +19,7 @@ uint32_t pasc_host_hp_car(uint32_t h) { return car(h); }
 uint32_t pasc_host_hp_cdr(uint32_t h) { return cdr(h); }
 uint32_t pasc_host_hp_cons(uint32_t a, uint32_t d) { return cons(a, d); }
 uint32_t pasc_host_hp_set_car(uint32_t h, uint32_t a) { return CAR(h) = a; }
+uint32_t pasc_host_hp_set_cdr(uint32_t h, uint32_t d) { return CDR(h) = d; }
 uint32_t pasc_host_hp_copy_loc(uint32_t h, uint32_t from) { return copy_loc(h, from); }
 uint32_t pasc_host_hp_int(int64_t v) { return mk_int64(v); }
 uint32_t pasc_host_hp_int_is(uint32_t h, int64_t v) { return INTP(h) && iv_eq(INT_IV(h), iv_from_i64(v)); }
@@ -350,4 +351,10 @@ L pass_wait_hoist(fctx *c, L body)
 {
 	uint64_t a[CTIL_ENGINE_ARGS] = {body};
 	return pass_run(c, "PAS-WAIT-HOIST", a, body);
+}
+L pass_assign_parts(int nparts, uint64_t part0_bytes, L specs)
+{
+	int64_t p0 = part0_bytes > (uint64_t)INT64_MAX ? INT64_MAX : (int64_t)part0_bytes;
+	uint64_t a[CTIL_ENGINE_ARGS] = {(uint64_t)nparts, mk_int64(p0), specs};
+	return pass_run(NULL, "PAS-PARTS", a, ABSENT);
 }

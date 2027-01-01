@@ -396,6 +396,7 @@ extern sbuf part0_defs;
 int leaf_same(L a, L b, lt *t);
 int core_list_has(const char *varname, L sym);
 int core_alist_u32(const char *varname, L sym, uint32_t *out);
+L pass_assign_parts(int nparts, uint64_t part0_bytes, L specs);
 void emit_parts(FILE *out, lowered *p);
 void kn_inspect(fctx *c, L form, L lvar, lt *it, L body, gpu_loop_info *gi);
 void kn_emit_core(fctx *c, L form, L lvar, L body, L capt, lt *it, const char *nv, gpu_loop_info *gi,

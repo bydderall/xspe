@@ -205,6 +205,11 @@ add_test(NAME lower_emit_parts_inline COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_F
     -DCTIL_OPTS=@${xspe_ctil_optdir}/lower_emit_parts_inline.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
     -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute "-DCORE=${XSPE_CORE}"
     -DOUT=${CMAKE_CURRENT_BINARY_DIR}/emit_parts_inline -P ${xspe_tests}/lower/emit_parts_inline.cmake)
+# multi-part LPT balanced bin-packing (--emit-parts, tools/ctil/src/passpart.lisp): balanced shard sizes + runtime parity
+add_test(NAME lower_emit_parts_lpt COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches}
+    -DCTIL_OPTS=@${xspe_ctil_optdir}/lower_emit_parts_inline.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
+    -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute "-DCORE=${XSPE_CORE}"
+    -DOUT=${CMAKE_CURRENT_BINARY_DIR}/emit_parts_lpt -P ${xspe_tests}/lower/emit_parts_lpt.cmake)
 # incremental multi-part lowering (--emit-parts-stable --no-inline-shared): stable hash buckets and write-if-changed
 add_test(NAME lower_emit_parts_stable COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches}
     -DCTIL_OPTS=@${xspe_ctil_optdir}/lower_emit_parts_stable.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}

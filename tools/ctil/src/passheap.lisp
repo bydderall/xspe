@@ -33,6 +33,7 @@
 (defhost hp-cdr ((h u32)) u32)
 (defhost hp-cons ((a u32) (d u32)) u32)
 (defhost hp-set-car ((h u32) (a u32)) u32)
+(defhost hp-set-cdr ((h u32) (d u32)) u32)
 (defhost hp-copy-loc ((h u32) (from u32)) u32)
 (defhost hp-gensym ((name u32)) u32)
 (defhost hp-int ((v s64)) u32)

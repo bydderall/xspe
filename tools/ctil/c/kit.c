@@ -1261,16 +1261,70 @@ void emit_parts(FILE *out, lowered *p)
 			sarr[ppos[part]++] = s;
 		}
 	} else {
+		spec **orig_sarr = malloc((nspecs ? nspecs : 1) * sizeof(spec *));
+		int *assigned = calloc(nspecs ? nspecs : 1, sizeof(int));
+		size_t pcnt[64], ppos[64];
+		size_t part0_bytes = (part0_defs.p ? part0_defs.n : 0) +
+				     (p->valloc_ginit.p ? p->valloc_ginit.n : 0) +
+				     (p->ginit.p ? p->ginit.n : 0) +
+				     (p->wrappers.p ? p->wrappers.n : 0);
+		L slist = NIL, lres;
+		if (!orig_sarr || !assigned)
+			ctil_error(ABSENT, "no memory for the parts' functions");
+		for (g = gvars; g; g = g->next)
+			if (!g->in_valloc)
+				part0_bytes += 96;
 		for (i = 0, s = specs; s; s = s->next) {
 			if (s->inline_part)
 				continue;
-			sarr[i] = s;
+			orig_sarr[i] = s;
 			sbytes[i] = strlen(s->code) + (s->par ? strlen(s->par) : 0) + 128;
 			total_bytes += sbytes[i];
 			i++;
 		}
-		{
+		for (i = nspecs; i > 0; i--) {
+			size_t idx = i - 1;
+			uint32_t nm = np_intern(orig_sarr[idx]->cname, strlen(orig_sarr[idx]->cname)).pos;
+			L entry = cons(mk_int64((int64_t)idx),
+				       cons(mk_int64((int64_t)sbytes[idx]), mk_int64((int64_t)nm)));
+			slist = cons(entry, slist);
+		}
+		lres = pass_assign_parts(nparts, (uint64_t)part0_bytes, slist);
+		if (lres != ABSENT) {
+			L cur_n;
+			memset(pcnt, 0, sizeof pcnt);
+			for (cur_n = lres; CONSP(cur_n); cur_n = CDR(cur_n)) {
+				L pair = CAR(cur_n);
+				if (CONSP(pair) && INTP(CAR(pair)) && INTP(CDR(pair))) {
+					size_t idx = (size_t)iv_lo(INT_IV(CAR(pair)));
+					int pt = (int)iv_lo(INT_IV(CDR(pair)));
+					if (idx < nspecs) {
+						if (pt < 0)
+							pt = 0;
+						else if (pt >= nparts)
+							pt = nparts - 1;
+						assigned[idx] = pt;
+					}
+				}
+			}
+			for (i = 0; i < nspecs; i++)
+				pcnt[assigned[i]]++;
+			pstart[0] = 0;
+			pend[0] = pcnt[0];
+			ppos[0] = 0;
+			for (part = 1; part < nparts; part++) {
+				pstart[part] = pend[part - 1];
+				pend[part] = pstart[part] + pcnt[part];
+				ppos[part] = pstart[part];
+			}
+			for (i = 0; i < nspecs; i++) {
+				part = assigned[i];
+				sarr[ppos[part]++] = orig_sarr[i];
+			}
+		} else {
 			size_t cur = 0, rem_bytes = total_bytes;
+			for (i = 0; i < nspecs; i++)
+				sarr[i] = orig_sarr[i];
 			for (part = 0; part < nparts; part++) {
 				pstart[part] = cur;
 				if (part == nparts - 1) {
@@ -1293,6 +1347,8 @@ void emit_parts(FILE *out, lowered *p)
 				pend[part] = cur;
 			}
 		}
+		free(orig_sarr);
+		free(assigned);
 	}
 	promote_cross_part_inlines(sarr, pstart, pend, nparts, p->sps, p->n);
 	/* 2. Shared header: preamble, CTIL_PART_VIS, structs, wprotos, spec protos, extern gvars, inline defs */

@@ -40,6 +40,11 @@
 #include <sys/prctl.h>
 #elif defined(__FreeBSD__)
 #include <sys/procctl.h>
+#include <sys/resource.h>
+#include <sys/sysctl.h>
+#elif defined(__APPLE__)
+#include <mach/mach.h>
+#include <sys/resource.h>
 #endif
 #elif defined(_WIN32) && !defined(__xspe_cc__)
 #define CTIL_HAVE_WIN32 1
@@ -731,6 +736,191 @@ static void cap_append(char **buf, size_t *len, size_t *cap, const char *data, s
 }
 
 #ifdef CTIL_HAVE_FORK
+static uint64_t mux_self_rss_bytes(void)
+{
+#if defined(__linux__)
+	FILE *f = fopen("/proc/self/statm", "r");
+	unsigned long long sz_pg = 0, rss_pg = 0;
+	long pg;
+	if (!f)
+		return 0;
+	if (fscanf(f, "%llu %llu", &sz_pg, &rss_pg) != 2)
+		rss_pg = 0;
+	fclose(f);
+	pg = sysconf(_SC_PAGESIZE);
+	return rss_pg > 0 && pg > 0 ? (uint64_t)rss_pg * (uint64_t)pg : 0;
+#elif defined(__FreeBSD__)
+	struct rusage ru;
+	if (getrusage(RUSAGE_SELF, &ru) == 0 && ru.ru_maxrss > 0)
+		return (uint64_t)ru.ru_maxrss * UINT64_C(1024);
+	return 0;
+#elif defined(__APPLE__)
+	struct mach_task_basic_info info;
+	mach_msg_type_number_t cnt = MACH_TASK_BASIC_INFO_COUNT;
+	if (task_info(mach_task_self(), MACH_TASK_BASIC_INFO, (task_info_t)&info, &cnt) == KERN_SUCCESS &&
+	    info.resident_size > 0)
+		return (uint64_t)info.resident_size;
+	return 0;
+#else
+	return 0;
+#endif
+}
+
+#if defined(__linux__)
+static int mux_read_cgroup_u64(const char *path, uint64_t *out)
+{
+	FILE *f = fopen(path, "r");
+	char buf[64], *end = NULL;
+	const char *p;
+	unsigned long long v;
+	if (!f)
+		return 0;
+	if (!fgets(buf, sizeof buf, f)) {
+		fclose(f);
+		return 0;
+	}
+	fclose(f);
+	p = buf;
+	while (*p == ' ' || *p == '\t')
+		p++;
+	if (*p < '0' || *p > '9')
+		return 0;
+	errno = 0;
+	v = strtoull(p, &end, 10);
+	if (errno != 0 || end == p || (*end != '\0' && !is_space_ch((unsigned char)*end)))
+		return 0;
+	*out = (uint64_t)v;
+	return 1;
+}
+
+static void mux_clamp_cgroup_v2_dir(const char *dir, uint64_t *avail, int *probed)
+{
+	char max_p[512], cur_p[512];
+	uint64_t max_cg = 0, cur_cg = 0;
+	int n1 = snprintf(max_p, sizeof max_p, "%s/memory.max", dir);
+	int n2 = snprintf(cur_p, sizeof cur_p, "%s/memory.current", dir);
+	if (n1 <= 0 || (size_t)n1 >= sizeof max_p || n2 <= 0 || (size_t)n2 >= sizeof cur_p)
+		return;
+	if (mux_read_cgroup_u64(max_p, &max_cg) && max_cg > 0 && mux_read_cgroup_u64(cur_p, &cur_cg)) {
+		uint64_t cg_avail = max_cg > cur_cg ? max_cg - cur_cg : UINT64_C(0);
+		if (!*probed || cg_avail < *avail) {
+			*avail = cg_avail;
+			*probed = 1;
+		}
+	}
+}
+#endif
+
+/* Probe live available memory into *OUT_AVAIL (1 when known, 0 when unavailable).
+ * On Linux, clamps /proc/meminfo MemAvailable against cgroup v2 memory.max - memory.current
+ * (both /sys/fs/cgroup and any non-root 0::/<slice> path in /proc/self/cgroup) so containerized
+ * or systemd-capped builds do not overcommit past a cgroup limit lower than host RAM. */
+static int mux_avail_ram_bytes(uint64_t *out_avail)
+{
+#if defined(__linux__)
+	FILE *f = fopen("/proc/meminfo", "r");
+	char line[256];
+	unsigned long long avail_kib = 0, free_kib = 0, buf_kib = 0, cache_kib = 0, v;
+	uint64_t avail = 0;
+	int probed = 0;
+	if (f) {
+		while (fgets(line, sizeof line, f)) {
+			if (sscanf(line, "MemAvailable: %llu", &v) == 1) {
+				avail_kib = v;
+				break;
+			} else if (sscanf(line, "MemFree: %llu", &v) == 1) {
+				free_kib = v;
+			} else if (sscanf(line, "Buffers: %llu", &v) == 1) {
+				buf_kib = v;
+			} else if (sscanf(line, "Cached: %llu", &v) == 1) {
+				cache_kib = v;
+			}
+		}
+		fclose(f);
+		if (avail_kib == 0)
+			avail_kib = free_kib + buf_kib + cache_kib;
+		if (avail_kib > 0) {
+			avail = (uint64_t)avail_kib * UINT64_C(1024);
+			probed = 1;
+		}
+	}
+	mux_clamp_cgroup_v2_dir("/sys/fs/cgroup", &avail, &probed);
+	f = fopen("/proc/self/cgroup", "r");
+	if (f) {
+		while (fgets(line, sizeof line, f)) {
+			if (!strncmp(line, "0::/", 4)) {
+				char *rel = line + 3;
+				size_t rlen = strcspn(rel, "\r\n");
+				rel[rlen] = '\0';
+				if (rlen > 1 && !strstr(rel, "..")) {
+					char cg_dir[384];
+					int n = snprintf(cg_dir, sizeof cg_dir, "/sys/fs/cgroup%s", rel);
+					if (n > 0 && (size_t)n < sizeof cg_dir)
+						mux_clamp_cgroup_v2_dir(cg_dir, &avail, &probed);
+				}
+				break;
+			}
+		}
+		fclose(f);
+	}
+	if (!probed)
+		return 0;
+	*out_avail = avail;
+	return 1;
+#elif defined(__FreeBSD__)
+	unsigned int ps = 0, fc = 0, ic = 0, lc = 0;
+	size_t sz;
+	uint64_t b;
+	sz = sizeof ps;
+	if (sysctlbyname("vm.stats.vm.v_page_size", &ps, &sz, NULL, 0) != 0 || ps == 0)
+		return 0;
+	sz = sizeof fc;
+	(void)sysctlbyname("vm.stats.vm.v_free_count", &fc, &sz, NULL, 0);
+	sz = sizeof ic;
+	(void)sysctlbyname("vm.stats.vm.v_inactive_count", &ic, &sz, NULL, 0);
+	sz = sizeof lc;
+	(void)sysctlbyname("vm.stats.vm.v_laundry_count", &lc, &sz, NULL, 0);
+	b = ((uint64_t)fc + (uint64_t)ic + (uint64_t)lc) * (uint64_t)ps;
+	if (b == 0)
+		return 0;
+	*out_avail = b;
+	return 1;
+#elif defined(__APPLE__)
+	vm_size_t ps = 0;
+	vm_statistics64_data_t vm;
+	mach_msg_type_number_t cnt = HOST_VM_INFO64_COUNT;
+	if (host_page_size(mach_host_self(), &ps) == KERN_SUCCESS && ps > 0 &&
+	    host_statistics64(mach_host_self(), HOST_VM_INFO64, (host_info64_t)&vm, &cnt) == KERN_SUCCESS) {
+		uint64_t b = ((uint64_t)vm.free_count + (uint64_t)vm.inactive_count) * (uint64_t)ps;
+		if (b > 0) {
+			*out_avail = b;
+			return 1;
+		}
+	}
+	return 0;
+#else
+	(void)out_avail;
+	return 0;
+#endif
+}
+
+/* Whether live available RAM (clamped by Linux cgroup v2 memory.max when active) fits one more
+ * forked CoW child when >= 1 child is already running. Accounts conservatively for NEWLY_SPAWNED
+ * in-flight children (decremented one-by-one as children are reaped) so a fork burst cannot
+ * overcommit physical or cgroup memory before recent workers fault their CoW working sets. */
+static int mux_ram_allows_worker(int newly_spawned)
+{
+	uint64_t rss = mux_self_rss_bytes();
+	uint64_t avail = 0;
+	uint64_t est_child;
+	if (rss == 0 || !mux_avail_ram_bytes(&avail))
+		return 1;
+	est_child = (rss * UINT64_C(3)) / UINT64_C(4);
+	if (est_child == 0)
+		return 1;
+	return avail >= (uint64_t)(newly_spawned + 1) * est_child;
+}
+
 static void mux_end_with_parent(void)
 {
 #if defined(__linux__)
@@ -746,7 +936,7 @@ static int run_jobs_fork(mux_job *jobs, int njobs, long global_workers, int nsha
 			 size_t shared_out_n, const char *shared_err, size_t shared_err_n)
 {
 	int max_slots = (int)(global_workers > 1 ? global_workers : 1);
-	int n_uncached = 0, i, next_q = 0, active = 0, first_err = 0;
+	int n_uncached = 0, i, next_q = 0, active = 0, newly_spawned = 0, first_err = 0;
 	int *queue = malloc((size_t)(njobs ? njobs : 1) * sizeof *queue);
 	struct slot_s {
 		int job_idx;
@@ -780,8 +970,9 @@ static int run_jobs_fork(mux_job *jobs, int njobs, long global_workers, int nsha
 	}
 
 	while (active > 0 || (next_q < n_uncached && !first_err)) {
-		/* Launch jobs into free slots while no failure has occurred */
-		while (!first_err && active < max_slots && next_q < n_uncached) {
+		/* Launch jobs into free slots while no failure has occurred and live RAM fits another CoW child */
+		while (!first_err && active < max_slots && next_q < n_uncached &&
+		       (active == 0 || mux_ram_allows_worker(newly_spawned))) {
 			int s, jidx = queue[next_q++];
 			mux_job *j = &jobs[jidx];
 			int pout[2], perr[2];
@@ -920,6 +1111,7 @@ static int run_jobs_fork(mux_job *jobs, int njobs, long global_workers, int nsha
 			slots[s].out_fd = pout[0];
 			slots[s].err_fd = perr[0];
 			active++;
+			newly_spawned++;
 		}
 		if (active == 0)
 			break;
@@ -1009,6 +1201,8 @@ static int run_jobs_fork(mux_job *jobs, int njobs, long global_workers, int nsha
 					slots[s].job_idx = -1;
 					slots[s].pid = 0;
 					active--;
+					if (newly_spawned > 0)
+						newly_spawned--;
 				}
 			}
 		}
@@ -1076,6 +1270,43 @@ static int write_rsp_file_nf(const char *path, int argc, char **argv, long sub_w
 	return fclose(f) == 0 ? 0 : -1;
 }
 
+#ifdef CTIL_HAVE_WIN32
+static uint64_t mux_win32_self_rss_bytes(void)
+{
+	struct mux_pmc {
+		DWORD cb;
+		DWORD PageFaultCount;
+		SIZE_T PeakWorkingSetSize;
+		SIZE_T WorkingSetSize;
+		SIZE_T QuotaPeakPagedPoolUsage;
+		SIZE_T QuotaPagedPoolUsage;
+		SIZE_T QuotaPeakNonPagedPoolUsage;
+		SIZE_T QuotaNonPagedPoolUsage;
+		SIZE_T PagefileUsage;
+		SIZE_T PeakPagefileUsage;
+	} pmc;
+	typedef BOOL(WINAPI * get_pmc_fn)(HANDLE, void *, DWORD);
+	HMODULE k32 = GetModuleHandleA("kernel32.dll");
+	get_pmc_fn fn = k32 ? (get_pmc_fn)(void *)GetProcAddress(k32, "K32GetProcessMemoryInfo") : NULL;
+	memset(&pmc, 0, sizeof pmc);
+	pmc.cb = sizeof pmc;
+	if (fn && fn(GetCurrentProcess(), &pmc, sizeof pmc) && pmc.WorkingSetSize > 0)
+		return (uint64_t)pmc.WorkingSetSize;
+	return 0;
+}
+
+static int mux_win32_ram_allows_worker(int newly_spawned)
+{
+	MEMORYSTATUSEX ms;
+	uint64_t rss = mux_win32_self_rss_bytes();
+	memset(&ms, 0, sizeof ms);
+	ms.dwLength = sizeof ms;
+	if (rss == 0 || !GlobalMemoryStatusEx(&ms) || ms.ullAvailPhys == 0)
+		return 1;
+	return (uint64_t)ms.ullAvailPhys >= (uint64_t)(newly_spawned + 1) * rss;
+}
+#endif
+
 static int run_jobs_nofork(mux_job *jobs, int njobs, long global_workers)
 {
 	int i, first_err = 0;
@@ -1083,7 +1314,7 @@ static int run_jobs_nofork(mux_job *jobs, int njobs, long global_workers)
 	char tdir[MAX_PATH];
 	DWORD tdlen = GetTempPathA(sizeof tdir, tdir);
 	int max_slots = (int)(global_workers > 1 ? global_workers : 1);
-	int n_uncached = 0, next_q = 0, active = 0;
+	int n_uncached = 0, next_q = 0, active = 0, newly_spawned = 0;
 	int *queue = malloc((size_t)(njobs ? njobs : 1) * sizeof *queue);
 	HANDLE *procs;
 	int *slot_job;
@@ -1117,7 +1348,8 @@ static int run_jobs_nofork(mux_job *jobs, int njobs, long global_workers)
 		exit(1);
 	}
 	while (active > 0 || (next_q < n_uncached && !first_err)) {
-		while (!first_err && active < max_slots && next_q < n_uncached) {
+		while (!first_err && active < max_slots && next_q < n_uncached &&
+		       (active == 0 || mux_win32_ram_allows_worker(newly_spawned))) {
 			int jidx = queue[next_q++];
 			char cmdline[MAX_PATH * 2 + 32];
 			SECURITY_ATTRIBUTES sa;
@@ -1178,6 +1410,7 @@ static int run_jobs_nofork(mux_job *jobs, int njobs, long global_workers)
 			procs[active] = pi.hProcess;
 			slot_job[active] = jidx;
 			active++;
+			newly_spawned++;
 		}
 		if (active == 0)
 			break;
@@ -1226,6 +1459,8 @@ static int run_jobs_nofork(mux_job *jobs, int njobs, long global_workers)
 			if (ec != 0 && !first_err)
 				first_err = (int)ec;
 			active--;
+			if (newly_spawned > 0)
+				newly_spawned--;
 			if (done_s < active) {
 				procs[done_s] = procs[active];
 				slot_job[done_s] = slot_job[active];
