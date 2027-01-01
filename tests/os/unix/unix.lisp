@@ -16,8 +16,11 @@
 
 ;; The guest object starts above the flat address space. The low word alone
 ;; names a different object. Reject reads before touching a host handle.
+(defparameter *large-transfers* 0)
 (defun copy-in (address n readp)
   (declare (type u64 address n) (type u32 readp))
+  (when (and (= address #x100002000) (= n stage-size))
+    (incf *large-transfers*))
   (cond ((or (/= address #x100001000) (> n 4096) (= readp 0)) 0)
         (t (mem-write 8 stage-base 65) (mem-write 8 (+ stage-base 1) 0) 1)))
 
@@ -78,6 +81,9 @@
                (= (mem-read 8 stage-base) 65)
                (= (staged 2 #x1000 0 0 0 0 0) -14)
                (= (staged 257 (wrap 64 -100) #x1000 0 0 0 0) -14)
+               (= (staged 0 3 #x100002000 (+ stage-size 1) 0 0 0) -14)
+               (= (staged 1 3 #x100002000 (wrap 64 -1) 0 0 0) -14)
+               (= *large-transfers* 2)
                (= (staged 0 3 #x100001000 1 0 0 0) -14)
                (= (staged 1 3 #x1000 1 0 0 0) -14))
     (say 0 "Unix guest memory adapter failed"))

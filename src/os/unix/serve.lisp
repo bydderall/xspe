@@ -91,6 +91,7 @@
   (let ((out (eq direction :write)))
     `(let ((fd (wrap 32 ,fd)) (address ,buffer) (n ,count))
        (declare (type u32 fd) (type u64 address n))
+       ,@(when memory `((setq n (min n stage-size))))
        (cond
          ,@(unless out
              `(((= fd 0) (say 0 "unix: reading the console is not described") (unix-neg ,system "ENOSYS"))))
@@ -98,8 +99,7 @@
                (or (>= fd +unix-fds+) (= (aref *unix-fd* fd) 0)))
           (unix-neg ,system "EBADF"))
          ,@(when memory
-             `(((> n stage-size) (unix-neg ,system "EINVAL"))
-               ((= (,(first memory) address n ,(if out 1 0)) 0) (unix-neg ,system "EFAULT"))))
+             `(((= (,(first memory) address n ,(if out 1 0)) 0) (unix-neg ,system "EFAULT"))))
          (t
           (let ((buf ,(if memory 'stage-base '(wrap 32 address)))
                 (len (wrap 32 n)))

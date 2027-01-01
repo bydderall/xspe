@@ -27,7 +27,8 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
                 -DCC=${CMAKE_C_COMPILER} -DPROCESSOR=${CMAKE_HOST_SYSTEM_PROCESSOR}
                 -DCPM=${CPM_SOURCE_CACHE} -DCACHE_DIR=${xspe_ctil_cache} -DSEARCH_DIR=${xspe_search_cache}
                 -P ${PROJECT_SOURCE_DIR}/tests/os/linux/programs.cmake)
-        set_tests_properties(linux_programs PROPERTIES TIMEOUT 3600
+        cmake_host_system_information(RESULT linux_jobs QUERY NUMBER_OF_LOGICAL_CORES)
+        set_tests_properties(linux_programs PROPERTIES TIMEOUT 3600 PROCESSORS ${linux_jobs}
             LABELS "build:cbcaot;build:cbcaot_a64;build:cbcaot_mop")
     endif()
     function(xspe_cc_test name mode input)

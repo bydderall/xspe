@@ -44,6 +44,8 @@ size for segment loading and stack construction. `main.lisp` reads the
 register file, stack pointer, PC and syscall registers from the ISA and ABI
 declarations. The board supplies its step and trap handling.
 
+Programs currently use the interpreter. Step D will make the recompiler the default.
+
 The `linux_program` CTest runs the configured target. The native Linux
 `linux_programs` test builds and runs every target found by the resolver,
 using the build's xcc and its backends. Each program writes to both streams
