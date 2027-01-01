@@ -204,6 +204,20 @@
                  (setq n (+ n 1))))))
   (format t "branches in a block, near and far: ~D executed bit-exact~%" n))
 
+;; 2e. A 32-bit mask with its source in each place, the emitter's own scratch among them, and the host address of a stack
+(let ((n 0) (v #xFEDCBA9876543210))
+  (dolist (mask '(#x1 #x7FF #x800 #x1FFFFF #x1F800000 #xDFFFFFFF #xFFFFFFFF))
+    (dolist (at (list (cons 11 11) (cons 11 12) (cons 11 +rv64-ip0+) (cons +rv64-ip0+ 11) (cons +rv64-ip0+ +rv64-ip0+)))
+      (rv64emit-case (format nil "x~D = x~D & ~X" (car at) (cdr at) mask)
+          (list (cons (cdr at) v)) (list (cons (car at) (logand v mask)))
+        (rec-emit-mask-u32 (car at) (cdr at) mask))
+      (setq n (+ n 1))))
+  (rv64emit-case "the stack's host address"
+      (list (cons (rec-reg :context) #x20000) (cons 12 #x7000000)) (list (cons 11 #x7045670))
+    (rv64emit-poke (+ #x20000 (rec-gpr-off 1)) 64 #xFFFFFFFF80045670)
+    (rec-emit-stack-init 11 12 1 #x1FFFFF))
+  (format t "masks: ~D and a stack's host address executed bit-exact~%" n))
+
 ;; 3. Verify gen-plan on automatic DEFINSN tiles from src/isel/rv64.lisp by executing on isa.rv64!
 (defmacro rv64emit-run-plan (plan reg-init)
   (multiple-value-bind (forms result vars) (gen-plan plan :i64 11)

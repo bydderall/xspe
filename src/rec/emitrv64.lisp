@@ -418,12 +418,19 @@
   nil)
 
 (defun rec-emit-mask-u32 (dst src mask)
-  "DST = (u32)SRC & MASK (zero-extended to 64 bits)"
+  "DST = (u32)SRC & MASK (zero-extended to 64 bits). SRC may be ip0; a mask that is not of low bits alone goes through
+   DST, or through ip0 where DST is SRC (ip1 where both are ip0)"
   (declare (type u8 dst src) (type u32 mask))
-  (cond ((= mask #xFFFFFFFF) (rec-mov-u32 dst src))
-        ((<= mask #x7FF) (rec-rv64 (rv64w andi :rd dst :rs1 src :imm12 mask)))
-        (t (rec-mov-imm +rv64-ip0+ mask)
-           (rec-rv64-and dst src +rv64-ip0+)))
+  (cond ((<= mask #x7FF) (rec-rv64 (rv64w andi :rd dst :rs1 src :imm12 mask)))
+        ((= (logand mask (wrap 32 (+ mask 1))) 0)
+         (let ((up (- 64 (integer-length mask))))
+           (declare (type u8 up))
+           (rec-rv64-slli dst src up)
+           (rec-rv64-srli dst dst up)))
+        (t (let ((m (cond ((/= dst src) dst) ((= src +rv64-ip0+) +rv64-ip1+) (t +rv64-ip0+))))
+             (declare (type u8 m))
+             (rec-mov-imm m mask)
+             (rec-rv64-and dst src m))))
   nil)
 
 (defun rec-emit-cmp-u32-branch (r limit mode)
