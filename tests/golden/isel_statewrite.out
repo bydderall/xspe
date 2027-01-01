@@ -1,0 +1,23 @@
+a write read after it
+  hi <- (ash a -4)
+  cf <- (b2i (/= (ash a -4) 0))
+the last of two writes
+  hi <- a
+  hi <- b
+  cf <- b
+psetq
+  lo <- (wrap 4 (* lo src))
+  hi <- (ash (* lo src) -4)
+  cf <- (b2i (/= (ash (* lo src) -4) 0))
+read before it is written
+  cf <- hi
+  hi <- a
+written on one way only
+  hi <- :unknown
+  cf <- :unknown
+a variable of a LET
+  cf <- b
+mul.r/m64 reads ((0 . isa.x86::rax)), writes (0 2)
+mul.r/m32 reads ((0 . isa.x86::rax)), writes (0 2)
+imul.r/m64 reads ((0 . isa.x86::rax)), writes (0 2)
+[exit 0]

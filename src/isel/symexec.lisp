@@ -359,7 +359,10 @@
     (effort-check)
     (cond
       ((symbolp form)
-       (let ((c (cell env form))) (values (if c (car c) form) w)))
+       ;; a variable no LET binds is the instruction's state (an implicit register, a flag): what the body wrote of it
+       ;; before, or as the instruction found it
+       (let ((c (cell env form)))
+         (values (if c (car c) (let ((p (assoc form w :test #'eq))) (if p (cdr p) form))) w)))
       ((atom form) (values form w))
       ((eq (car form) 'quote) (values form w))
       ((eq (car form) 'progn) (sx-body (cdr form) env w))

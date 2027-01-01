@@ -56,6 +56,8 @@ xspe_eval_test(isel_lanegather ${XSPE_CORE} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE
 xspe_eval_test(isel_widen ${XSPE_CORE} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${CMAKE_CURRENT_LIST_DIR}/widen.lisp)
 # a memory write whose result nobody reads stays a write: compare-and-swaps and atomics (A64's STXR with WZR)
 xspe_eval_test(isel_atomicfx ${XSPE_CORE} ${XSPE_ISEL_CORE} ${CMAKE_CURRENT_LIST_DIR}/atomicfx.lisp)
+# a register read after the body wrote it is what was written, so a form reads no register that it only writes
+xspe_eval_test(isel_statewrite ${XSPE_CORE} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${CMAKE_CURRENT_LIST_DIR}/statewrite.lisp)
 # the field spellings in the scalar cover (VOCABULARY-ALTERNATIVES' :i64 kind): a single's double in one register
 xspe_eval_test(isel_scalarfields ${XSPE_CORE} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${CMAKE_CURRENT_LIST_DIR}/scalarfields.lisp)
 # a sign-bit count as a leading-zero count and a byte function as two nibble lookups (bytefn.lisp): the splits,
