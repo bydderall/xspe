@@ -62,6 +62,7 @@
     #:dxil-emit-atomic-binop #:dxil-emit-tex-atomic-binop #:dxil-emit-atomic-cas #:dxil-emit-lds-atomic-binop #:dxil-emit-lds-atomic-cas
     #:dxil-emit-thread-id #:dxil-emit-group-id #:dxil-emit-thread-id-in-group
     #:dxil-emit-inst
+    #:dxil-inst-call
     #:dxil-emit-binop #:dxil-emit-cmp2 #:dxil-emit-select #:dxil-emit-cast
     #:dxil-space-read #:dxil-space-write #:dxil-barrier
     #:*dxil-quad-lane* #:*dxil-quad-vals* #:dxil-quad-deriv

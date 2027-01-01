@@ -5219,48 +5219,47 @@
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
 
+  (defparameter *dxil-overloads*
+    '((:dxop-unary      +ty-f32+ +dfn-unary-f32+      +ty-fn-u1f+)
+      (:dxop-unary      +ty-i32+ +dfn-unary-i32+      +ty-fn-u1i+)
+      (:dxop-unarybits  +ty-i32+ +dfn-unarybits-i32+  +ty-fn-u1i+)
+      (:dxop-special    +ty-i1+  +dfn-special-f32+    +ty-fn-spf+)
+      (:dxop-binary     +ty-f32+ +dfn-binary-f32+     +ty-fn-b2f+)
+      (:dxop-binary     +ty-i32+ +dfn-binary-i32+     +ty-fn-b2i+)
+      (:dxop-tertiary   +ty-f32+ +dfn-tertiary-f32+   +ty-fn-t3f+)
+      (:dxop-tertiary   +ty-f64+ +dfn-tertiary-f64+   +ty-fn-t3d+)
+      (:dxop-tertiary   +ty-i32+ +dfn-tertiary-i32+   +ty-fn-t3i+)
+      (:dxop-quaternary +ty-i32+ +dfn-quaternary-i32+ +ty-fn-q4i+))
+    "(kind result function type): the dx.op function that an operation of KIND (DXILI-KIND) calls for a RESULT, one
+     for each overload of its class ([DXILSPEC] \"Operations\"), and that function's type")
+
+  (defun dxil-inst-call (m op ty args)
+    "the call form that emits OP, its result of the type id named TY, on the value forms ARGS into the module form M"
+    (let* ((inst (dxil-find-inst op)) (kind (dxili-kind inst)) (code (dxili-code inst)))
+      (ecase kind
+        (:binop         `(dxil-emit-binop ,m ,code ,ty ,@args))
+        ((:icmp :fcmp)  `(dxil-emit-cmp2 ,m ,code +ty-i1+ ,@args))
+        (:select        `(dxil-emit-select ,m ,ty ,@args))
+        (:cast          `(dxil-emit-cast ,m ,code ,ty ,@args))
+        ((:dxop-unary :dxop-unarybits :dxop-special :dxop-binary :dxop-tertiary :dxop-quaternary)
+         (let ((row (find-if (lambda (r) (and (eq (first r) kind) (eq (second r) ty))) *dxil-overloads*)))
+           (unless row (error "dxil: ~A has no overload of ~A" op ty))
+           `(,(ecase (length args) (1 'dxil-emit-dxop1) (2 'dxil-emit-dxop2) (3 'dxil-emit-dxop3) (4 'dxil-emit-dxop4))
+             ,m ,(third row) ,(fourth row) ,code ,@args))))))
+
   (defun dxil-emit-inst (m op rtype &rest args)
     "Compile-time/eval helper: emit one DXIL instruction for OP on RTYPE into M.
      ARGS are value references (from DXIL-CONST-* or previous DXIL-EMIT-*).
      Returns the resulting SSA value reference."
-    (let* ((inst (dxil-find-inst op))
-           (kind (dxili-kind inst))
-           (code (dxili-code inst))
-           (ty (dxil-type rtype))
-           (ty-id (ecase (car ty)
-                    (:bool +ty-i1+)
-                    (:int (ecase (cadr ty) (8 +ty-i8+) (32 +ty-i32+) (64 +ty-i64+)))
-                    (:float (ecase (cadr ty) (32 +ty-f32+) (64 +ty-f64+)))
-                    (:void +ty-void+))))
-      (ecase kind
-        (:binop  (dxil-emit-binop m code ty-id (first args) (second args)))
-        (:icmp   (dxil-emit-cmp2 m code +ty-i1+ (first args) (second args)))
-        (:fcmp   (dxil-emit-cmp2 m code +ty-i1+ (first args) (second args)))
-        (:select (dxil-emit-select m ty-id (first args) (second args) (third args)))
-        (:cast   (dxil-emit-cast m code ty-id (first args)))
-        (:dxop-unary
-         (if (= ty-id +ty-f32+)
-             (dxil-emit-dxop1 m +dfn-unary-f32+ +ty-fn-u1f+ code (first args))
-             (dxil-emit-dxop1 m +dfn-unary-i32+ +ty-fn-u1i+ code (first args))))
-        (:dxop-unarybits
-         (dxil-emit-dxop1 m +dfn-unarybits-i32+ +ty-fn-u1i+ code (first args)))
-        (:dxop-special
-         (dxil-emit-dxop1 m +dfn-special-f32+ +ty-fn-spf+ code (first args)))
-        (:dxop-binary
-         (if (= ty-id +ty-f32+)
-             (dxil-emit-dxop2 m +dfn-binary-f32+ +ty-fn-b2f+ code (first args) (second args))
-             (dxil-emit-dxop2 m +dfn-binary-i32+ +ty-fn-b2i+ code (first args) (second args))))
-        (:dxop-tertiary
-         (cond
-           ((= ty-id +ty-f32+)
-            (dxil-emit-dxop3 m +dfn-tertiary-f32+ +ty-fn-t3f+ code (first args) (second args) (third args)))
-           ((= ty-id +ty-f64+)
-            (dxil-emit-dxop3 m +dfn-tertiary-f64+ +ty-fn-t3d+ code (first args) (second args) (third args)))
-           (t
-            (dxil-emit-dxop3 m +dfn-tertiary-i32+ +ty-fn-t3i+ code (first args) (second args) (third args)))))
-        (:dxop-quaternary
-         (dxil-emit-dxop4 m +dfn-quaternary-i32+ +ty-fn-q4i+ code
-                          (first args) (second args) (third args) (fourth args))))))
+    (let* ((ty (dxil-type rtype))
+           (id (ecase (car ty)
+                 (:bool '+ty-i1+)
+                 (:int (ecase (cadr ty) (8 '+ty-i8+) (32 '+ty-i32+) (64 '+ty-i64+)))
+                 (:float (ecase (cadr ty) (32 '+ty-f32+) (64 '+ty-f64+)))
+                 (:void '+ty-void+)))
+           (call (dxil-inst-call m op id args)))
+      ;; the type ids and the functions are constants' names
+      (apply (first call) (mapcar (lambda (x) (if (symbolp x) (symbol-value x) x)) (rest call)))))
 
   (defun dxil-bytes (m)
     "Return the emitted DXBC container as a byte vector (for tests)."

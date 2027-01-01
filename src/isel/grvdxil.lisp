@@ -83,45 +83,6 @@
   (defun grvdxil-ty-id (k)
     (ecase k (:u32 'isa.dxil::+ty-i32+) (:f32 'isa.dxil::+ty-f32+) (:bool 'isa.dxil::+ty-i1+)))
 
-  (defun grvdxil-call (op rk args)
-    "Emit a static-Lisp isa.dxil call form for OP with result kind RK and operand id forms ARGS."
-    (let* ((inst (isa.dxil:dxil-find-inst op))
-           (kind (isa.dxil::dxili-kind inst))
-           (code (isa.dxil::dxili-code inst))
-           (ty (grvdxil-ty-id rk)))
-      (ecase kind
-        (:binop
-         `(isa.dxil:dxil-emit-binop *gd-m* ,code ,ty ,(first args) ,(second args)))
-        ((:icmp :fcmp)
-         `(isa.dxil:dxil-emit-cmp2 *gd-m* ,code isa.dxil::+ty-i1+ ,(first args) ,(second args)))
-        (:select
-         `(isa.dxil:dxil-emit-select *gd-m* ,ty ,(first args) ,(second args) ,(third args)))
-        (:cast
-         `(isa.dxil:dxil-emit-cast *gd-m* ,code ,ty ,(first args)))
-        (:dxop-unary
-         (if (eq rk :f32)
-             `(isa.dxil::dxil-emit-dxop1 *gd-m* isa.dxil::+dfn-unary-f32+ isa.dxil::+ty-fn-u1f+ ,code ,(first args))
-             `(isa.dxil::dxil-emit-dxop1 *gd-m* isa.dxil::+dfn-unary-i32+ isa.dxil::+ty-fn-u1i+ ,code ,(first args))))
-        (:dxop-unarybits
-         `(isa.dxil::dxil-emit-dxop1 *gd-m* isa.dxil::+dfn-unarybits-i32+ isa.dxil::+ty-fn-u1i+ ,code ,(first args)))
-        (:dxop-special
-         `(isa.dxil::dxil-emit-dxop1 *gd-m* isa.dxil::+dfn-special-f32+ isa.dxil::+ty-fn-spf+ ,code ,(first args)))
-        (:dxop-binary
-         (if (eq rk :f32)
-             `(isa.dxil::dxil-emit-dxop2 *gd-m* isa.dxil::+dfn-binary-f32+ isa.dxil::+ty-fn-b2f+ ,code
-                                         ,(first args) ,(second args))
-             `(isa.dxil::dxil-emit-dxop2 *gd-m* isa.dxil::+dfn-binary-i32+ isa.dxil::+ty-fn-b2i+ ,code
-                                         ,(first args) ,(second args))))
-        (:dxop-tertiary
-         (if (eq rk :f32)
-             `(isa.dxil::dxil-emit-dxop3 *gd-m* isa.dxil::+dfn-tertiary-f32+ isa.dxil::+ty-fn-t3f+ ,code
-                                         ,(first args) ,(second args) ,(third args))
-             `(isa.dxil::dxil-emit-dxop3 *gd-m* isa.dxil::+dfn-tertiary-i32+ isa.dxil::+ty-fn-t3i+ ,code
-                                         ,(first args) ,(second args) ,(third args))))
-        (:dxop-quaternary
-         `(isa.dxil::dxil-emit-dxop4 *gd-m* isa.dxil::+dfn-quaternary-i32+ isa.dxil::+ty-fn-q4i+ ,code
-                                     ,(first args) ,(second args) ,(third args) ,(fourth args))))))
-
   (defun grvdxil-convert (form from to)
     (cond ((eq from to) form)
           ((and (eq from :f32) (eq to :u32)) `(gd-bitcast isa.dxil::+ty-i32+ ,form))
@@ -145,7 +106,7 @@
                     (rk (getf tl :dxil-rkind))
                     (args (loop for o in (rest plan) for k in (getf tl :dxil-okinds)
                                 collect (grvdxil-gen o k bind lkinds))))
-               (grvdxil-convert (grvdxil-call (first plan) rk args) rk want)))))
+               (grvdxil-convert (isa.dxil:dxil-inst-call '*gd-m* (first plan) (grvdxil-ty-id rk) args) rk want)))))
 
   (defun grvdxil-plan-tiles (plan &optional want lkinds)
     (if (and (consp plan) (not (eq (car plan) :const)))
@@ -161,19 +122,11 @@
   (defun grvdxil-plan-approx-p (plan &optional want lkinds)
     (some (lambda (tl) (getf tl :approx)) (grvdxil-plan-tiles plan want lkinds)))
 
-  (defun grvdxil-nan-format (name)
-    (let ((body (grv-kind-prop name :body)))
-      (and (consp body)
-           (member (car body) '(fadd fsub fmul ffma fdiv fsqrt fminnum fmaxnum fexp2 flog2 fsin fcos fround-int
-                                fpow fcvt))
-           (member (second body) '(:f32 :f16))
-           (second body))))
-
   (defun grvdxil-kind-form (name plan)
     (let* ((want (if (eq (grv-kind-prop name :type) :bool) :bool :u32))
            (lkinds (grv-kind-prop name :okinds))
            (f (grvdxil-gen plan want (lambda (n) `(gd-val (grv-arg-of x ,n))) lkinds))
-           (fmt (and (not (eq *grv-float-model* :unsafe)) (grvdxil-nan-format name)))
+           (fmt (and (not (eq *grv-float-model* :unsafe)) (grv-kind-nan-format name)))
            (f (cond ((member name '("fmin2" "fmax2") :test #'string=)
                      `(gd-nan-keep-a ,f (gd-val (grv-arg-of x 0))))
                     ((eq fmt :f32) `(gd-canon-nan ,f #x7FFFFFFF #x7F800000 #x7FC00000))
