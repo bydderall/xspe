@@ -22,9 +22,11 @@ endif()
 # Direct3D 12 is a guest too (src/isa/dx12): a program's d3d12.dll and dxgi.dll calls are virtual
 # (src/os/win32/d3d, with --dll-override all,-d3d12.dll,-dxgi.dll when Wine's DLLs are loaded) and change the
 # abstract graphics state, which the presenter draws (src/sys/win32/w32gfx: the frame hooks, by GPU host)
-set(XSPE_GUESTS x86 dx12)
+# .NET's CIL is one as well (src/isa/cil): a managed image's code, started by the virtual mscoree.dll
+# (src/os/win32/cil) over the class library (src/os/clr)
+set(XSPE_GUESTS x86 cil dx12)
 if(XSPE_NT_ISA STREQUAL "isa.a64")
-    set(XSPE_GUESTS arm dx12)
+    set(XSPE_GUESTS arm cil dx12)
     set(XSPE_ARM_MODES a64)
     if(NOT DEFINED CACHE{XSPE_A64_MODEL})
         set(XSPE_A64_MODEL el0 CACHE STRING "AArch64 CPU model: src/isa/arm/a64/model/<model>.lisp")
@@ -58,8 +60,8 @@ elseif(XSPE_NT_ISA STREQUAL "isa.i386")
     set(XSPE_I386_BUS ON)
 endif()
 set(XSPE_MACHINE_MODES hle)
-set(XSPE_MACHINE_AREAS os/win32 os/win32/d3d os/win32/nt sys/win32/w32gfx)
-set(XSPE_MACHINE_HLE_AREAS os/win32 os/win32/d3d os/win32/nt sys/win32/w32gfx)
+set(XSPE_MACHINE_AREAS os/win32 os/win32/d3d os/win32/nt os/clr os/win32/cil sys/win32/w32gfx)
+set(XSPE_MACHINE_HLE_AREAS os/win32 os/win32/d3d os/win32/nt os/clr os/win32/cil sys/win32/w32gfx)
 set(XSPE_MACHINE_MAIN ${CMAKE_CURRENT_LIST_DIR}/main.lisp)
 # the calling convention its programs are compiled to (src/core/abi.lisp): Microsoft x64. The other
 # targets' are src/os/win32/abi.lisp's, which is read after the core: none is named
