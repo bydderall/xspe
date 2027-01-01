@@ -19,13 +19,22 @@
      EACH, of a part of FORM and what names its parts, gives what stands there in its place, or nil"
     (let ((names nil) (taken (make-hash-table :test 'equal)) (n -1))
       (labels ((note (x)
-                 (cond ((consp x) (note (car x)) (note (cdr x)))
-                       ((and (symbolp x) (symbol-package x)) (setf (gethash (symbol-name x) taken) t))))
+                 (loop while (consp x) do
+                   (note (car x))
+                   (setq x (cdr x)))
+                 (when (and (symbolp x) (symbol-package x))
+                   (setf (gethash (symbol-name x) taken) t)))
                (another ()
                  (loop (let ((s (format nil "%N~D" (incf n)))) (unless (gethash s taken) (return (intern s :core))))))
                (named (x)
                  (cond ((funcall each x #'named))
-                       ((consp x) (cons (named (car x)) (named (cdr x))))
+                       ((consp x)
+                        (let ((acc nil))
+                          (loop while (consp x) do
+                            (push (named (car x)) acc)
+                            (setq x (cdr x)))
+                          (let ((res (if x (named x) nil)))
+                            (dolist (el acc res) (setq res (cons el res))))))
                        ((and (symbolp x) x (null (symbol-package x)))
                         (or (cdr (assoc x names)) (let ((s (another))) (push (cons x s) names) s)))
                        (t x))))
@@ -37,8 +46,14 @@
     (let* ((key (isa-state (find-isa isa)))
            (form (macroexpand-1 `(define-pixel-nodes ,name ,isa :read a-memory-read)))
            ;; the entry that the form makes in *PIXEL-PROGRAMS*
-           (storages (labels ((entry (x) (cond ((atom x) nil) ((and (eq (car x) 'quote) (consp (second x)) (eq (car (second x)) name)) (second x))
-                                               (t (or (entry (car x)) (entry (cdr x)))))))
+           (storages (labels ((entry (x)
+                                (loop while (consp x) do
+                                  (when (and (eq (car x) 'quote) (consp (cdr x)) (consp (second x)) (eq (car (second x)) name))
+                                    (return-from entry (second x)))
+                                  (let ((hit (entry (car x))))
+                                    (when hit (return-from entry hit)))
+                                  (setq x (cdr x)))
+                                nil))
                        (fourth (or (entry form) (error "pixelnodes: ~S has no entry in what it expands to" name))))))
       (written-names form
                      (lambda (x named)
