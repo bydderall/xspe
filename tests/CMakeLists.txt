@@ -2647,6 +2647,14 @@ add_test(NAME lower_recog_gate_c
         "-DERRMATCH=RCG-EFFORT:[0-9]+: independent \\(static; reductions:.*[*]RCG-EFFORT[*] [+];RCG-MEMO:[0-9]+: independent \\(static; memos: [*]RCG-MEMO[*]\\);RCG-MEMO-WHEN:[0-9]+: independent \\(static; memos: [*]RCG-MEMO2[*]\\);RCG-BAD-MEMO-I:[0-9]+: dependent:;RCG-BAD-MEMO-SE:[0-9]+: dependent:;RCG-BAD-GREAD:[0-9]+: dependent:"
         -P ${xspe_tests}/cmatch.cmake)
 xspe_ctil_opts(TESTS lower_recog_gate_c OPTS --recognise --indep-debug)
+# snapshot pool exhaustion (passrecog.lisp): 256 live bindings across 9 nested IFs refuses cleanly with no OOB
+add_test(NAME lower_recog_snap_c
+    COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/lower_recog_snap_c.rsp -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower -DNAME=recog_snap_c
+        "-DINPUT=${XSPE_CORE};${CMAKE_CURRENT_SOURCE_DIR}/lower/recog_snap.lisp"
+        "-DNOMATCH=rc_deep_if_[0-9]+_parfn"
+        "-DERRMATCH=RC-DEEP-IF:[0-9]+: dependent: snapshot pool exhausted \\(need [0-9]+, avail 4096\\)"
+        -P ${xspe_tests}/cmatch.cmake)
+xspe_ctil_opts(TESTS lower_recog_snap_c OPTS --recognise --indep-debug)
 # a DEFINE-PAGED function (src/core/host.lisp): its values as ECL's (lower_paged), and in the C the scope that
 # the loop that stores nothing opens, not the loop that changes the table (lower_paged_c)
 xspe_lower_test(paged ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/paged.lisp)
