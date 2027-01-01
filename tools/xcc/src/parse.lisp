@@ -1250,6 +1250,25 @@
             (when (/= pt (rty a)) (setq a (mk-cast-node a pt (ca t0 a)))))))
     (lpush a)))
 
+(defun sys-callee (n args)
+  "the callee of a call of N with the arguments listed at ARGS: N, or for __xcc_sys of a constant number K the function
+   __xcc_sys_K where <xcc/sys.h> has declared it, as it does for a program without a C runtime, whose C library makes
+   that call (src/os/linux/libc/calls.c)"
+  (declare (type (unsigned-byte 32) n args))
+  (if (or (/= (ca kind n) +ca-id+) (/= (sy kind (ca iv n)) +cs-func+) (not (name-is (sy name (ca iv n)) "__xcc_sys"))
+          (= (const-int (ca lst args)) 0) (< *cv* 0) (> *cv* #x7FFFFFFF))
+      n
+      (let ((at (tx nscr)) (s 0) (m 0))
+        (declare (type (unsigned-byte 32) at s m))
+        (scr-lit "__xcc_sys_")
+        (scr-dec *cv*)
+        (setq s (sc-find (sym-intern-scr at (- (tx nscr) at)) 0))
+        (setf (tx nscr) at)
+        (when (or (= s 0) (/= (sy kind s) +cs-func+)) (return-from sys-callee n))
+        (setq m (node +ca-id+ (ca t0 n)))
+        (setf (ca iv m) s (ca ty m) (sy ty s))
+        m)))
+
 (defun node-call (n mk ft k t0)
   "the call of N, of type FT, with the K arguments listed from MK"
   (declare (type (unsigned-byte 32) n mk ft k t0))
@@ -1259,6 +1278,7 @@
   (let ((m (node +ca-call+ t0)))
     (declare (type (unsigned-byte 32) m))
     (setf (ca a m) n (ca b m) (lfinish mk) (ca c m) *lcount*)
+    (when (> k 0) (setf (ca a m) (sys-callee n (ca b m))))
     (setf (ca ty m) (generic-type m (ct base ft)))
     m))
 

@@ -568,6 +568,7 @@ typedef struct { unsigned long __val[16]; } sigset_t; struct sigaction { union {
 #define ENOSPC 28
 #define ESPIPE 29
 #define EROFS 30
+#define EDEADLK 35
 #define ENAMETOOLONG 36
 #define ENOSYS 38
 #define EOVERFLOW 75

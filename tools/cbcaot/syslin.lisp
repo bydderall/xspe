@@ -32,7 +32,9 @@
       (4 . "__cbc_sys_open")
       (5 . "__cbc_sys_getauxval")
       (6 . "__cbc_sys_stat")
-      (7 . "__cbc_sys_raw"))
+      (7 . "__cbc_sys_raw")
+      (8 . "__cbc_sys_spawn")
+      (9 . "__cbc_sys_start"))
     "standalone pure-Lisp helper routines resolved by elfstandalone.lisp")
 
   (defparameter *syslin-numbering* '((:x86-64 . os.unix::linux-x86-64) (:a64 . os.unix::linux-a64))
@@ -113,7 +115,10 @@
       (83 (:itimer "setitimer" "getitimer"))
       (85 (:cpuid))                                ; cpuid(leaf, subleaf, u32 out[4]) -> 1 on x86, 0 elsewhere
       (86 (:xgetbv))                               ; xgetbv(index) -> the 64-bit register on x86, 0 elsewhere
-      (87 (:clear-cache)))
+      (87 (:clear-cache))
+      ;; of a program without the C runtime alone: what its library (src/os/linux/libc/calls.c) makes threads from
+      (88 (:helper 8))                             ; spawn(struct spawn *) -> the new thread's number
+      (89 (:helper 9)))                            ; start() -> struct start *
     "(K FORM ...): what cbc's sys K is on a kernel (the file's head)")
 
   (defun syslin-number (numbering name)
@@ -356,13 +361,16 @@
            (rec-store-gpr 0 0)))
         (t (error "syslin: ~A is no form" form))))))
 
-(declaim (type (simple-array u32 (8)) *syslin-helper-syms*))
-(defparameter *syslin-helper-syms* (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0)
-  "undefined ELF symbol index for each standalone helper, 0 before first use")
+(defmacro define-syslin-helper-syms (&aux (n (length *syslin-helpers*)))
+  `(progn
+     (declaim (type (simple-array u32 (,n)) *syslin-helper-syms*))
+     (defparameter *syslin-helper-syms* (make-array ,n :element-type '(unsigned-byte 32) :initial-element 0)
+       "undefined ELF symbol index for each standalone helper, 0 before first use")))
+(define-syslin-helper-syms)
 
 (defun syslin-reset ()
   "clear cached standalone helper symbol indices before a new object"
-  (dotimes (i 8) (setf (aref *syslin-helper-syms* i) 0))
+  (dotimes (i (length *syslin-helper-syms*)) (setf (aref *syslin-helper-syms* i) 0))
   nil)
 
 (defmacro define-syslin-helpers ()

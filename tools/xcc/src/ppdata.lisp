@@ -370,6 +370,15 @@ static inline void _mm_free(void *__p) { free(__p); }
 #define XCC_SYS_RDTSC 82
 #define XCC_SYS_SETITIMER 83
 #define XCC_SYS_RLIMIT 84
+#if defined __XCC_STANDALONE__ && defined __linux__
+#define XCC_SYS_SPAWN 88
+#define XCC_SYS_START 89
+#define __XCC_CALL(k) long long __xcc_sys_##k(int, long long, long long, long long, long long, long long, long long);
+__XCC_CALL(14) __XCC_CALL(15) __XCC_CALL(22) __XCC_CALL(25) __XCC_CALL(27) __XCC_CALL(29) __XCC_CALL(43)
+__XCC_CALL(53) __XCC_CALL(56) __XCC_CALL(57) __XCC_CALL(58) __XCC_CALL(59) __XCC_CALL(60) __XCC_CALL(61)
+__XCC_CALL(79) __XCC_CALL(80) __XCC_CALL(84)
+#undef __XCC_CALL
+#endif
 ")
         ("stdarg.h"
          "typedef __builtin_va_list va_list;

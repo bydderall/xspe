@@ -16,6 +16,7 @@
 ;;;;   :link TEXT  why xcc links no program for it (it compiles)
 ;;;;   :libc     the C files of libc/ beside cc.lisp that go into a program with the system's functions
 ;;;;   :libc-c   those of them that C's own functions need: every program has them
+;;;;   :calls    those of them that make the calls of <xcc/sys.h> in a program without a C runtime (--standalone)
 ;;;;   :layers   the systems whose headers a program sees: without it, the system and those it derives from
 ;;;;
 ;;;; (defcc-header OS "name.h" text) in src/os/<os>/chead.lisp: a header of the system, or what it adds to C's header

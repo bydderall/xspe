@@ -37,6 +37,11 @@
   "0=rt-vaddr, 1=stack-top-vaddr, 2=tls-vaddr, 3=entry-vaddr, 4=text-vaddr (rel32 on x86-64, 3 there the entry's
    place in .text; ADRP+ADD or BL on A64)")
 (defparameter *sa-pos* 0)
+(declaim (type u64 *sa-base*))
+(defparameter *sa-base* 0 "the address of the image's first instruction")
+(declaim (type u32 *sa-enter* *sa-after*))
+(defparameter *sa-enter* 0 "where _start enters the bitcode, and another thread too")
+(defparameter *sa-after* 0 "where the program ends when its bitcode has")
 (defparameter *sa-npatch* 0)
 (defparameter *sa-off-start* 0)
 (defparameter *sa-off-arg* 0)
@@ -47,6 +52,9 @@
 (defparameter *sa-off-auxv* 0)
 (defparameter *sa-off-stat* 0)
 (defparameter *sa-off-raw* 0)
+(defparameter *sa-off-spawn* 0)
+(defparameter *sa-off-begin* 0)
+(defparameter *sa-off-signal* 0)
 (defparameter *sa-off-trap* 0)
 
 (defun sa-say (what)
@@ -261,9 +269,35 @@
   (declare (type u32 p target))
   (sa-put-u32 p (wrap 32 (- target (+ p 4)))))
 
-(defun sa-emit-x86-stubs (entry tls-init tls-init-size)
+;;; The 64 bytes before the first thread's registers keep what the program started with: argc, argv, envp, auxv, and
+;;; the thread-local block that each thread copies (its bytes that are not zero, how many, its size), and the handler
+;;; that the kernel gets. They are struct start of src/os/linux/libc/calls.c; __cbc_sys_start gives their address.
+;;;
+;;; __cbc_sys_spawn is a clone whose new thread runs bitcode: r0 points at struct spawn of that file (the clone's
+;;; flags, the thread's own stack, where the kernel keeps its number, its registers, and for those the stack pointer,
+;;; the thread pointer, the pc and r0). The new thread goes the way of _start from its entry into the bitcode on.
+;;;
+;;; The handler runs bitcode on the state that the thread has for it, from struct signal_way of that file: it is at
+;;; the foot of the stack that the kernel gives the handler, which is aligned to its size. Its bitcode returns to
+;;; address 0, where no block is, and the handler ends with the kernel's sigreturn.
+
+(defconstant +sa-signal-bits+ 18 "calls.c's SIGNAL_STACK")
+(defconstant +sa-state-bits+ 12 "calls.c's STATE_SIZE")
+
+(defun sa-x86-place ()
+  "edx: the place in .text of the block at the pc in rax, whose word of the table is the place + 1 and has 4 bytes
+   for the 8 of an instruction. It writes rax and rcx"
+  (x-mov-imm64 1 *sa-base*)
+  (x-sub-rr 0 1)
+  (x-lea-rip 1 5)
+  (x-rex 1 0 0 0) (sa-b #xD1) (x-modrm 3 5 0)          ; shr rax, 1
+  (x-rex 0 2 0 1) (sa-b #x8B) (x-sib-tail 2 1 0 0 0)   ; mov edx, [rcx + rax]
+  (x-rex 0 0 0 2) (sa-b #xFF) (x-modrm 3 1 2)          ; dec edx
+  nil)
+
+(defun sa-emit-x86-stubs (entry tls-init tls-init-size tls-size)
   "emit all pure-Lisp x86-64 standalone runtime stubs into *sa-code*"
-  (declare (type u64 entry tls-init tls-init-size))
+  (declare (type u64 entry tls-init tls-init-size tls-size))
   (setq *sa-pos* 0 *sa-npatch* 0)
   ;; ---- _start -----------------------------------------------------------------------
   (setq *sa-off-start* *sa-pos*)
@@ -282,6 +316,10 @@
   (x-mov-mr 3 8 2)                                     ; rt_argv = argv
   (x-mov-mr 3 16 1)                                    ; rt_envp = envp
   (x-mov-mr 3 24 8)                                    ; rt_auxv = auxv
+  (x-mov-imm64 0 tls-init) (x-mov-mr 3 32 0)
+  (x-mov-imm64 0 tls-init-size) (x-mov-mr 3 40 0)
+  (x-mov-imm64 0 tls-size) (x-mov-mr 3 48 0)
+  (x-lea-rip 0 6) (x-mov-mr 3 56 0)
   (x-alu-ri8 4 4 -16)                                  ; and rsp, -16
   (x-lea-m 7 3 64)                                     ; lea rdi, [rbx+64] (&cpu)
   (x-lea-rip 0 1)                                      ; lea rax, [rip + stack_top]
@@ -298,7 +336,9 @@
   (x-mov-mr 7 #x800 0)                                 ; cpu.pc = entry
   (x-xor-rr32 6)                                       ; xor esi, esi (membase = 0)
   (sa-b #xBA) (sa-note *sa-pos* 3) (sa-u32 0)          ; mov edx, entry_block's place in .text
+  (setq *sa-enter* *sa-pos*)
   (sa-b #xE8) (sa-note *sa-pos* 4) (sa-u32 0)          ; call .text's first byte, the enter stub (emitx86.lisp)
+  (setq *sa-after* *sa-pos*)
   ;; On return: movzx eax, byte ptr [rbx + 64 + 0x810]
   (x-rex 0 0 0 3) (sa-b #x0F) (sa-b #xB6) (x-mem-tail 0 3 (+ 64 #x810))
   (x-alu-ri8 7 0 3)                                    ; cmp rax, 3 (+exc-halt+)
@@ -313,6 +353,76 @@
     (x-rex 0 7 0 3) (sa-b #x0F) (sa-b #xB6) (x-mem-tail 7 3 64)
     (x-patch to-exit)
     (x-mov-imm32 0 231)                                ; SYS_exit_group
+    (x-syscall))
+
+  ;; ---- __cbc_sys_start (-> rax) -----------------------------------------------------
+  (sa-align 16)
+  (setq *sa-off-begin* *sa-pos*)
+  (x-lea-rip 0 0)
+  (x-ret)
+
+  ;; ---- __cbc_sys_spawn (rdi = cpu -> rax = the thread's number or the error) --------
+  (sa-align 16)
+  (setq *sa-off-spawn* *sa-pos*)
+  (x-mov-rm 9 7 0)                                     ; r9 = the struct spawn
+  (x-mov-rm 7 9 0)                                     ; rdi = flags
+  (x-mov-rm 6 9 8)                                     ; rsi = its stack
+  (x-mov-rm 2 9 16)                                    ; rdx = where the parent sees its number
+  (x-mov-rr 10 2)                                      ; r10 = where its end clears it
+  (x-xor-rr32 8)
+  (x-mov-imm32 0 56)                                   ; SYS_clone
+  (x-syscall)
+  (x-test-rr 0)
+  (let ((child (x-jcc #x84)))
+    (declare (type u32 child))
+    (x-ret)
+    (x-patch child)
+    (x-xor-rr32 5)                                     ; no frame above
+    (x-mov-rm 7 9 24)                                  ; rdi = its registers
+    (x-mov-rm 0 9 32) (x-mov-mr 7 #x7F8 0)
+    (x-mov-rm 0 9 40) (x-mov-mr 7 #x7E0 0)
+    (x-mov-rm 0 9 56) (x-mov-mr 7 0 0)
+    (x-mov-rm 0 9 48) (x-mov-mr 7 #x800 0)
+    (x-lea-m 3 7 -64)                                  ; rbx, as _start has it
+    (sa-x86-place)
+    (x-xor-rr32 6)
+    (let ((j (x-jmp))) (declare (type u32 j)) (x-patch-to j *sa-enter*)))
+
+  ;; ---- the handler (rdi = signal, rsi = siginfo, rdx = context) ---------------------
+  (sa-align 16)
+  (setq *sa-off-signal* *sa-pos*)
+  (x-mov-rr 8 4)
+  (x-alu-ri32 4 8 (wrap 32 (- 0 (ash 1 +sa-signal-bits+)))) ; r8 = the struct signal_way
+  (x-mov-rm 0 8 0)                                     ; rax = depth
+  (x-lea-m 1 0 1) (x-mov-mr 8 0 1)                     ; depth + 1
+  (x-mov-rr 9 0)
+  (x-rex 1 0 0 9) (sa-b #xC1) (x-modrm 3 4 9) (sa-b +sa-state-bits+)  ; shl r9, 12
+  (x-rex 1 9 0 8) (sa-b #x03) (x-mem-tail 9 8 32)      ; add r9, [r8 + 32]: its registers
+  (x-rex 1 0 0 0) (sa-b #xC1) (x-modrm 3 4 0) (sa-b +sa-signal-bits+) ; shl rax, 18
+  (x-mov-rm 1 8 24)
+  (x-sub-rr 1 0)                                       ; rcx = its stack pointer
+  (x-mov-mr 9 0 7) (x-mov-mr 9 8 6) (x-mov-mr 9 16 2)  ; r0 to r2, its arguments
+  (x-mov-mr 9 #x7F8 1)
+  (x-mov-rm 0 8 16) (x-mov-mr 9 #x7E0 0)               ; the thread pointer
+  (x-xor-rr32 0) (x-mov-mr 9 #x7F0 0)                  ; where it returns to: nowhere
+  (x-rex 0 0 0 9) (sa-b #xC6) (x-mem-tail 0 9 #x810) (sa-b 0) ; no exception
+  (x-mov-rm 0 8 8) (x-mov-mr 9 #x800 0)                ; the pc
+  (x-push 8) (x-push 8) (x-push 9)
+  (sa-x86-place)
+  (x-mov-rr 7 9)
+  (x-xor-rr32 6)
+  (sa-b #xE8) (sa-note *sa-pos* 4) (sa-u32 0)          ; call .text's first byte
+  (x-pop 9) (x-pop 8) (x-pop 8)
+  (x-rex 0 0 0 9) (sa-b #x0F) (sa-b #xB6) (x-mem-tail 0 9 #x810) ; movzx eax, its exception
+  (x-test-rr 0)
+  (let ((back (x-jcc #x84)))
+    (declare (type u32 back))
+    (x-lea-m 3 9 -64)                                  ; the program ends there, as from _start
+    (let ((j (x-jmp))) (declare (type u32 j)) (x-patch-to j *sa-after*))
+    (x-patch back)
+    (x-rex 1 0 0 8) (sa-b #xFF) (x-mem-tail 1 8 0)     ; dec qword [r8]
+    (x-lea-m 4 4 8)
+    (x-mov-imm32 0 15)                                 ; SYS_rt_sigreturn
     (x-syscall))
 
   ;; ---- __cbc_sys_arg (rdi = cpu -> rax = len or -ENOENT) ----------------------------
@@ -697,9 +807,20 @@
         `(progn ,@(loop for i from 0 below n by 2
                         collect `(a-w ,(logior (aref v i) (ash (if (< (+ i 1) n) (aref v (+ i 1)) #xFFFF) 16))))))))
 
-(defun sa-emit-a64-stubs (entry tls-init tls-init-size)
+(defun sa-a64-place ()
+  "x5: the address of the block at the pc in x5, as sa-x86-place. It writes x6"
+  (a-mov-imm64 6 *sa-base*) (a-sub-reg 5 5 6)
+  (a-adrp-add 6 5)
+  (a-w (logior #xD341FC00 (ash 5 5) 5))                ; lsr x5, x5, #1
+  (a-w (logior #xB8606800 (ash 5 16) (ash 6 5) 5))     ; ldr w5, [x6, x5]
+  (a-adrp-add 6 4)
+  (a-add-reg 5 5 6)
+  (a-movz 6 1 0) (a-sub-reg 5 5 6)
+  nil)
+
+(defun sa-emit-a64-stubs (entry tls-init tls-init-size tls-size)
   "emit all pure-Lisp AArch64 standalone runtime stubs into *sa-code*"
-  (declare (type u64 entry tls-init tls-init-size))
+  (declare (type u64 entry tls-init tls-init-size tls-size))
   (setq *sa-pos* 0 *sa-npatch* 0)
   ;; ---- _start -----------------------------------------------------------------------
   (setq *sa-off-start* *sa-pos*)
@@ -718,6 +839,10 @@
   (a-str64 1 19 8)                                     ; rt_argv
   (a-str64 2 19 16)                                    ; rt_envp
   (a-str64 3 19 24)                                    ; rt_auxv
+  (a-mov-imm64 4 tls-init) (a-str64 4 19 32)
+  (a-mov-imm64 4 tls-init-size) (a-str64 4 19 40)
+  (a-mov-imm64 4 tls-size) (a-str64 4 19 48)
+  (a-adrp-add 4 6) (a-str64 4 19 56)
   ;; align sp to 16 bytes: mov x4, sp; and x4, x4, #-16; mov sp, x4
   (a-add-imm 4 31 0)
   (a-w (logior #x927CEC00 (ash 4 5) 4))                 ; and x4, x4, #~15 (N=1,immr=60,imms=59)
@@ -745,6 +870,7 @@
   (a-str64 5 0 #x800)                                  ; cpu.pc = entry
   (a-movz 1 0 0)                                       ; x1 = membase (0)
   (sa-note *sa-pos* 3) (a-w #x94000000)                ; bl entry_block
+  (setq *sa-after* *sa-pos*)
   (a-add-imm 20 19 64)                                 ; x20 = &cpu
   (a-ldrb 0 20 #x810)                                  ; cpu.exc
   (a-cmp-imm 0 3)
@@ -757,6 +883,70 @@
     (a-ldrb 0 20 0)                                    ; cpu.r[0] & 0xFF
     (a-patch to-exit)
     (a-movz 8 94 0)                                    ; SYS_exit_group
+    (a-svc))
+
+  ;; ---- __cbc_sys_start (-> x0) ------------------------------------------------------
+  (setq *sa-off-begin* *sa-pos*)
+  (a-adrp-add 0 0)
+  (a-ret)
+
+  ;; ---- __cbc_sys_spawn (x0 = cpu -> x0 = the thread's number or the error) ----------
+  (setq *sa-off-spawn* *sa-pos*)
+  (a-ldr64 9 0 0)                                      ; x9 = the struct spawn
+  (a-ldr64 0 9 0)                                      ; x0 = flags
+  (a-ldr64 1 9 8)                                      ; x1 = its stack
+  (a-ldr64 2 9 16)                                     ; x2 = where the parent sees its number
+  (a-movz 3 0 0)
+  (a-mov-r 4 2)                                        ; x4 = where its end clears it
+  (a-movz 8 220 0)                                     ; SYS_clone
+  (a-svc)
+  (let ((child (a-cbz 0)))
+    (declare (type u32 child))
+    (a-ret)
+    (a-patch child)
+    (a-movz 29 0 0) (a-movz 30 0 0)                    ; no frame above
+    (a-ldr64 0 9 24)                                   ; x0 = its registers
+    (a-ldr64 5 9 32) (a-str64 5 0 #x7F8)
+    (a-ldr64 5 9 40) (a-str64 5 0 #x7E0)
+    (a-ldr64 5 9 56) (a-str64 5 0 0)
+    (a-ldr64 5 9 48) (a-str64 5 0 #x800)
+    (a-movz 6 64 0) (a-sub-reg 19 0 6)                 ; x19, as _start has it
+    (sa-a64-place)
+    (a-movz 1 0 0)
+    (a-w (logior #xD63F0000 (ash 5 5)))                ; blr x5
+    (let ((j (a-b))) (declare (type u32 j)) (a-patch-to j *sa-after*)))
+
+  ;; ---- the handler (x0 = signal, x1 = siginfo, x2 = context) ------------------------
+  (setq *sa-off-signal* *sa-pos*)
+  (a-add-imm 9 31 0)
+  (a-w (logior #x92400000 (ash (- 64 +sa-signal-bits+) 16) (ash (- 63 +sa-signal-bits+) 10) (ash 9 5) 9))
+                                                       ; and x9, x9, #-2^18: the struct signal_way
+  (a-ldr64 10 9 0)                                     ; x10 = depth
+  (a-add-imm 11 10 1) (a-str64 11 9 0)                 ; depth + 1
+  (a-ldr64 12 9 32)
+  (a-add-reg 12 12 10 +sa-state-bits+)                 ; x12 = its registers
+  (a-ldr64 13 9 24)
+  (a-w (logior #xCB000000 (ash 10 16) (ash +sa-signal-bits+ 10) (ash 13 5) 13)) ; sub x13, x13, x10, lsl #18
+  (a-str64 0 12 0) (a-str64 1 12 8) (a-str64 2 12 16)  ; r0 to r2, its arguments
+  (a-str64 13 12 #x7F8)                                ; its stack pointer
+  (a-ldr64 5 9 16) (a-str64 5 12 #x7E0)                ; the thread pointer
+  (a-str64 31 12 #x7F0)                                ; where it returns to: nowhere
+  (a-strb 31 12 #x810)                                 ; no exception
+  (a-ldr64 5 9 8) (a-str64 5 12 #x800)                 ; the pc
+  (a-w (logior #xA9BF0000 (ash 12 10) (ash 31 5) 9))   ; stp x9, x12, [sp, #-16]!
+  (sa-a64-place)
+  (a-mov-r 0 12)
+  (a-movz 1 0 0)
+  (a-w (logior #xD63F0000 (ash 5 5)))                  ; blr x5
+  (a-w (logior #xA8C10000 (ash 12 10) (ash 31 5) 9))   ; ldp x9, x12, [sp], #16
+  (a-ldrb 0 12 #x810)
+  (let ((back (a-cbz 0)))
+    (declare (type u32 back))
+    (a-movz 6 64 0) (a-sub-reg 19 12 6)                ; the program ends there, as from _start
+    (let ((j (a-b))) (declare (type u32 j)) (a-patch-to j *sa-after*))
+    (a-patch back)
+    (a-ldr64 10 9 0) (a-movz 6 1 0) (a-sub-reg 10 10 6) (a-str64 10 9 0)
+    (a-movz 8 139 0)                                   ; SYS_rt_sigreturn
     (a-svc))
 
   ;; ---- __cbc_sys_arg (x0 = cpu -> x0) -----------------------------------------------
@@ -1031,14 +1221,15 @@
     (a-patch lill1) (a-patch lill2) (a-movz 5 1 0) (a-strb 5 0 #x810) (a-movz 0 1 0) (a-ret))
   nil)
 
-(defun sa-patch-stubs (stub-vaddr rt-vaddr stack-top-vaddr tls-vaddr entry-vaddr text-vaddr)
+(defun sa-patch-stubs (stub-vaddr rt-vaddr stack-top-vaddr tls-vaddr entry-vaddr text-vaddr table-vaddr)
   "resolve all symbolic address patches inside *sa-code*"
-  (declare (type u64 stub-vaddr rt-vaddr stack-top-vaddr tls-vaddr entry-vaddr text-vaddr))
+  (declare (type u64 stub-vaddr rt-vaddr stack-top-vaddr tls-vaddr entry-vaddr text-vaddr table-vaddr))
   (dotimes (i *sa-npatch*)
     (let* ((at (aref *sa-patch-at* i))
            (kind (aref *sa-patch-kind* i))
            (place (+ stub-vaddr at))
-           (target (case kind (0 rt-vaddr) (1 stack-top-vaddr) (2 tls-vaddr) (4 text-vaddr) (t entry-vaddr))))
+           (target (case kind (0 rt-vaddr) (1 stack-top-vaddr) (2 tls-vaddr) (4 text-vaddr) (5 table-vaddr)
+                     (6 (+ stub-vaddr *sa-off-signal*)) (t entry-vaddr))))
       (declare (type u32 at) (type u8 kind) (type u64 place target))
       (if (= *elf-machine* +em-x86-64+)
           (sa-put-u32 at (wrap 32 (- target (if (= kind 3) text-vaddr (+ place 4)))))
@@ -1154,6 +1345,8 @@
         (when (and (= (elf-sym-sec-at k) +elf-undef+) (= (aref *exe-host* k) 0))
           (let* ((s (+ *elf-strtab* (elf-sym-name-at k)))
                  (addr (cond ((exe-name-is s "aot_rec_step") (+ stub-vaddr *sa-off-trap*))
+                             ((exe-name-is s "__cbc_sys_start") (+ stub-vaddr *sa-off-begin*))
+                             ((exe-name-is s "__cbc_sys_spawn") (+ stub-vaddr *sa-off-spawn*))
                              ((exe-name-is s "__cbc_sys_arg") (+ stub-vaddr *sa-off-arg*))
                              ((exe-name-is s "__cbc_sys_env") (+ stub-vaddr *sa-off-env*))
                              ((exe-name-is s "__cbc_sys_map") (+ stub-vaddr *sa-off-map*))
@@ -1200,9 +1393,10 @@
   (when (or (= entry 0) (= entry-off 0))
     (sa-say "the image has no entry block (requires an executable image with __xcc_start)") (host-newline)
     (return-from elf-standalone-write 0))
+  (setq *sa-base* base)
   (if (= *elf-machine* +em-x86-64+)
-      (sa-emit-x86-stubs entry tls-init tls-init-size)
-      (sa-emit-a64-stubs entry tls-init tls-init-size))
+      (sa-emit-x86-stubs entry tls-init tls-init-size tls-size)
+      (sa-emit-a64-stubs entry tls-init tls-init-size tls-size))
   ;; the emitters drop what passes the end
   (when (or (>= *sa-pos* +sa-code-cap+) (>= *sa-npatch* +sa-max-patches+))
     (sa-say "its own routines pass +sa-code-cap+ bytes or +sa-max-patches+ addresses") (host-newline)
@@ -1260,7 +1454,7 @@
     (when (or (> size room) (>= (+ data-seg-vaddr stack-top-off) #x800000000000))
       (elf-full "the standalone executable's bytes" size room)
       (return-from elf-standalone-write 0))
-    (sa-patch-stubs stub-vaddr rt-vaddr stack-top-vaddr tls-vaddr entry-vaddr text-vaddr)
+    (sa-patch-stubs stub-vaddr rt-vaddr stack-top-vaddr tls-vaddr entry-vaddr text-vaddr data-seg-vaddr)
     (dotimes (i size) (mem-write 8 (+ ea i) 0))
     (dotimes (i *sa-pos*) (mem-write 8 (+ ea stub-off i) (aref *sa-code* i)))
     (dotimes (i *elf-ntext*) (mem-write 8 (+ ea ftext i) (mem-read 8 (+ *elf-text* i))))

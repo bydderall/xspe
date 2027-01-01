@@ -834,6 +834,15 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
                         -DSRC=${cc_t}/p1_r3_standalone.c -DPYTHON=${Python3_EXECUTABLE}
                         -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_p1_r3_standalone -P ${cc_t}/p1_r3_standalone.cmake)
             endif()
+            # without the C runtime, the calls that the library makes itself: threads, signals, processes, folders
+            set(cc_calls_a64)
+            if(TARGET cbcaot_a64 AND XSPE_XCC_A64_RUN)
+                list(APPEND cc_calls_a64 "-DCBCAOT_A64=$<TARGET_FILE:cbcaot_a64>" "-DRUN=${XSPE_XCC_A64_RUN}")
+            endif()
+            add_test(NAME xcc_standalone_calls
+                COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DCBCAOT=$<TARGET_FILE:cbcaot> ${cc_calls_a64}
+                    -DLIBC=${PROJECT_SOURCE_DIR}/tools/xcc/libc -DSRC=${cc_t}
+                    -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_standalone_calls -P ${cc_t}/standalone_calls.cmake)
             set(cc_divwidths_a64)
             if(TARGET cbcaot_a64 AND XSPE_XCC_A64_RUN)
                 list(APPEND cc_divwidths_a64 "-DCBCAOT_A64=$<TARGET_FILE:cbcaot_a64>" "-DRUN=${XSPE_XCC_A64_RUN}"

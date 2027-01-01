@@ -1732,17 +1732,19 @@
 
 (defun add-os-files (dir)
   "the C files of the systems' layers that the link takes: those that C's library needs itself, and with --syslib the
-   others. A file is in DIR, where a dist has them all, or in src/os of the tree that DIR, tools/xcc/libc, is in"
+   others, and those that stand for a C runtime where there is none. A file is in DIR, where a dist has them all, or
+   in src/os of the tree that DIR, tools/xcc/libc, is in"
   (declare (type (unsigned-byte 32) dir))
   (let ((layers (layers-of (cc-os))))
     (declare (type (unsigned-byte 32) layers))
     (macrolet ((each ()
                  `(progn
                     ,@(loop for o in (os.cc:cc-all-oses)
-                            append (loop for (field always) in '((:libc-c t) (:libc nil))
+                            append (loop for (field test) in '((:libc-c) (:libc (/= *os-layer* 0))
+                                                                     (:calls (= (mn standalone) 1)))
                                          append (loop for f in (os.cc:cc-os-own-field o field)
                                                       collect `(when (and (/= (logand layers ,(os.cc:cc-layer-bit o)) 0)
-                                                                          ,@(unless always '((/= *os-layer* 0))))
+                                                                          ,@(and test (list test)))
                                                                  (let ((p (st-join-slash dir ,f)))
                                                                    (declare (type (unsigned-byte 32) p))
                                                                    (unless (st-exists-p p)
@@ -2953,6 +2955,8 @@ Target: ")
       (define (st-lit "__EXCEPTIONS") 0))
     ;; <errno.h> names the host's errno there (tools/xcc/README.md, "Calls of the host")
     (when (and (= (mn native-memory) 1) (= (mn tu-obj) 0)) (define (st-lit "__xspe_cc_native__") 0))
+    ;; <xcc/sys.h> declares the calls that the C library makes itself, and the two that they stand on
+    (when (and (= (mn standalone) 1) (= (mn no-libc) 0)) (define (st-lit "__XCC_STANDALONE__") 0))
     ;; the compiler's own macros first (-std=, the CPU's): a -D or -U after them changes them;
     ;; -imacros and -include are handed to cf-preprocess separately so -imacros discards its tokens
     (setf (bf nall) 0)
