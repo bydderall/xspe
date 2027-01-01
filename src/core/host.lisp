@@ -210,6 +210,17 @@
                     (list entry)))
       name)))
 
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defvar *kit-cache-id* nil "KIT-CACHE-ID's answer, once it was asked for"))
+
+(defmacro kit-cache-id ()
+  "this kit's one folder in the cache on disk, for all that it keeps there (its shaders, the blocks it translated
+   ahead): blobcache.h counts a folder as a kit. At build time, the first 64 bits of the digest of ctil and of every
+   file it read (%INPUT-DIGEST). The lowerings, the plans and the tables that make a shader or a block are among them,
+   so a kit never finds what another translator kept. ctil expands what asks for it after the kit's last file is read;
+   one id serves the run, for its loads and its saves are to agree"
+  (or *kit-cache-id* (setq *kit-cache-id* (parse-integer (subseq (%input-digest "kit-cache") 0 16) :radix 16))))
+
 (defmacro define-host-setting (name meta what &key when option)
   "Declare a platform setting NAME, its value META (\"N\", \"FILE\"), WHAT it does (its default in it), owned by the
    loaded subsystem: the option OPTION sets it (default HOST-SETTING-OPTION's, --name).

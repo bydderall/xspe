@@ -365,7 +365,7 @@
     #:host-does #:without-lock #:lock-allow
     ;; calls once for each page (host.lisp, docs/ctil.md) and declarative host settings (host.lisp, model.lisp)
     #:define-paged #:storeless-hosts
-    #:*host-settings* #:define-host-setting #:register-host-setting #:host-setting-active-p #:active-host-settings
+    #:*host-settings* #:kit-cache-id #:define-host-setting #:register-host-setting #:host-setting-active-p #:active-host-settings
     #:host-setting-option
     ;; the command line and the settings it gives, every binary's (setting.lisp)
     #:host-arg-byte #:host-arg-setting #:host-setting-given #:host-setting-fresh-dir #:host-setting-byte

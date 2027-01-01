@@ -2908,18 +2908,9 @@
   (defconstant +rec-aot-hdr-bytes+ 16 "header bytes: magic(4) ver(4) nblocks(4) flags(4)")
   (defconstant +rec-aot-rec-bytes+ 64 "per-block header bytes")
   (defconstant +rec-aot-code-max+ 131072 "max bytes per serialized block (matches *rec-code*)")
-  (defconstant +rec-aot-max-parts+ 16 "max 2 MiB blobcache parts per module (32 MiB total)")
-  (defvar *rec-aot-disk-kit* nil)
-  (defun rec-aot-disk-kit-id ()
-    (or *rec-aot-disk-kit*
-        (setq *rec-aot-disk-kit*
-              (if (fboundp '%input-digest)
-                  (parse-integer (subseq (%input-digest "aot-cache") 0 16) :radix 16)
-                  #x585341434B495431)))))
+  (defconstant +rec-aot-max-parts+ 16 "max 2 MiB blobcache parts per module (32 MiB total)"))
 
-(defmacro rec-aot-disk-kit ()
-  "64-bit build-input digest partitioning persistent AOT cache blobs per rebuilt kit"
-  (rec-aot-disk-kit-id))
+(defmacro rec-aot-disk-kit () "where the blocks translated ahead are kept: in the kit's one folder" '(kit-cache-id))
 
 (declaim (type (simple-array u8 (#.+rec-aot-cache-cap+)) *rec-aot-buf*)
          (type u32 *rec-aot-pos* *rec-aot-nrec* *rec-aot-part*)

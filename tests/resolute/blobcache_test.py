@@ -336,6 +336,15 @@ int main(int argc, char **argv)
 	}
 #endif
 
+	/* kit2 DIR KIT KIT2: a kit that keeps its shaders in one folder and its blocks in another */
+	if (strcmp(mode, "kit2") == 0) {
+		int i;
+		host_blobcache_set_dir(argv[2]);
+		for (i = 3; i < 5; i++)
+			assert(CTIL_N(host_blobcache_kit_put)(strtoull(argv[i], NULL, 16), klo, khi, payload, (uint32_t)sizeof payload) == 1);
+		return 0;
+	}
+
 	/* kit DIR KIT: what a kit does with one shader, found or made */
 	if (strcmp(mode, "kit") == 0) {
 		uint64_t kit = strtoull(argv[3], NULL, 16);
@@ -680,6 +689,10 @@ def main() -> int:
         for p in others:
             with open(p, encoding="utf-8") as f:
                 assert f.read() == "keep", p
+        # a kit's second folder would count as another kit, so it is said with both names
+        r = subprocess.run([harness_exe, "kit2", os.path.join(td, "second"), "a1", "b2"], capture_output=True, text=True)
+        assert r.returncode == 0 and r.stderr.strip() == ("kit: shader cache: this kit keeps a second folder, "
+            "00000000000000b2 beside 00000000000000a1, and each counts as a kit"), r.stderr
         # a kit that runs for hours while newer ones start: its folder goes under it, its next read finds nothing, and
         # its next save makes the folder again, with a "used" of now
         kits_dir = os.path.join(td, "running")

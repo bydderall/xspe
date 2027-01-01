@@ -21,9 +21,10 @@
  *        --deterministic's temporary root) is set.
  *   3. Default: <CTIL_NAME>-fs/shader-cache ("kit-fs/shader-cache").
  *
- * Each kit folder, <dir>/<kit_hex>/, is capped at BLOBCACHE_MAX_BYTES (256 MiB) and BLOBCACHE_MAX_FILES (8192) .bin
- * blobs. On kit claim, oversized older kits and LRU kits beyond BLOBCACHE_KITS are removed, and an active kit over
- * either cap trims its oldest .bin blobs by mtime down to 75% of the cap (re-checked every BLOBCACHE_TRIM_STEP puts).
+ * A kit has one folder for all that it keeps, <dir>/<kit_hex>/ (KIT-CACHE-ID, src/core/host.lisp), capped at
+ * BLOBCACHE_MAX_BYTES (256 MiB) and BLOBCACHE_MAX_FILES (8192) .bin blobs. On kit claim, oversized older kits and LRU
+ * kits beyond BLOBCACHE_KITS are removed, and an active kit over either cap trims its oldest .bin blobs by mtime down
+ * to 75% of the cap (re-checked every BLOBCACHE_TRIM_STEP puts).
  * Cache hits refresh a regular blob's mtime once per BLOBCACHE_TOUCH_AGE (3600 s) without following symlinks.
  * Directory drop/trim scans run on a background maintenance thread joined at exit (or synchronously under CTIL_ONE_THREAD).
  *
@@ -658,6 +659,21 @@ static inline void blobcache_maint_run(const blobcache_maint_job *job)
 		blobcache_trim_dir(job->dir);
 }
 
+/* Whether KIT's folder is claimed now: not where this process claimed it BEFORE. One kit has one folder (KIT-CACHE-ID,
+ * src/core/host.lisp): a second one counts as another kit, and two kits side by side would remove each other's */
+static inline int blobcache_claimed(uint64_t before, uint64_t kit)
+{
+	if (before != 0 && before != kit)
+		fprintf(stderr, "%s: shader cache: this kit keeps a second folder, %016llx beside %016llx, and each counts as a kit\n",
+#ifdef CTIL_NAME
+			CTIL_NAME,
+#else
+			"kit",
+#endif
+			(unsigned long long)kit, (unsigned long long)before);
+	return before != kit;
+}
+
 #ifndef CTIL_ONE_THREAD
 typedef struct {
 #ifdef _WIN32
@@ -714,14 +730,12 @@ static inline uint32_t blobcache_inc_puts(void)
 static inline int blobcache_claim_kit(uint64_t kit)
 {
 	static uint64_t begun = 0;
-	int claimed = 0;
+	uint64_t before;
 	blobcache_maint_lock();
-	if (begun != kit) {
-		begun = kit;
-		claimed = 1;
-	}
+	before = begun;
+	begun = kit;
 	blobcache_maint_unlock();
-	return claimed;
+	return blobcache_claimed(before, kit);
 }
 
 static inline void blobcache_maint_worker_body(void)
@@ -908,10 +922,9 @@ static inline uint32_t blobcache_inc_puts(void)
 static inline int blobcache_claim_kit(uint64_t kit)
 {
 	static uint64_t begun = 0;
-	if (begun == kit)
-		return 0;
+	uint64_t before = begun;
 	begun = kit;
-	return 1;
+	return blobcache_claimed(before, kit);
 }
 
 static inline void blobcache_maint_start(const char *root, const char *dir, const char *name, int do_drop, int do_trim)
