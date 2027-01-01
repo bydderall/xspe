@@ -1,7 +1,7 @@
 the map's scratch registers: 8 general, 16 XMM
-PPU: 692 variants, 3165 orders, 99 without the spill; 3066 problems, 1539 with keys (at most 31), 0 where the walk differs, 14 where the sum is not the peak
-PPU: 16089 checks, 3054 keeping a key in the spill area: 0 differences; 66 where a prefix fits and all do not
-PPU: at the map's scratch registers, 120 variant orders keep a key there: the solver places them
-PPU: any set at the least price (SPILL-CHOOSE): 0 checks dearer, 2179 cheaper (8835397 units saved), 354 fit where SPILL-SELECT's does not; at the map's, 53 cheaper, 18 fit
-PPU: 2027 keys that a tied form reads before their last read, 3510 copies in a register (priced in SPILL-KEY-COST)
+PPU: 656 variants, 2949 orders, 99 without the spill; 2850 problems, 1587 with keys (at most 31), 0 where the walk differs, 14 where the sum is not the peak
+PPU: 15513 checks, 3355 keeping a key in the spill area: 0 differences; 94 where a prefix fits and all do not
+PPU: at the map's scratch registers, 66 variant orders keep a key there: the solver places them
+PPU: any set at the least price (SPILL-CHOOSE): 0 checks dearer, 2614 cheaper (11533898 units saved), 478 fit where SPILL-SELECT's does not; at the map's, 37 cheaper, 22 fit
+PPU: 2159 keys that a tied form reads before their last read, 3810 copies in a register (priced in SPILL-KEY-COST)
 [exit 0]
