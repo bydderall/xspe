@@ -99,7 +99,7 @@ GIVEN = {
 GIVEN_CHIPS = {
     '*ay-addr*': 0x0F,  # src/dev/audio/ay8910/ay8910.lisp, AY-WRITE-ADDR
 }
-# the recompiler's two questions, compared by what it makes of them (REC-FETCH, src/rec/z80.lisp): the byte where code may
+# the recompiler's two questions, compared by what it makes of them (REC-FETCH, src/rec/cpuloop.lisp): the byte where code may
 # lie, else FF, an RST and so never the start of a block. Where one side says "no code" and the other reads FF it is the same
 REC_FETCH = {'z80-rec-code-p': '(if (isa.z80::z80-rec-code-p a) (isa.z80::z80-rec-peek8 a) #xFF)'}
 REC_FETCH['z80-rec-peek8'] = REC_FETCH['z80-rec-code-p']
@@ -2395,7 +2395,7 @@ def main() -> int:
         if fixed:
             print(f'  NO PASS: asked for and not varied (--fixed NAME takes one as given): {" ".join(fixed)}')
         if any(bare(f.name) in REC_FETCH for f in functions):
-            print("  z80-rec-code-p and z80-rec-peek8 are compared by what the recompiler makes of them (REC-FETCH, src/rec/z80.lisp)")
+            print("  z80-rec-code-p and z80-rec-peek8 are compared by what the recompiler makes of them (REC-FETCH, src/rec/cpuloop.lisp)")
         for v, m in stored.items():
             if v not in fixed_by_user:
                 print(f'  taken as given: {said(v, m)}')

@@ -284,13 +284,18 @@ endfunction()
 # xspe_rec_cpu_loop(OUT GEN_DIR ROOT MACHINE)  OUT with the machine's half of its recompiler, src/rec/cpuloop.lisp and the
 # one form that reads the machine's DEFINE-CPU-LOOP or DEFINE-CPU-SLICE, where a file of src/sys/<machine> has one; else as it is
 function(xspe_rec_cpu_loop out gen_dir root machine)
-    file(GLOB _files "${root}/src/sys/${machine}/*.lisp")
+    _xspe_rec_loop_of(${out} "${gen_dir}/${machine}loop.lisp" "${root}" "${root}/src/sys/${machine}")
+    set(${out} "${${out}}" PARENT_SCOPE)
+endfunction()
+
+# _xspe_rec_loop_of(OUT PATH ROOT DIR)  the same of the files of DIR, a machine's or an ISA's, its form written to PATH
+function(_xspe_rec_loop_of out _path root dir)
+    file(GLOB _files "${dir}/*.lisp")
     foreach(_f ${_files})
-        file(STRINGS "${_f}" _loop REGEX "^\\(define-cpu-(loop|slice) " LIMIT_COUNT 1)
+        file(STRINGS "${_f}" _loop REGEX "^\\(define-cpu-(loop|slice|budget-step) " LIMIT_COUNT 1)
         if(_loop)
             file(STRINGS "${_f}" _pkg REGEX "^\\(in-package " LIMIT_COUNT 1)
             string(REGEX REPLACE "^\\(in-package ([^)]+)\\).*" "\\1" _pkg "${_pkg}")
-            set(_path "${gen_dir}/${machine}loop.lisp")
             xspe_rec_write_if_changed("${_path}" "(in-package :rec)\n(define-rec-cpu-loop ${_pkg})\n")
             set(${out} ${${out}} "${root}/src/rec/cpuloop.lisp" "${_path}" PARENT_SCOPE)
             return()
@@ -298,8 +303,16 @@ function(xspe_rec_cpu_loop out gen_dir root machine)
     endforeach()
 endfunction()
 
+# a guest's glue where src/rec has no file of it: made from what the ISA declares of its step within a budget
+# (DEFINE-CPU-BUDGET-STEP), else define-rec-auto-guest's
 function(xspe_rec_auto_guest out gen_dir guest host)
     set(_path "${gen_dir}/${guest}${host}.lisp")
+    set(_with ${${out}})
+    _xspe_rec_loop_of(_with "${_path}" "${xspe_pairplans_root}" "${xspe_pairplans_root}/src/isa/${guest}")
+    if(NOT "${_with}" STREQUAL "${${out}}")
+        set(${out} "${_with}" PARENT_SCOPE)
+        return()
+    endif()
     xspe_rec_write_if_changed("${_path}" "(in-package :rec)\n(define-rec-auto-guest :${guest} :${host})\n")
     set(_list "${${out}}")
     list(APPEND _list "${_path}")

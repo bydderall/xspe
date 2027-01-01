@@ -41,7 +41,7 @@
 ;;;; table is full, when everything is dropped. Guest code is assumed not to change once run (no invalidation
 ;;;; yet; rec-reset drops every block). A drop empties only the slots of the blocks put in since the last
 ;;;; one (*rec-held-at*, a dropped block's tombstone among them), so it costs the blocks held, not the
-;;;; table's size: a guest that drops every block when its code is written (z80.lisp, m68k.lisp) pays per
+;;;; table's size: a guest that drops every block when its code is written (cpuloop.lisp) pays per
 ;;;; block. A block put in takes the first tombstone on its key's way (rec-slot), so the slots that are not empty
 ;;;; follow the most blocks alive at one time and not the number of drops: a block that the guest writes and runs
 ;;;; over and over keeps one slot. The table's size is the smaller of the machine's (:rec-slot-bits,

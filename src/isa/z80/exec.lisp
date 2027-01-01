@@ -562,15 +562,13 @@
       (declare (type u32 dt))
       (if (< dt min-cycles) min-cycles dt))))
 
-(declaim (type u32 *z80-last-ran*)
-         (notinline z80-step-block-dt))
-(defparameter *z80-last-ran* 1 "guest instructions run by the last Z80-STEP-BLOCK-DT")
+;; HALT waits for an interrupt; the instruction after EI, and one after a stop, is a step of its own
+(defhalt z80 :place (z80-halt cpu) :alone ((z80-eidelay cpu) (z80-exc cpu)))
 
-(defun z80-step-block-dt (cpu budget room &optional (min-cycles 0))
-  "execute one Z80 step (redefined by src/rec/z80.lisp to run a recompiled block) -> elapsed T-states"
-  (declare (type z80 cpu) (type u32 budget room min-cycles) (ignore budget room))
-  (setq *z80-last-ran* 1)
-  (z80-step-dt cpu min-cycles))
+;; the machines' step. Every opcode byte fetched counts in R's low seven bits
+(define-cpu-budget-step z80 z80-step-block-dt :cycles (z80-cycles cpu) :ran *z80-last-ran*
+  :bytes z80-insn-bytes :cost z80-insn-cycles :extra (z80-insn-r (z80-r cpu) 7)
+  :code-p z80-rec-code-p :peek z80-rec-peek8 :forget z80-rec-invalidate)
 
 (defun z80-report-stop (cpu)
   "log why CPU stopped on a non-zero Z80-EXC"

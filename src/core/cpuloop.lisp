@@ -34,15 +34,30 @@
 ;;;;       runs, as while the ISA's DEFHALT says so. MAP (DEFBUSMAP) has the RAM that a block may reach by itself. The
 ;;;;       rest is DEFINE-REC-MACHINE's (src/rec/guest.lisp), whose half of the recompiler this declares
 ;;;;
+;;;; An ISA whose processor its machines step within a budget of cycles says, in its own package:
+;;;;
+;;;;   (define-cpu-budget-step ISA NAME :cycles PLACE :ran VAR :bytes FN :cost FN [:extra (FN PLACE WIDTH)]
+;;;;                           :code-p HOOK :peek HOOK :forget HOOK)
+;;;;       An instruction's word goes to the three functions: its BYTES, its cycles (COST) where that is one number, and
+;;;;       what it adds to the low WIDTH bits of another PLACE. Of CPU, CYCLES counts them. It makes
+;;;;
+;;;;         (NAME cpu budget room &optional (min-cycles 0))  an instruction -> its cycles, MIN-CYCLES at the least; VAR is
+;;;;                         how many ran. A recompiler makes it again of blocks: no instruction begins once BUDGET cycles
+;;;;                         passed, and ROOM instructions at the most
+;;;;
+;;;;       and the three hooks of a recompiler, which a machine defines again: (CODE-P addr), may blocks be made of the byte
+;;;;       there? (PEEK addr), the byte, with no effect; (FORGET), called by the machine when code changed
+;;;;
 ;;;; No plan search reads this file: an ISA or machine that declares one names XSPE_CORE_CPULOOP (src/files.cmake).
 
 (in-package :core)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (export '(defhalt find-halt halt-place halt-asleep-form halt-alone-forms define-cpu-loop define-cpu-slice find-cpu-loop))
+  (export '(defhalt find-halt halt-place halt-asleep-form halt-alone-forms define-cpu-loop define-cpu-slice
+            define-cpu-budget-step find-cpu-loop))
 
   (defvar *halts* nil "((state . plist) ...): DEFHALT's")
-  (defvar *cpu-loops* nil "((package-name . plist) ...): DEFINE-CPU-LOOP's and DEFINE-CPU-SLICE's")
+  (defvar *cpu-loops* nil "((package-name . plist) ...): DEFINE-CPU-LOOP's, DEFINE-CPU-SLICE's and DEFINE-CPU-BUDGET-STEP's")
 
   (defun cpu-form (form cpu)
     "FORM, an ISA's or a machine's, with its variable CPU as CPU"
@@ -65,7 +80,7 @@
     (cons (halt-place state cpu) (cpu-form (getf (find-halt state) :alone) cpu)))
 
   (defun find-cpu-loop (machine)
-    "the DEFINE-CPU-LOOP or DEFINE-CPU-SLICE of MACHINE, a package or its name, or nil"
+    "what the package MACHINE (or its name) declares of its processor's loop, one of the three forms here, or nil"
     (cdr (assoc (package-name (or (find-package machine) (error "no package ~S" machine))) *cpu-loops* :test #'string=)))
 
   (defun note-cpu-loop (package plist)
@@ -124,3 +139,26 @@
                   (declare (type ,state cpu) (type u64 max) (ignore max))
                   (,(isa-step-function state) cpu)
                   1)))))
+
+(defmacro define-cpu-budget-step (isa name &key cycles ran bytes cost extra code-p peek forget)
+  (dolist (x (list cycles ran bytes cost code-p peek forget))
+    (unless x (error "DEFINE-CPU-BUDGET-STEP ~S: all but :extra is to be said" name)))
+  (let ((state (isa-state (find-isa isa))))
+    `(progn
+       (eval-when (:compile-toplevel :load-toplevel :execute)
+         (note-cpu-loop ,(package-name *package*)
+                        '(:isa ,isa :budget-step ,name :cycles ,cycles :ran ,ran :bytes ,bytes :cost ,cost :extra ,extra
+                          :code-p ,code-p :peek ,peek :forget ,forget)))
+       (declaim (type u32 ,ran) (notinline ,name ,code-p ,peek ,forget))
+       (defparameter ,ran 1 "guest instructions that the last budgeted step ran")
+       (defun ,code-p (addr) (declare (type u32 addr) (ignore addr)) nil)
+       (defun ,peek (addr) (declare (type u32 addr) (ignore addr)) #xFF)
+       (defun ,forget () nil)
+       (defun ,name (cpu budget room &optional (min-cycles 0))
+         "one instruction -> its cycles, MIN-CYCLES at the least (a block where the kit has a recompiler, which defines this again)"
+         (declare (type ,state cpu) (type u32 budget room min-cycles) (ignore budget room))
+         (setq ,ran 1)
+         (let ((before ,cycles))
+           (declare (type u64 before))
+           (,(isa-step-function isa) cpu)
+           (max min-cycles (wrap 32 (- ,cycles before))))))))

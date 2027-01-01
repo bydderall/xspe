@@ -133,7 +133,7 @@
   (z80-diff-init-cpu cpu seed)
   (rec-reset)
   (setq *rec-enabled* mode
-        *rec-z80-dirty* 0)
+        *rec-code-stale* 0)
   (let ((ran 0))
     (declare (type u64 ran))
     (loop while (and (< ran steps) (= (isa.z80::z80-exc cpu) 0) (= (isa.z80::z80-halt cpu) 0)) do

@@ -19,14 +19,20 @@
 ;;;; (DEFINE-CPU-SLICE :clock, :run) it is DEFINE-REC-MACHINE's (guest.lisp), from the same declarations: what halts the CPU
 ;;;; or leaves it between two instructions is the ISA's (DEFHALT), the RAM that a block reaches the map's line.
 ;;;;
+;;;; or, for an ISA whose machines step it within a budget of cycles (DEFINE-CPU-BUDGET-STEP, in the ISA's package), that step
+;;;; for all of them. Code is where the machine's hook says so, byte by byte: an instruction with a byte outside ends the block
+;;;; before it. A block stops before the instruction that would begin past the budget, and every block goes when the machine
+;;;; says that code changed.
+;;;;
 ;;;; A block is entered only where a plan takes its first instruction; else the machine's step runs one.
-;;;; Loaded by src/rec/files.cmake, which writes the one form that calls it for a machine with a DEFINE-CPU-LOOP.
+;;;; Loaded by src/rec/files.cmake, which writes the one form that calls it (cmake/recpairs.cmake, xspe_rec_cpu_loop).
 
 (in-package :rec)
 
 (defmacro define-rec-cpu-loop (machine)
   (let ((l (or (find-cpu-loop machine) (error "define-rec-cpu-loop: ~S declares no DEFINE-CPU-LOOP" machine))))
-    (cond ((getf l :facts) `(define-rec-clocked ,machine ,(getf l :state) ,(getf l :slice) ,@(getf l :facts)))
+    (cond ((getf l :budget-step) `(define-rec-budget-step ,machine))
+          ((getf l :facts) `(define-rec-clocked ,machine ,(getf l :state) ,(getf l :slice) ,@(getf l :facts)))
           ((getf l :slice) `(define-rec-slice ,machine ,(getf l :state) ,(getf l :slice)))
           (t `(define-rec-event-loop ,machine)))))
 
@@ -178,3 +184,84 @@
          (rec-say-blocks)
          (host-write-string ", code lines dropped ") (host-write-udec *rec-dropped*)
          (rec-say-runs ,insns)))))
+
+(defmacro define-rec-budget-step (package)
+  (let* ((l (find-cpu-loop package)) (isa (getf l :isa)) (state (isa-state (find-isa isa))) (ctrl (find-control state))
+         (pc (rec-guest-place (getf ctrl :pc) "pc (DEFCONTROL :pc)" state))
+         (mask (1- (ash 1 (getf ctrl :addr-width 32)))) (order (getf (find-mem state) :order))
+         (code-p (getf l :code-p)) (peek (getf l :peek)) (ran (getf l :ran)) (cycles (getf l :cycles)) (name (getf l :budget-step)))
+    (unless (= (getf ctrl :insn-align) 1) (error "define-rec-budget-step: ~S's code is not made of bytes" state))
+    `(progn
+       (declaim (type u8 *rec-fetch-ok* *rec-code-stale*) (type u64 *rec-code-resets*))
+       (define-tls *rec-fetch-ok*)
+       (defparameter *rec-fetch-ok* 0 "which of the bytes of REC-FETCH's last word lie in code, a bit each, the first's the lowest")
+       (defparameter *rec-code-stale* 0 "1: every block goes before the next lookup")
+       (defparameter *rec-code-resets* 0 "how often they went so")
+
+       (defun rec-fetch (addr)
+         "the decoder's word at ADDR, with no effect on the machine: a byte outside the code is 0, the first FFh; *REC-FETCH-OK*"
+         (declare (type u64 addr))
+         (let ((a (logand addr ,mask)) (ok 0) (w 0))
+           (declare (type u32 a w) (type u8 ok))
+           (if (not (,code-p a))
+               (setq w ,(if (eq order :be) #xFF000000 #xFF))
+               (progn
+                 ,@(loop for k below 4
+                         collect `(let ((b (logand (+ a ,k) ,mask)))
+                                    (declare (type u32 b))
+                                    (when ,(if (= k 0) t `(,code-p b))
+                                      (setq ok (logior ok ,(ash 1 k))
+                                            w (logior w (ash (the u32 (,peek b)) ,(* 8 (if (eq order :be) (- 3 k) k))))))))))
+           (setq *rec-fetch-ok* ok)
+           w))
+
+       (defun rec-fetched-outside-p (insn)
+         "does a byte of INSN, REC-FETCH's last, lie outside the code?"
+         (declare (type u32 insn))
+         (let ((need (- (ash 1 (the u32 (,(getf l :bytes) insn))) 1)))
+           (declare (type u32 need))
+           (/= (logand *rec-fetch-ok* need) need)))
+
+       (define-rec-block-guest ,isa :insn-bytes ,(getf l :bytes) :cycles ,(getf l :cost)
+         ,@(when (getf l :extra) `(:extra ,(first (getf l :extra)))) :outside-p rec-fetched-outside-p)
+
+       (define-rec-prefix-run ,state :step ,(core::isa-step-function isa) :cost :per-insn
+         :stops (,(getf (core:find-halt state) :place))
+         :charge (progn
+                   (setf ,cycles (wrap 64 (+ ,cycles cycles)))
+                   ,@(when (getf l :extra)
+                       (destructuring-bind (fn place width) (getf l :extra)
+                         (declare (ignore fn))
+                         `((setf (ldb (byte ,width 0) ,place) (ldb (byte ,width 0) (+ ,place extra))))))))
+
+       (defun ,(getf l :forget) ()
+         "code changed: every block goes before the next lookup"
+         (setq *rec-code-stale* 1)
+         nil)
+
+       (defun ,name (cpu budget room &optional (min-cycles 0))
+         "a recompiled block at CPU's pc where one may run, else an instruction -> its cycles, MIN-CYCLES at the least"
+         (declare (type ,state cpu) (type u32 budget room min-cycles))
+         (let ((pc ,pc) (before ,cycles) (n 0))
+           (declare (type u32 pc n) (type u64 before))
+           (unless (or (= *rec-enabled* 0)
+                       ,@(loop for f in (halt-alone-forms state 'cpu) collect `(/= ,f 0))
+                       (with-isa (,isa) (interrupt-p))
+                       (let ((w (rec-fetch pc)))
+                         (declare (type u32 w))
+                         (or (not (rec-native-p w)) (rec-fetched-outside-p w))))
+             (when (/= *rec-code-stale* 0)
+               (rec-reset)
+               (setq *rec-code-stale* 0 *rec-code-resets* (+ *rec-code-resets* 1)))
+             (setq n (rec-run-prefix cpu (rec-lookup pc) budget room)))
+           (when (= n 0)
+             (,(core::isa-step-function isa) cpu)
+             (setq n 1))
+           (setq ,ran n)
+           (max min-cycles (wrap 32 (- ,cycles before)))))
+
+       (defun rec-summary ()
+         "the recompiler's counts, after the run's summary"
+         (rec-say-blocks)
+         (host-write-string " (invalidations ") (host-write-udec *rec-code-resets*) (host-write-string ")")
+         (rec-say-runs)))))

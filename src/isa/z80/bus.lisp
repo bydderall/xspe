@@ -12,7 +12,7 @@
 (defbus z80-bus z80 :order :le :addr-width 16 :sizes (8) :addr-mask #xFFFF)
 
 ;; the I/O ports: none
-(declaim (notinline z80-io-read8 z80-io-write8 z80-rec-code-p z80-rec-peek8 z80-rec-invalidate))
+(declaim (notinline z80-io-read8 z80-io-write8))
 
 (defun z80-io-read8 (port)
   (declare (type u32 port) (ignore port))
@@ -20,16 +20,4 @@
 
 (defun z80-io-write8 (port v)
   (declare (type u32 port) (type u8 v) (ignore port v))
-  nil)
-
-;; optional recompiler hooks (redefined by machines with XSPE_MACHINE_REC z80 and src/rec/z80.lisp)
-(defun z80-rec-code-p (addr)
-  (declare (type u32 addr) (ignore addr))
-  nil)
-
-(defun z80-rec-peek8 (addr)
-  (declare (type u32 addr) (ignore addr))
-  #xFF)
-
-(defun z80-rec-invalidate ()
   nil)
