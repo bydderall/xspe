@@ -85,8 +85,18 @@
   (defun rdna-inline-operand (x)
     "the inline constant of the 32-bit integer X (0-64, or -1 to -16 as FFFFFFFFh to FFFFFFF0h), or nil"
     (cond ((<= 0 x 64) (+ +src-zero+ x))
-          ((<= #xFFFFFFF0 x #xFFFFFFFF) (+ 192 (- #x100000000 x)))
+          ((<= #xFFFFFFF0 x #xFFFFFFFF) (+ +src-minus-1+ (- #xFFFFFFFF x)))
           (t nil)))
+
+  (defparameter *rdna-inline-floats*
+    '((#x00000000 . 128) (#x3F000000 . 240) (#xBF000000 . 241) (#x3F800000 . 242) (#xBF800000 . 243)
+      (#x40000000 . 244) (#xC0000000 . 245) (#x40800000 . 246) (#xC0800000 . 247))
+    "((binary32 bits . 9-bit source) ...): 0.0, 0.5, -0.5, 1.0, -1.0, 2.0, -2.0, 4.0, -4.0 as inline constants
+     ([RDNA2ISA] 13.3.1 Table 75). 1 / (2 * pi) is +SRC-INV-2PI+.")
+
+  (defun rdna-inline-float (bits)
+    "the inline constant of the binary32 BITS"
+    (or (cdr (assoc bits *rdna-inline-floats*)) (error "RDNA has no inline float of bits ~8,'0X" bits)))
 
   (defun rdna-gfx-sym (sym)
     "resolve an RDNA 2 opcode symbol to its active-model ISA.RDNA symbol (GFX9 wave64 / RDNA 3/4 renames)"
@@ -157,6 +167,16 @@
   (destructuring-bind (name lsb width) (rdna-field-spec fmt field)
     (declare (ignore name))
     `(logior (logand ,dword ,(logxor #xFFFFFFFF (ash (1- (ash 1 width)) lsb))) ,(rdna-place fmt field value 0))))
+
+;; the 9-bit source of the u32 VAL, or of the float whose bits VAL is, as an inline constant; 0 when it has none (0 is
+;; s0, which neither gives)
+(defmacro rdna-inline-u32-code (val)
+  `(cond ((<= ,val 64) (+ +src-zero+ ,val))
+         ((>= ,val #xFFFFFFF0) (+ ,(1- +src-minus-1+) (wrap 32 (- ,val))))
+         (t 0)))
+
+(defmacro rdna-inline-f32-code (val)
+  `(case ,val ,@(mapcar (lambda (e) (list (car e) (cdr e))) *rdna-inline-floats*) (t 0)))
 
 ;; a scalar load at SBASE (an SGPR pair's number) plus the immediate OFFSET alone: a family with IMM (gfx9's) says so
 ;; with it, the others with SOFFSET NULL ([RDNA2ISA] 13.2.1); gfx12's calls the offset IOFFSET

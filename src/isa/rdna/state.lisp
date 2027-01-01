@@ -76,8 +76,10 @@
 (defconstant +src-exec-lo+ 126)
 (defconstant +src-exec-hi+ 127)
 (defconstant +src-zero+ 128)            ; 129-192: 1 to 64, 193-208: -1 to -16
+(defconstant +src-minus-1+ 193)
 (defconstant +src-dpp8+ 233)            ; VOP1/2/C src0: a DPP8 dword follows
 (defconstant +src-dpp8fi+ 234)          ; the same, fetching inactive lanes
+(defconstant +src-inv-2pi+ 248)         ; 1 / (2 * pi) as a float, #x3E22F983 in 32 bits
 (defconstant +src-sdwa+ 249)            ; an SDWA dword follows
 (defconstant +src-dpp16+ 250)           ; a DPP16 dword follows
 (defconstant +src-vccz+ 251)

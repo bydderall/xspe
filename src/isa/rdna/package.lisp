@@ -16,7 +16,7 @@
     #:+exc-none+ #:+exc-illegal+ #:+rdna-lanes+ #:+rdna-vgprs+ #:rdna-vgpr-index
     #:+src-vcc-lo+ #:+src-vcc-hi+ #:+src-ttmp0+ #:+src-m0+ #:+src-null+ #:+src-saddr-off+ #:+src-exec-lo+ #:+src-exec-hi+
     #:+src-zero+ #:+src-sdwa+ #:+src-dpp16+ #:+src-dpp8+ #:+src-dpp8fi+ #:+src-vccz+ #:+src-execz+
-    #:+src-scc+ #:+src-literal+ #:+src-vgpr0+
+    #:+src-scc+ #:+src-literal+ #:+src-vgpr0+ #:+src-minus-1+ #:+src-inv-2pi+
     ;; the encoding families and the opcode table (defrdna.lisp)
     #:defrdnafmt #:defrdnaenc #:rdna-format #:rdna-formats #:rdna-format-index #:rdna-format-fields
     #:rdna-encoding #:rdna-encodings #:rdna-field #:define-rdna-classifier
@@ -63,6 +63,7 @@
     ;; the encoder (encode.lisp): a kernel of our own written at build time (src/present/amframe.lisp)
     #:rdna-encode #:rdna-encode-vop3 #:rdna-inline-operand #:rdna-vgpr-operand
     #:rdna-field-p #:rdna-word #:rdna-dword #:rdna-dword-replace #:rdna-smem-word #:rdna-waitcnt-simm16
+    #:rdna-inline-float #:rdna-inline-u32-code #:rdna-inline-f32-code
     #:rdna-ib #:make-rdna-ib #:rdna-ib-base #:rdna-ib-pos #:rdna-ib-reset #:rdna-ib-reset-at #:rdna-ib-emit #:rdna-cp-body #:rdna-cp-dispatch-body #:+pm4-nop-1dw+ #:rdna-ib-write-data32
     #:rdna-ib-cs-flush #:rdna-ib-acquire-mem #:rdna-ib-acquire-mem-range #:rdna-ib-acquire-mem-discard
     #:rdna-ib-release-ts #:rdna-ib-wait-reg-mem-eq #:rdna-ib-wait-reg-mem-ge
