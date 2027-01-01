@@ -6,7 +6,7 @@
   (:export
     #:defdxbc #:dxbc-eval #:dxbc-sem-lambda #:define-dxbc-fn
     #:dxbc-type #:dxbc-type-bits #:dxbc-comp
-    #:dxbc-find-inst #:dxbc-inst-list
+    #:dxbc-find-inst #:dxbc-inst-list #:defdxbc-modform #:dxbc-find-modform #:dxbc-inst-call
     #:dxbc-either #:dxbc-ulp #:dxbc-inexact
     #:*dxbc-fenv* #:*dxbc-default-fenv* #:*dxbc-inst-list*
     #:dxbc-op-class #:dxbc-op-cost #:dxbc-op-cost-units

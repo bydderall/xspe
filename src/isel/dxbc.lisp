@@ -115,29 +115,20 @@
                   (push (list name rkind okinds) out)))))))
       (sort out #'string< :key #'first)))
 
-  (defun dxbc-modifier-tiles (fenv lanes)
-    "Source operand modifier variants (:neg / :abs on add and mov) derived from add/mov semantics."
-    (let* ((add-tl (dxbc-tile "add" :f32 '(:f32 :f32) :fenv fenv :lanes lanes))
-           (mov-tl (dxbc-tile "mov" :f32 '(:f32) :fenv fenv :lanes lanes))
-           (out nil))
-      (when add-tl
-        (let* ((ps (getf add-tl :params))
-               (body (canon (float-literals `(fsub :f32 :rne ,(first ps) ,(second ps))))))
-          (push (append (list :op "fsub" :rkind :f32 :params ps :okinds '(:f32 :f32) :body body)
-                        (and (= lanes 1) (list :lanes 1)))
-                out)))
-      (when mov-tl
-        (let* ((ps (getf mov-tl :params))
-               (p (first ps)))
-          (push (append (list :op "fneg" :rkind :f32 :params ps :okinds '(:f32)
-                              :body (canon (float-literals `(fneg :f32 ,p))))
-                        (and (= lanes 1) (list :lanes 1)))
-                out)
-          (push (append (list :op "fabs" :rkind :f32 :params ps :okinds '(:f32)
-                              :body (canon (float-literals `(fabs :f32 ,p))))
-                        (and (= lanes 1) (list :lanes 1)))
-                out)))
-      (nreverse out)))
+  (defun dxbc-modform-tiles (class &optional fenv (lanes 1))
+    "the tiles of the ISA's forms with a source modifier (isa.dxbc's DEFDXBC-MODFORM) of CLASS: where the instruction
+     has a tile on LANES lanes, its operands with the form's meaning. An integer form's meaning is as it is declared."
+    (let* ((flt (eq class :float)) (kind (if flt :f32 :u32)))
+      (loop for f in isa.dxbc::*dxbc-modforms*
+            for okinds = (mapcar (constantly kind) (isa.dxbc::dxbcmf-params f))
+            for tl = (and (eq (isa.dxbc::dxbcmf-class f) class)
+                          (dxbc-tile (isa.dxbc::dxbcmf-base f) kind okinds :fenv fenv :lanes lanes))
+            when tl
+              collect (let ((body (sublis (mapcar #'cons (isa.dxbc::dxbcmf-params f) (getf tl :params))
+                                          (isa.dxbc::dxbcmf-body f))))
+                        (append (list :op (isa.dxbc::dxbcmf-name f) :rkind kind :params (getf tl :params) :okinds okinds
+                                      :body (if flt (canon (float-literals body)) body))
+                                (and (= lanes 1) (list :lanes 1)))))))
 
   (defvar *dxbc-scalar-int-tiles* nil)
   (defvar *dxbc-int-tiles* nil)
@@ -163,7 +154,7 @@
                               (mapcar (lambda (s)
                                         (dxbc-tile (first s) (second s) (third s) :fenv fenv :lanes 1))
                                       (dxbc-float-ops)))
-                      (dxbc-modifier-tiles fenv 1))))
+                      (dxbc-modform-tiles :float fenv 1))))
           (push (cons fenv tiles) *dxbc-scalar-float-tiles*)
           tiles)))
 
@@ -174,27 +165,19 @@
                               (mapcar (lambda (s)
                                         (dxbc-tile (first s) (second s) (third s) :fenv fenv :lanes 4))
                                       (dxbc-float-ops)))
-                      (dxbc-modifier-tiles fenv 4))))
+                      (dxbc-modform-tiles :float fenv 4))))
           (push (cons fenv tiles) *dxbc-float-tiles*)
           tiles)))
 
-  (defun dxbc-scalar-tile-cost (op kind)
-    (let* ((base (cond ((string= op "fsub") "add")
-                       ((member op '("fneg" "fabs") :test #'equal) "mov")
-                       (t op)))
-           (f (find-symbol "DXBC-OP-COST-UNITS" :isa.dxbc)))
-      (if (and f (fboundp f))
-          (or (funcall f base (dxbc-lane-type kind 1)) 1000000)
-          1)))
+  (defun dxbc-base-op (op)
+    "the instruction that OP is: itself, or that of a form with a source modifier"
+    (let ((f (isa.dxbc:dxbc-find-modform op))) (if f (isa.dxbc::dxbcmf-base f) op)))
 
-  (defun dxbc-tile-cost (op kind)
-    (let* ((base (cond ((string= op "fsub") "add")
-                       ((member op '("fneg" "fabs") :test #'equal) "mov")
-                       (t op)))
-           (f (find-symbol "DXBC-OP-COST-UNITS" :isa.dxbc)))
-      (if (and f (fboundp f))
-          (or (funcall f base (dxbc-lane-type kind 4)) 1000000)
-          1)))
+  (defun dxbc-lanes-cost (op kind lanes)
+    (or (isa.dxbc:dxbc-op-cost-units (dxbc-base-op op) (dxbc-lane-type kind lanes)) 1000000))
+
+  (defun dxbc-scalar-tile-cost (op kind) (dxbc-lanes-cost op kind 1))
+  (defun dxbc-tile-cost (op kind) (dxbc-lanes-cost op kind 4))
 
   (defun dxbc-operand-value (kind x)
     (declare (ignore kind))

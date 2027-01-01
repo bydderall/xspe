@@ -14,10 +14,11 @@ containers (`RDEF`, `ISGN`, `OSGN`, `SHEX`, `STAT`), following
 | `sem.lisp` | `defdxbc`, value model, float environment (`*dxbc-fenv*`), `dxbc-sem-lambda`, `dxbc-eval` |
 | `int.lisp` | Integer arithmetic, bitwise, shifts, `ubfe`/`ibfe`/`bfi`, `bfrev`/`countbits`/`firstbit_*`, comparisons (`#xFFFFFFFF`/`0`), `movc` |
 | `flt.lisp` | IEEE 754 float arithmetic, `mad`, `dot2`/`3`/`4`, math (`sqrt`/`rsq`/`rcp`/`exp`/`log`/`sincos`), roundings, comparisons, conversions |
+| `modform.lisp` | `defdxbc-modform`: the operations that are an instruction with a negated or absolute source (`fsub`, `isub`, `fneg`, `fabs`) |
 | `mem.lisp` | Structured/raw buffer loads/stores (`ld_structured`, `store_structured`, `ld_raw`, `store_raw`), atomics, `sync` |
 | `ctrl.lisp` | Structured control flow (`if`/`else`/`endif`, `loop`/`endloop`, `break`/`breakc`, `continue`/`continuec`, `ret`/`retc`) and shader declarations (`dcl_*`) |
 | `cost.lisp` | `dxbc-op-class`, `dxbc-op-cost`, `dxbc-op-cost-units` on `*cost-gpu*` |
-| `emit.lisp` | Static-Lisp SM 5.0/5.1 `SHDR`/`SHEX` token-stream decoder and DXBC container emitter |
+| `emit.lisp` | Static-Lisp SM 5.0/5.1 `SHDR`/`SHEX` token-stream decoder and DXBC container emitter; `dxbc-inst-call`, the emitter's call for an instruction or a modified form |
 
 ## Translators and SAT proofs
 

@@ -8,6 +8,7 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/sem.lisp
     ${CMAKE_CURRENT_LIST_DIR}/int.lisp
     ${CMAKE_CURRENT_LIST_DIR}/flt.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/modform.lisp
     ${CMAKE_CURRENT_LIST_DIR}/mem.lisp
     ${CMAKE_CURRENT_LIST_DIR}/ctrl.lisp
     ${CMAKE_CURRENT_LIST_DIR}/cost.lisp

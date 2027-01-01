@@ -965,31 +965,28 @@
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
 
+  (defun dxbc-inst-call (m op flt args)
+    "The call that emits OP, an instruction or a form with source modifiers (DEFDXBC-MODFORM), on the value
+     references ARGS into the module M: the emitter by the instruction's destinations and the operands' count, its
+     opcode and destination slot, FLT (1 where it counts as a float instruction), the modifiers last."
+    (let* ((form (dxbc-find-modform op))
+           (inst (dxbc-find-inst (if form (dxbcmf-base form) op)))
+           (fn (if (= (dxbci-dst-count inst) 2)
+                   (nth (length args) '(nil dxbc-emit-dual1 dxbc-emit-dual2))
+                   (nth (length args) '(nil dxbc-emit-op1 dxbc-emit-op2 dxbc-emit-op3 dxbc-emit-op4)))))
+      (unless fn (error "DXBC-INST-CALL: unsupported arg count ~D for ~A" (length args) (dxbci-name inst)))
+      (when (and form (not (member fn '(dxbc-emit-op1 dxbc-emit-op2))))
+        (error "DXBC-INST-CALL: ~S writes no source modifier (~A)" fn op))
+      `(,fn ,m ,(dxbci-opcode inst)
+            ,@(and (= (dxbci-dst-count inst) 2) (list (dxbci-dst-slot inst)))
+            ,@args ,flt ,@(and form (mapcar #'dxbc-opmod-code (dxbcmf-mods form))))))
+
   (defun dxbc-emit-inst (m op rtype &rest args)
     "Compile-time/eval helper: emit one SM 5.0/5.1 instruction for OP on RTYPE into M.
      ARGS are value references (from DXBC-CONST-* or previous DXBC-EMIT-*).
      Returns the resulting vref."
-    (let* ((inst (dxbc-find-inst op))
-           (opcode (dxbci-opcode inst))
-           (dslot (dxbci-dst-slot inst))
-           (dcnt (dxbci-dst-count inst))
-           (ty (dxbc-type rtype))
-           (is-flt (if (eq (car ty) :float) 1 0))
-           (nargs (length args)))
-      (cond
-        ((= dcnt 2)
-         (if (= nargs 1)
-             (dxbc-emit-dual1 m opcode dslot (first args) is-flt)
-             (dxbc-emit-dual2 m opcode dslot (first args) (second args) is-flt)))
-        ((= nargs 1)
-         (dxbc-emit-op1 m opcode (first args) is-flt))
-        ((= nargs 2)
-         (dxbc-emit-op2 m opcode (first args) (second args) is-flt))
-        ((= nargs 3)
-         (dxbc-emit-op3 m opcode (first args) (second args) (third args) is-flt))
-        ((= nargs 4)
-         (dxbc-emit-op4 m opcode (first args) (second args) (third args) (fourth args) is-flt))
-        (t (error "DXBC-EMIT-INST: unsupported arg count ~D for ~A" nargs (dxbci-name inst))))))
+    (let ((call (dxbc-inst-call m op (if (eq (car (dxbc-type rtype)) :float) 1 0) args)))
+      (apply (first call) (rest call))))
 
   (defun dxbc-bytes (m)
     "Return the emitted DXBC container as a byte vector (for tests)."

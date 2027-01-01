@@ -1,6 +1,5 @@
 ;;;; grvdxbc.lisp - grv's minimal DXBC back end: a straight-line compute graph lowered to a cs_5_0 container.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#3988): words, registers and the walk of one grv back end. Wanted: all of it from its ISA.
 ;;;; grvdxil.lisp's sibling for Direct3D 11's bytecode, as much of it as the guest IRs' graphs ask (grvop.lisp's
 ;;;; GRV-OPS: loads, operations, one store), so that DXBC stays a host while no machine draws with it:
 ;;;;
@@ -10,9 +9,10 @@
 ;;;;      DXBC form whose meaning is only bounded (:ulp, :inexact: div, mad, sqrt, rsq, exp, log, sin, cos) is no
 ;;;;      plan, so its kind is expanded (grvexp.lisp: fdiv, fsqrt, fmad ...) or refused; a kind whose meaning makes
 ;;;;      a NaN gets the kit's quiet NaN where its form gives one (as grvdxil.lisp does);
-;;;;   2. run time: GRVDXBC-COMPILE expands the graph, drops its dead nodes, and writes each live node in node
-;;;;      order (isa.dxbc's emitter: each value a temporary's x): a constant, a load or a store of binding 0 (UAV
-;;;;      u0) at a constant address, or its kind's plan.
+;;;;      Each form's instruction, opcode, destination and source modifiers are isa.dxbc's (DXBC-INST-CALL);
+;;;;   2. run time: GRVDXBC-COMPILE, core:grvdecl's DEFINE-GRV-BACKEND as grvcuda.lisp uses it, expands the graph,
+;;;;      drops its dead nodes, and writes each live node in node order (isa.dxbc's emitter: each value a temporary's
+;;;;      x): a constant, a load or a store of binding 0 (UAV u0) at a constant address, or its kind's plan.
 ;;;;
 ;;;; Refused (*GRVDXBC-WHY*, the kind in *GRVDXBC-WHY-KIND*): 1 a kind of no plan; 2 a kind this back end does not
 ;;;; lower: γ and θ, parameters, ids, atomics, barriers, images, the graphics stages, 64-bit values; 3 a binding
@@ -26,151 +26,78 @@
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defparameter *grvdxbc-fenv* '(:denorm :preserve :nan :preserve) "the float environment: IEEE's")
 
-  (defun grvdxbc-bits (k) (if (eq k :f32) :u32 k))
-
-  (defun grvdxbc-approx-p (op rk oks)
-    "is DXBC's OP only bounded (its meaning DXBC-ULP or DXBC-INEXACT)? (fsub, fneg, fabs: add's or mov's modifier)"
-    (and (not (member op '("fsub" "fneg" "fabs" "isub") :test #'equal))
-         (mentions-p (isa.dxbc:dxbc-sem-lambda op (dxbc-lane-type rk 1)
-                                               :ops (mapcar (lambda (k) (dxbc-lane-type k 1)) oks) :fenv *grvdxbc-fenv*)
-                     '(isa.dxbc::dxbc-ulp isa.dxbc::dxbc-inexact))))
+  (defun grvdxbc-approx-p (op rk oks tl)
+    "is DXBC's OP only bounded (its instruction's meaning DXBC-ULP or DXBC-INEXACT)?"
+    (declare (ignore tl))
+    (mentions-p (isa.dxbc:dxbc-sem-lambda (dxbc-base-op op) (dxbc-lane-type rk 1)
+                                          :ops (mapcar (lambda (k) (dxbc-lane-type k 1)) oks) :fenv *grvdxbc-fenv*)
+                '(isa.dxbc::dxbc-ulp isa.dxbc::dxbc-inexact)))
 
   (defvar *grvdxbc-tiles* nil)
 
   (defun grvdxbc-tiles ()
     "dxbc.lisp's scalar tiles, a float operand or result a u32 of its bits (:dxbc-rkind keeps the result's kind),
-     and isub: iadd with its second source negated (DXBC has no integer subtraction)"
+     and the integer forms with a source modifier (isub)"
     (or *grvdxbc-tiles*
         (setq *grvdxbc-tiles*
-              (loop for tl in (append (dxbc-scalar-int-tiles) (dxbc-scalar-float-tiles *grvdxbc-fenv*)
-                                      (list (list :op "isub" :rkind :u32 :params '(a b) :okinds '(:u32 :u32)
-                                                  :body '(wrap 32 (- a b)) :lanes 1)))
-                    for op = (getf tl :op) for rk = (getf tl :rkind) for oks = (getf tl :okinds)
-                    collect (append (list :op op :rkind (grvdxbc-bits rk) :okinds (mapcar #'grvdxbc-bits oks)
-                                          :dxbc-rkind rk)
-                                    (and (grvdxbc-approx-p op rk oks) (list :approx t))
-                                    (loop for (k v) on tl by #'cddr unless (member k '(:op :rkind :okinds))
-                                          append (list k v)))))))
+              (grv-decl-project-tiles (append (dxbc-scalar-int-tiles) (dxbc-scalar-float-tiles *grvdxbc-fenv*)
+                                              (dxbc-modform-tiles :int))
+                                      :approx-p #'grvdxbc-approx-p :orig-rkind-key :dxbc-rkind))))
 
   (defun grvdxbc-leaf-p (expr kind leaves)
     (declare (ignore kind))
     (or (member expr leaves) (and (integerp expr) (<= 0 expr #xFFFFFFFF))))
 
-  (defun grvdxbc-cost (op kind) (dxbc-scalar-tile-cost (if (equal op "isub") "iadd" op) kind))
-
   (define-isel-host :dxbc-grv
-    :tiles grvdxbc-tiles :leaf-p grvdxbc-leaf-p :cost grvdxbc-cost :operand dxbc-operand-value
+    :tiles grvdxbc-tiles :leaf-p grvdxbc-leaf-p :cost dxbc-scalar-tile-cost :operand dxbc-operand-value
     :fenv (:denorm :preserve :nan :preserve) :bool-mask t :partial t :expand t :floats t :trees t)
 
-  (defun gx-code-of (name) (isa.dxbc::dxbci-opcode (isa.dxbc:dxbc-find-inst name)))
-
-  (defun grvdxbc-call (op args)
-    "the emitter's call writing DXBC's OP (dxbc.lisp's modifier forms fsub, fneg, fabs: add or mov) on ARGS"
+  (defun grvdxbc-call (op vars oks)
+    "the emitter's call writing DXBC's OP on VARS"
+    (declare (ignore oks))
     (let ((tl (or (find op (grvdxbc-tiles) :key (lambda (tl) (getf tl :op)) :test #'equal)
                   (error "grvdxbc: no tile ~S" op))))
-      (cond ((member op '("fsub" "isub") :test #'equal)
-             `(isa.dxbc::dxbc-emit-op2 *gx-m* ,(if (equal op "fsub") 'isa.dxbc::+dxbc-op-add+ (gx-code-of "iadd"))
-                                       ,@args ,(if (equal op "fsub") 1 0) 0 isa.dxbc::+dxbc-opmod-neg+))
-            ((member op '("fneg" "fabs") :test #'equal)
-             `(isa.dxbc::dxbc-emit-op1 *gx-m* isa.dxbc::+dxbc-op-mov+ ,@args 1
-                                       ,(if (equal op "fneg") 'isa.dxbc::+dxbc-opmod-neg+ 'isa.dxbc::+dxbc-opmod-abs+)))
-            (t (let* ((inst (isa.dxbc:dxbc-find-inst op)) (code (isa.dxbc::dxbci-opcode inst))
-                      (flt (if (eq (getf tl :dxbc-rkind) :f32) 1 0)))
-                 (if (= (isa.dxbc::dxbci-dst-count inst) 2)
-                     `(,(if (= (length args) 1) 'isa.dxbc::dxbc-emit-dual1 'isa.dxbc::dxbc-emit-dual2)
-                       *gx-m* ,code ,(isa.dxbc::dxbci-dst-slot inst) ,@args ,flt)
-                     `(,(nth (length args) '(nil isa.dxbc::dxbc-emit-op1 isa.dxbc::dxbc-emit-op2
-                                              isa.dxbc::dxbc-emit-op3 isa.dxbc::dxbc-emit-op4))
-                       *gx-m* ,code ,@args ,flt)))))))
+      (isa.dxbc:dxbc-inst-call '*gx-m* op (if (eq (getf tl :dxbc-rkind) :f32) 1 0) vars)))
 
-  (defun grvdxbc-gen (plan)
-    "the form of PLAN's value: an operand's number, (:const n), or (form operand ...)"
-    (cond ((integerp plan) `(gx-val (grv-arg-of x ,plan)))
-          ((eq (car plan) :const) `(isa.dxbc::dxbc-const-u32 *gx-m* ,(ldb (byte 32 0) (second plan))))
-          (t (grvdxbc-call (first plan) (mapcar #'grvdxbc-gen (rest plan))))))
-
-  (defmacro gx-code (name) "DXBC's opcode of NAME" (gx-code-of name))
+  (defun grvdxbc-gen (plan &optional (ekind :u32))
+    (grv-decl-plan-form plan
+                        :ekind ekind
+                        :leaf-fn (lambda (i k) (declare (ignore k)) `(gx-val (grv-arg-of x ,i)))
+                        :const-fn (lambda (v k) (declare (ignore k)) `(gx-const ,(ldb (byte 32 0) v)))
+                        :call-fn #'grvdxbc-call))
 
   (defun grvdxbc-kind-form (name plan)
-    `(setf (aref *gx-id* x)
-           ,(if (and (not (eq *grv-float-model* :unsafe)) (grv-kind-makes-nan-p name))
-                `(gx-canon-nan ,(grvdxbc-gen plan))
-                (grvdxbc-gen plan)))))
+    (grv-decl-kind-form name plan :dst-place '(aref *gx-id* x) :gen-fn #'grvdxbc-gen
+                                  :canon-nan-fn (lambda (f) `(gx-canon-nan ,f)))))
 
-(define-grv-expand-table grvdxbc :dxbc)
-
-(defmacro define-grvdxbc-plans (host kinds fusions &optional expand)
-  (declare (ignore host fusions))
-  `(define-grv-plans grvdxbc :dxbc ,kinds nil ,expand :kind-fn grvdxbc-kind-form))
+(defmacro gx-emit (op &rest args)
+  "emit DXBC's integer instruction OP on ARGS -> its value"
+  (isa.dxbc:dxbc-inst-call '*gx-m* op 0 args))
 
 ;;; ---- run time
 
-(define-grv-tables u32 0 (*gx-id* :nodes "a node's value: its vref"))
-(declaim (type u32 *grvdxbc-why* *grvdxbc-why-kind* *gx-bytes*))
 (defvar *gx-m* (isa.dxbc:make-dxbc-module) "the container written last")
-(defparameter *grvdxbc-why* 0 "0, or why the last graph was refused")
-(defparameter *grvdxbc-why-kind* 0 "the kind refused")
-(defparameter *gx-bytes* 0 "the bytes of the container written last")
 
-(defun gx-refuse (why kind)
-  (declare (type u32 why kind))
-  (when (= *grvdxbc-why* 0) (setq *grvdxbc-why* why *grvdxbc-why-kind* kind))
-  nil)
+(defun gx-const (v) (declare (type u32 v)) (isa.dxbc:dxbc-const-u32 *gx-m* v))
 
-(defun gx-val (x) (declare (type u32 x)) (aref *gx-id* x))
+(define-grv-backend grvdxbc
+  :short gx :backend :dxbc :mode :linear :value-mode :ssa
+  :kind-fn grvdxbc-kind-form
+  :const-u32 ((v) (gx-const v))
+  :const-bool ((v) (gx-const (if (= v 0) 0 #xFFFFFFFF)))
+  :addr ((x) (grv-decl-const-addr x gx-refuse 2))
+  :load ((x word) (isa.dxbc:dxbc-emit-uav-load *gx-m* word))
+  :store ((x word val) (isa.dxbc:dxbc-emit-uav-store *gx-m* word val))
+  :begin (()
+    (setq *gx-m* (isa.dxbc:make-dxbc-module))
+    (setf (isa.dxbc::dxbcm-num-threads-x *gx-m*) (ash 1 *grv-group-log2*)))
+  :overflow-p (() (/= (isa.dxbc::dxbcm-overflow *gx-m*) 0))
+  :finish (() (isa.dxbc:dxbc-finish *gx-m*)))
 
 (defun gx-canon-nan (v)
   "V, or the quiet NaN #x7FC00000 where V is a NaN (its magnitude past the infinity's)"
   (declare (type u32 v))
-  (let* ((m *gx-m*)
-         (mag (isa.dxbc::dxbc-emit-op2 m (gx-code "and") v (isa.dxbc::dxbc-const-u32 m #x7FFFFFFF) 0))
-         (nan (isa.dxbc::dxbc-emit-op2 m (gx-code "ult") (isa.dxbc::dxbc-const-u32 m #x7F800000) mag 0)))
+  (let* ((mag (gx-emit "and" v (gx-const #x7FFFFFFF)))
+         (nan (gx-emit "ult" (gx-const #x7F800000) mag)))
     (declare (type u32 mag nan))
-    (isa.dxbc::dxbc-emit-op3 m (gx-code "movc") nan (isa.dxbc::dxbc-const-u32 m #x7FC00000) v 0)))
-
-(defun gx-word (x)
-  "the word index of a load's or store X's address, when it is a constant of binding 0; else refused"
-  (declare (type u32 x))
-  (let ((a (grv-arg-of x 1)))
-    (declare (type u32 a))
-    (if (and (= (grv-imm-of x) 0) (grv-const-p a))
-        (ash (grv-imm-of a) -2)
-        (progn (gx-refuse 3 (aref *grv-kind* x)) 0))))
-
-(defun gx-node (x)
-  (declare (type u32 x))
-  (let ((k (aref *grv-kind* x)) (m *gx-m*))
-    (declare (type u32 k))
-    (cond ((or (= k (grv-kind "state0")) (= k (grv-kind "join"))) nil)
-          ((or (= (aref *grv-type* x) +grv-u64+) (= (aref *grv-kind-wide* k) 1)) (gx-refuse 2 k))
-          ((= k (grv-kind "const"))
-           (setf (aref *gx-id* x)
-                 (isa.dxbc::dxbc-const-u32 m (if (= (aref *grv-type* x) +grv-bool+)
-                                                 (if (= (grv-imm-of x) 0) 0 #xFFFFFFFF)
-                                                 (grv-imm-of x)))))
-          ((= k (grv-kind "load")) (setf (aref *gx-id* x) (isa.dxbc::dxbc-emit-uav-load m (gx-word x))))
-          ((= k (grv-kind "store")) (isa.dxbc::dxbc-emit-uav-store m (gx-word x) (gx-val (grv-arg-of x 2))))
-          ((grv-stage-kind-p k) (gx-refuse 2 k))
-          ((= (grvdxbc-emit-kind x) 0) (gx-refuse 1 k))))
-  nil)
-
-(defun grvdxbc-compile ()
-  "the graph (its roots given) as a cs_5_0 container in (isa.dxbc::dxbcm-out *gx-m*) -> its bytes, or 0
-   (*GRVDXBC-WHY*)"
-  (setq *grvdxbc-why* 0 *grvdxbc-why-kind* 0 *gx-bytes* 0)
-  (grv-expand-graph *grvdxbc-expanded* +grvdxbc-expand-slot+)
-  (when (/= *grv-full* 0) (gx-refuse 4 0) (return-from grvdxbc-compile 0))
-  (grv-dead)
-  (setq *gx-m* (isa.dxbc:make-dxbc-module))
-  (setf (isa.dxbc::dxbcm-num-threads-x *gx-m*) (ash 1 *grv-group-log2*))
-  (dotimes (x *grv-n*)
-    (when (and (= *grvdxbc-why* 0) (grv-live-p x))
-      (gx-node x)))
-  (when (/= *grvdxbc-why* 0) (return-from grvdxbc-compile 0))
-  (let ((n (isa.dxbc::dxbc-finish *gx-m*)))
-    (declare (type u32 n))
-    (when (or (= n 0) (/= (isa.dxbc::dxbcm-overflow *gx-m*) 0))
-      (gx-refuse 4 0)
-      (return-from grvdxbc-compile 0))
-    (setq *gx-bytes* n)
-    n))
+    (gx-emit "movc" nan (gx-const #x7FC00000) v)))
