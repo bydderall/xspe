@@ -30,18 +30,22 @@ uint32_t pasc_host_hp_s64_p(uint32_t h)
 {
 	return INTP(h) && iv_fits_i64(INT_IV(h)) && iv_to_i64(INT_IV(h)) != INT64_MIN;
 }
+uint32_t pasc_host_hp_i64_p(uint32_t h) { return INTP(h) && iv_fits_i64(INT_IV(h)); }
 int64_t pasc_host_hp_s64(uint32_t h) { return iv_to_i64(INT_IV(h)); }
 uint32_t pasc_host_hp_equal(uint32_t a, uint32_t b) { return equal(a, b) != 0; }
 uint32_t pasc_host_sym_name(uint32_t h) { return SYMBOLP(h) ? SYM_NV(h).pos : 0; }
 uint32_t pasc_host_sym_flags(uint32_t h) { return SYMBOLP(h) ? SYM_FLAGS(h) : 0; }
+uint32_t pasc_host_sym_cl_p(uint32_t h) { return SYMBOLP(h) && SYM_HOME(h) == pkg_cl; }
+uint32_t pasc_host_sym_type_prop(uint32_t sym) { return getprop(sym, "%TYPE"); }
 uint32_t pasc_host_sym_fn(uint32_t h) { return SYM_FN(h); }
 uint32_t pasc_host_sym_value(uint32_t h) { return SYM_VALUE(h); }
 uint32_t pasc_host_sym_keyword_p(uint32_t h) { return is_keyword(h) != 0; }
-uint32_t pasc_host_sym_cl_p(uint32_t h) { return SYMBOLP(h) && SYM_HOME(h) == pkg_cl; }
 uint32_t pasc_host_sym_core_p(uint32_t h)
 {
 	return SYMBOLP(h) && SYM_HOME(h) && NV_EQ(SYM_HOME(h)->nv, NV(CORE));
 }
+uint32_t pasc_host_struct_type(uint32_t h) { return KIND(h) == K_STRUCT ? STRUCT_TYPE(h) : NIL; }
+int64_t pasc_host_form_line(uint32_t h) { return (h != ABSENT && h) ? (int64_t)OBJ_LINE(h) : 0; }
 uint32_t pasc_host_fn_params(uint32_t h) { return FN_PARAMS(h); }
 uint32_t pasc_host_fn_body(uint32_t h) { return FN_BODY(h); }
 uint32_t pasc_host_fn_env(uint32_t h) { return FN_ENV(h); }
@@ -70,6 +74,11 @@ uint32_t pasc_host_nm_len(uint32_t n) { return np_size(n); }
 uint32_t pasc_host_nm_at(uint32_t n, uint32_t i) { return (unsigned char)np_str(name_view(n))[i]; }
 uint32_t pasc_host_nm_cl_symbol(uint32_t n) { return cl_sym(np_str(name_view(n))); }
 uint32_t pasc_host_nm_keyword(uint32_t n) { return intern(np_str(name_view(n))); }
+uint32_t pasc_host_nm_intern(uint32_t n)
+{
+	nview v = name_view(n);
+	return intern_n(np_str(v), np_size(n));
+}
 uint32_t pasc_host_hp_gensym(uint32_t n) { return make_symbol(np_str(name_view(n))); }
 uint32_t pasc_host_prim_name(uint32_t h)
 {
@@ -338,6 +347,132 @@ uint32_t pasc_host_defhost_named(uint32_t like, uint32_t n)
 }
 uint32_t pasc_host_setf_name(uint32_t name) { return fn_name_sym(name); }
 
+/* ---- integer type queries, outer-var queries, handle vector, and --indep-debug output (passrecog.lisp) ---- */
+
+static uint32_t lt_int_bits(const lt *t)
+{
+	if (!t || t->k != LT_INT)
+		return 0;
+	return ((uint32_t)t->bits << 1) | (t->sgn ? 1u : 0u);
+}
+
+uint32_t pasc_host_type_int_bits(uint32_t spec)
+{
+	if (spec == ABSENT || spec == NIL || spec == T)
+		return 0;
+	if (CONSP(spec) && sym_is(CAR(spec), NV(pct_BELOW)))
+		return 0;
+	if (CONSP(spec) && sym_is(CAR(spec), NV(INTEGER)) && (!INTP(car(CDR(spec))) || !INTP(car(CDR(CDR(spec))))))
+		return 0;
+	return lt_int_bits(lt_parse(spec, spec));
+}
+
+uint32_t pasc_host_arr_elem_int_bits(uint32_t ty, uint32_t val, uint32_t form)
+{
+	lt *t = NULL;
+	if (CONSP(ty) && !sym_is(CAR(ty), NV(SIMPLE_VECTOR)))
+		t = lt_parse(ty, form);
+	if (!t || t->k != LT_ARRAY)
+		t = KIND(val) == K_PVEC ? type_of_value(val, form) : NULL;
+	return (t && t->k == LT_ARRAY) ? lt_int_bits(t->elem) : 0;
+}
+
+uint32_t pasc_host_val_int_bits(uint32_t ty, uint32_t val, uint32_t form)
+{
+	lt *t = ty != NIL ? lt_parse(ty, form) : type_of_value(val, form);
+	return lt_int_bits(t);
+}
+
+/* non-shadowed integer variables of <= 64 bits in CUR->vars, in CUR->vars order */
+uint32_t pasc_host_cur_int_vars(void)
+{
+	L out = NIL, rev = NIL, seen = NIL;
+	for (var *v = cur->vars; v; v = v->next) {
+		int shadowed = 0;
+		for (var *w = cur->vars; w != v; w = w->next)
+			if (w->sym == v->sym)
+				shadowed = 1;
+		if (shadowed || vf_memq(v->sym, seen) || !v->t || v->t->k != LT_INT || v->t->bits > 64)
+			continue;
+		seen = cons(v->sym, seen);
+		rev = cons(v->sym, rev);
+	}
+	for (; CONSP(rev); rev = CDR(rev))
+		out = cons(CAR(rev), out);
+	return out;
+}
+
+uint32_t pasc_host_cur_var_int_bits(uint32_t sym)
+{
+	var *v = find_var(cur, sym);
+	return v ? lt_int_bits(v->t) : 0;
+}
+
+uint32_t pasc_host_cur_var_const_p(uint32_t sym)
+{
+	var *v = find_var(cur, sym);
+	return v && v->has_const && iv_fits_i64(*v->cval);
+}
+
+int64_t pasc_host_cur_var_const(uint32_t sym)
+{
+	var *v = find_var(cur, sym);
+	return (v && v->has_const && iv_fits_i64(*v->cval)) ? iv_to_i64(*v->cval) : 0;
+}
+
+/* GC-rooted growable handle vector (1-based indices: 0 is empty) */
+static L *pass_hvec;
+static uint32_t pass_hvec_n, pass_hvec_cap;
+static int pass_hvec_rooted;
+static void pass_hvec_mark(void)
+{
+	uint32_t i;
+	for (i = 0; i < pass_hvec_n; i++)
+		gc_mark(pass_hvec[i]);
+}
+uint32_t pasc_host_hvec_len(void) { return pass_hvec_n; }
+uint32_t pasc_host_hvec_push(uint32_t h)
+{
+	if (!pass_hvec_rooted) {
+		pass_hvec_rooted = 1;
+		gc_root_fn(pass_hvec_mark);
+	}
+	if (pass_hvec_n >= pass_hvec_cap) {
+		uint32_t nc = pass_hvec_cap ? pass_hvec_cap * 2u : 256u;
+		L *nv = (L *)realloc(pass_hvec, (size_t)nc * sizeof(L));
+		if (!nv)
+			ctil_error(ABSENT, "passcore: out of memory growing handle vector");
+		pass_hvec = nv;
+		pass_hvec_cap = nc;
+	}
+	pass_hvec[pass_hvec_n++] = h;
+	return pass_hvec_n;
+}
+uint32_t pasc_host_hvec_get(uint32_t idx)
+{
+	if (idx == 0 || idx > pass_hvec_n)
+		return ABSENT;
+	return pass_hvec[idx - 1u];
+}
+void pasc_host_hvec_set(uint32_t idx, uint32_t h)
+{
+	if (idx == 0 || idx > pass_hvec_n)
+		ctil_error(ABSENT, "passcore: handle vector index %u out of range %u", (unsigned)idx, (unsigned)pass_hvec_n);
+	pass_hvec[idx - 1u] = h;
+}
+void pasc_host_hvec_trunc(uint32_t n)
+{
+	if (n < pass_hvec_n)
+		pass_hvec_n = n;
+}
+
+uint32_t pasc_host_indep_debug_p(void) { return ctil_opt.indep_debug != 0; }
+void pasc_host_dbg_byte(uint32_t b) { fputc((int)b, stderr); }
+void pasc_host_dbg_s64(int64_t v) { fprintf(stderr, "%lld", (long long)v); }
+void pasc_host_dbg_sym(uint32_t h) { fputs(SYM_NAME(h), stderr); }
+void pasc_host_dbg_form(uint32_t h) { fputs(print_to_string(h, 1), stderr); }
+void pasc_host_dbg_fn(void) { fputs(lowering_fn ? lowering_fn : "?", stderr); }
+
 /* ---- the entries ---- */
 
 /* entry NAME of passcore on the words A, for the function C; NONE where this ctil has no engine */
@@ -395,3 +530,13 @@ L pass_seq_let(fctx *c, L form) { return pass_rewrite(c, "PAS-SEQ-LET", form); }
 L pass_seq_or(fctx *c, L form) { return pass_rewrite(c, "PAS-SEQ-OR", form); }
 L pass_seq_find_pos_bool(fctx *c, L expr) { return pass_rewrite(c, "PAS-SEQ-FIND-BOOL", expr); }
 L pass_seq_op(fctx *c, L form) { return pass_rewrite(c, "PAS-SEQ-OP", form); }
+void pass_recog_check(fctx *c, L form)
+{
+	uint64_t a[CTIL_ENGINE_ARGS] = {form};
+	(void)pass_run(c, "PAS-RECOG-CHECK", a, 0);
+}
+L pass_recog_rewrite(fctx *c, L form, int apply)
+{
+	uint64_t a[CTIL_ENGINE_ARGS] = {form, (uint64_t)(apply != 0)};
+	return pass_run(c, "PAS-RECOG-REWRITE", a, ABSENT);
+}

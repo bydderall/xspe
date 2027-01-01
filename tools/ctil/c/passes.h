@@ -240,29 +240,8 @@ typedef struct {
 /* the form lowered in FORM's place (a loop's rewrite, a LET*'s fusion): a GPU kernel walks what the C lowered
  * (kern.inc) */
 #define MEMO_LOWERED_AS 30
-#define RG_MAXCAP 4
 #define RG_MEMO 40 /* memo_get tag: a DOTIMES form -> its recognition (NIL: none) */
-typedef struct {
-	L base;         /* a global, a struct's global, or the variable (an outer one) */
-	int slot;       /* -1000 - the struct slot, -2 the global, -3 a variable of the function around */
-	int64_t lo, hi; /* its type's range, capped */
-	int64_t tlo, thi; /* its type's range */
-	L form;         /* a form that reads it before the loop */
-} rgatom;
-/* ---- recognition ------------------------------------------------------------------------------------ */
-
-typedef struct {
-	int ok;           /* 1 independent */
-	int64_t count_max; /* RG_INF, or the guard count <= count_max */
-	int64_t count_hi;  /* the largest count the loop may have (under the caps) */
-	int ncaps;
-	rgatom caps[RG_MAXCAP]; /* hi: the guard atom <= hi */
-	const char *why;
-	L why_form;
-	L reds;  /* ((sym . op) ...): local reductions, each worker's part merged after it */
-	L greds; /* ((sym . op) ...): global scalar reductions, each worker's part merged after it */
-	L memos; /* ((base . slot) ...): pure-function memo arrays, race-free atomic in workers */
-} rgres;
+/* ---- recognition (tools/ctil/src/passrecog.lisp) ---------------------------------------------------- */
 
 L pass_wait_hoist(fctx *c, L body);
 L core_value(const char *name);
@@ -386,8 +365,7 @@ void kn_emit_core(fctx *c, L form, L lvar, L body, L capt, lt *it, const char *n
 			 uint64_t cpu_small_mc, uint64_t cpu_wrk_start_mc, uint64_t cpu_wrk_per_mc, uint32_t wrk_avail);
 void kn_emit(fctx *c, L form, L lvar, L body, L capt, lt *it, const char *nv, gpu_loop_info *gi, const pfacts *pf,
 		    uint64_t gpu_launch, uint64_t gpu_per, uint64_t gpu_lat, uint64_t cpu_per);
-int rg_recognise(fctx *c, L form, rgres *res);
-void rg_say(L form, int declared, const rgres *r);
-L rg_rewrite(fctx *c, L form, int apply);
+void pass_recog_check(fctx *c, L form);
+L pass_recog_rewrite(fctx *c, L form, int apply);
 
 #endif

@@ -186,10 +186,8 @@ static cv pass_macro(fctx *c, L form, int want, int *handled)
 		if (indep_decl(CDR(CDR(form)))) {
 			if (ctil_opt.indep_debug && memo_get(form, RG_MEMO + 1) == ABSENT) {
 				/* a declared loop: what the recognition finds, a missed proof or a wrong mark */
-				rgres res;
 				memo_put(form, RG_MEMO + 1, T);
-				(void)rg_recognise(c, form, &res);
-				rg_say(form, 1, &res);
+				pass_recog_check(c, form); /* tools/ctil/src/passrecog.lisp */
 			}
 			return lw_independent(c, form, want);
 		}
@@ -199,7 +197,7 @@ static cv pass_macro(fctx *c, L form, int want, int *handled)
 		if (r == ABSENT)
 			r = pass_promo(c, form); /* tools/ctil/src/passpromo.lisp */
 		if (r == ABSENT && ctil_opt.recognise)
-			r = rg_rewrite(c, form, plan_entry("PLNG-BEGIN") != NULL);
+			r = pass_recog_rewrite(c, form, plan_entry("PLNG-BEGIN") != NULL); /* tools/ctil/src/passrecog.lisp */
 	} else if (NV_EQ(nv, NV(OR)) && SYM_HOME(op) == pkg_cl)
 		r = pass_seq_or(c, form); /* (OR (POSITION-IF/FIND-IF ...) fallback): tools/ctil/src/passseq.lisp */
 	if (r != ABSENT) {

@@ -57,8 +57,7 @@ endforeach()
 set(ctil_c ${CMAKE_CURRENT_SOURCE_DIR}/c)
 # the passes of the lowering (tools/btil/src/pass.h) that are C as yet
 set(ctil_c_passes)
-foreach(f passes passhost arrays facts floats forms hostcalls hostprims indep kern kit locks loops paged recog seqviews
-        text)
+foreach(f passes passhost arrays facts floats forms hostcalls hostprims indep kern kit locks loops paged seqviews text)
     list(APPEND ctil_c_passes ${ctil_c}/${f}.c)
 endforeach()
 set(ctil_c_src ${ctil_c_passes})
@@ -260,6 +259,7 @@ set(ctil_engine_lisp_passcore
     ${CMAKE_CURRENT_SOURCE_DIR}/src/passfloat.lisp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/passwait.lisp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/passseq.lisp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/passrecog.lisp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/passcore.lisp)
 # ctil in Lisp (tools/ctil/src): its heap, its reader into it and its printer
 set(ctil_engine_lisp_ctilcore

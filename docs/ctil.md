@@ -1042,7 +1042,7 @@ Tests: `core_seq_fusion`, `lower_seq_fusion`, `lower_seq_fusion_c`, `reject_seq_
 ### Recognised loops
 
 With `ctil --recognise` (the engines' build has it; a kit's not yet), a `DOTIMES` with no
-`(declare (independent))` is walked before it is lowered (`tools/ctil/c/recog.c`): its body
+`(declare (independent))` is walked before it is lowered (`tools/ctil/src/passrecog.lisp`): its body
 and the functions it calls, as an abstract interpreter over integers. A value is `A x i + (terms
 the iterations share) + [LO, HI]`, i the loop's variable; an array is known by where it lives (a
 struct slot of a global, a global, or an array the iteration makes, which is its own). Every read

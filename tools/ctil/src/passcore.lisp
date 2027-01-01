@@ -90,4 +90,16 @@
   (pass-names-ready)
   (seq-op-rewrite form))
 
+(define-engine-entry passcore pas-recog-check "recog_check" (form)
+  "run recognition on a declared independent DOTIMES FORM and report via --indep-debug"
+  (declare (type u32 form))
+  (pass-names-ready)
+  (recog-check form))
+
+(define-engine-entry passcore pas-recog-rewrite "recog_rewrite" (form apply)
+  "recognise DOTIMES FORM as independent and rewrite under guards, or ABSENT"
+  (declare (type u32 form apply))
+  (pass-names-ready)
+  (recog-rewrite form (/= apply 0)))
+
 #+ctil (%engine 'passcore)

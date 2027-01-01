@@ -17,6 +17,9 @@
 (defconstant +k-flt+ 3)
 (defconstant +k-prim+ 6)
 (defconstant +k-fn+ 7)
+(defconstant +k-vec+ 8)
+(defconstant +k-struct+ 9)
+(defconstant +k-pvec+ 13)
 (defconstant +nil+ 0)
 (defconstant +absent+ 1)
 
@@ -42,15 +45,19 @@
 (defhost hp-u64-p ((h u32)) u32)
 (defhost hp-u64 ((h u32)) u64)
 (defhost hp-s64-p ((h u32)) u32)
+(defhost hp-i64-p ((h u32)) u32)
 (defhost hp-s64 ((h u32)) s64)
 (defhost hp-equal ((a u32) (b u32)) u32)
 (defhost sym-name ((h u32)) u32)
 (defhost sym-flags ((h u32)) u32)
+(defhost sym-cl-p ((h u32)) u32)
+(defhost sym-type-prop ((sym u32)) u32)
 (defhost sym-fn ((h u32)) u32)
 (defhost sym-value ((h u32)) u32)
 (defhost sym-keyword-p ((h u32)) u32)
-(defhost sym-cl-p ((h u32)) u32)
 (defhost sym-core-p ((h u32)) u32)
+(defhost struct-type ((h u32)) u32)
+(defhost form-line ((h u32)) s64)
 (defhost fn-params ((h u32)) u32)
 (defhost fn-body ((h u32)) u32)
 (defhost fn-env ((h u32)) u32)
@@ -62,6 +69,7 @@
 (defhost nm-at ((n u32) (i u32)) u32)
 (defhost nm-cl-symbol ((n u32)) u32)
 (defhost nm-keyword ((n u32)) u32)
+(defhost nm-intern ((n u32)) u32)
 
 ;;; ---- the lowering -------------------------------------------------------------------------------
 
@@ -106,6 +114,24 @@
 (defhost core-value ((name u32)) u32)
 (defhost core-symbol ((name u32)) u32)
 (defhost setf-name ((name u32)) u32)
+(defhost type-int-bits ((spec u32)) u32)
+(defhost arr-elem-int-bits ((ty u32) (val u32) (form u32)) u32)
+(defhost val-int-bits ((ty u32) (val u32) (form u32)) u32)
+(defhost cur-int-vars () u32)
+(defhost cur-var-int-bits ((sym u32)) u32)
+(defhost cur-var-const-p ((sym u32)) u32)
+(defhost cur-var-const ((sym u32)) s64)
+(defhost hvec-len () u32)
+(defhost hvec-push ((h u32)) u32)
+(defhost hvec-get ((idx u32)) u32)
+(defhost hvec-set ((idx u32) (h u32)) nil)
+(defhost hvec-trunc ((n u32)) nil)
+(defhost indep-debug-p () u32)
+(defhost dbg-byte ((b u32)) nil)
+(defhost dbg-s64 ((v s64)) nil)
+(defhost dbg-sym ((h u32)) nil)
+(defhost dbg-form ((h u32)) nil)
+(defhost dbg-fn () nil)
 
 ;;; ---- names --------------------------------------------------------------------------------------
 
@@ -129,10 +155,13 @@
       "WAIT-FOR" "WAIT-UNTIL" "WAIT-WEAK-P" "FIND-WAIT" "*CTIL-LOCK-FREE-HOSTS*"
       "REVERSE" "SUBSEQ" "MAP" "MAP-INTO" "REDUCE" "REMOVE-IF-NOT" "REMOVE-IF" "COUNT-IF" "COUNT-IF-NOT"
       "SOME" "EVERY" "FIND-IF" "FIND-IF-NOT" "POSITION-IF" "POSITION-IF-NOT" "NREVERSE" "IDENTITY" "SPECIAL"
-      "DO" "DO*" "DOLIST" "CASE" "COND" "ECASE" "CCASE" "OR" "LOOP" "SCAN-INTO" "INDEPENDENT"
+      "DO" "DO*" "DOLIST" "CCASE" "LOOP" "SCAN-INTO" "INDEPENDENT"
+      "FOR" "FROM" "TO" "UPTO" "BELOW" "DOWNTO" "ABOVE"
       "&OPTIONAL" "&KEY" "&REST" "&AUX" "&ALLOW-OTHER-KEYS" "&BODY" "&WHOLE"
       "%SEQ-BOUNDS" "%SEQ-NO-ALIAS" "%SEQ-TRAP"
       ":KEY" ":START" ":END" ":FROM-END" ":INITIAL-VALUE" ":INCLUSIVE" ":LANES"
+      "PAR-WORKER" "%AREF" "CHAR" "SCHAR" "%SET-AREF"
+      "SIMPLE-ARRAY" "ARRAY" "VECTOR" "MAKE-ARRAY" "%MAKE-ARRAY" "%MAKE-STRUCT"
       ;; the names of gensyms
       "A" "B" "C" "DONE" "E" "J" "K" "N" "O" "P" "R" "REM" "RM" "SHARED" "START" "W" "LSP-BLK" "LSP-K" "LSP-N" "LSP-S"
       "SA" "SB" "SC" "SD" "SDL" "SE" "SL" "SM" "SN" "SO" "SS" "SI" "NS" "NE" "NL" "FE" "F0"

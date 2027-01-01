@@ -54,7 +54,7 @@ CTIL0SRCS = $(BTIL)/obj.c $(BTIL)/names.c $(BTIL)/ival.c $(BTIL)/reader.c $(BTIL
 	$(CTILC)/engine.c $(CTILC)/worker.c $(CTILC)/pool.c $(CTILC)/gpudisp.c $(CTILC)/prof.c $(CTILC)/digest.c $(CTILC)/pack.c \
 	$(CTILC)/runcache.c $(CTILC)/engines0.c $(CTILC)/passes.c $(CTILC)/passhost.c $(CTILC)/arrays.c $(CTILC)/facts.c $(CTILC)/floats.c \
 	$(CTILC)/forms.c $(CTILC)/hostcalls.c $(CTILC)/hostprims.c $(CTILC)/indep.c $(CTILC)/kern.c $(CTILC)/kit.c \
-	$(CTILC)/locks.c $(CTILC)/loops.c $(CTILC)/paged.c $(CTILC)/recog.c $(CTILC)/seqviews.c \
+	$(CTILC)/locks.c $(CTILC)/loops.c $(CTILC)/paged.c $(CTILC)/seqviews.c \
 	$(CTILC)/text.c
 CTILRT = ../ctil/resolute/common
 UILISP = ../../src/core/package.lisp ../../src/core/types.lisp ../../src/core/bits.lisp ../../src/core/host.lisp \
