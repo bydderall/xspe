@@ -238,6 +238,14 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_CROSSCOMPILING AND NOT CMAKE
             -DCC=${CMAKE_C_COMPILER} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/gui-linux-release
             -P ${CMAKE_CURRENT_LIST_DIR}/linux_release.cmake)
     set_tests_properties(gui_linux_release PROPERTIES RUN_SERIAL TRUE)
+    # the same by the tree's xcc, as the package is made (tools/dist/dist.sh, #6851)
+    if(TARGET xcc AND TARGET cbcaot_exe)
+        add_test(NAME gui_linux_release_xcc
+            COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURCE_DIR} -DBIN=${CMAKE_BINARY_DIR} -DCC=${CMAKE_C_COMPILER}
+                -DMENU_CC=$<TARGET_FILE:xcc> "-DMENU_FLAGS=--syslib;-static" -DOUT=${CMAKE_CURRENT_BINARY_DIR}/gui-linux-release-xcc
+                -P ${CMAKE_CURRENT_LIST_DIR}/linux_release.cmake)
+        set_tests_properties(gui_linux_release_xcc PROPERTIES RUN_SERIAL TRUE)
+    endif()
 endif()
 if((CMAKE_SYSTEM_NAME STREQUAL "Linux" OR CMAKE_SYSTEM_NAME STREQUAL "Darwin")
    AND NOT CMAKE_CROSSCOMPILING AND NOT CMAKE_C_COMPILER_ID STREQUAL "XCC")

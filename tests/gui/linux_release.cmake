@@ -6,9 +6,14 @@
 #   4. Runs --headless offscreen renders on both xspe-x11 and xspe-wayland
 #   5. Exercises xspe-wayland against a self-hosted Wayland socketpair server (wl_seat keyboard + pointer + commits)
 #   6. Exercises xspe-x11 under headless Xvfb (window map + keyboard navigation + clean exit)
-# cmake -DSRC=... -DBIN=... -DCC=... -DOUT=... -P linux_release.cmake
+# CC compiles the test's own program; the menu and the builder are by MENU_CC with MENU_FLAGS (none given: CC), the tree's xcc
+# in gui_linux_release_xcc.
+# cmake -DSRC=... -DBIN=... -DCC=... [-DMENU_CC=... "-DMENU_FLAGS=a;b"] -DOUT=... -P linux_release.cmake
 cmake_minimum_required(VERSION 3.28)
 file(MAKE_DIRECTORY ${OUT})
+if(NOT MENU_CC)
+    set(MENU_CC ${CC})
+endif()
 
 execute_process(COMMAND ${CMAKE_COMMAND} --build ${BIN} --target xspe_xmb_release_linux_x11 xspe_xmb_release_linux_wayland
     OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc)
@@ -37,7 +42,7 @@ foreach(pair "x11|linux_x11|menu.rsp" "wayland|linux_wayland|menu.rsp" "tools|li
     if(tag STREQUAL "tools")
         set(outbin ${OUT}/xmbtools)
     endif()
-    execute_process(COMMAND ${CC} -O1 "@${BIN}/xmb-${row}/${rsp}" -o ${outbin}
+    execute_process(COMMAND ${MENU_CC} ${MENU_FLAGS} -O2 "@${BIN}/xmb-${row}/${rsp}" -o ${outbin}
         OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc)
     if(NOT rc EQUAL 0)
         message(FATAL_ERROR "compile ${outbin} from xmb-${row}/${rsp} failed (${rc}):\n${out}${err}")

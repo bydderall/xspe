@@ -854,15 +854,19 @@ linux)
 		tail -n 20 "$work/xmb-linux.log" >&2
 		die "xspe_xmb_release (linux): the build failed"
 	}
-	echo "dist.sh: $cc -O2 @xmb-linux_x11/menu.rsp -> xspe-x11"
-	$cc -O2 "@$xmbl/xmb-linux_x11/menu.rsp" -o "$stage/xspe-x11"
-	echo "dist.sh: $cc -O2 @xmb-linux_wayland/menu.rsp -> xspe-wayland"
-	$cc -O2 "@$xmbl/xmb-linux_wayland/menu.rsp" -o "$stage/xspe-wayland"
+	# The menus by the archive's own xcc, where this machine runs it: a cross archive's xcc runs on its target alone.
+	menu_cc="$cc -O2"
+	[ "$target:$host" != linux-x86_64:linux-x86_64 ] || menu_cc="$stage/xcc --syslib -static -O2"
+	echo "dist.sh: $menu_cc @xmb-linux_x11/menu.rsp -> xspe-x11"
+	$menu_cc "@$xmbl/xmb-linux_x11/menu.rsp" -o "$stage/xspe-x11"
+	echo "dist.sh: $menu_cc @xmb-linux_wayland/menu.rsp -> xspe-wayland"
+	$menu_cc "@$xmbl/xmb-linux_wayland/menu.rsp" -o "$stage/xspe-wayland"
 	git2_cflags='' git2_libs=''
 	if [ "$have_libgit2" = 1 ]; then
 		git2_cflags="-DXSPE_HAVE_LIBGIT2 $($pkgc --cflags libgit2)"
 		git2_libs=$($pkgc --libs libgit2)
 	fi
+	# by $cc: it holds libgit2 and mbedTLS, whose objects are $cc's, and xcc links its own alone (#6896)
 	echo "dist.sh: $cc -O2 @xmb-linux_x11/builder.rsp -> xmbtools"
 	# shellcheck disable=SC2086
 	$cc -O2 "@$xmbl/xmb-linux_x11/builder.rsp" $git2_cflags $git2_libs -o "$stage/xmbtools"
