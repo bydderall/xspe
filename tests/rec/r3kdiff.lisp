@@ -109,6 +109,23 @@
     (setf (aref *got* 59) h))
   nil)
 
+;; the data's words as the interpreter left them, to name the first that a recompiled run left otherwise
+(declaim (type (simple-array u32 (256)) *data-was*))
+(defparameter *data-was* (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0))
+
+(defun data-word (i)
+  (declare (type u32 i))
+  (isa.mips::mips-bus-read32 (+ #x80000000 +data+ (* 4 i))))
+
+(defun say-data ()
+  "the first word of the data that differs, its offset and both values, interpreted then recompiled"
+  (dotimes (i 256)
+    (unless (= (aref *data-was* i) (data-word i))
+      (host-write-string ", the first at +") (host-write-hex (* 4 i) 3) (host-write-string " ")
+      (host-write-hex (aref *data-was* i) 8) (host-write-string "/") (host-write-hex (data-word i) 8)
+      (return-from say-data nil)))
+  nil)
+
 (defun parts-hash (a)
   (declare (type (simple-array u64 (60)) a))
   (let ((h 0))
@@ -152,6 +169,7 @@
   (declare (type u32 pc from n) (type s32 k))
   (arm pc from n k 0)
   (dotimes (i +parts+) (setf (aref *was* i) (aref *got* i)))
+  (dotimes (i 256) (setf (aref *data-was* i) (data-word i)))
   (let ((e0 (rec-entered)) (l0 (rec-linked)) (same t))
     (declare (type u64 e0 l0))
     (arm pc from n k 1)
@@ -174,7 +192,8 @@
           (dotimes (i +parts+)
             (unless (= (aref *was* i) (aref *got* i))
               (host-write-string " ") (say-part i) (host-write-string " ")
-              (host-write-hex (aref *was* i) 8) (host-write-string "/") (host-write-hex (aref *got* i) 8)))))
+              (host-write-hex (aref *was* i) 8) (host-write-string "/") (host-write-hex (aref *got* i) 8)))
+          (say-data)))
     (host-newline)))
 
 (defun check-slot-ovf-prog (name pc words n r6 r9 r15)
@@ -262,7 +281,11 @@
         (host-write-string "scratchpad-rmw DIFFER ") (say-part i) (host-write-string " ")
         (host-write-hex (aref *was* i) 8) (host-write-string "/") (host-write-hex (aref *got* i) 8)
         (host-newline)))
-    (when (or (= (- (rec-entered) e0) 0) (and (= (rec-word-bits) 64) (/= (- *rec-fallback* fb0) 0)))
+    ;; a 64-bit host steps none of them, unless its tiles cover no SWL at all: said, for it is slow
+    (when (and (= (rec-word-bits) 64) (= (rec-store-bits (aref words 0)) 0))
+      (host-write-string "scratchpad-rmw: this host has no plan for SWL: interpreted") (host-newline))
+    (when (or (= (- (rec-entered) e0) 0)
+              (and (= (rec-word-bits) 64) (/= (rec-store-bits (aref words 0)) 0) (/= (- *rec-fallback* fb0) 0)))
       (setq rc 1)
       (host-write-string "scratchpad-rmw unexpected exec entered ")
       (host-write-udec (- (rec-entered) e0))
