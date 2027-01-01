@@ -1218,15 +1218,16 @@
           (if (logbitp 4 w) #x08 0)
           (if (logbitp 3 w) #x10 0)))
 
-(defun pmc-dpd-req (off)
-  (declare (type u32 off))
+(defun pmc-dpd-req (off st valid)
+  "IO_DPD{,2,3,4}_REQ at OFF updating STATUS at ST for pad bits in VALID: code 1 clears, code 2 sets, code clears"
+  (declare (type u32 off st valid))
   (let* ((req (dev-reg *pmc* off))
          (code (ash req -30))
          (pads (logand req #x3FFFFFFF))
-         (st (if (= off #x1B8) #x1BC #x1C4)))
-    (declare (type u32 req code pads st))
-    (cond ((= code 1) (dev-clear-bits *pmc* st pads))
-          ((= code 2) (dev-set-bits *pmc* st pads)))
+         (bits (logand pads valid)))
+    (declare (type u32 req code pads bits))
+    (cond ((= code 1) (dev-clear-bits *pmc* st bits))
+          ((= code 2) (dev-set-bits *pmc* st bits)))
     (setf (dev-reg *pmc* off) pads))
   nil)
 
@@ -1253,8 +1254,18 @@
 (defdevreg t210-pmc pwrgate-status #x38 :access :ro :read (dev-reg *pmc* #x38))
 ;; IO_DPD_REQ, IO_DPD2_REQ and their STATUS registers
 (defdevreg t210-pmc io-dpd-req (#x1B8 :count 2 :stride 8) :place (dev-reg *pmc* (+ #x1B8 (* 8 i)))
-  :write ((pmc-dpd-req (+ #x1B8 (* 8 i)))))
+  :write ((pmc-dpd-req (+ #x1B8 (* 8 i)) (+ #x1BC (* 8 i)) #x3FFFFFFF)))
 (defdevreg t210-pmc io-dpd-status (#x1BC :count 2 :stride 8) :access :ro :read (dev-reg *pmc* (+ #x1BC (* 8 i))))
+;; IO_DPD3_REQ/STATUS (45Ch/460h) and IO_DPD4_REQ/STATUS (464h/468h): T210 Erista pad masks ([AMS] sc7fw_dram.cpp)
+(defdevreg t210-pmc io-dpd3-req #x45C :place (dev-reg *pmc* #x45C)
+  :write ((pmc-dpd-req #x45C #x460 #x0FFFFFFF)))
+(defdevreg t210-pmc io-dpd3-status #x460 :access :ro :read (dev-reg *pmc* #x460))
+(defdevreg t210-pmc io-dpd4-req #x464 :place (dev-reg *pmc* #x464)
+  :write ((pmc-dpd-req #x464 #x468 #x0FFF1FFF)))
+(defdevreg t210-pmc io-dpd4-status #x468 :access :ro :read (dev-reg *pmc* #x468))
+;; SET_SW_CLAMP (47Ch): software clamp assertion reflected in CLAMP_STATUS (02Ch) ([AMS] tegra_pmc.hpp, sc7fw_main.cpp)
+(defdevreg t210-pmc set-sw-clamp #x47C :place (dev-reg *pmc* #x47C)
+  :write ((dev-set-bits *pmc* #x2C written)))
 (define-device-access t210-pmc :read pmc-read :write pmc-write)
 
 (defun wdt-tmr-src-index (src)
@@ -1475,12 +1486,19 @@
                (ce (case n (0 14) (1 9) (2 10) (t 11)))
                (csr (dev-reg *flow* csr-off))
                (woken 0))
-          ;; WFI/WFE powergate entry when CPU<n>_CSR.ENABLE (bit 0) is set
+          ;; WFI/WFE powergate entry when CPU<n>_CSR.ENABLE (bit 0) is set; ENABLE_EXT (13:12) = 1 also clears
+          ;; C0NC (15) and = 2 clears C0NC (15) + CRAIL (0) once all CEn (14, 9, 10, 11 = 4E00h) are off
+          ;; ([AMS] tegra_flow_ctlr.hpp, secmon_smc_power_management.cpp, sc7fw_main.cpp)
           (when (and (not (logbitp n *flow-cpu-pwrgated*)) (= (flow-cpu-gates-p n wait-state) 1))
             (setq *flow-cpu-pwrgated* (logior *flow-cpu-pwrgated* bit)
                   *flow-cpu-halted* (logior *flow-cpu-halted* bit)
                   *soc-touch-gen* (wrap 64 (+ *soc-touch-gen* 1)))
-            (dev-clear-bits *pmc* #x38 (ash 1 ce)))
+            (dev-clear-bits *pmc* #x38 (ash 1 ce))
+            (when (= (logand (dev-reg *pmc* #x38) #x4E00) 0)
+              (let ((ext (ldb (byte 2 12) csr)))
+                (declare (type u32 ext))
+                (cond ((= ext 1) (dev-clear-bits *pmc* #x38 #x8000))
+                      ((= ext 2) (dev-clear-bits *pmc* #x38 #x8001))))))
           ;; Wakeup when halted or powergated
           (when (or (logbitp n *flow-cpu-halted*) (logbitp n *flow-cpu-pwrgated*))
             (let* ((halt-reg (dev-reg *flow* halt-off))
@@ -1502,7 +1520,7 @@
                 (when (/= mode 0)
                   (dev-clear-bits *flow* halt-off #xE0000000))
                 (when pwrgated
-                  (dev-set-bits *pmc* #x38 (ash 1 ce))
+                  (dev-set-bits *pmc* #x38 (logior (ash 1 ce) (if (= (ldb (byte 2 12) csr) 1) #x8000 0)))
                   (setq *flow-cpu-pwrgated* (logand *flow-cpu-pwrgated* (lognot bit))
                         woken 1))
                 (setq *soc-touch-gen* (wrap 64 (+ *soc-touch-gen* 1))))))
