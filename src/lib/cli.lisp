@@ -353,7 +353,7 @@
 (defconstant +sig-field+ 6)
 (defconstant +sig-local+ 7)
 (defconstant +sig-property+ 8)
-(defconstant +sig-unmanaged+ 9 "the convention is in the return type's modifiers *(unverified: not in the 6th edition)*")
+(defconstant +sig-unmanaged+ 9 "the convention is in the return type's modifiers (CoreCLR corhdr.h, IMAGE_CEE_CS_CALLCONV_UNMANAGED)")
 (defconstant +sig-methodspec+ 10)
 (defconstant +sig-generic+ #x10)
 (defconstant +sig-hasthis+ #x20)
