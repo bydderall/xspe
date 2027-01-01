@@ -140,28 +140,34 @@
   nil)
 
 ;; The EE's instructions at the pc, at most MAX, until one raises an exception -> how many ran (the one that raised
-;; among them). The interpreter steps them; the recompiler (src/rec/ps2.lisp, loaded after this) redefines it to run
-;; blocks.
-(when-guest-profile
-  (defun ee-interp-run (cpu stop max)
-    (declare (type mips cpu) (type (unsigned-byte 32) stop max))
+;; among them)
+(defun ee-interp-run (cpu stop max)
+  (declare (type mips cpu) (type (unsigned-byte 32) stop max))
+  (if-guest-profile
     (let ((n 0))
       (declare (type (unsigned-byte 32) n))
       (loop
         (when (or (= (mips-pc cpu) stop) (/= (mips-exc cpu) 0) (>= n max)) (return n))
         (guest-prof-step ee (mips-pc cpu) (isa.mips::r5900-step cpu))
-        (setq n (1+ n))))))
+        (setq n (1+ n))))
+    (isa.mips::r5900-run cpu stop max)))
 
-(declaim (notinline cpu-steps ps2-ee-run-bucket))
-(defun cpu-steps (cpu max)
-  (declare (type mips cpu) (type (unsigned-byte 32) max))
-  (if-guest-profile
-    (ee-interp-run cpu #xFFFFFFFF max)
-    (isa.mips::r5900-run cpu #xFFFFFFFF max)))
+(defun ee-step (cpu)
+  "one instruction of the EE, the interpreter's, its word read from RAM without the bus where nothing waits for that read"
+  (declare (type mips cpu))
+  (let ((pc (mips-pc cpu)))
+    (declare (type (unsigned-byte 32) pc))
+    ;; RAM through 00000000h, 20000000h, 80000000h and A0000000h (mem.lisp)
+    (if (and (= (logand pc #x50000003) 0) (not (vu0-waits-p cpu)))
+        (isa.mips::r5900-step-word cpu (ram-read32 (logand pc #x1FFFFFF)))
+        (isa.mips::r5900-step cpu)))
+  nil)
 
-(defun ps2-ee-run-bucket ()
-  "the time bucket that PS2-RUN bills EE execution to: :step without a recompiler"
-  +tb-step+)
+;; The interpreter steps them; the recompiler (src/rec/cpuloop.lisp) makes CPU-STEPS again to run blocks. None starts while
+;; a VU0 program waits for the next read of the bus. The machine's clock is read in the middle of a slice (EE-NOW: a timer's
+;; register, COP0's Count), so what a block leaves to the interpreter or the bus finds the instructions before it counted
+(define-cpu-slice mips cpu-steps :isa isa.mips::r5900 :run ee-interp-run :step ee-step :insns *ee-insns* :map ee
+  :retired (mips-retired cpu) :io t :pending ((vu0-waits-p cpu)))
 
 (defun iop-quiet-until ()
   "the EE cycle before which the IOP cannot run an instruction (#xFFFFFFFFFFFFFFFF when HLE-only or no IOP event
@@ -190,7 +196,7 @@
           ran
           (let ((more (cpu-steps cpu (- n ran))))
             (declare (type (unsigned-byte 32) more))
-            (when (and (> more 0) (= (ps2-ee-run-bucket) +tb-cpu+))
+            (when (and (> more 0) (= (cpu-bucket) +tb-cpu+))
               (guest-prof-recompiled ee more))
             (+ ran more)))
       (if (or (>= ran n) (/= (mips-exc cpu) 0)) ran (+ ran (cpu-steps cpu (- n ran)))))))
@@ -224,10 +230,10 @@
                (wroom (if (> wev *ee-cycles*) (floor (- wev *ee-cycles*) +ee-cpi+) 0))
                (wait-n (if (intc-waiting-p) 1 (max n (min #x3FFFFFFF wroom lim))))
                ;; a loop that only waits calls nothing: after a slice that a call ended, nobody looks for one
-               (ran (with-time-bucket-id ((ps2-ee-run-bucket))
+               (ran (with-time-bucket-id ((cpu-bucket))
                       (if (= *ee-whole* 1) (ee-slice-wait *ee* n wait-n) (cpu-steps *ee* n)))))
           (when-guest-profile
-            (when (and (= *ee-whole* 0) (> ran 0) (= (ps2-ee-run-bucket) +tb-cpu+))
+            (when (and (= *ee-whole* 0) (> ran 0) (= (cpu-bucket) +tb-cpu+))
               (guest-prof-recompiled ee ran)))
           (setq *ee-insns* (+ *ee-insns* ran) *ee-cycles* (+ *ee-cycles* (* ran +ee-cpi+))
                 *ee-retired-mark* (mips-retired *ee*))

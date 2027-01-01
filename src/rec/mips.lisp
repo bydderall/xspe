@@ -1989,3 +1989,38 @@
                  (if (= (logand kind 3) 2) 1 2)
                  0))
            0))))
+
+;;; ---- a machine's devices, reached from inside a block ----------------------------------------------------------
+
+(defmacro define-mips-io-entries (machine retired)
+  "what a block calls for an aligned access that its memory has not (DEFINE-CPU-SLICE :io): the bus's own, with the clock, the
+   instructions counted in RETIRED, right; no register alias is written back or read again. The bus takes an 8- or 16-bit
+   store in its byte lanes of the word. A store returns whether it dirtied translated code, where the block is left"
+  (flet ((of (n) (or (find-symbol n (find-package machine)) (error "define-mips-io-entries: ~S has no ~A" machine n)))
+         (named (way n) (intern (format nil "REC-IO-~A~D" way n) :rec))
+         (c-name (way n) (format nil "rec_io_~(~A~)~D" way n))
+         (bus (way n) (or (find-symbol (format nil "MIPS-BUS-~A~D" way n) :isa.mips) (error "no MIPS-BUS-~A~D" way n))))
+    (let ((sizes '(8 16 32 64)) (clock `(setf ,retired (wrap 64 (+ *rec-blk-retired* pos)))))
+      `(progn
+         ,@(loop for n in sizes
+                 collect `(define-entry ,(named "READ" n) ,(c-name "READ" n) (cpu addr pos)
+                            (declare (type isa.mips::mips cpu) (type u32 addr pos))
+                            ,clock
+                            (the u64 (,(bus "READ" n) addr)))
+                 collect `(define-entry ,(named "WRITE" n) ,(c-name "WRITE" n) (cpu addr val pos)
+                            (declare (type isa.mips::mips cpu) (type u32 addr pos) (type u64 val))
+                            ,clock
+                            (,(bus "WRITE" n) addr
+                             ,(cond ((= n 64) 'val)
+                                    ((= n 32) '(ldb (byte 32 0) val))
+                                    (t `(wrap 32 (ash (ldb (byte 32 0) val) (* 8 (logand addr ,(- 4 (floor n 8)))))))))
+                            (or (/= ,(of "*CODE-NDIRTY*") 0) (/= ,(of "*CODE-OVERFLOW*") 0))))
+         (define-rec-entry-group rec-io-entries
+           ,@(loop for way in '("READ" "WRITE") append (loop for n in sizes collect (named way n))))
+         ,@(loop for way in '("READ" "WRITE")
+                 collect `(defun ,(intern (format nil "REC-IO-~A-ENTRY" way) :rec) (n)
+                            (declare (type u32 n))
+                            (rec-io-entries)
+                            (case n
+                              ,@(loop for n in sizes collect `(,n (entry-address ,(named way n))))
+                              (t 0))))))))

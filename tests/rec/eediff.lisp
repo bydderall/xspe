@@ -1,4 +1,4 @@
-;; The PS2's R5900 recompiled (src/rec/mips.lisp, ps2.lisp: blocks of x86-64 code from the isel's plans,
+;; The PS2's R5900 recompiled (src/rec/mips.lisp, cpuloop.lisp: blocks of x86-64 code from the isel's plans,
 ;; src/isel/mipsx86.lisp) against its interpreter, on the PS2 machine itself (src/sys/ps2): the same programs run by
 ;; the machine's CPU-STEPS with the recompiler off (R5900-RUN, as an interpreted build) and on, from the same state,
 ;; for the same count of instructions, must end in the same state: the CPU (its 64-bit registers and their high

@@ -39,6 +39,14 @@
 ;;;;       waiting loops itself), where it is not ONE. :prof names the guest profiler's CPU (DEFINE-GUEST-PROF-CPU) that what
 ;;;;       the blocks ran is told to. In :translate, :map has the lines that a block's loads and stores may reach by themselves
 ;;;;       beside the code memory: each further RAM and each line of :append that the code memory's views show
+;;;;       In :run, :retired is the place where the clock is counted in instructions, right before each that a block leaves to
+;;;;       the interpreter; with :io the blocks reach the devices by themselves, through the bus
+;;;;   (define-second-cpu-slice STATE NAME :second CPU :isa ISA :machine CODE :map MAP :on PLACE :running FORM :retired PLACE
+;;;;                            :moves (PLACE ...) :takes FN :pending (FORM ...) :from ADDRESS)
+;;;;       the machine's second processor, CPU its name, whose code memory is the package CODE's: (NAME cpu max), up to MAX
+;;;;       instructions -> how many ran, 0 where no block may, and always without a recompiler. ON is 1 while it runs in blocks,
+;;;;       RUNNING holds while it is the one that runs, and a block leaves where a place of MOVES changed. No block starts below
+;;;;       FROM
 ;;;;   (define-cpu-slice STATE NAME :isa ISA :costs STEP :insns PLACE :map MAP [:takes FN] [:pending (FORM ...)])
 ;;;;       of one whose instructions have the package's DEFINE-ACCESS-COSTS :pipeline: (NAME cpu), by default (STEP cpu), one
 ;;;;       instruction and what it costs. MAP has the RAM and the scratchpads that a block may reach by itself, and the
@@ -70,7 +78,7 @@
 (in-package :core)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (export '(defhalt find-halt halt-place halt-asleep-form halt-alone-forms define-cpu-loop define-cpu-slice
+  (export '(defhalt find-halt halt-place halt-asleep-form halt-alone-forms define-cpu-loop define-cpu-slice define-second-cpu-slice
             define-cpu-system-blocks define-cpu-budget-step find-cpu-loop))
 
   (defvar *halts* nil "((state . plist) ...): DEFHALT's")
@@ -102,6 +110,14 @@
 
   (defun note-cpu-loop (package plist)
     (setq *cpu-loops* (acons package plist (remove package *cpu-loops* :key #'car :test #'string=))))
+
+  (defvar *second-cpus* nil "what each package declares of its machine's second processor (DEFINE-SECOND-CPU-SLICE)")
+
+  (defun find-second-cpu (machine)
+    (cdr (assoc (package-name (or (find-package machine) (error "no package ~S" machine))) *second-cpus* :test #'string=)))
+
+  (defun note-second-cpu (package plist)
+    (setq *second-cpus* (acons package plist (remove package *second-cpus* :key #'car :test #'string=))))
 
   (defun isa-step-function (isa)
     "the interpreter's step of ISA (DEFINE-EXECUTOR's name for it)"
@@ -161,6 +177,17 @@
                   (declare (type ,state cpu) (type u64 max) (ignore max))
                   (,(isa-step-function state) cpu)
                   1)))))
+
+(defmacro define-second-cpu-slice (state name &rest facts &key second isa machine map &allow-other-keys)
+  (unless (and second isa machine map) (error "DEFINE-SECOND-CPU-SLICE ~S: :second, :isa, :machine and :map are to be said" name))
+  `(progn
+     (eval-when (:compile-toplevel :load-toplevel :execute)
+       (note-second-cpu ,(package-name *package*) '(:state ,state :slice ,name ,@facts)))
+     (declaim (notinline ,name))
+     (defun ,name (cpu max)
+       "up to MAX instructions at CPU's pc -> how many ran, 0 where no block may: always, unless the kit has a recompiler"
+       (declare (type ,state cpu) (type u32 max) (ignore cpu max))
+       0)))
 
 (defmacro define-cpu-system-blocks (state name &key cpu first say)
   (unless cpu (error "DEFINE-CPU-SYSTEM-BLOCKS ~S: no :cpu" name))

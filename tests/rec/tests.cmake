@@ -334,7 +334,7 @@ block(PROPAGATE rec_r59_ppc_rec)
     include(${PROJECT_SOURCE_DIR}/src/rec/files.cmake)
     set(rec_r59_ppc_rec ${XSPE_LISP})
 endblock()
-set(rec_r59_ppc_search_lisp ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/lib/package.lisp
+set(rec_r59_ppc_search_lisp ${XSPE_CORE} ${XSPE_CORE_BUSMAP} ${XSPE_CORE_CPULOOP} ${PROJECT_SOURCE_DIR}/src/lib/package.lisp
     ${PROJECT_SOURCE_DIR}/src/lib/timebuck.lisp ${CMAKE_CURRENT_LIST_DIR}/eeps2.lisp ${XSPE_CORE_GUESTPROF} ${rec_r59_ppc_mips}
     ${CMAKE_CURRENT_LIST_DIR}/r5900ps2stub.lisp ${rec_r3k_ppc_isa} ${XSPE_ISEL_CORE} ${XSPE_ISEL_PPC}
     ${XSPE_ISEL_MIPSPPC} ${CMAKE_CURRENT_LIST_DIR}/mipsplans.lisp)
@@ -702,7 +702,7 @@ if(XSPE_MACHINE STREQUAL "psp" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD6
     set_tests_properties(rec_allegrex_psp PROPERTIES LABELS golden ${xspe_rec_props})
     xspe_ctil_opts(TESTS rec_allegrex_psp OPTS --workers ${xspe_rec_workers})
 endif()
-# The PS2's R5900 recompiled onto x86-64 (src/rec/mips.lisp, ps2.lisp, mipsx86m.lisp) against its interpreter on
+# The PS2's R5900 recompiled onto x86-64 (src/rec/mips.lisp, cpuloop.lisp, mipsx86m.lisp) against its interpreter on
 # the PS2 machine itself (src/sys/ps2), in a PS2 build on an x86-64 machine: random programs run by the machine's
 # CPU-STEPS with the recompiler off and on end in the same state (eediff.lisp; the build eeps2.lisp describes)
 if(XSPE_MACHINE STREQUAL "ps2" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
@@ -716,9 +716,10 @@ if(XSPE_MACHINE STREQUAL "ps2" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD6
         list(APPEND rec_ee_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
     endforeach()
     xspe_rec_auto_regmap(rec_ee_lisp "${rec_auto_gen}" mips x86)
-    foreach(f hosts emit emitcore ../isa/x86/shortwords emitx86 vec space known gen merge genx86 block guest memwin mips ps2)
+    foreach(f hosts emit emitcore ../isa/x86/shortwords emitx86 vec space known gen merge genx86 block guest memwin mips)
         list(APPEND rec_ee_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
     endforeach()
+    xspe_rec_cpu_loop(rec_ee_lisp "${rec_auto_gen}" "${PROJECT_SOURCE_DIR}" ps2)
     # which FPU instructions have a plan follows the host too: CVT.S.W has one with AVX-512 only. One
     # golden file for each, as rec_vu1_x86's
     set(rec_r5900_golden rec_r5900_ps2)
@@ -769,9 +770,10 @@ if(XSPE_MACHINE STREQUAL "ps2" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD6
     endforeach()
     xspe_rec_auto_regmap(rec_iop_lisp "${rec_auto_gen}" mips x86)
     xspe_rec_auto_regmap(rec_iop_lisp "${rec_auto_gen}" r3000a x86 ":key :r3000a")
-    foreach(f hosts emit emitcore ../isa/x86/shortwords emitx86 vec space known gen merge genx86 block guest memwin mips ps2)
+    foreach(f hosts emit emitcore ../isa/x86/shortwords emitx86 vec space known gen merge genx86 block guest memwin mips)
         list(APPEND rec_iop_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
     endforeach()
+    xspe_rec_cpu_loop(rec_iop_lisp "${rec_auto_gen}" "${PROJECT_SOURCE_DIR}" ps2)
     list(APPEND rec_iop_lisp ${CMAKE_CURRENT_LIST_DIR}/r3kprog.lisp ${CMAKE_CURRENT_LIST_DIR}/iopdiff.lisp)
     add_test(NAME rec_iop_ps2
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/rec_iop_ps2.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}

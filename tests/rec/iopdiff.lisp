@@ -1,4 +1,4 @@
-;; The PS2's IOP, an R3000A, recompiled (src/rec/mips.lisp, "A second CPU of the machine", and ps2.lisp) against its
+;; The PS2's IOP, an R3000A, recompiled (src/rec/mips.lisp, "A second CPU of the machine", and cpuloop.lisp) against its
 ;; interpreter, on the PS2 machine itself (src/sys/ps2) in a build that recompiles the EE's R5900 too: the same
 ;; programs run by the machine's IOP-RUN with the IOP's blocks off and on, from the same state, must end in the same
 ;; state at the same time: the CPU (its registers, the load in flight, the delay slot's marks, COP0's BadVAddr, SR,

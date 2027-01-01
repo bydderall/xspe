@@ -2,7 +2,7 @@
 # The PlayStation 2: the Emotion Engine's R5900 core (MIPS, model r5900),
 # its vector units (src/isa/vu), the GS (src/isa/gs); the EE kernel and the
 # IOP's modules as HLE (src/sys/ps2/README.md). The R5900 is recompiled on
-# x86-64 by default (src/rec/mips.lisp and ps2.lisp, mipsx86m.lisp's map;
+# x86-64 by default (src/rec/mips.lisp and cpuloop.lisp, mipsx86m.lisp's map;
 # --interp or the interp switch interprets it; IA-32 has no map for it),
 # and the IOP's R3000A beside it (--iop-interp interprets it); the vector
 # units and the GS are interpreted.

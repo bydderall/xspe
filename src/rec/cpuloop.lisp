@@ -45,6 +45,54 @@
           (t `(define-rec-event-loop ,machine)))))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun rec-map-rows (map)
+    "MAP's lines as DEFBUSMAP reads them, and the bits of its addresses"
+    (destructuring-bind (prefix options lines) (core::find-busmap map)
+      (let ((bits (getf options :bits 32)))
+        (values (mapcar (lambda (l) (core::parse-bus-line prefix bits l)) (core::bus-rows prefix lines)) bits))))
+
+  (defun rec-line-memory (l)
+    "where line L's memory starts in the guest's, or nil for a line of none"
+    (and (core::bl l :ram) (eval (core::bl l :ram))))
+
+  (defun rec-views-steps (machine map)
+    "the steps of DEFINE-REC-RAM-READ for MAP where several of its lines are views of MACHINE's code memory: the widest set of
+     addresses that one test tells, each of which the map has in such a line, those that have none of some bits set; before
+     it the other memories whose line is a plain range that does nothing beside the access"
+    (multiple-value-bind (rows bits) (rec-map-rows map)
+      (let* ((w (rec-code-watch-of machine "define-rec-cpu-loop")) (size (getf w :bytes)) (low (integer-length (1- size)))
+             (high (- bits low)) (all (1- (ash 1 high))))
+        (labels ((view-p (l) (and (eql (rec-line-memory l) (getf w :base)) (eql (core::bl l :mirror) size) (not (core::bl l :when))))
+                 (reaches-p (l lo)      ; an address of the SIZE bytes from LO
+                   (let ((test (or (core::bl-test l) '(0 . 0))))
+                     (and (< lo (core::bl-hi l)) (< (core::bl-lo l) (+ lo size))
+                          (= (logand (logxor lo (cdr test)) (logandc2 (car test) (1- size))) 0))))
+                 (ram-p (k)             ; are the SIZE bytes at K times SIZE the code memory, before any other line?
+                   (let* ((lo (* k size)) (l (find-if (lambda (r) (reaches-p r lo)) rows)))
+                     (and l (view-p l) (<= (core::bl-lo l) lo) (<= (+ lo size) (core::bl-hi l)))))
+                 (told-p (clear) (loop for k from 0 to all always (or (/= (logand k clear) 0) (ram-p k)))))
+          (let ((clear (or (loop for n from 0 to high
+                                 thereis (loop for m from 0 to all when (and (= (logcount m) n) (told-p m)) return m))
+                           (error "define-rec-cpu-loop: no address of ~S is ~S's code memory" map machine))))
+            `(:align
+              ,@(loop for l in rows
+                      when (and (rec-line-memory l) (not (view-p l)) (null (core::bl-test l))
+                                (notany (lambda (k) (core::bl l k))
+                                        '(:when :mirror :before :after :before-read :after-read :before-write :after-write)))
+                        collect `(:window ,(core::bl-lo l) ,(- (core::bl-hi l) (core::bl-lo l))
+                                          ,@(unless (= (rec-line-memory l) (core::bl-lo l)) `(:flat ,(rec-line-memory l)))))
+              (:clear ,(ash clear low)) (:mask ,(1- size))))))))
+
+  (defun rec-second-ram (code map)
+    "the code memory of the package CODE in a second processor's MAP -> DEFINE-REC-RAM-READ's (:range ...) of its first mirror,
+     and the address it starts at there"
+    (multiple-value-bind (rows bits) (rec-map-rows map)
+      (let* ((w (rec-code-watch-of code "define-rec-cpu-loop")) (base (getf w :base)) (size (getf w :bytes))
+             (l (find base rows :key #'rec-line-memory)))
+        (unless (and l (eq l (first rows)) (null (core::bl-test l)) (eql (core::bl l :mirror) size))
+          (error "define-rec-cpu-loop: ~S's first line is not ~S's code memory" map code))
+        (let ((flat (- base (core::bl-lo l))))
+          (values `(:range ,(1- (ash 1 bits)) ,(ldb (byte 32 0) (- flat)) ,(+ base size)) (core::bl-lo l))))))
   (defun rec-ram-steps (machine map)
     "the steps of DEFINE-REC-RAM-READ for the RAM of MAP that holds MACHINE's code (DEFINE-CODE-WATCH): the address's bits
      that the line compares and those of its offset, and the line's range. An error for a line that is not so plain"
@@ -163,11 +211,21 @@
     (let ((pkg (find-package :lib)))
       (and pkg (find-symbol "CPU-BUCKET" pkg) t))))
 
-(defmacro define-rec-clocked-run (machine state name &key (isa state) step insns run clock map pending takes translate prof)
+(defmacro define-rec-clocked-run (machine state name &key (isa state) step insns run clock map pending takes translate prof
+                                                          retired io)
   (let* ((told (and prof (rec-profiled-p))) (steps-name (if told 'rec-told-steps name))
-         (billed (and clock (rec-bucketed-p))) (one (getf clock :one)) (alone (getf clock :alone))
+         (billed (rec-bucketed-p)) (one (getf clock :one)) (alone (getf clock :alone))
+         (by-step (or step (core::isa-step-function isa)))
+         ;; a machine with a second processor has the translator's hooks of each, by a name of its own
+         (second (core::find-second-cpu machine)) (hooks (and second 'main))
          (halt (core:find-halt state nil)) (carried (getf (find-control state) :carried))
-         (steps (when map (rec-ram-steps machine map)))
+         (steps (when map
+                  (if (= (count (getf (rec-code-watch-of machine "define-rec-cpu-loop") :base) (rec-map-rows map)
+                                :key #'rec-line-memory)
+                         1)
+                      (rec-ram-steps machine map)
+                      (rec-views-steps machine map))))
+         (io-read (when io '((:io rec-io-read-entry)))) (io-write (when io '((:io rec-io-write-entry))))
          ;; a guest whose glue is made after its machine's, by its name
          (late (find-symbol (format nil "DEFINE-~A-MACHINE-GUEST" (symbol-name state)) :rec))
          (clock (when clock
@@ -176,12 +234,20 @@
                             ,@(when halt `(:waits ,(halt-asleep-form state 'cpu)))
                             ,@(when late '(:links (not (rec-i386-p))))))))
     `(progn
-       ,@(when steps `((define-rec-ram-read ,@steps) (define-rec-ram-write ,@steps (:code ,machine))))
+       ,@(when io
+           `((,(or (find-symbol (format nil "DEFINE-~A-IO-ENTRIES" (symbol-name state)) :rec)
+                   (error "define-rec-cpu-loop: no form makes ~S's accesses to its devices" state))
+              ,machine ,(core::cpu-form retired 'cpu))))
+       ,@(when steps
+           `((define-rec-ram-read-of ,(or hooks 'rec) ,@steps ,@io-read)
+             (define-rec-lines-at ,machine)
+             (define-rec-ram-write-of ,(or hooks 'rec) ,@steps (:code ,machine) ,@io-write)))
        ,@(when billed
-           `((define-rec-billed-step rec-billed-step ,state ,one :each t :alone ,alone)
+           `((define-rec-billed-step rec-billed-step ,state ,(if clock one by-step) :each ,(and clock t) :alone ,alone)
              (define-rec-cpu-bucket)))
        (define-rec-machine ,machine ,isa
-         :step ,(or step (core::isa-step-function isa)) :steps ,steps-name :insns ,insns
+         :step ,(if (and billed (not clock)) 'rec-billed-step by-step) :steps ,steps-name :insns ,insns
+         ,@(when hooks `(:hooks ,hooks)) ,@(when retired `(:retired ,(core::cpu-form retired 'cpu)))
          ,@(when run `(:run ,run)) ,@(when clock `(:clock ,clock)) ,@(when takes `(:takes ,takes))
          ,@(when late '(:entries :guest)) ,@(when translate
                `(:translate (,@translate
@@ -206,7 +272,28 @@
                    (when (> after before)
                      (,(find-symbol "GUEST-PROF-RECOMPILED" :core) ,prof (- after before)))))
                nil)))
-       ,@(when late `((,late))))))
+       ,@(when late `((,late)))
+       ,@(when second `((define-rec-second-slice ,state ,hooks ,@second))))))
+
+(defmacro define-rec-second-slice (state first &key slice second isa machine map on running retired moves takes pending from
+                                                     &allow-other-keys)
+  "the machine's second processor (DEFINE-SECOND-CPU-SLICE), in a build that makes blocks of its code, and the translator's
+   hooks of both"
+  (let ((isas (find-symbol (format nil "REC-~A-ISAS" (symbol-name state)) :rec)))
+    (unless isas (error "define-rec-cpu-loop: no REC-~A-ISAS says whose code the build makes blocks of" state))
+    `(progn
+       ,@(when (member isa (rest (funcall isas)))
+           (multiple-value-bind (range at) (rec-second-ram machine map)
+             `((define-rec-ram-read-of ,second :align ,range)
+               (define-rec-lines-at ,machine :host host-rec-also-lines-at)
+               (define-rec-ram-write-of ,second :align ,range (:code ,machine))
+               ,@(when (rec-bucketed-p)
+                   `((define-rec-billed-step rec-billed-second-step ,state ,(core::isa-step-function isa))))
+               (define-rec-machine ,machine ,isa :second ,second
+                 :step ,(if (rec-bucketed-p) 'rec-billed-second-step (core::isa-step-function isa)) :steps ,slice
+                 :on ,on :running ,running :retired ,retired :moves ,moves :takes ,takes
+                 :pending ,(mapcar (lambda (f) (core::cpu-form f 'cpu)) pending) :at ,at :from ,from))))
+       (define-rec-cpus ,state ,first ,second))))
 
 (defmacro define-rec-slice (machine state name &optional once)
   (let* ((w (cdr (assoc (package-name (find-package machine)) *code-watches* :test #'string=)))

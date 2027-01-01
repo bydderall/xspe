@@ -35,7 +35,7 @@
   (:flag "--cards" *opt-cards* "memory cards in both slots: FS-ROOT/ps2/mcard0.bin, mcard1.bin")
   (:flag "--vu1-interp" *opt-vu1-interp* "run VU1's micro programs in the interpreter (default: recompiled where the build has VU1's recompiler, src/rec/ps2x86.lisp)")
   (:flag "--vu1-lockstep" *opt-vu1-lockstep* "check every recompiled VU1 block against the interpreter run from the same state, and say the differences")
-  (:flag "--iop-interp" *opt-iop-interp* "run the IOP in the interpreter (default: recompiled where the EE is and the build has the IOP's recompiler, src/rec/ps2.lisp)")
+  (:flag "--iop-interp" *opt-iop-interp* "run the IOP in the interpreter (default: recompiled where the EE is and the build has the IOP's recompiler, src/rec/cpuloop.lisp)")
   (:flag "--no-idle-skip" *opt-no-idle-skip* "run a loop that only waits instruction by instruction (default: one turn, and those alike up to the slice's end counted)")
   (:flag "--trace-gif" *opt-trace-gif* "the control mode's trace N says each quadword the GIF's paths give the GS, and the privileged registers at each vertical blank, instead of the primitives")
   (:video-aspect ("4:3" "full" "16:9") "the TV's shape the OSD configuration tells the game (its screen type) and the window's: 4:3, full or 16:9, the last two shown 16:9 (default 4:3)")
@@ -72,7 +72,7 @@
   (let ((f (and (find-package :rec) (find-symbol "VU-REC-SUMMARY" :rec))))
     (and f (fboundp f) `(,f))))
 
-;; the IOP's recompiler (src/rec/ps2.lisp), in a build that has it: on unless --interp or --iop-interp
+;; the IOP's recompiler (src/rec/cpuloop.lisp), in a build that has it: on unless --interp or --iop-interp
 (defmacro ps2-iop-rec-options ()
   (let ((f (and (find-package :rec) (find-symbol "IOP-REC-OPTIONS" :rec))))
     (and f (fboundp f)
@@ -247,7 +247,7 @@
   (say 0 "ok frame " (udec sys.ps2::*vblanks*) " insns " (udec sys.ps2::*ee-insns*)
        " pictures " (udec sys.ps2::*pictures*) " threads " (udec (sys.ps2::thr-count))))
 
-;; the recompiler's counts (src/rec/ps2.lisp, REC-SUMMARY), in a build that has it
+;; the recompiler's counts (src/rec/cpuloop.lisp, REC-SUMMARY), in a build that has it
 (defmacro ps2-rec-summary ()
   (let ((f (and (find-package :rec) (find-symbol "REC-SUMMARY" :rec))))
     (and f (fboundp f) `(,f))))

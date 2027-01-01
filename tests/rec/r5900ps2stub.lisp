@@ -3,9 +3,6 @@
 
 (defpackage :sys.ps2
   (:use :cl :core :isa.mips))
-;; read by src/rec/ps2.lisp's part for the IOP, which this build of one CPU leaves out
-(defpackage :sys.ps2.iopram
-  (:use :cl :core))
 
 (in-package :sys.ps2)
 
@@ -14,12 +11,15 @@
 
 (define-code-watch :base 0 :bytes #x2000000 :views (0 #x80000000))
 
-(declaim (notinline cpu-steps))
-(defun cpu-steps (cpu max)
-  (declare (type mips cpu) (type u32 max) (ignore max))
-  (r5900-step cpu)
-  (setq *ee-insns* (+ *ee-insns* 1))
-  1)
+;; the lines of the EE's map (src/sys/ps2/mem.lisp) that the recompiler reads, without the map's functions
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (core::busmap-declare 'ee '(:bits 32 :order :le :sizes (8 16 32 64) :aligned t)
+    '((ram      #x00000000 #x10000000 :mirror #x2000000 :ram 0)
+      (ram-uc   #x20000000 #x20000000 :mirror #x2000000 :ram 0)
+      (ram-kseg (:decode #xD0000000 #x80000000) :mirror #x2000000 :ram 0)
+      (spr      #x70000000 #x00004000 :ram #x70000000))))
+(define-cpu-slice mips cpu-steps :isa r5900 :run r5900-run :insns *ee-insns* :map ee
+  :retired (mips-retired cpu) :io t :pending ((logbitp 0 (aref (mips-cop2c cpu) 29))))
 
 ;; Map EE RAM [0..32 MiB) and scratchpad [0x70000000..0x70004000) -> 0x2000..0x5FFF in PS2 little-endian order
 (defun r59-stub-addr (a mask)

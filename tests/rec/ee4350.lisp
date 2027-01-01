@@ -1,5 +1,5 @@
 ;;;; ee4350.lisp - Deterministic PS2 EE parity test for Issue #4350 (native LWC1/SWC1/FPU)
-;;;; and direct RAM instruction fetch in ps2-ee-rec-step.
+;;;; and direct RAM instruction fetch in the EE's EE-STEP (src/sys/ps2/run.lisp).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (in-package :rec)
@@ -75,7 +75,7 @@
   (isa.mips::beq   :rs 0 :rt 0 :offset #xFFFF)
   (isa.mips::sll   :rd 0 :rt 0 :sa 0))
 
-;; Program 5: Small ALU/branch sequence for direct ps2-ee-rec-step fetch testing
+;; Program 5: Small ALU/branch sequence for direct the EE's EE-STEP (src/sys/ps2/run.lisp) fetch testing
 (def-ee4350-prog *prog-step* +prog-step-len+
   (isa.mips::addiu :rt 1 :rs 0 :imm 7)
   (isa.mips::addiu :rt 2 :rs 1 :imm 13)
@@ -211,7 +211,7 @@
     (when (/= pa #xFFFFFFFF) (t-load-prog pa *prog-step* +prog-step-len+))
     (dotimes (i steps)
       (when (= (isa.mips::mips-exc sys.ps2::*ee*) 0)
-        (ps2-ee-rec-step sys.ps2::*ee*)))
+        (sys.ps2::ee-step sys.ps2::*ee*)))
     (setq h-r (t-hash) exc-r (isa.mips::mips-exc sys.ps2::*ee*))
     (host-write-string label)
     (host-write-string ": hash ") (host-write-hex h-r 16)

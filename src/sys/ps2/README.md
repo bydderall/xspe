@@ -4,7 +4,7 @@
 [src/os/ps2](../../os/ps2/README.md). Package `SYS.PS2` (the machine, its HLE kernel and
 IOP; one package for the files of both areas) and `SYS.PS2.MAIN` (the binary's
 entry). Guests: `mips` (the EE's R5900 and the IOP's R3000A), `gs` (`src/isa/gs`), `vu` (`src/isa/vu`). The EE
-and the IOP run recompiled on x86-64 (`src/rec/ps2.lisp`, [docs/rec.md](../../../docs/rec.md)),
+and the IOP run recompiled on x86-64 (`src/rec/cpuloop.lisp`, [docs/rec.md](../../../docs/rec.md)),
 interpreted with `--interp` (the IOP alone with `--iop-interp`) and on other hosts; VU1's programs are recompiled there
 too, VU0 and the GS are interpreted. Firmware is HLE, as everywhere in the kit: no PS2 boot ROM is
 needed or read.
@@ -166,7 +166,7 @@ Modes: `hle` (the first is the default; `-DXSPE_MODE`).
 |---|---|---|
 | `--frame-hashes` | off | say each new picture's size and 64-bit hash (what the game run `gamerun_ps2_disc` checks) |
 | `--cards` | off: no cards | memory cards in both slots: `FS-ROOT/ps2/mcard0.bin` and `mcard1.bin`, made blank (MCMAN's format of an empty card) when absent, as the PS1's |
-| `--iop-interp` | off | run the IOP in the interpreter (default: recompiled where the EE is and the build has the IOP's recompiler, `src/rec/ps2.lisp`) |
+| `--iop-interp` | off | run the IOP in the interpreter (default: recompiled where the EE is and the build has the IOP's recompiler, `src/rec/cpuloop.lisp`) |
 | `--vu1-interp` | off | run VU1's micro programs in the interpreter (default: recompiled where the build has VU1's recompiler, `src/rec/ps2x86.lisp`) |
 | `--vu1-lockstep` | off | check every recompiled VU1 block against the interpreter run from the same state, and say the differences |
 | `--no-idle-skip` | off: of a loop that only waits, one turn is run and those alike up to the slice's end are counted | run every turn, interpreted or recompiled: the reference for the other way (`waits.lisp`) |

@@ -33,7 +33,7 @@
 ;;;;
 ;;;; Time: the IOP's clock (*IOP-CYCLES*) counts a cycle a step (an
 ;;;; approximation, as the EE's: the R3000A's stalls are not modelled), or
-;;;; the instructions of a run of recompiled blocks at once (src/rec/ps2.lisp). With
+;;;; the instructions of a run of recompiled blocks at once (src/rec/cpuloop.lisp). With
 ;;;; no thread to run the IOP idles: its clock goes on to the next thing due
 ;;;; (a delay, iopthr.lisp), and an interrupt runs its handlers from there.
 
@@ -156,11 +156,15 @@
     (t (iop-map-write32 va v)))
   nil)
 
+(defmacro vu0-waits-p (cpu)
+  "does a VU0 program that a VCALLMS started wait for the EE's next read of the bus (vu.lisp)?"
+  `(logbitp 0 (aref (mips-cop2c ,cpu) 29)))
+
 ;; the bus of the processor that runs. An EE's word is a fetch too: VU0's program that a VCALLMS started runs before it (vu.lisp)
 (defbusmap running-cpu (:order :le :sizes (8 16 32 64 128) :aligned t :open 0 :for ((isa.mips::mips-bus)))
   (iop      0 #x100000000 :when (= *iop-bus* 1) :sizes (8 16 32) :map iop-map)
   (ee-words 0 #x100000000 :sizes (32) :map ee
-            :before-read (when (logbitp 0 (aref (mips-cop2c *ee*) 29)) (vu0-callms-pending)))
+            :before-read (when (vu0-waits-p *ee*) (vu0-callms-pending)))
   (ee       0 #x100000000 :map ee))
 
 ;; With XSPE_GUEST_PROFILE=ON, mark instruction fetches so data-read notes ignore fetches on both CPUs.

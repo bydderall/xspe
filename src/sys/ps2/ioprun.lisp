@@ -39,13 +39,15 @@
   (setq *iop-halt* 1)
   nil)
 
-;; The IOP's instructions at its pc, at most MAX, with nothing due before their end -> how many ran, 0 where no block
-;; may: the recompiler's (src/rec/ps2.lisp, loaded after this, redefines it), asked where *IOP-BLOCKS* is 1.
-(declaim (notinline iop-block-steps) (type (unsigned-byte 8) *iop-blocks*))
+;; The IOP's instructions at its pc, at most MAX, with nothing due before their end, asked where *IOP-BLOCKS* is 1. A block
+;; leaves after an instruction that moved the time of the next thing due (a counter, the SPU2, the USB), and none starts in
+;; the kernel's own part, whose traps are addresses there (IOP-RUN). SR.IsC is not asked: the IOP's bus has no cache to
+;; isolate (iopcpu.lisp)
+(declaim (type (unsigned-byte 8) *iop-blocks*))
 (defparameter *iop-blocks* 0)            ; 1: the IOP runs in recompiled blocks (main.lisp's options)
-(defun iop-block-steps (cpu max)
-  (declare (type mips cpu) (type (unsigned-byte 32) max) (ignore cpu max))
-  0)
+(define-second-cpu-slice mips iop-block-steps :second iop :isa isa.mips::r3000a :machine :sys.ps2.iopram :map iop-map
+  :on *iop-blocks* :running (= *iop-bus* 1) :retired *iop-cycles* :moves (*icnt-next*)
+  :takes isa.mips::r3000a-take-exception :pending ((isa.mips::r3000a-interrupt-pending-p cpu)) :from +iop-trap-end+)
 
 (defun iop-run (n)
   "the IOP for N of its cycles, a step a cycle (a trap a step), or until it stops (*IOP-HALT*); idle, its clock

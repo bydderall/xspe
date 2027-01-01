@@ -30,7 +30,7 @@
 (in-package :sys.ps2)
 
 ;;; ---- code lines (the recompiler) -------------------------------------------------------------
-;; A recompiler (src/rec/ps2.lisp) translates the EE's code from RAM; what it translated must not change under it.
+;; A recompiler (src/rec/cpuloop.lisp) translates the EE's code from RAM; what it translated must not change under it.
 ;; It marks the 256-byte lines of RAM it read code from (*CODE-LINES*); a write into a marked line unmarks it and
 ;; queues it (*CODE-DIRTY*), and the recompiler drops the blocks that may hold its code before it runs another (all
 ;; of them when more lines were written than the queue holds: *CODE-OVERFLOW*), as the PS1's (src/sys/ps1/sched.lisp).

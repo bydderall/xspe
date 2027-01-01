@@ -3,7 +3,7 @@
 ;;; BY HAND (#6088): VU1's pairs and their latencies. Wanted: a unit's model from DEFINSN.
 ;;;;
 ;;;; The PS2's second guest (the first, the R5900, is mips.lisp's and
-;;;; ps2.lisp's): VU1's micro programs (src/isa/vu), paired with its derived
+;;;; cpuloop.lisp's): VU1's micro programs (src/isa/vu), paired with its derived
 ;;;; :vu1 register map. A micro instruction is a pair, an upper (FMAC)
 ;;;; word and a lower one, 8 bytes, that issue together; their timing is
 ;;;; micro.lisp's (the pipeline's header), around each pair: VU-PAIR-ISSUE
