@@ -34,7 +34,7 @@
     (setq *u8-next* at)
     c))
 
-(defun utf8-units (at n)
+(defun utf8-unit-count (at n)
   "the UTF-16 units of the N bytes of UTF-8 at AT"
   (declare (type u32 at n))
   (lets ((end u32 (w+ at n)) (units u32 0))
@@ -140,7 +140,7 @@
   "append the NUL-ended UTF-8 at EA, 0 for nothing"
   (if (= ea 0)
       0
-      (lets ((n u32 (cstr-units ea)) (units u32 (utf8-units ea (cstr-units ea))) (to u32 (chk (sb-room cpu sb units))))
+      (lets ((n u32 (cstr-units ea)) (units u32 (utf8-unit-count ea (cstr-units ea))) (to u32 (chk (sb-room cpu sb units))))
         (utf8-decode ea n to)
         (set-i4 sb "System.Text.StringBuilder" "_length" (+ units (get-u4 sb "System.Text.StringBuilder" "_length")))
         0)))

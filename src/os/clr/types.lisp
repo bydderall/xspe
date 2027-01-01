@@ -77,7 +77,7 @@ type's name is Outer+Inner"
   "the bytes of a value of TYPE in a field or an element"
   (declare (type u32 type))
   (cond ((struct-type-p type)
-         (when (= (fld type +typ-size+) 0) (clr-layout-type type))
+         (when (= (fld type +typ-size+) 0) (layout-instance type))
          (- (fld type +typ-size+) +obj-header+))
         ((ref-type-p type) (ptr-bytes))
         (t (let ((n (kind-bytes (prim-kind type)))) (declare (type u32 n)) (if (= n 0) (ptr-bytes) n)))))
@@ -88,42 +88,36 @@ type's name is Outer+Inner"
       (progn (value-bytes type) (let ((a (fld type +typ-align+))) (declare (type u32 a)) (if (= a 0) 1 a)))
       (value-bytes type)))
 
-(defun clr-layout-type (type)
-  "the offsets of TYPE's fields in the order declared, each on a multiple of its size (II.10.7, sequential), its size,
-alignment and reference map; the offsets and the room of its statics, whose block the caller makes -> the bytes of
-the statics. +TYP-PARENT+ and the fields' +FLD-TYPE+ say it all; a type with a size is not changed"
+(defun layout-instance (type)
+  "the offsets of TYPE's instance fields in the order declared, each on a multiple of its size (II.10.7, sequential),
+its size, alignment and reference map; a type with a size is not changed"
   (declare (type u32 type))
-  (when (/= (fld type +typ-size+) 0) (return-from clr-layout-type 0))
-  (lets ((parent u32 (fld type +typ-parent+)) (at u32 +obj-header+) (al u32 1) (map u32 0) (st u32 0)
+  (when (/= (fld type +typ-size+) 0) (return-from layout-instance nil))
+  (lets ((parent u32 (fld type +typ-parent+)) (at u32 +obj-header+) (al u32 1) (map u32 0)
          (n u32 (fld type +typ-n-fields+)) (fs u32 (fld type +typ-fields+)) (i u32 0)
          (value u32 (logand (fld type +typ-flags+) +typf-value+)))
     (when (and (/= parent 0) (= value 0))
-      (clr-layout-type parent)
+      (layout-instance parent)
       (setq at (fld parent +typ-size+) al (fld parent +typ-align+) map (fld parent +typ-refmap+)))
     (loop while (< i n) do
       (lets ((f u32 (nth32 fs i)) (flags u32 (fld f +fld-flags+)) (ft u32 (fld f +fld-type+)) (b u32 8) (a u32 8)
              (fm u32 0) (ref u32 0))
-        (unless (flagp flags +fldf-literal+)
+        (unless (or (flagp flags +fldf-literal+) (flagp flags +fldf-static+))
           (when (/= ft 0)
             (setq b (value-bytes ft) a (value-align ft))
             (if (ref-type-p ft) (setq ref 1) (when (struct-type-p ft) (setq fm (fld ft +typ-refmap+)))))
-          (if (flagp flags +fldf-static+)
-              (progn (setq st (align-up st a))
-                     (set-fld f +fld-off+ st)
-                     (inc st b))
-              (progn
-                (setq at (align-up at a))
-                (when (> a al) (setq al a))
-                (set-fld f +fld-off+ at)
-                (when (or (= ref 1) (/= fm 0))
-                  (let ((w (truncate (- at +obj-header+) (ptr-bytes))))
-                    (declare (type u32 w))
-                    (when (= ref 1) (setq fm 1))
-                    ;; bit 31: the fields say it
-                    (if (or (flagp fm #x80000000) (> (+ w (integer-length fm)) 31))
-                        (setq map (logior map #x80000000))
-                        (setq map (logior map (wrap 32 (ash fm w)))))))
-                (inc at b)))))
+          (setq at (align-up at a))
+          (when (> a al) (setq al a))
+          (set-fld f +fld-off+ at)
+          (when (or (= ref 1) (/= fm 0))
+            (let ((w (truncate (- at +obj-header+) (ptr-bytes))))
+              (declare (type u32 w))
+              (when (= ref 1) (setq fm 1))
+              ;; bit 31: the fields say it
+              (if (or (flagp fm #x80000000) (> (+ w (integer-length fm)) 31))
+                  (setq map (logior map #x80000000))
+                  (setq map (logior map (wrap 32 (ash fm w)))))))
+          (inc at b)))
       (inc i))
     (when (and (= value 1) (= at +obj-header+)) (inc at))            ; an empty struct has one byte (II.10.1.2)
     (when (= value 1) (setq at (w+ +obj-header+ (align-up (- at +obj-header+) al))))
@@ -135,7 +129,24 @@ the statics. +TYP-PARENT+ and the fields' +FLD-TYPE+ say it all; a type with a s
       (lets ((a u32 (fld (type-rec "System.SZArray`1") +typh-next+)))
         (loop while (/= a 0) do
           (when (= (fld a +typ-elem+) type) (set-fld a +typ-elem-size+ (- at +obj-header+)))
-          (setq a (fld a +typh-next+)))))
+          (setq a (fld a +typh-next+))))))
+  nil)
+
+(defun clr-layout-type (type)
+  "LAYOUT-INSTANCE, then the offsets of TYPE's static fields -> the bytes of the statics, whose block the caller makes.
++TYP-PARENT+ and the fields' +FLD-TYPE+ say it all. The instance is first: a static field may be of TYPE itself, as
+TimeSpan.Zero is"
+  (declare (type u32 type))
+  (layout-instance type)
+  (lets ((st u32 0) (n u32 (fld type +typ-n-fields+)) (fs u32 (fld type +typ-fields+)) (i u32 0))
+    (loop while (< i n) do
+      (lets ((f u32 (nth32 fs i)) (flags u32 (fld f +fld-flags+)) (ft u32 (fld f +fld-type+)) (b u32 8) (a u32 8))
+        (when (and (flagp flags +fldf-static+) (not (flagp flags +fldf-literal+)))
+          (when (/= ft 0) (setq b (value-bytes ft) a (value-align ft)))
+          (setq st (align-up st a))
+          (set-fld f +fld-off+ st)
+          (inc st b)))
+      (inc i))
     st))
 
 (defun make-statics (cpu type bytes)

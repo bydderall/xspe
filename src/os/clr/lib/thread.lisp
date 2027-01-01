@@ -11,7 +11,7 @@
 
 (in-package :os.clr)
 
-(defmacro wait-until (usec test)
+(defmacro clr-wait-until (usec test)
   "1 when TEST comes true within USEC microseconds, -1 for any time, else 0; -1 for ever when nothing can make it true"
   (let ((end (gensym "END")) (limit (gensym "LIMIT")))
     `(let* ((,limit ,usec) (,end (wrap 64 (+ (clr-os-tick-usec) (max ,limit 0)))))
@@ -98,7 +98,7 @@ exception that the program did not catch is pending"
 (defclr-method "System.Threading.Thread" "Start" ((parameter :object)) :void () (chk (thread-begin cpu this parameter)))
 (defhelper thread-join ((th u32) (usec s64)) u32
   (when (= (th-i4 th "_state") 0) (throw-new :thread-state "Thread has not been started."))
-  (wait-until usec (or (= (th-i4 th "_state") 3) (= (clr-os-thread-ended-p (wrap 32 (th-i4 th "_number"))) 1))))
+  (clr-wait-until usec (or (= (th-i4 th "_state") 3) (= (clr-os-thread-ended-p (wrap 32 (th-i4 th "_number"))) 1))))
 (defclr-method "System.Threading.Thread" "Join" () :void () (chk (thread-join cpu this -1)))
 (defclr-method "System.Threading.Thread" "Join" ((ms :i4)) :bool () (thread-join cpu this (chk (msec-usec cpu ms))))
 (defclr-method "System.Threading.Thread" "Join" ((time "System.TimeSpan")) :bool () (thread-join cpu this (chk (span-usec cpu (ticks-of time)))))
@@ -106,7 +106,7 @@ exception that the program did not catch is pending"
   (if (= usec 0)
       (clr-os-pause 0)
       ;; with no clock there is no time to wait for
-      (if (and (> usec 0) (= (clr-os-tick-usec) 0)) 0 (wait-until usec nil)))
+      (if (and (> usec 0) (= (clr-os-tick-usec) 0)) 0 (clr-wait-until usec nil)))
   0)
 (defclr-method "System.Threading.Thread" "Sleep" ((ms :i4)) :void (:static) (chk (sleep-for cpu (chk (msec-usec cpu ms)))))
 (defclr-method "System.Threading.Thread" "Sleep" ((time "System.TimeSpan")) :void (:static) (chk (sleep-for cpu (chk (span-usec cpu (ticks-of time))))))
@@ -200,7 +200,7 @@ exception that the program did not catch is pending"
   (wr8 (fat this "System.Threading.WaitHandle" "_auto") 1))
 (defclr-method "System.Threading.EventWaitHandle" "Set" () :bool () (set-i4 this "System.Threading.WaitHandle" "_set" 1) 1)
 (defclr-method "System.Threading.EventWaitHandle" "Reset" () :bool () (set-i4 this "System.Threading.WaitHandle" "_set" 0) 1)
-(defhelper wh-wait ((o u32) (usec s64)) u32 (wait-until usec (= (wh-take o) 1)))
+(defhelper wh-wait ((o u32) (usec s64)) u32 (clr-wait-until usec (= (wh-take o) 1)))
 (defclr-method "System.Threading.WaitHandle" "WaitOne" () :bool (:virtual) (wh-wait cpu this -1))
 (defclr-method "System.Threading.WaitHandle" "WaitOne" ((ms :i4)) :bool (:virtual) (wh-wait cpu this (chk (msec-usec cpu ms))))
 (defclr-method "System.Threading.WaitHandle" "WaitOne" ((time "System.TimeSpan")) :bool (:virtual) (wh-wait cpu this (chk (span-usec cpu (ticks-of time)))))
@@ -220,12 +220,12 @@ exception that the program did not catch is pending"
 (defhelper wh-wait-any ((handles u32) (usec s64)) s32
   (let ((n (chk (text-units cpu handles))) (found 0))
     (declare (type u32 n found))
-    (if (= (chk (wait-until usec (progn (setq found (wh-first (row-of handles) n)) (< found n)))) 1) found 258)))
+    (if (= (chk (clr-wait-until usec (progn (setq found (wh-first (row-of handles) n)) (< found n)))) 1) found 258)))
 (defclr-method "System.Threading.WaitHandle" "WaitAny" ((handles (:array "System.Threading.WaitHandle"))) :i4 (:static) (wh-wait-any cpu handles -1))
 (defclr-method "System.Threading.WaitHandle" "WaitAny" ((handles (:array "System.Threading.WaitHandle")) (ms :i4)) :i4 (:static)
   (wh-wait-any cpu handles (chk (msec-usec cpu ms))))
 (defhelper wh-wait-all ((handles u32) (usec s64)) u32
-  (let ((n (chk (text-units cpu handles)))) (wait-until usec (wh-all-p (row-of handles) n))))
+  (let ((n (chk (text-units cpu handles)))) (clr-wait-until usec (wh-all-p (row-of handles) n))))
 (defclr-method "System.Threading.WaitHandle" "WaitAll" ((handles (:array "System.Threading.WaitHandle"))) :bool (:static) (wh-wait-all cpu handles -1))
 (defclr-method "System.Threading.WaitHandle" "WaitAll" ((handles (:array "System.Threading.WaitHandle")) (ms :i4)) :bool (:static)
   (wh-wait-all cpu handles (chk (msec-usec cpu ms))))

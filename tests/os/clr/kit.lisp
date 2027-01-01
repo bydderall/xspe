@@ -25,8 +25,8 @@
 
 (defconstant +scratch+ #x8000)
 (defun str (text)
-  "a String object of a Lisp string"
-  (loop for c across text for i from 0 do (wr16 (+ +scratch+ (* 2 i)) (char-code c)))
+  "a String object of a Lisp string, or of a list of UTF-16 units (the evaluator's characters are bytes)"
+  (loop for c in (coerce text 'list) for i from 0 do (wr16 (+ +scratch+ (* 2 i)) (if (integerp c) c (char-code c))))
   (clr-string-new *cpu* +scratch+ (length text)))
 (defun text-of (ref)
   (if (= ref 0) :null (let ((n (len-of ref))) (coerce (loop for i below n collect (code-char (char-at ref i))) 'string))))
@@ -50,13 +50,17 @@
 
 ;;; ---- calls ------------------------------------------------------------------------------------------------------
 
+(defun c-text (at) "the ASCII text at AT, up to its zero" (coerce (loop for i from at until (= (rd8 i) 0) collect (code-char (rd8 i))) 'string))
 (defun method-of (type name args)
   "the record of the method NAME of the type record TYPE, whose declaration has the argument types ARGS"
   (let ((at type) (want (mapcar #'ct-norm args)))
     (loop until (= at 0)
           do (dotimes (i (fld at +typ-n-methods+))
                (let* ((m (nth32 (fld at +typ-methods+) i)) (e (find (fld m +mth-native+) *cm* :key #'cm-number)))
-                 (when (and e (string= (cm-name e) name) (equal (cm-args e) want)) (return-from method-of m))))
+                 ;; a delegate's Invoke is the runtime's for every type: it has no number, and there is one
+                 (when (if e (and (string= (cm-name e) name) (equal (cm-args e) want))
+                           (string= (c-text (fld m +member-name+)) name))
+                   (return-from method-of m))))
              (setq at (fld at +typ-parent+)))
     (error "no method ~A ~S" name args)))
 (defun outcome (r)

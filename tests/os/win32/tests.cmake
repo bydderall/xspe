@@ -381,7 +381,7 @@ win32_hello_test(arm64 cpu-a64.lisp "" ${win32_nt}/fetch.lisp ${CMAKE_CURRENT_LI
 # - win32_cliparse: managed PE images (src/lib/cli.lisp): the tables, heaps, signatures and bodies of images that
 #   cliasm.lisp assembles, broken ones refused, a PE32 image widened
 add_test(NAME win32_cliparse COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/win32_decls.rsp --eval ${xspe_ctil_cache_args}
-         ${XSPE_CORE} ${win32_decls_in} ${XSPE_CORE_ADDRSPACE} ${PROJECT_SOURCE_DIR}/src/lib/util.lisp
+         ${XSPE_CORE} ${win32_decls_in} ${XSPE_CORE_ADDRSPACE} ${PROJECT_SOURCE_DIR}/src/lib/util.lisp ${PROJECT_SOURCE_DIR}/src/lib/hosts.lisp
          ${PROJECT_SOURCE_DIR}/src/lib/gstruct.lisp ${PROJECT_SOURCE_DIR}/src/lib/cli.lisp
          ${CMAKE_CURRENT_LIST_DIR}/cliasm.lisp ${CMAKE_CURRENT_LIST_DIR}/cliparse.lisp)
 set_tests_properties(win32_cliparse PROPERTIES PASS_REGULAR_EXPRESSION "PASS: CLI images" FAIL_REGULAR_EXPRESSION "FAIL:")

@@ -173,7 +173,7 @@
                    (declare (type u32 k))
                    ;; no text has more units than bytes
                    (os.clr::utf8-decode (wrap 32 at) k ea)
-                   (sext 32 (os.clr::utf8-units (wrap 32 at) k))))))))
+                   (sext 32 (os.clr::utf8-unit-count (wrap 32 at) k))))))))
 
 ;;; ---- hostfxr.dll ----------------------------------------------------------------------------------------------
 

@@ -22,7 +22,7 @@
          "the directory of Wine's .nls files (share/wine/nls), read by NtInitializeNlsFiles and NtGetNlsSectionPtr"))
 
 ;; the machine's state, for save states
-(define-state :packages (:sys.x64 :os.win32))
+(define-state :packages (:sys.x64 :os.win32 :os.clr :isa.cil))
 
 (defun apply-options ()
   (setq *fmt-verbose* (min *opt-log* 3)))

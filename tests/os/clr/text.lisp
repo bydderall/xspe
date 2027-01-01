@@ -55,7 +55,7 @@
   (call "System.Text.StringBuilder" "Insert" '(:i4 :string) sb 1 (str "--"))
   (chk= "builder" (txt (call "System.Text.StringBuilder" "ToString" () sb)) "a--bc-5"))
 (let ((utf8 (call "System.Text.Encoding" "get_UTF8" ())))
-  (chk= "utf8" (elements (call "System.Text.Encoding" "GetBytes" '(:string) utf8 (str (coerce (list #\a (code-char #xE9) (code-char #x20AC)) 'string))))
+  (chk= "utf8" (elements (call "System.Text.Encoding" "GetBytes" '(:string) utf8 (str '(97 #xE9 #x20AC))))
         '(97 #xC3 #xA9 #xE2 #x82 #xAC)))
 
 (chk-done "clr_text")

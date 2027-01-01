@@ -189,7 +189,9 @@
       w32-heap-size w32-heap-validate w32-heap-slot w32-teb thread-current thread-yield put-u32
       kb-get-std-handle kb-set-std-handle kb-console-idx kb-read-file kb-write-file kb-write-console-a kb-write-console-w
       kb-tls-alloc kb-tls-free kb-tls-get kb-tls-set kb-get-startup-info kb-galloc kb-gfree kb-grealloc kb-gsize
-      kb-get-cmdline-a kb-sleep-ex))
+      kb-get-cmdline-a kb-sleep-ex
+      cil-exe-main cil-dll-main cil-reverse-enter cil-host-com cil-hostfxr cil-coreclr fxr-pair cor-version-out
+      cor-directory-out))
   (defparameter *w32-plain-ops*
     '(+ - * = /= < > <= >= logand logior logxor lognot ash ldb byte wrap sext min max if when unless progn not and or
       setq nt-ptr nt-set-ptr nt-fact nt-fact-word-bytes cpu-teb cpu-pc cpu-return-address))

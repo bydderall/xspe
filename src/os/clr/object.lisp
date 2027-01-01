@@ -106,7 +106,7 @@
 
 (defhelper string-of-utf8 ((ea u32) (n u32)) u32
   "a String of the N bytes of UTF-8 at EA; what is no UTF-8 is U+FFFD"
-  (let ((s (chk (new-string cpu (utf8-units ea n)))))
+  (let ((s (chk (new-string cpu (utf8-unit-count ea n)))))
     (utf8-decode ea n (w+ s 8))
     s))
 

@@ -11,7 +11,7 @@
     #:clr-string-new #:clr-intern #:clr-root-add #:clr-root-remove #:clr-note-statics
     #:clr-throw-type #:clr-exit-finalizers #:clr-main-args #:clr-throw-ref
     #:cstr= #:gc-pin #:with-pins #:make-statics #:pointer-to #:ref-type-p #:struct-type-p #:type-fits #:value-bytes
-    #:value-align #:string-of-utf8 #:to-string #:utf8-decode #:utf8-encode #:utf8-units
+    #:value-align #:string-of-utf8 #:to-string #:utf8-decode #:utf8-encode #:utf8-unit-count
     ;; what the system defines again
     #:clr-module-type #:clr-module-method-instance #:clr-module-method-ready #:clr-os-write #:clr-os-read #:clr-os-utc-ticks #:clr-os-tick-usec #:clr-os-exit
     #:clr-os-self #:clr-os-thread-start #:clr-os-thread-ended-p #:clr-os-pause #:clr-os-slots #:clr-os-slot
