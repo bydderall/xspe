@@ -203,11 +203,26 @@
         (cpu-set-fault-kind 0))))
   1)
 
+;; [WINESRC] dlls/kernelbase/debug.c, OutputDebugStringA: DBG_PRINTEXCEPTION_C, its parameters the length with the NUL
+;; and the string
+(defun exc-say-debug (rec)
+  "the text that a program gives a debugger, at log level 1"
+  (declare (type u64 rec))
+  (let* ((info (+ rec (nt-at :record :information))) (n (min 1000 (wrap 32 (nt-ptr info))))
+         (s (nt-ptr (+ info (nt-fact-word-bytes)))) (top *stage-top*))
+    (declare (type u64 info n s top))
+    (loop while (and (> n 0) (<= (mem-read 8 (+ s n -1)) 32)) do (setq n (- n 1)))
+    (when (> n 0)
+      (say 1 "win32: the program says: " (text (if (< (+ s n) #x100000000) s (file-stage-copy s n)) n)))
+    (setq *stage-top* top)
+    nil))
+
 (defun exc-raise-nt (rec context first-chance)
   "NtRaiseException: first chance, the thread goes on at KiUserExceptionDispatcher with REC and CONTEXT
    (call_user_exception_dispatcher); else the process ends with the exception's code"
   (declare (type u64 rec context) (type s32 first-chance))
   (let ((code (mem-read 32 rec :le)))
+    (when (and (= first-chance 1) (= code #x40010006)) (exc-say-debug rec))
     (if (= first-chance 0)
         (progn (say 0 "win32: unhandled exception " (hex code 8) " flags " (hex (mem-read 32 (+ rec 4) :le) 1)
                     " at " (hex (nt-ptr (+ rec (nt-at :record :address))) 8))
