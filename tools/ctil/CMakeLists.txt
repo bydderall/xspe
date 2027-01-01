@@ -268,6 +268,8 @@ set(ctil_engine_lisp_passcore
     ${CMAKE_CURRENT_SOURCE_DIR}/src/passwait.lisp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/passseq.lisp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/passrecog.lisp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/passtext.lisp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/passlock.lisp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/passcore.lisp)
 # input, form and cache digests in Lisp, which tools/ctil/c/digest.c calls
 set(ctil_engine_lisp_digestcore

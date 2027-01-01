@@ -15,6 +15,8 @@
 (defconstant +k-cons+ 1)
 (defconstant +k-int+ 2)
 (defconstant +k-flt+ 3)
+(defconstant +k-str+ 4)
+(defconstant +k-chr+ 5)
 (defconstant +k-prim+ 6)
 (defconstant +k-fn+ 7)
 (defconstant +k-vec+ 8)
@@ -41,6 +43,7 @@
 (defhost hp-copy-loc ((h u32) (from u32)) u32)
 (defhost hp-gensym ((name u32)) u32)
 (defhost hp-int ((v s64)) u32)
+(defhost hp-u64-mk ((v u64)) u32)
 (defhost hp-int-is ((h u32) (v s64)) u32)
 (defhost hp-u64-p ((h u32)) u32)
 (defhost hp-u64 ((h u32)) u64)
@@ -48,6 +51,14 @@
 (defhost hp-i64-p ((h u32)) u32)
 (defhost hp-s64 ((h u32)) s64)
 (defhost hp-equal ((a u32) (b u32)) u32)
+(defhost hp-eql ((a u32) (b u32)) u32)
+(defhost str-len ((s u32)) u32)
+(defhost str-at ((s u32) (i u32)) u32)
+(defhost chr-code ((c u32)) u32)
+(defhost str-build-reset () nil)
+(defhost str-build-byte ((b u32)) nil)
+(defhost str-build-len () u32)
+(defhost str-build-done () u32)
 (defhost sym-name ((h u32)) u32)
 (defhost sym-flags ((h u32)) u32)
 (defhost sym-cl-p ((h u32)) u32)
@@ -62,6 +73,9 @@
 (defhost fn-body ((h u32)) u32)
 (defhost fn-env ((h u32)) u32)
 (defhost fn-fenv ((h u32)) u32)
+(defhost fn-pkg ((h u32)) u32)
+(defhost cur-pkg () u32)
+(defhost set-cur-pkg ((p u32)) nil)
 (defhost prim-name ((h u32)) u32)
 (defhost nm-byte ((b u32)) nil)
 (defhost nm-made () u32)
@@ -101,9 +115,18 @@
 (defhost hp-eval ((form u32)) u32)
 (defhost indep-leaf-p ((form u32) (fenv u32) (depth u32)) u32)
 (defhost body-assigns-p ((forms u32) (sym u32) (fenv u32)) u32)
+(defhost hp-apply ((fn u32) (args u32)) u32)
+(defhost hp-fenv-local-fn ((fenv u32) (op u32)) u32)
+;; GC-rooted hash tables (slots 0..15)
+(defhost htab-reset ((id u32)) nil)
+(defhost htab-get ((id u32) (key u32)) u32)
+(defhost htab-put ((id u32) (key u32) (val u32)) nil)
 ;; error message builder ending in ctil_error(form, ...)
 (defhost err-u64 ((w u64) (n u32)) nil)
+(defhost err-byte ((b u32)) nil)
+(defhost err-int ((v s64)) nil)
 (defhost err-sym ((sym u32)) nil)
+(defhost err-form ((f u32)) nil)
 (defhost err-die ((form u32)) nil)
 (defhost effect-prim-p ((fn u32)) u32)
 (defhost byte-array-size ((form u32) (static u32)) u64)
@@ -162,8 +185,15 @@
       ":KEY" ":START" ":END" ":FROM-END" ":INITIAL-VALUE" ":INCLUSIVE" ":LANES"
       "PAR-WORKER" "%AREF" "CHAR" "SCHAR" "%SET-AREF"
       "SIMPLE-ARRAY" "ARRAY" "VECTOR" "MAKE-ARRAY" "%MAKE-ARRAY" "%MAKE-STRUCT"
+      "WRITE-STRING" "WRITE-LINE" "WRITE-CHAR" "TERPRI" "FRESH-LINE" "PRINC" "PRIN1" "PRINT" "PPRINT" "WRITE"
+      "FORMAT" "WRITE-BYTE" "WRITE-SEQUENCE" "FINISH-OUTPUT" "FORCE-OUTPUT" "*STANDARD-OUTPUT*"
+      "*CTIL-TEXT-HOSTS*" "CODE-CHAR" "%TEXT-DIRECTIVE" "%TEXT-WRITE" "%TEXT-LIT" "%TEXT-CONST" "%TEXT-BYTE"
+      "%TEXT-A" "%TEXT-FRESH" "%TEXT-WIDTH" "%TEXT-BUFFER" ":D" ":X" ":O" ":B" ":R"
+      "*CTIL-LOCKS*" "*CTIL-WEAK-GLOBALS*" "*CTIL-HOST-DOES*" "*CTIL-LOCK-ALLOWS*" "LOCK-WEAKENED-P"
+      "WITHOUT-LOCK" ":TAKE" ":RELEASE" ":UPGRADE" ":NEVER" ":FROZEN"
       ;; the names of gensyms
-      "A" "B" "C" "DONE" "E" "J" "K" "N" "O" "P" "R" "REM" "RM" "SHARED" "START" "W" "LSP-BLK" "LSP-K" "LSP-N" "LSP-S"
+      "A" "B" "C" "DONE" "E" "J" "K" "N" "O" "P" "R" "REM" "RM" "SHARED" "START" "TEXT-ARG" "TEXT-AT" "TEXT-BUF"
+      "W" "LSP-BLK" "LSP-K" "LSP-N" "LSP-S"
       "SA" "SB" "SC" "SD" "SDL" "SE" "SL" "SM" "SN" "SO" "SS" "SI" "NS" "NE" "NL" "FE" "F0"
       "RA" "RI" "RH" "CC" "CI" "QN" "QI" "QB" "FI" "FB" "FP" "FF" "FA" "NR" "NN" "NH" "NI" "NJ" "NT")
     "every string that NM and CLS take")
@@ -213,8 +243,21 @@
 (defun h-consp (h) (declare (type u32 h)) (= (h-kind h) +k-cons+))
 (defun h-symbolp (h) (declare (type u32 h)) (= (h-kind h) +k-sym+))
 (defun h-intp (h) (declare (type u32 h)) (= (h-kind h) +k-int+))
+(defun h-strp (h) (declare (type u32 h)) (= (h-kind h) +k-str+))
+(defun h-chrp (h) (declare (type u32 h)) (= (h-kind h) +k-chr+))
 (defun kw-is (x name) (declare (type u32 x name)) (and (h-symbolp x) (= (sym-name x) name)))
 
+;; GC-rooted hash table slot numbers
+(defconstant +ht-text-quiet+ 0)
+(defconstant +ht-weak-seen+ 1)
+(defconstant +ht-never-eff+ 2)
+(defconstant +ht-never-eff-weak+ 3)
+(defconstant +ht-never-seen0+ 4)
+(defconstant +ht-never-seen-w0+ 5)
+(defconstant +ht-never-seen1+ 6)
+(defconstant +ht-never-reach-id+ 7)
+(defconstant +ht-never-scc0+ 8)
+(defconstant +ht-never-scc1+ 9)
 (defmacro err-str (s)
   "append constant ASCII text S to the error buffer in 8-byte chunks"
   `(progn

@@ -22,6 +22,7 @@ uint32_t pasc_host_hp_set_car(uint32_t h, uint32_t a) { return CAR(h) = a; }
 uint32_t pasc_host_hp_set_cdr(uint32_t h, uint32_t d) { return CDR(h) = d; }
 uint32_t pasc_host_hp_copy_loc(uint32_t h, uint32_t from) { return copy_loc(h, from); }
 uint32_t pasc_host_hp_int(int64_t v) { return mk_int64(v); }
+uint32_t pasc_host_hp_u64_mk(uint64_t v) { return mk_int_u64(v); }
 uint32_t pasc_host_hp_int_is(uint32_t h, int64_t v) { return INTP(h) && iv_eq(INT_IV(h), iv_from_i64(v)); }
 uint32_t pasc_host_hp_u64_p(uint32_t h) { return INTP(h) && !iv_negp(INT_IV(h)) && iv_fits_u64(INT_IV(h)); }
 uint64_t pasc_host_hp_u64(uint32_t h) { return iv_lo(INT_IV(h)); }
@@ -33,6 +34,24 @@ uint32_t pasc_host_hp_s64_p(uint32_t h)
 uint32_t pasc_host_hp_i64_p(uint32_t h) { return INTP(h) && iv_fits_i64(INT_IV(h)); }
 int64_t pasc_host_hp_s64(uint32_t h) { return iv_to_i64(INT_IV(h)); }
 uint32_t pasc_host_hp_equal(uint32_t a, uint32_t b) { return equal(a, b) != 0; }
+uint32_t pasc_host_hp_eql(uint32_t a, uint32_t b) { return eql(a, b) != 0; }
+uint32_t pasc_host_str_len(uint32_t s) { return KIND(s) == K_STR ? (uint32_t)STR_N(s) : 0; }
+uint32_t pasc_host_str_at(uint32_t s, uint32_t i) { return (unsigned char)STR_P(s)[i]; }
+uint32_t pasc_host_chr_code(uint32_t c) { return CHR_CODE(c); }
+static sbuf str_build_buf;
+void pasc_host_str_build_reset(void) { str_build_buf.n = 0; }
+void pasc_host_str_build_byte(uint32_t b)
+{
+	char c = (char)b;
+	sb_addn(&str_build_buf, &c, 1);
+}
+uint32_t pasc_host_str_build_len(void) { return (uint32_t)str_build_buf.n; }
+uint32_t pasc_host_str_build_done(void)
+{
+	L s = mk_str(str_build_buf.p ? str_build_buf.p : "", str_build_buf.n);
+	str_build_buf.n = 0;
+	return s;
+}
 uint32_t pasc_host_sym_name(uint32_t h) { return SYMBOLP(h) ? SYM_NV(h).pos : 0; }
 uint32_t pasc_host_sym_flags(uint32_t h) { return SYMBOLP(h) ? SYM_FLAGS(h) : 0; }
 uint32_t pasc_host_sym_cl_p(uint32_t h) { return SYMBOLP(h) && SYM_HOME(h) == pkg_cl; }
@@ -50,6 +69,9 @@ uint32_t pasc_host_fn_params(uint32_t h) { return FN_PARAMS(h); }
 uint32_t pasc_host_fn_body(uint32_t h) { return FN_BODY(h); }
 uint32_t pasc_host_fn_env(uint32_t h) { return FN_ENV(h); }
 uint32_t pasc_host_fn_fenv(uint32_t h) { return FN_FENV(h); }
+uint32_t pasc_host_fn_pkg(uint32_t h) { return FN_PKG(h); }
+uint32_t pasc_host_cur_pkg(void) { return code_pkg; }
+void pasc_host_set_cur_pkg(uint32_t p) { code_pkg = p; }
 
 /* ---- names: the position in names.h's pool ---- */
 
@@ -176,6 +198,56 @@ uint32_t pasc_host_body_assigns_p(uint32_t forms, uint32_t sym, uint32_t fenv)
 {
 	return body_assigns_list(forms, sym, fenv, 0) != 0;
 }
+uint32_t pasc_host_hp_apply(uint32_t fn, uint32_t args) { return apply_fn(fn, args); }
+uint32_t pasc_host_hp_fenv_local_fn(uint32_t fenv, uint32_t op) { return fenv_local_fn(fenv, op) != 0; }
+
+/* GC-rooted hash tables for passes (slots 0..15) */
+#define PASS_HTABS 16
+static L pass_htabs[PASS_HTABS];
+static int pass_htabs_rooted;
+static void pass_htabs_mark(void)
+{
+	int i;
+	for (i = 0; i < PASS_HTABS; i++)
+		if (pass_htabs[i] != ABSENT && pass_htabs[i] != NIL)
+			gc_mark(pass_htabs[i]);
+}
+static void pass_htabs_init(void)
+{
+	int i;
+	if (pass_htabs_rooted)
+		return;
+	pass_htabs_rooted = 1;
+	for (i = 0; i < PASS_HTABS; i++)
+		pass_htabs[i] = ABSENT;
+	gc_root_fn(pass_htabs_mark);
+}
+void pasc_host_htab_reset(uint32_t id)
+{
+	pass_htabs_init();
+	if (id >= PASS_HTABS)
+		ctil_error(ABSENT, "passcore: htab %u of %d", (unsigned)id, PASS_HTABS);
+	pass_htabs[id] = mk_hash(0);
+}
+uint32_t pasc_host_htab_get(uint32_t id, uint32_t key)
+{
+	int found = 0;
+	L v;
+	pass_htabs_init();
+	if (id >= PASS_HTABS || pass_htabs[id] == ABSENT || pass_htabs[id] == NIL)
+		return ABSENT;
+	v = hash_get(pass_htabs[id], key, &found);
+	return found ? v : ABSENT;
+}
+void pasc_host_htab_put(uint32_t id, uint32_t key, uint32_t val)
+{
+	pass_htabs_init();
+	if (id >= PASS_HTABS)
+		ctil_error(ABSENT, "passcore: htab %u of %d", (unsigned)id, PASS_HTABS);
+	if (pass_htabs[id] == ABSENT || pass_htabs[id] == NIL)
+		pass_htabs[id] = mk_hash(0);
+	hash_put(pass_htabs[id], key, val);
+}
 
 /* Error message builder for passes in Lisp */
 static sbuf pass_err_buf;
@@ -187,7 +259,14 @@ void pasc_host_err_u64(uint64_t w, uint32_t n)
 		sb_addn(&pass_err_buf, &c, 1);
 	}
 }
+void pasc_host_err_byte(uint32_t b)
+{
+	char c = (char)b;
+	sb_addn(&pass_err_buf, &c, 1);
+}
+void pasc_host_err_int(int64_t v) { sb_printf(&pass_err_buf, "%lld", (long long)v); }
 void pasc_host_err_sym(uint32_t sym) { sb_add(&pass_err_buf, SYMBOLP(sym) ? SYM_NAME(sym) : "?"); }
+void pasc_host_err_form(uint32_t f) { sb_add(&pass_err_buf, print_to_string(f, 1)); }
 void pasc_host_err_die(uint32_t form)
 {
 	char *msg = pass_err_buf.p ? sb_take(&pass_err_buf) : "";
@@ -539,4 +618,34 @@ L pass_recog_rewrite(fctx *c, L form, int apply)
 {
 	uint64_t a[CTIL_ENGINE_ARGS] = {form, (uint64_t)(apply != 0)};
 	return pass_run(c, "PAS-RECOG-REWRITE", a, ABSENT);
+}
+int text_host_p(L op)
+{
+	uint64_t a[CTIL_ENGINE_ARGS] = {op};
+	return pass_run(cur, "PAS-TEXT-HOST-P", a, 0) != 0;
+}
+int text_form_p(L f)
+{
+	uint64_t a[CTIL_ENGINE_ARGS] = {f};
+	return pass_run(cur, "PAS-TEXT-FORM-P", a, 0) != 0;
+}
+L text_rewrite(L forms)
+{
+	uint64_t a[CTIL_ENGINE_ARGS] = {forms};
+	return pass_run(cur, "PAS-TEXT-REWRITE", a, forms);
+}
+void pass_weak_check(fctx *c, L lock, L body, L fsym)
+{
+	uint64_t a[CTIL_ENGINE_ARGS] = {lock, body, fsym};
+	(void)pass_run(c, "PAS-WEAK-CHECK", a, 0);
+}
+void refuse_lock_nevers(L *esyms, int nent)
+{
+	L list = NIL;
+	int k;
+	uint64_t a[CTIL_ENGINE_ARGS] = {0};
+	for (k = nent - 1; k >= 0; k--)
+		list = cons(esyms[k], list);
+	a[0] = list;
+	(void)pass_run(NULL, "PAS-LOCK-NEVERS", a, 0);
 }

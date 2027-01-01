@@ -23,12 +23,12 @@ links these files. `passes.c` gives each form to the pass that takes it. `passes
 | `indep.c` | The plans of independent loops: workers, lanes, the GPU |
 | `kern.c` | A loop's body as a GPU kernel |
 | `kit.c` | A kit as C files: parts, thread-local and host globals, large zeroed globals |
-| `locks.c` | Weak sections, and what a held lock forbids (weak wait hoisting is in `passwait.lisp`) |
+| `locks.c` | `WEAK-SECTION` lowering hook and `core_value` (weak wait hoisting, `weak_walk` and `:never` checks are in `passwait.lisp` and `passlock.lisp`) |
 | `loops.c` | The primitives that the loop rewritings leave: a big-endian load or store, a copy |
 | `passhost.c` | The other side of `../src/passheap.lisp`: the reader's objects for the passes in Lisp |
 | `paged.c` | Per-page call tables and `%PAGED-SCOPE` C lowering (the rewrite and exit walk are in `passpaged.lisp`) |
 | `seqviews.c` | `%SEQ-TRAP`, `%SEQ-NO-ALIAS`, `%SEQ-BOUNDS` C lowering (sequence view fusion is in `passseq.lisp`) |
-| `text.c` | The console's text |
+| `text.c` | Console text primitive C lowering (`%TEXT-*`; output run rewriting is in `passtext.lisp`) |
 
 These passes are Lisp, in the engine `passcore` (`../src/passcore.lisp`):
 
@@ -44,6 +44,8 @@ These passes are Lisp, in the engine `passcore` (`../src/passcore.lisp`):
 | `passwait.lisp` | Weak `WAIT-FOR` start hoisting |
 | `passseq.lisp` | Sequence views (`REVERSE`, `SUBSEQ`, `MAP`, `REMOVE-IF*`) and fused consumers (`MAP-INTO`, `REDUCE`, `COUNT-IF*`, `SOME`, `EVERY`, `FIND-IF*`, `POSITION-IF*`, `NREVERSE`, `SCAN-INTO`) |
 | `passrecog.lisp` | Independent loops recognised from the code |
+| `passtext.lisp` | Console text output run rewriting (`FORMAT`, `WRITE-STRING`, text hosts) |
+| `passlock.lisp` | Weak-section safety checks and held-lock `:never` analysis |
 
 A ctil without engines has none of them: its loops and lane maps are lowered as they are written, and no
 form counts as free of effects there.

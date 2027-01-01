@@ -1060,8 +1060,6 @@ void pass_program_begin(void)
 	os_externs_reset();
 	host_abi_sym = ABSENT;
 	host_abi_head = ABSENT;
-	text_host_sym = ABSENT;
-	text_host_head = ABSENT;
 	addr_entries = NIL;
 	all_memo_arrs = NIL;
 	if (ctil_opt.gpu_plan)

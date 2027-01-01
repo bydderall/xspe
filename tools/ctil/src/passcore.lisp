@@ -102,4 +102,34 @@
   (pass-names-ready)
   (recog-rewrite form (/= apply 0)))
 
+(define-engine-entry passcore pas-text-host-p "text_host_p" (op)
+  "1 when OP is a text host listed in *CTIL-TEXT-HOSTS*"
+  (declare (type u32 op))
+  (pass-names-ready)
+  (if (text-host-p op) 1 0))
+
+(define-engine-entry passcore pas-text-form-p "text_form_p" (form)
+  "1 when FORM is an output form taken by a text run"
+  (declare (type u32 form))
+  (pass-names-ready)
+  (if (text-form-p form) 1 0))
+
+(define-engine-entry passcore pas-text-rewrite "text_rewrite" (forms)
+  "the buffered output form for a run of output forms FORMS"
+  (declare (type u32 forms))
+  (pass-names-ready)
+  (text-rewrite forms))
+
+(define-engine-entry passcore pas-weak-check "weak_check" (lock body fsym)
+  "check BODY of a weakened (WEAK-SECTION (LOCK) ...) inside function FSYM"
+  (declare (type u32 lock body fsym))
+  (pass-names-ready)
+  (weak-walk lock body (cur-fenv) (hp-list fsym) (hp-length (hp-empty))))
+
+(define-engine-entry passcore pas-lock-nevers "lock_nevers" (esyms)
+  "check every DEFLOCK :never invariant across entry symbols ESYMS"
+  (declare (type u32 esyms))
+  (pass-names-ready)
+  (refuse-lock-nevers esyms))
+
 #+ctil (%engine 'passcore)

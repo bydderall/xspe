@@ -9,128 +9,7 @@
 #include "pass.h"
 #include "value.h"
 
-/* ---- weak sections (src/core/lock.lisp) --------------------------------------------
- *
- * (weak-section (LOCK) form else) runs FORM without LOCK where the build
- * weakens it, so everything FORM reaches is walked first: outside a
- * (strongly ...) it may call only the host
- * functions CORE::*CTIL-LOCK-FREE-HOSTS* lists and refer only to the globals
- * CORE::*CTIL-WEAK-GLOBALS* declares, never assigning a :frozen one. The walk
- * takes every branch (a test that is constant for one caller is not folded),
- * and a function is walked once, by the first chain of calls that reaches it. */
-
-typedef struct wchain {
-	L fn;
-	struct wchain *up;
-} wchain;
-/* ---- forbidden operations under a held lock (src/core/lock.lisp, #5210) ---------------------------------
- *
- * A lock's :NEVER clause names effect classes (declared by HOST-DOES) that must never be reached while the
- * lock is held. ctil tracks lock acquisition (:take and may-acquire wrappers such as sched-lock-enter),
- * release (:release and must-release wrappers such as sched-lock-leave), lexical (without-lock (LOCK) ...),
- * and (strongly (LOCK) ...) across every program entry, refusing any unlisted call chain with the exact
- * call stack. Per-function (lock-allow LOCK CLASS fn :issue N :owner WHO) entries suppress only the
- * specified class under FN's subtree without hiding unallowed callers of shared callees (tracked via a
- * per-class checked bitmask in seen0/seen1). */
-
-typedef struct nlfun {
-	L name;
-	L params;
-	L body;
-	L fenv;
-	struct nlfun *up;
-	struct nlfun *call_lfuns;
-	struct nlfun *group_end;
-	uint64_t seen0;
-	uint64_t seen_w0;
-	uint64_t seen1;
-	int out_held0;
-	int out_held_w0;
-	int out_held1;
-	int in_prog0;
-	int in_prog_w0;
-	int in_prog1;
-	int cycled0;
-	int cycled_w0;
-	int cycled1;
-} nlfun;
-typedef struct dlfun {
-	L name;
-	L params;
-	L body;
-	L fenv;
-	struct dlfun *up;
-	struct dlfun *call_lfuns;
-	int active[2];
-	int hit[2];
-	int val[2];
-} dlfun;
-typedef struct delta_blk {
-	L name;
-	int exit_pos;
-	int exit_nonneg;
-	struct delta_blk *up;
-} delta_blk;
-typedef struct delta_tb {
-	L *tags;
-	int ntags;
-	int go_pos;
-	int go_any;
-	struct delta_tb *up;
-} delta_tb;
-typedef struct walk_blk {
-	L name;
-	int exit_held;
-	struct walk_blk *up;
-} walk_blk;
-typedef struct tb_ctx {
-	L *tags;
-	L *tails;
-	unsigned char *go_held;
-	int ntags;
-	struct tb_ctx *up;
-} tb_ctx;
-typedef struct delta_scc_node {
-	L fsym;
-	int wk;
-	int dfn;
-	int low;
-	int val;
-	int on_stack;
-	int in_scc;
-	int self_loop;
-} delta_scc_node;
-typedef struct never_ctx {
-	L lock;
-	L take;
-	L release;
-	L upgrade;
-	L nevers[64];
-	int nnevers;
-	uint64_t all_mask;
-	L host_does;
-	L allows;
-	L weakened_fn;
-	unsigned char *reach_can;
-	delta_scc_node *scc_nodes;
-	int scc_n;
-	int scc_cap;
-	int *scc_stack;
-	int scc_sp;
-	int scc_stack_cap;
-	int scc_dfn;
-	int scc_cur;
-	int scc_eval;
-} never_ctx;
-typedef struct lock_reach {
-	L *syms;
-	int *rev_head;
-	int *rev_to;
-	int *rev_next;
-	unsigned char *can_reach;
-	int nfn, cap_fn;
-	int nedge, cap_edge;
-} lock_reach;
+/* ---- weak sections & held-lock :never checks (tools/ctil/src/passlock.lisp) ---------------------------- */
 /* ---- the facts of a body, for the plan of an independent loop (lw_independent) -------------------
  * Counts, not judgements: the operations a body does by class, as the lowering meets them, with their
  * types (an element's width). Each count is at the depth of the inner loops of no constant count around
@@ -245,14 +124,8 @@ typedef struct {
 
 L pass_wait_hoist(fctx *c, L body);
 L core_value(const char *name);
-void weak_walk(L lock, L form, L fenv, wchain *ch, int depth);
+void pass_weak_check(fctx *c, L lock, L body, L fsym);
 cv lw_weak_section(fctx *c, L form, int want);
-int lock_delta_form(never_ctx *ctx, L form, L fenv, dlfun *dlfuns, int d, int *jumped, int *may_acq,
-			   delta_blk *blks, delta_tb *tbs, int in_weak, int ast_depth, int call_depth);
-void lock_reach_scan_form(never_ctx *ctx, lock_reach *rc, int caller, L form, L fenv, int depth);
-int lock_delta_fn(never_ctx *ctx, L fsym, int in_weak, int call_depth);
-int never_walk(never_ctx *ctx, L form, L fenv, nlfun *lfuns, tb_ctx *tbs, walk_blk *wblks,
-		      wchain *ch, int held, int in_weak, uint64_t active, int depth);
 void refuse_lock_nevers(L *esyms, int nent);
 extern pfacts *pf_cur;
 extern int pf_depth;
@@ -333,8 +206,6 @@ cv lw_mvb(fctx *c, L form, int want);
 cv lw_mv_prog1(fctx *c, L form, int want);
 cv lw_mv_ref(fctx *c, L form);
 cv lw_local_array(fctx *c, L form);
-int text_quiet(L form, L fenv, L *seen, int depth);
-extern L text_host_sym, text_host_head;
 int text_host_p(L op);
 int text_form_p(L f);
 L text_rewrite(L forms);
