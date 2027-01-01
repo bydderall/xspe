@@ -1,9 +1,9 @@
-;;;; main.lisp - Windows x64 as a program: load an executable and its DLLs, run it.
+;;;; main.lisp - Windows as a program: load an executable and its DLLs, run it.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; The machine's part of the emulator binary of XSPE_MACHINE=win32; the command line's shared
 ;;;; options, the run loop and save states are the run interface's (src/run/machine.lisp). IMAGE
-;;;; is the program's executable (a PE32+ image); --args gives the rest of its command line,
+;;;; is the program's executable (a PE image of the NT target); --args gives the rest of its command line,
 ;;;; --dll-dir and --dll-override the DLLs that take the place of the virtual ones
 ;;;; (nt/dlls.lisp). The run ends when the program exits or faults.
 
@@ -12,10 +12,10 @@
 
 (in-package :sys.win32.main)
 
-(define-machine-options "IMAGE: a Windows x64 program (a PE32+ executable)"
+(define-machine-options "IMAGE: a Windows program (a PE executable of the build's NT target, XSPE_NT_MODELS)"
   (:path "--args" os.win32::*opt-args* "TEXT" "the program's command line after its name, as one argument")
   (:path "--dll-dir" os.win32::*opt-dll-dir* "DIRS"
-         "directories of real PE32+ DLLs (split by \":\") that take the place of the virtual DLLs of their names")
+         "directories of real DLLs (split by \":\") that take the place of the virtual DLLs of their names")
   (:path "--dll-override" os.win32::*opt-dll-override* "NAMES"
          "the DLLs --dll-dir overrides: \"all\" (the default) or file names split by \",\" (kernel32.dll,ucrtbase.dll); a name \"-NAME\" keeps that DLL virtual (all,-d3d12.dll,-dxgi.dll)")
   (:path "--nls-dir" os.win32::*opt-nls-dir* "DIR"

@@ -1,5 +1,16 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
-# src/sys/win32: Windows x64 target
+# src/sys/win32: the Windows machine
+
+`-DXSPE_NT_MODELS=` selects the NT target ([src/os/win32](../../os/win32/README.md), "The NT targets"), one a build:
+
+| Target | Guest CPU | Programs | Guest memory |
+| --- | --- | --- | --- |
+| `x64` (the default) | `src/isa/x86` | PE32+, machine 8664h | 39 bits |
+| `x86` | `src/isa/x86/ia32`, the model `qemu64` (SSE3) | PE32, machine 14Ch | 4 GiB |
+| `arm64` | `src/isa/arm/a64`, the model `el0` | PE32+, machine AA64h | 39 bits |
+| `mips`, `powerpc`, `ia64` | none | the configure stops with the reason | |
+
+`x86` and `arm64` are written and have not been built or run. The rest of this page is about `x64`.
 
 `XSPE_MACHINE=win32` (`machine.cmake`) runs a Windows x64 PE32+ program on the shared x86-64 area
 (`src/sys/x64`: the CPU, the PE32+ loader `pe.lisp`, shared with the Xbox Series X|S) composed with
@@ -21,8 +32,9 @@ The virtual DLLs (`package.lisp`, `win32.lisp`, `types.lisp`, `dll/*.lisp`) and 
 
 `tools/winspec/winspec.py` reads a Wine tree's `dlls/<dir>/<dir>.spec` ([WINESRC]: names, ordinals,
 calling conventions, argument kinds and forwards, facts only; Wine's code is not taken) and writes one file a
-DLL: 649 DLLs and their x86-64 exports (the 16-bit modules and the entries only a 32-bit or ARM build
-exports left out). Each function a stub: it says its name at its first call and returns 0.
+DLL. An entry that only some CPUs' builds export (`-arch=`, `-i386`) gets `:arch (TARGET ...)`, and a build of
+another target skips it. The files here are from before that: 649 DLLs and their x86-64 exports, without the entries
+only a 32-bit or ARM build exports, until the next run. Each function a stub: it says its name at its first call and returns 0.
 
 Its prototype is read from Wine's C source where it can be: the function that implements the export
 (the spec's handler, else the export's name) is looked for in the DLL's own `.c` files, then in the DLL
