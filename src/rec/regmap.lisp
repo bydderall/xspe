@@ -685,7 +685,11 @@
            (aw (getf ctrl :addr-width 64))
            (pcw (rec-pc-width ctrl host))
            (pc-bits (cond ((<= pcw 8) 8) ((<= pcw 16) 16) ((<= pcw 32) 32) (t 64)))
-           (align (or (getf ctrl :insn-align) (let ((ib (getf ctrl :insn-bytes 4))) (if (integerp ib) ib 1))))
+           ;; of several instruction sets (:sets), the shortest one's instructions
+           (sets (loop for (nil . kinds) in (rest (getf ctrl :sets))
+                       append (mapcar (lambda (k) (getf (rest k) :bytes)) kinds)))
+           (align (or (getf ctrl :insn-align) (and sets (reduce #'min sets))
+                      (let ((ib (getf ctrl :insn-bytes 4))) (if (integerp ib) ib 1))))
            (shift (if (plusp align) (1- (integer-length align)) 0))
            (delay (getf ctrl :delay 0))
            (ib (getf ctrl :insn-bytes 4))
@@ -700,9 +704,11 @@
       keys)))
 
 (defmacro define-auto-regmap (guest &optional (host :x86) &key key (gpr-alias :auto) (stack-host :auto) pins keys)
-  "derive and install a register map for GUEST on HOST purely from core/ISA declarations"
+  "derive and install a register map for GUEST on HOST purely from core/ISA declarations. Its key is the state's name, or
+   GUEST's own where that keyword names an ISA (one of several on a state: the RSP, the R3000A, A32)"
   (multiple-value-bind (dkey isa state) (rec-resolve-guest guest)
-    (let* ((hkey (rec-host-by-tag host))
+    (let* ((dkey (if (and (keywordp guest) (core::same-name-p guest isa)) guest dkey))
+           (hkey (rec-host-by-tag host))
            (gpr (find :gpr (find-regs state) :key #'rf-role))
            (bits (regmap-guest-gpr-bits state isa))
            (use-alias (if (eq gpr-alias :auto) (and gpr (not (> bits 64))) gpr-alias))

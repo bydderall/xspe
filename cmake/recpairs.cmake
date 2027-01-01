@@ -26,13 +26,11 @@ set(XSPE_REC_NO_HOST_sh   i386 a64)
 set(XSPE_REC_NO_HOST_spu  ppc)
 set(XSPE_REC_NO_HOST_vu   i386 a64 ppc)
 set(XSPE_REC_NO_HOST_z80  i386 ppc)
-set(XSPE_REC_AUTO_REGMAP_a32x86 ":key :a32 :keys ((:gpr-bits 32) (:pc-bits 32) (:slot-shift 1))")
 # SuperH's guest stack takes the generic way on PowerPC
 set(XSPE_REC_AUTO_REGMAP_shppc ":stack-host nil")
-set(XSPE_REC_AUTO_REGMAP_a32ppc ":key :a32 :keys ((:gpr-bits 32) (:pc-bits 32) (:slot-shift 1))")
-set(XSPE_REC_MACHINE_REGMAP_n64x86 "rsp :key :rsp")
-set(XSPE_REC_MACHINE_REGMAP_n64a64 "rsp :key :rsp")
-set(XSPE_REC_MACHINE_REGMAP_n64ppc "rsp :key :rsp")
+set(XSPE_REC_MACHINE_REGMAP_n64x86 "rsp")
+set(XSPE_REC_MACHINE_REGMAP_n64a64 "rsp")
+set(XSPE_REC_MACHINE_REGMAP_n64ppc "rsp")
 # VU1 (src/rec/vu.lisp): its VI in the derived GPR aliases but r12, which holds a block's first cycle
 # (rec-sched-frame-begin), the callee-saved first (a call keeps them; the hottest VI takes the first); its VF
 # in vector aliases (:vec-files), as ACC, a 128-bit state slot, is
