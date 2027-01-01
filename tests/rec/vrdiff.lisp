@@ -147,8 +147,12 @@
   ;; Floating-point registers, coprocessor latches and LL/SC state must also start fresh.
   (isa.mips::vr4300-reset cpu)
   (isa.mips::mips-reset cpu #x80001000)
-  (setf (aref (isa.mips::mips-cop0 cpu) 12) #x60000000)   ; Status: kernel mode, no interrupts, COP1 and COP2 usable
+  ;; Status: kernel mode, no interrupts, COP1 and COP2 usable, and FR (32 registers of 64 bits) in two of four programs
+  (setf (aref (isa.mips::mips-cop0 cpu) 12) (if (logtest k 2) #x64000000 #x60000000))
   (dotimes (i 32) (setf (aref (isa.mips::mips-gpr cpu) i) (aref *init* (+ (* 32 k) i))))
+  ;; every second program finds a value of its own in each floating-point register: a move from a wrong one shows
+  (when (logtest k 1)
+    (dotimes (i 32) (setf (aref (isa.mips::mips-fpd cpu) i) (wrap 64 (* (+ i 1) #x9E3779B97F4A7C15)))))
   (setf (aref (isa.mips::mips-gpr cpu) 0) 0
         (aref (isa.mips::mips-gpr cpu) 29) #xFFFFFFFF80040000)
   (dotimes (i 64) (isa.mips::mips-bus-write32 (+ +data+ (* 4 i)) (wrap 32 (* (+ i 1) #x9E3779B9))))
@@ -273,11 +277,16 @@
         (progn (host-write-string " DIFFER: rec") (unaligned-out *b*)))
     (host-newline)))
 
+;; The two checks below write a block by hand in x86 code: another host's build has neither.
+(defmacro on-x86-host (&body forms)
+  (when (member (rec-host-key) '(:x86-64 :i386)) `(progn ,@forms)))
+
 ;; A state slot of 8 bits or fewer from each kind of host register (rec-state-out): on IA-32 EAX and EBX
 ;; have a byte form, ESI and EDI go through AL. A block made by hand (no plan of the VR4300 writes such a
 ;; slot) stores ESI's low 4 bits, EDI's 8, EBX's 3 and EAX's 1 into the bytes of ldv (all ones before),
 ;; then each register's word into r1-r4: the bytes past the four and the registers must come out as they
 ;; went in. Only lowered code runs it: a Lisp runs no machine code.
+(on-x86-host
 (defun byte-slots ()
   (let ((off (rec-ldv-off)) (entry 0) (slot 0) (ok t))
     (declare (type u32 off entry slot))
@@ -321,7 +330,7 @@
       (setq ok nil))
     (host-write-string (if ok " same" " DIFFER: want ldv FFFFFFFF0107F008, r1-r4 A5A5A5A5 0000002F 12345678 9ABCDEF0"))
     (host-newline)
-    (rec-reset)))
+    (rec-reset))))
 
 ;; A linked block's interpreted instruction that leaves (emit.lisp's rec-emit-fallback with *rec-chain*): the
 ;; native instructions before it go into the run's chain record, which on IA-32 is the block's third argument
@@ -330,6 +339,7 @@
 ;; run through host-code-run-chain: it ran 1 instruction, and the run's record holds 3 natives. Only lowered code
 ;; runs it: a Lisp runs no machine code (n64.lisp's host-code-run-chain).
 
+(on-x86-host
 (defun linked-exit ()
   (let ((entry 0) (slot 0) (n 0) (native 0))
     (declare (type u32 entry slot n native))
@@ -355,7 +365,7 @@
                            " DIFFER: want ran 1, natives 3, the exception raised"))
     (host-newline)
     (setf (isa.mips::mips-exc *b*) 0)
-    (rec-reset)))
+    (rec-reset))))
 
 ;; VR4300 BC1F/BC1T/BC1FL/BC1TL translated as native delay-slot branches with their COP1-unusable trap:
 ;; each branch runs against the interpreter under CU1=1/C=0, CU1=1/C=1 (taken, not taken, likely nullify)
@@ -608,7 +618,7 @@
     ;; Mode-keyed probe + static prelink test (upper key bits #x200000000, matching CU1/FR keying):
     ;; compile 4 callees + loop with non-zero key-hi, then run via host-code-run-chain and assert
     ;; both keyed IBTC/probe hits and prelinked 2-way inline-cache chaining.
-    (when (= native 2)
+    (when (and (= native 2) (= probe 1))
       (dotimes (i 64) (isa.mips::mips-bus-write32 (+ +org+ (* 4 i)) 0))
       (isa.mips::mips-bus-write32 (+ +org+ 0) +rj-andi-r13-r12-3+)
       (isa.mips::mips-bus-write32 (+ +org+ 4) +rj-sll-r13-r13-2+)
@@ -916,7 +926,8 @@
           hb (mix (mix (state-hash *b*) (isa.mips::mips-bus-read32 #x04000000))
                   (isa.mips::mips-bus-read32 #x04000004)))
     (and (= na len) (= nb len) (= ha hb) (same-p *a* *b*)
-         (or (= require-zero-fb 0) (/= (rec-word-bits) 64) (= fb 0)))))
+         ;; a host with no native load (the golden's "native loads:" is empty) has the interpreter do them: the state decides
+         (or (= require-zero-fb 0) (/= (rec-word-bits) 64) (= (rec-load-bits (aref *load-words* 0)) 0) (= fb 0)))))
 
 (defun unaligned-mem ()
   (let ((same 0))
@@ -964,7 +975,7 @@
   (reg-jumps)
   (muldiv-edges)
   (unaligned-mem)
-  #+ctil (byte-slots)
-  #+ctil (linked-exit))
+  #+ctil (on-x86-host (byte-slots))
+  #+ctil (on-x86-host (linked-exit)))
 
 #-ctil (main)

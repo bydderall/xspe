@@ -1729,6 +1729,45 @@ xspe_eval_test(rec_rv64emit ${XSPE_CORE} ${XSPE_CBC} ${rec_rv64emit_isa} ${XSPE_
     ${rec_core}/package.lisp ${rec_core}/regmap.lisp
     ${rec_rv64emit_regmap} ${rec_core}/hosts.lisp ${rec_core}/emit.lisp ${rec_core}/emitcore.lisp
     ${rec_core}/emitsolv.lisp ${rec_core}/emitrv64.lisp ${rec_gen} ${rec_core}/genrv64.lisp ${rec_t}/rv64emit.lisp)
+# The VR4300 recompiled onto RV64 against its interpreter: the x86-64 tests' programs (vrdiff.lisp, vrfpdiff.lisp) with
+# blocks of RV64 code, compiled for that computer and run under its emulator. Off by default, as the big-endian runs (XSPE_BE_CC):
+#   -DXSPE_RV64_CC="clang;--target=riscv64-linux-gnu;--sysroot=<its C library>;-march=rv64gc;-static;-fuse-ld=lld"
+#   -DXSPE_RV64_RUN="qemu-riscv64"
+set(XSPE_RV64_CC "" CACHE STRING "a C compiler for RV64, with its options: the N64 CPU's recompiler tests run there too")
+set(XSPE_RV64_RUN "" CACHE STRING "what runs XSPE_RV64_CC's programs here (qemu-riscv64); empty: this computer does")
+if(XSPE_RV64_CC)
+    block(PROPAGATE rec_vr_rv64_rec)
+        set(XSPE_LISP)
+        set(XSPE_HOST rv64)
+        set(XSPE_MACHINE n64)
+        set(XSPE_MACHINE_BASE)
+        set(XSPE_MACHINE_INTERP OFF)
+        xspe_rec_pairs(XSPE_MACHINE_REC_PAIRS ${PROJECT_SOURCE_DIR}/src/rec rv64 vr4300 mips)
+        include(${PROJECT_SOURCE_DIR}/src/rec/files.cmake)
+        set(rec_vr_rv64_rec ${XSPE_LISP})
+    endblock()
+    set(rec_vr_rv64_lisp ${XSPE_CORE} ${CMAKE_CURRENT_LIST_DIR}/vrbuild.lisp ${rec_n64_ppc_mips} ${rec_n64_stand} ${rec_rv64emit_isa}
+        ${XSPE_ISEL_CORE} ${XSPE_ISEL_RV64} ${XSPE_ISEL_MIPSRV64} ${rec_vr_rv64_rec})
+    set(rec_vr_rv64_cc "-DCC=${XSPE_RV64_CC};-I${PROJECT_BINARY_DIR}/gen")
+    if(XSPE_RV64_RUN)
+        list(APPEND rec_vr_rv64_cc -DCTIL_CODE_EMULATED=1)
+    endif()
+    string(REPLACE ";" "\\;" rec_vr_rv64_cc "${rec_vr_rv64_cc}")
+    string(REPLACE ";" "\\;" rec_vr_rv64_run "-DRUN=${XSPE_RV64_RUN}")
+    foreach(t rec_vr4300_rv64=vrdiff rec_vr4300_fp_rv64=vrfpdiff)
+        string(REPLACE "=" ";" t ${t})
+        list(GET t 0 name)
+        list(GET t 1 source)
+        add_test(NAME ${name}
+            COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/${name}.rsp -DPREFIX=${XSPE_PREFIX}
+                ${rec_vr_rv64_cc} ${rec_vr_rv64_run}
+                -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower
+                "-DINPUT=${rec_vr_rv64_lisp};${CMAKE_CURRENT_LIST_DIR}/${source}.lisp" -DNAME=${name}
+                -DEXPECTED=${XSPE_GOLDEN_DIR}/${name}.out ${xspe_golden_args} ${xspe_lowcmp_cache} -P ${PROJECT_SOURCE_DIR}/tests/lowcmp.cmake)
+        set_tests_properties(${name} PROPERTIES LABELS golden TIMEOUT 1800 PROCESSORS ${XSPE_CTIL_WORKERS})
+        xspe_ctil_opts(TESTS ${name} OPTS --workers ${XSPE_CTIL_WORKERS})
+    endforeach()
+endif()
 # RV64 direct block-to-block linking, cell repatch, and table probe executed bit-exact on isa.rv64
 xspe_eval_test(rec_rv64_link ${XSPE_CORE} ${XSPE_CBC} ${rec_rv64emit_isa} ${XSPE_ISEL_CORE} ${XSPE_ISEL_RV64}
     ${rec_core}/package.lisp ${rec_core}/regmap.lisp
