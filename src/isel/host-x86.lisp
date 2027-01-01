@@ -455,6 +455,23 @@
     (and (symbolp x) (position (symbol-name x) (isa.x86::x86-mode-gprs (x86-form-mode f))
                                :key #'symbol-name :test #'string=)))
 
+  (defun x86-gpr-reads (f e)
+    "the general registers of form F's description that expression E reads, by number"
+    (remove-if-not (lambda (r) (mentions-p e (list r))) (isa.x86::x86-mode-gprs (x86-form-mode f))))
+
+  (defun x86-unnamed-results (f)
+    "((register value) ...): the general registers form F writes that its encoding does not name and that it does
+     not read (MUL's high half), each with its value over F's operands and the registers it reads; nil for a form
+     with an effect or a body symexec does not read"
+    (when (x86-gpr-reads f (isa.x86:x86f-body f))
+      (let ((w (latest-writes (symexec (isa.x86:x86f-body f)
+                                       (mapcar (lambda (o) (cons (first o) (first o))) (isa.x86:x86f-operands f))))))
+        (unless (some (lambda (x) (or (eq (car x) :unsupported) (and (consp (car x)) (eq (car (car x)) :effect)))) w)
+          (loop for (k . v) in w
+                when (and (x86-gpr-number f k) (notany (lambda (x) (mentions-p (cdr x) (list k))) w)
+                          (not (mentions-p v '(:unknown))) (not (free-flags-p v)))
+                  collect (list k v))))))
+
   (defvar *x86-constraints* (make-hash-table :test 'eq) "form -> X86-CONSTRAINTS of it")
 
   (defun x86-constraints (f)
@@ -609,6 +626,34 @@
                          :key (lambda (g) (symbol-name (isa.x86:x86f-name g)))))
           (error "no form of ~S's description zero-extends an 8-bit register" (isa.x86:x86f-name f)))))
 
+  (defun x86-op-flag (op)
+    "the flag (its name) whose value OP gives: (:cfout p c)'s and (:cfout1 f)'s carry, (:ofout p c)'s and (:ofout1 f)'s
+     overflow; nil for another operation"
+    (case (and (consp op) (car op)) ((:cfout :cfout1) "CF") ((:ofout :ofout1) "OF")))
+
+  (defvar *x86-flag-value-forms* nil "(((mode flag) . names) ...): X86-FLAG-VALUE-FORMS' answers")
+
+  (defun x86-flag-value-forms (flag mode)
+    "the names of the forms of MODE (an X86-MODE) that make FLAG (its name) a register's value, in order: the one
+     that writes it as a byte (X86-FLAG-FORM), then that byte's zero extension (X86-WIDEN-FORM)"
+    (let ((key (list (isa.x86::x86-mode-key mode) flag)))
+      (cdr (or (assoc key *x86-flag-value-forms* :test #'equal)
+               (let ((s (x86-flag-form flag (isa.x86::x86-mode-list mode))))
+                 (first (push (list key (isa.x86:x86f-name s) (isa.x86:x86f-name (x86-widen-form s)))
+                              *x86-flag-value-forms*)))))))
+
+  (defun x86-flag-op-forms (op mode)
+    "the names of the forms that flag operation OP of MODE runs, in order: a producer and a consumer, (:cc p c) and
+     (:cf p c), the consumer's byte then widened; or those that leave a flag (X86-OP-FLAG), then what makes it a
+     value. Nil for another operation"
+    (case (and (consp op) (car op))
+      (:cc (list* (second op) (third op)
+                  (and (eql (fourth (first (isa.x86:x86f-operands (isa.x86:find-x86-form (third op) mode)))) 8)
+                       (last (x86-flag-value-forms "CF" mode)))))
+      (:cf (list (second op) (third op)))
+      ((:cfout :ofout) (list* (second op) (third op) (x86-flag-value-forms (x86-op-flag op) mode)))
+      ((:cfout1 :ofout1) (cons (second op) (x86-flag-value-forms (x86-op-flag op) mode)))))
+
   (defun x86-div-signedness (f)
     "division form F (DIV, IDIV) reads its dividend RDX:RAX signed (:signed) or not (:unsigned): the
      body's quotient over the dividend read as RAX sign-extended mentions no RDX for a signed one"
@@ -659,12 +704,12 @@
              (list* (list :form p :bind (list (cons (first (first pops)) '(:param pa)) (cons (first (second pops)) '(:param pb))))
                     (list :form c :bind (params-bind c params) :to (if (eq kind :cf) :out :mid))
                     (and (not (eq kind :cf))
-                         (let ((s (x86-flag-form (if (eq kind :cfout) "CF" "OF") (isa.x86::x86-mode-list (x86-form-mode c)))))
+                         (let ((s (x86-flag-form (x86-op-flag op) (isa.x86::x86-mode-list (x86-form-mode c)))))
                            (list (list :form s :to :out
                                        :bind (list (cons (first (first (isa.x86:x86f-operands s))) :out)))))))))
           ((:cfout1 :ofout1)
            (let* ((f (funcall find name)) (params (getf tile :params))
-                  (s (x86-flag-form (if (eq kind :cfout1) "CF" "OF") (isa.x86::x86-mode-list (x86-form-mode f)))))
+                  (s (x86-flag-form (x86-op-flag op) (isa.x86::x86-mode-list (x86-form-mode f)))))
              (list (list :form f :bind (params-bind f params) :to (and (getf (x86-constraints f) :dest) :mid))
                    (list :form s :to :out :bind (list (cons (first (first (isa.x86:x86f-operands s))) :out))))))
           (:out

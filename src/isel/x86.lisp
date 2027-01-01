@@ -664,22 +664,9 @@
        (x86-cost 'isa.x86::test.r/m32.r32 nil))
       ((and (consp op) (eq (car op) :call))
        (x86-call-cost (second op)))
-      ((and (consp op) (eq (car op) :cc))
-       (+ (x86-cost (second op) nil) (x86-cost (third op) nil)
-          (let ((m (isa.x86::x86-mnemonic (isa.x86:find-x86-form (third op)))))
-            (if (string= (subseq m 0 3) "set") (x86-cost 'isa.x86::movzx.r32.r/m8 nil) 0))))
-      ;; a carry pair; its carry out or overflow then SETB or SETO, and MOVZX
-      ((and (consp op) (member (car op) '(:cf :cfout :ofout)))
-       (+ (x86-cost (second op) nil) (x86-cost (third op) nil)
-          (case (car op)
-            (:cfout (+ (x86-cost 'isa.x86::setb.r/m8 nil) (x86-cost 'isa.x86::movzx.r32.r/m8 nil)))
-            (:ofout (+ (x86-cost 'isa.x86::seto.r/m8 nil) (x86-cost 'isa.x86::movzx.r32.r/m8 nil)))
-            (t 0))))
-      ;; a single flag-producing form followed by SETB/SETO and MOVZX
-      ((and (consp op) (member (car op) '(:cfout1 :ofout1)))
-       (+ (x86-cost (second op) nil)
-          (x86-cost (if (eq (car op) :cfout1) 'isa.x86::setb.r/m8 'isa.x86::seto.r/m8) nil)
-          (x86-cost 'isa.x86::movzx.r32.r/m8 nil)))
+      ;; a flag's producer and consumer, or a carry or overflow made a value
+      ((x86-flag-op-forms op (isa.x86:x86-mode))
+       (loop for name in (x86-flag-op-forms op (isa.x86:x86-mode)) sum (x86-cost name nil)))
       ;; a scalar float form on general registers: a VMOVQ (VMOVD) of each float operand into an
       ;; XMM register and of the result out (x86vec.lisp, X86-SCALAR-GPR-TILES)
       ((and (consp op) (eq (car op) :xmm))
@@ -1132,6 +1119,10 @@
                        (x86-mca-note-fallback form-name)
                        (incf extra (x86-cost-1 form-name))
                        -1))))
+             (flag-value (op idx)
+               "the flag that OP gives (X86-OP-FLAG), left by instruction IDX, as a register's value"
+               (dolist (name (x86-flag-value-forms (x86-op-flag op) (isa.x86:x86-mode)) idx)
+                 (setq idx (emit-form name (list idx)))))
              (emit-class (class width dep-list fallback-form)
                (let ((e (x86-mca-class-entry class width model)))
                  (if e
@@ -1197,28 +1188,18 @@
                               (pidx (emit-form prod (list (first cdeps) (second cdeps)))))
                          (if (= (length children) 2)
                              (let ((qidx (emit-form cons-form (list pidx))))
-                               (emit-form 'isa.x86::movzx.r32.r/m8 (list qidx)))
+                               (emit-form (car (last (x86-flag-op-forms op (isa.x86:x86-mode)))) (list qidx)))
                              (emit-form cons-form (list pidx (third cdeps) (fourth cdeps))))))
                       ;; one form whose carry or overflow is the value (the front's (:cfout1 form)):
                       ;; the form, then SETB or SETO and the MOVZX
                       ((and (consp op) (member (car op) '(:cfout1 :ofout1)))
-                       (let* ((qidx (emit-form (second op) cdeps))
-                              (sidx (emit-form (if (eq (car op) :cfout1) 'isa.x86::setb.r/m8 'isa.x86::seto.r/m8)
-                                               (list qidx))))
-                         (emit-form 'isa.x86::movzx.r32.r/m8 (list sidx))))
+                       (flag-value op (emit-form (second op) cdeps)))
                       ((and (consp op) (member (car op) '(:cf :cfout :ofout)))
                        (let* ((prod (second op))
                               (cons-form (third op))
                               (pidx (emit-form prod (list (first cdeps) (second cdeps))))
                               (qidx (emit-form cons-form (cons pidx (cddr cdeps)))))
-                         (case (car op)
-                           (:cf qidx)
-                           (:cfout
-                            (let ((sidx (emit-form 'isa.x86::setb.r/m8 (list qidx))))
-                              (emit-form 'isa.x86::movzx.r32.r/m8 (list sidx))))
-                           (:ofout
-                            (let ((sidx (emit-form 'isa.x86::seto.r/m8 (list qidx))))
-                              (emit-form 'isa.x86::movzx.r32.r/m8 (list sidx)))))))
+                         (if (eq (car op) :cf) qidx (flag-value op qidx))))
                       ;; a scalar float form on general registers: each float operand's VMOVQ (VMOVD)
                       ;; into an XMM register, the form, the result's out
                       ((and (consp op) (eq (car op) :xmm))

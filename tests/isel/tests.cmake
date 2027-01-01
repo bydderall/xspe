@@ -1053,6 +1053,10 @@ xspe_eval_test(isel_rv64i486auto ${XSPE_CORE} ${XSPE_RV64} ${isel_vr_i386}
     ${XSPE_ISEL_CORE} ${XSPE_ISEL_I386} ${CMAKE_CURRENT_LIST_DIR}/rv64i486au.lisp)
 set_tests_properties(isel_rv64i486auto PROPERTIES PROCESSORS ${XSPE_CTIL_WORKERS})
 xspe_ctil_opts(TESTS isel_rv64i486auto OPTS --workers ${XSPE_CTIL_WORKERS})
+# IA-32's results in registers a form does not name, and the forms that make a flag a value (src/isel/host-x86.lisp)
+xspe_eval_test(isel_x86outs ${XSPE_CORE} ${isel_vr_i386}
+    ${PROJECT_SOURCE_DIR}/src/isa/x86/ia32/cost/i486.lisp ${PROJECT_SOURCE_DIR}/src/isa/x86/ia32/cost.lisp
+    ${XSPE_ISEL_CORE} ${XSPE_ISEL_I386} ${CMAKE_CURRENT_LIST_DIR}/x86outs.lisp)
 # PPU -> IA-32 (i686) Cell/PS3 32-bit NPC guest fact + 2x32 LR/CTR limbs (frontwide/autopair):
 # self-checking unit assertions + unmasked verify-plans + sound prove-guest-wide-variant on PPU branch/SPR ops
 i386_files(isel_ppu_i386 i686 ${PROJECT_SOURCE_DIR}/tests/isa/x86/ia32/feat0.lisp)
