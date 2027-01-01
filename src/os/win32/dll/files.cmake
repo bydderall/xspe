@@ -54,6 +54,7 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/comsvcs.lisp
     ${CMAKE_CURRENT_LIST_DIR}/concrt140.lisp
     ${CMAKE_CURRENT_LIST_DIR}/connect.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/coreclr.lisp
     ${CMAKE_CURRENT_LIST_DIR}/coremessaging.lisp
     ${CMAKE_CURRENT_LIST_DIR}/credui.lisp
     ${CMAKE_CURRENT_LIST_DIR}/crtdll.lisp
@@ -210,6 +211,7 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/hidparse.sys.lisp
     ${CMAKE_CURRENT_LIST_DIR}/hlink.lisp
     ${CMAKE_CURRENT_LIST_DIR}/hnetcfg.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/hostfxr.lisp
     ${CMAKE_CURRENT_LIST_DIR}/hrtfapo.lisp
     ${CMAKE_CURRENT_LIST_DIR}/httpapi.lisp
     ${CMAKE_CURRENT_LIST_DIR}/hvsimanagementapi.lisp

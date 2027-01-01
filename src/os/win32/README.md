@@ -21,6 +21,7 @@ the virtual shared libraries a Windows x64 program imports (`kernel32.dll`, `ntd
 | `nt/layout.lisp` | the Windows process memory map |
 | `nt/dlls.lisp` | the DLL manager: `define-win32-dispatch`, `HLE-RESOLVE`, `HLE-CALL`, the API-set map (`DLL-HASH`, `DLL-FILE-NAME`) |
 | `nt/process.lisp` | PE32+ DLL loading (`LOAD-DLL`, `LOAD-DEPS-OF`, `EXPORT-FORWARD`), PEB, process parameters, TEB, start and exit |
+| `cil/` | managed code (.NET) in the process ([cil/README.md](cil/README.md)) |
 | `nt/dispatch.lisp` | the dispatch, made last; `THUNK-CALL` |
 
 ## The NT targets
@@ -58,6 +59,9 @@ declaration, `win32_hello_x86` and `win32_hello_arm64` run a program.
 calling conventions, argument kinds and forwards, facts only; Wine's code is not taken) and writes one file a
 DLL: 649 DLLs, the 16-bit modules left out. An entry that only some CPUs' builds export gets `:arch (TARGET ...)`,
 which a build of another target skips (the files here are from before that: x86-64's exports, until the next run). Each function a stub: it says its name at its first call and returns 0.
+
+Two more DLLs, `hostfxr.dll` and `coreclr.dll`, are .NET's, unknown to Wine and written by hand; with `mscoree.dll` they
+lead to managed code ([cil/README.md](cil/README.md)). Their two lines in `dll/files.cmake` are not winspec's.
 
 The files are **patched**, never overwritten (`XSPE_REGEN=ON`, `XSPE_WINE_DIR=<a Wine checkout>`, the
 target `win32_spec_gen`; the test `win32_spec_regen` in `tests/os/win32/tests.cmake` fails when a run

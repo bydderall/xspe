@@ -10,7 +10,138 @@
 
 (defwin32-dll "mscoree.dll" :path "C:\\Windows\\System32\\mscoree.dll")
 
-;;; STUBS (tools/winspec): 118. A stub says its name at its first call and returns 0.
+;;; ---- what src/os/win32/cil defines again -------------------------------------------------------------
+
+(defconstant +mc-thunks+ 512 "the managed functions that native code can be given (src/os/win32/cil/reverse.lisp)")
+(defconstant +cor-create+ 1000)                   ; CIL-HOST-COM's numbers above the interfaces' slots
+(defconstant +cor-bind+ 1001)
+
+(declaim (notinline cil-exe-main cil-dll-main cil-reverse-enter cil-host-com))
+(defun cil-exe-main ()
+  (say 0 "mscoree: refused: a managed program in a build without src/os/win32/cil")
+  (w32-exit 1)
+  nil)
+(defun cil-dll-main (base reason reserved)
+  (declare (type u64 base reserved) (type u32 reason) (ignore base reason reserved))
+  (say 0 "mscoree: refused: a managed DLL in a build without src/os/win32/cil")
+  0)
+(defun cil-reverse-enter (j) (declare (type u32 j) (ignore j)) nil)
+(defun cil-host-com (what this a b c d e)
+  (declare (type u32 what) (type u64 this a b c d e) (ignore what this a b c d e))
+  (say 0 "mscoree: refused: the runtime's hosting in a build without src/os/win32/cil")
+  #x80004001)
+
+;;; the thunks: private functions with no name of Microsoft's. They read their arguments themselves
+(defmacro define-cil-thunks ()
+  `(progn ,@(loop for j below +mc-thunks+
+                  collect `(defwin32-stdcall ,(format nil "$cil$~D" j) :private t :ret :void :args () (cil-reverse-enter ,j)))))
+(define-cil-thunks)
+
+;;; the hosting interfaces ([WINESRC] include/mscoree.idl, include/metahost.idl): each slot after IUnknown's with its
+;;; arguments after `this`, all of a pointer's width or less. The number of a slot is 32 times its interface's plus its
+;;; own; host.lisp serves some and refuses the others by name
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defparameter *cor-interfaces*
+    '((:metahost (#xD332DB9E #x4125B9B3 #x48A10782 #x1632F584)
+       ("GetRuntime" 3) ("GetVersionFromFile" 3) ("EnumerateInstalledRuntimes" 1) ("EnumerateLoadedRuntimes" 2)
+       ("RequestRuntimeLoadedNotification" 1) ("QueryLegacyV2RuntimeBinding" 2) ("ExitProcess" 1))
+      (:runtimeinfo (#xBD39D1D2 #x486ABA2F #xB0B4B089 #x916846CB)
+       ("GetVersionString" 2) ("GetRuntimeDirectory" 2) ("IsLoaded" 2) ("LoadErrorString" 4) ("LoadLibrary" 2)
+       ("GetProcAddress" 2) ("GetInterface" 3) ("IsLoadable" 1) ("SetDefaultStartupFlags" 2) ("GetDefaultStartupFlags" 3)
+       ("BindAsLegacyV2Runtime" 0) ("IsStarted" 2))
+      (:clrhost (#x90F1A06C #x47627712 #x5E7AB586 #x02DB6BBA)
+       ("Start" 0) ("Stop" 0) ("SetHostControl" 1) ("GetCLRControl" 1) ("UnloadAppDomain" 2) ("ExecuteInAppDomain" 3)
+       ("GetCurrentAppDomainId" 1) ("ExecuteApplication" 7) ("ExecuteInDefaultAppDomain" 5))
+      ;; the counts of arguments of this one matter on IA-32 alone *(unverified)*
+      (:corhost (#xCB2F6722 #x11D2AB3A #xC000409C #x3E0AA34F)
+       ("CreateLogicalThreadState" 0) ("DeleteLogicalThreadState" 0) ("SwitchInLogicalThreadState" 1)
+       ("SwitchOutLogicalThreadState" 1) ("LocksHeldByLogicalThread" 1) ("MapFile" 2) ("GetConfiguration" 1) ("Start" 0)
+       ("Stop" 0) ("CreateDomain" 3) ("GetDefaultDomain" 1) ("EnumDomains" 1) ("NextDomain" 2) ("CloseEnum" 1)
+       ("CreateDomainEx" 4) ("CreateDomainSetup" 1) ("CreateEvidence" 1) ("UnloadDomain" 1) ("CurrentDomain" 1)))
+    "an interface: its name, its ID as four little-endian words, its slots")
+  (defun cor-slot-name (iface slot) (format nil "$cor$~(~A~)$~A" iface slot))
+  (defun cor-slot-number (iface slot)
+    (let* ((i (or (position iface *cor-interfaces* :key #'first) (error "mscoree: no interface ~S" iface)))
+           (k (or (position slot (cddr (nth i *cor-interfaces*)) :key #'first :test #'string=)
+                  (error "mscoree: ~S has no ~A" iface slot))))
+      (+ (* 32 i) k))))
+
+(defwin32-stdcall "$cor$QueryInterface" :private t :ret :i32 :args ((this :addr) (iid :addr) (out :addr))
+  (sext 32 (wrap 32 (cil-host-com 900 this iid out 0 0 0))))
+(defwin32-stdcall "$cor$AddRef" :private t :ret :i32 :args ((this :addr)) (declare (ignorable this)) 2)
+(defwin32-stdcall "$cor$Release" :private t :ret :i32 :args ((this :addr)) (declare (ignorable this)) 1)
+
+(defmacro define-cor-slots ()
+  `(progn
+     ,@(loop for (iface nil . slots) in *cor-interfaces*
+             append (loop for (slot n) in slots
+                          for args = (loop for i below n collect (intern (format nil "A~D" i) :os.win32))
+                          collect `(defwin32-stdcall ,(cor-slot-name iface slot) :private t :ret :i32
+                                     :args ((this :addr) ,@(mapcar (lambda (a) (list a :addr)) args))
+                                     (declare (ignorable ,@args))
+                                     (sext 32 (wrap 32 (cil-host-com ,(cor-slot-number iface slot) this
+                                                                     ,@(loop for i below 5 collect (if (< i n) (nth i args) 0))))))))))
+(define-cor-slots)
+
+(defmacro cor-text-out (text buffer count length)
+  "the literal TEXT in UTF-16 with its NUL in the COUNT units at BUFFER, its units with the NUL at LENGTH -> an HRESULT:
+   S_OK, or that of ERROR_INSUFFICIENT_BUFFER"
+  `(let ((n ,(+ 1 (length text))))
+     (when (/= ,length 0) (put-u32 ,length n))
+     (if (or (= ,buffer 0) (< (wrap 32 ,count) n))
+         (sext 32 #x8007007A)
+         (progn ,@(loop for c across text for i from 0 collect `(mem-write 16 (+ ,buffer ,(* 2 i)) ,(char-code c) :le))
+                (mem-write 16 (+ ,buffer ,(* 2 (length text))) 0 :le)
+                0))))
+
+(defun cor-version-out (buffer count length)
+  (declare (type u64 buffer count length))
+  (cor-text-out "v4.0.30319" buffer count length))
+(defun cor-directory-out (buffer count length)
+  (declare (type u64 buffer count length))
+  (if (= (nt-fact-word-bytes) 8)
+      (cor-text-out "C:\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319\\" buffer count length)
+      (cor-text-out "C:\\Windows\\Microsoft.NET\\Framework\\v4.0.30319\\" buffer count length)))
+
+;;; ---- the exports -----------------------------------------------------------------------------------------
+
+(defwin32-stdcall "CLRCreateInstance" :ret :u64 :args ((ptr1 :addr) (ptr2 :addr) (ptr3 :addr))
+  (cil-host-com +cor-create+ 0 ptr1 ptr2 ptr3 0 0))
+
+(defwin32-stdcall "CorBindToCurrentRuntime" :ret :u64 :args ((wstr1 :addr) (ptr2 :addr) (ptr3 :addr) (ptr4 :addr))
+  (declare (ignorable wstr1))
+  (cil-host-com +cor-bind+ 0 ptr2 ptr3 ptr4 0 0))
+
+(defwin32-stdcall "CorBindToRuntimeEx" :ret :u64 :args ((wstr1 :addr) (wstr2 :addr) (long3 :i64) (ptr4 :addr) (ptr5 :addr) (ptr6 :addr))
+  (declare (ignorable wstr1 wstr2 long3))
+  (cil-host-com +cor-bind+ 0 ptr4 ptr5 ptr6 0 0))
+
+(defwin32-stdcall "CorBindToRuntimeHost" :ret :u64 :args ((wstr1 :addr) (wstr2 :addr) (wstr3 :addr) (ptr4 :addr) (long5 :i64) (ptr6 :addr) (ptr7 :addr) (ptr8 :addr))
+  (declare (ignorable wstr1 wstr2 wstr3 ptr4 long5))
+  (cil-host-com +cor-bind+ 0 ptr6 ptr7 ptr8 0 0))
+
+(defwin32-stdcall "CorExitProcess" :ret :void :args ((exit-code :i32)) :win-ret win-void :win-args (win-int)
+  (w32-exit (wrap 32 exit-code)))
+
+(defwin32-stdcall "GetCORSystemDirectory" :ret :i32 :args ((pbuffer :addr) (cch-buffer :u32) (dw-length :addr)) :win-ret win-hresult :win-args (win-lpwstr win-dword win-dword*)
+  (cor-directory-out pbuffer cch-buffer dw-length))
+
+(defwin32-stdcall "GetCORVersion" :ret :i32 :args ((pbuffer :addr) (cch-buffer :u32) (dw-length :addr)) :win-ret win-hresult :win-args (win-lpwstr win-dword win-dword*)
+  (cor-version-out pbuffer cch-buffer dw-length))
+
+(defwin32-stdcall "_CorDllMain" :ret :i32 :args ((hinst-dll :addr) (fdw-reason :u32) (lpv-reserved :addr)) :win-ret win-bool :win-args (win-hinstance win-dword win-lpvoid)
+  (sext 32 (cil-dll-main hinst-dll fdw-reason lpv-reserved)))
+
+(defwin32-stdcall "_CorExeMain2" :ret :u64 :args ((ptr1 :addr) (long2 :i64) (ptr3 :addr) (ptr4 :addr) (ptr5 :addr))
+  (declare (ignorable ptr1 long2 ptr3 ptr4 ptr5))
+  (cil-exe-main)
+  0)
+
+(defwin32-stdcall "_CorExeMain" :ret :u64 :args ()
+  (cil-exe-main)
+  0)
+
+;;; STUBS (tools/winspec): 108. A stub says its name at its first call and returns 0.
 (defwin32-stub "InitErrors" :ordinal 17)
 (defwin32-stub "PostError" :ordinal 18)
 (defwin32-stub "InitSSAutoEnterThread" :ordinal 19)
@@ -19,7 +150,6 @@
 (defwin32-stub "ReOpenMetaDataWithMemory" :ordinal 23)
 (defwin32-stub "CallFunctionShim")
 (defwin32-stub "CloseCtrs")
-(defwin32-stdcall "CLRCreateInstance" :ret :u64 :args ((ptr1 :addr) (ptr2 :addr) (ptr3 :addr)))
 (defwin32-stdcall "ClrCreateManagedInstance" :ret :u64 :args ((wstr1 :addr) (ptr2 :addr) (ptr3 :addr)))
 (defwin32-stdcall "CoEEShutDownCOM" :ret :void :args () :win-ret win-void :win-args ())
 (defwin32-stdcall "CoInitializeCor" :ret :i32 :args ((f-flags :u32)) :win-ret win-hresult :win-args (win-dword))
@@ -27,15 +157,11 @@
 (defwin32-stub "CoUninitializeCor")
 (defwin32-stub "CoUninitializeEE")
 (defwin32-stub "CollectCtrs")
-(defwin32-stdcall "CorBindToCurrentRuntime" :ret :u64 :args ((wstr1 :addr) (ptr2 :addr) (ptr3 :addr) (ptr4 :addr)))
 (defwin32-stub "CorBindToRuntime")
 (defwin32-stub "CorBindToRuntimeByCfg")
 (defwin32-stub "CorBindToRuntimeByPath")
 (defwin32-stub "CorBindToRuntimeByPathEx")
-(defwin32-stdcall "CorBindToRuntimeEx" :ret :u64 :args ((wstr1 :addr) (wstr2 :addr) (long3 :i64) (ptr4 :addr) (ptr5 :addr) (ptr6 :addr)))
-(defwin32-stdcall "CorBindToRuntimeHost" :ret :u64 :args ((wstr1 :addr) (wstr2 :addr) (wstr3 :addr) (ptr4 :addr) (long5 :i64) (ptr6 :addr) (ptr7 :addr) (ptr8 :addr)))
 (defwin32-stub "CorDllMainWorker")
-(defwin32-stdcall "CorExitProcess" :ret :void :args ((exit-code :i32)) :win-ret win-void :win-args (win-int))
 (defwin32-stdcall "CorGetSvc" :ret :i32 :args ((unk :addr)) :win-ret win-hresult :win-args (win-void*))
 (defwin32-stdcall "CorIsLatestSvc" :ret :i32 :args ((unk1 :addr) (unk2 :addr)) :win-ret win-hresult :win-args (win-int* win-int*))
 (defwin32-stub "CorMarkThreadInThreadPool")
@@ -53,8 +179,6 @@
 (defwin32-stdcall "GetAssemblyMDImport" :ret :u64 :args ((wstr1 :addr) (ptr2 :addr) (ptr3 :addr)))
 (defwin32-stub "GetCORRequiredVersion")
 (defwin32-stub "GetCORRootDirectory")
-(defwin32-stdcall "GetCORSystemDirectory" :ret :i32 :args ((pbuffer :addr) (cch-buffer :u32) (dw-length :addr)) :win-ret win-hresult :win-args (win-lpwstr win-dword win-dword*))
-(defwin32-stdcall "GetCORVersion" :ret :i32 :args ((pbuffer :addr) (cch-buffer :u32) (dw-length :addr)) :win-ret win-hresult :win-args (win-lpwstr win-dword win-dword*))
 (defwin32-stub "GetCompileInfo")
 (defwin32-stdcall "GetFileVersion" :ret :i32 :args ((sz-filename :addr) (sz-buffer :addr) (cch-buffer :u32) (dw-length :addr)) :win-ret win-hresult :win-args (win-lpcwstr win-lpwstr win-dword win-dword*))
 (defwin32-stub "GetHashFromAssemblyFile")
@@ -124,8 +248,5 @@
 (defwin32-stub "StrongNameTokenFromAssemblyEx")
 (defwin32-stub "StrongNameTokenFromPublicKey")
 (defwin32-stub "TranslateSecurityAttributes")
-(defwin32-stdcall "_CorDllMain" :ret :i32 :args ((hinst-dll :addr) (fdw-reason :u32) (lpv-reserved :addr)) :win-ret win-bool :win-args (win-hinstance win-dword win-lpvoid))
-(defwin32-stdcall "_CorExeMain2" :ret :u64 :args ((ptr1 :addr) (long2 :i64) (ptr3 :addr) (ptr4 :addr) (ptr5 :addr)))
-(defwin32-stdcall "_CorExeMain" :ret :u64 :args ())
 (defwin32-stdcall "_CorImageUnloading" :ret :void :args ((image-base :addr)) :win-ret win-void :win-args (win-pvoid))
 (defwin32-stdcall "_CorValidateImage" :ret :i32 :args ((image-base :addr) (image-name :addr)) :win-ret win-hresult :win-args (win-pvoid* win-lpcwstr))
