@@ -3474,25 +3474,25 @@
 (definsn i386 mul.r/m8 "imm:64 vvvv:5 rm:5 reg:5 000001000000000000100000000000000000001010000000000011110110"
   (:operands (src :rm gpr 8 :r :mem 8))
   (:props :opcode "F6 /4" :asm "MUL r/m8" :page "MUL" :opsize 8
-   :undefined (pf af zf sf)
-   :flags-unread (cf of))
+   :undefined (pf af zf sf))
   (setq eax (dpb (* (wrap 8 eax) src) (byte 16 0) eax))
+  (setq cf (b2i (/= (bit-field eax 8 8) 0)) of (b2i (/= (bit-field eax 8 8) 0)))
   (setq pf (undefined 1) af (undefined 1) zf (undefined 1) sf (undefined 1)))
 
 (definsn i386 mul.r/m16 "imm:64 vvvv:5 rm:5 reg:5 000001000000000000000000000000000000001010000000010011110111"
   (:operands (src :rm gpr 16 :r :mem 16))
   (:props :opcode "F7 /4" :asm "MUL r/m16" :page "MUL" :opsize 16
-   :undefined (pf af zf sf)
-   :flags-unread (cf of))
+   :undefined (pf af zf sf))
   (psetq eax (dpb (wrap 16 (* (wrap 16 eax) src)) (byte 16 0) eax) edx (dpb (ash (* (wrap 16 eax) src) -16) (byte 16 0) edx))
+  (setq cf (b2i (/= (wrap 16 edx) 0)) of (b2i (/= (wrap 16 edx) 0)))
   (setq pf (undefined 1) af (undefined 1) zf (undefined 1) sf (undefined 1)))
 
 (definsn i386 mul.r/m32 "imm:64 vvvv:5 rm:5 reg:5 000001000000000000000000000000000000001010000000000011110111"
   (:operands (src :rm gpr 32 :r :mem 32))
   (:props :opcode "F7 /4" :asm "MUL r/m32" :page "MUL" :opsize 32
-   :undefined (pf af zf sf)
-   :flags-unread (cf of))
+   :undefined (pf af zf sf))
   (psetq eax (wrap 32 (* eax src)) edx (wrap 32 (ash (* eax src) -32)))
+  (setq cf (b2i (/= edx 0)) of (b2i (/= edx 0)))
   (setq pf (undefined 1) af (undefined 1) zf (undefined 1) sf (undefined 1)))
 
 (definsn i386 mwait "imm:64 vvvv:5 rm:5 reg:5 000000000000000000011100100100000000000000000000000100000001"

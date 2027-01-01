@@ -3957,33 +3957,33 @@
 (definsn x86 mul.r/m8 "imm:64 vvvv:5 rm:5 reg:5 000001000000000000100000000000000000001010000000000011110110"
   (:operands (src :rm gpr 8 :r :mem 8))
   (:props :opcode "F6 /4" :asm "MUL r/m8" :page "MUL" :opsize 8
-   :undefined (pf af zf sf)
-   :flags-unread (cf of))
+   :undefined (pf af zf sf))
   (setq rax (dpb (* (wrap 8 rax) src) (byte 16 0) rax))
+  (setq cf (b2i (/= (bit-field rax 8 8) 0)) of (b2i (/= (bit-field rax 8 8) 0)))
   (setq pf (undefined 1) af (undefined 1) zf (undefined 1) sf (undefined 1)))
 
 (definsn x86 mul.r/m16 "imm:64 vvvv:5 rm:5 reg:5 000001000000000000000000000000000000001010000000010011110111"
   (:operands (src :rm gpr 16 :r :mem 16))
   (:props :opcode "F7 /4" :asm "MUL r/m16" :page "MUL" :opsize 16
-   :undefined (pf af zf sf)
-   :flags-unread (cf of))
+   :undefined (pf af zf sf))
   (psetq rax (dpb (wrap 16 (* (wrap 16 rax) src)) (byte 16 0) rax) rdx (dpb (ash (* (wrap 16 rax) src) -16) (byte 16 0) rdx))
+  (setq cf (b2i (/= (wrap 16 rdx) 0)) of (b2i (/= (wrap 16 rdx) 0)))
   (setq pf (undefined 1) af (undefined 1) zf (undefined 1) sf (undefined 1)))
 
 (definsn x86 mul.r/m32 "imm:64 vvvv:5 rm:5 reg:5 000001000000000000000000000000000000001010000000000011110111"
   (:operands (src :rm gpr 32 :r :mem 32))
   (:props :opcode "F7 /4" :asm "MUL r/m32" :page "MUL" :opsize 32
-   :undefined (pf af zf sf)
-   :flags-unread (cf of))
+   :undefined (pf af zf sf))
   (psetq rax (wrap 32 (* (wrap 32 rax) src)) rdx (wrap 32 (ash (* (wrap 32 rax) src) -32)))
+  (setq cf (b2i (/= (wrap 32 rdx) 0)) of (b2i (/= (wrap 32 rdx) 0)))
   (setq pf (undefined 1) af (undefined 1) zf (undefined 1) sf (undefined 1)))
 
 (definsn x86 mul.r/m64 "imm:64 vvvv:5 rm:5 reg:5 000001000000000000000000000000000000001010000010000011110111"
   (:operands (src :rm gpr 64 :r :mem 64))
   (:props :opcode "REX.W + F7 /4" :asm "MUL r/m64" :page "MUL" :opsize 64
-   :undefined (pf af zf sf)
-   :flags-unread (cf of))
+   :undefined (pf af zf sf))
   (psetq rax (wrap 64 (* rax src)) rdx (wrap 64 (ash (* rax src) -64)))
+  (setq cf (b2i (/= rdx 0)) of (b2i (/= rdx 0)))
   (setq pf (undefined 1) af (undefined 1) zf (undefined 1) sf (undefined 1)))
 
 (definsn x86 mwait "imm:64 vvvv:5 rm:5 reg:5 000000000000000000011100100100000000000000000000000100000001"

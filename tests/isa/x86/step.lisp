@@ -259,3 +259,20 @@
 
 (format t "~D checks, ~D failed~%" *checks* *failed*)
 (unless (= *failed* 0) (error "~D x86 step checks failed" *failed*))
+
+;;; MUL's CF and OF: whether the upper half of the product is not 0 (its page's Flags Affected). A C++ compiler's new[]
+;;; asks with CMOVB, after a NEG that set CF and an INC that kept it
+(defun step-mul (at rax src &rest bytes)
+  "MUL by RSI = SRC at AT, its own address since the step keeps what it decoded, with CF set before -> (CF OF)"
+  (fresh rax) (setf (aref (x86-gprs *cpu*) 6) src)
+  (check "stc steps" (step-bytes at #xF9) +x86-ok+)
+  (check "mul steps" (apply #'step-bytes (+ at 1) bytes) +x86-ok+)
+  (list (x86-flag *cpu* 'cf) (x86-flag *cpu* 'of)))
+(check "mul rsi, no upper half" (step-mul #x1B00 8 201 #x48 #xF7 #xE6) '(0 0))
+(check "mul rsi, an upper half" (step-mul #x1B10 (ash 1 63) 2 #x48 #xF7 #xE6) '(1 1))
+(check "mul esi, no upper half" (step-mul #x1B20 #xFFFFFFFF 1 #xF7 #xE6) '(0 0))
+(check "mul esi, an upper half" (step-mul #x1B30 #x80000000 2 #xF7 #xE6) '(1 1))
+(check "mul si, no upper half" (step-mul #x1B40 #xFFFF 1 #x66 #xF7 #xE6) '(0 0))
+(check "mul si, an upper half" (step-mul #x1B50 #x8000 2 #x66 #xF7 #xE6) '(1 1))
+(check "mul sil, no upper half" (step-mul #x1B60 #xFF 1 #x40 #xF6 #xE6) '(0 0))
+(check "mul sil, an upper half" (step-mul #x1B70 #x80 2 #x40 #xF6 #xE6) '(1 1))

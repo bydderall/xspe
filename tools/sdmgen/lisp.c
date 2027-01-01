@@ -3327,6 +3327,8 @@ static void read_flags(Cx* c, const char* prose) {
             cls = 'N'; /* BLSI's CF */
         else if (ihas(sent, "number of bits set in the source operand is even"))
             cls = 'P'; /* BSF's PF: the parity of the whole source */
+        else if (ihas(sent, "set to 0 if the upper half of the result is 0") && ihas(sent, "otherwise, they are set to 1"))
+            cls = 'H'; /* MUL's CF and OF: the register of the product's upper half is not 0 */
         else
             cls = '?', unsure = 1;
         for (j = 0; j < NFLAG; ++j) {
@@ -3788,6 +3790,12 @@ const char* sd_semantics(Form* f, Buf* out, Buf* attrs) {
                 V src = read_name(c, "SRC");
                 if (src.k != K_BITS) break;
                 buf_fmt(&f2, "%s %s (even-parity %d %s)", any ? "" : "(setq", k_lflags[k], src.w, src.s);
+                any = 1;
+            } else if (c->cls[k] == 'H') {
+                int w = c->f->opsize;
+                V high = read_name(c, w == 8 ? "AH" : w == 16 ? "DX" : w == 32 ? "EDX" : "RDX");
+                if (high.k == K_NONE) break;
+                buf_fmt(&f2, "%s %s (b2i (/= %s 0))", any ? "" : "(setq", k_lflags[k], as_int(high));
                 any = 1;
             } else if (c->cls[k] == 'Z' || c->cls[k] == 'N') {
                 V src = read_name(c, "SRC");
