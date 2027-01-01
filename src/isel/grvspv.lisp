@@ -221,22 +221,12 @@
   (defun grvspv-plan-approx-p (plan)
     (some (lambda (tl) (getf tl :approx)) (grvspv-plan-tiles plan)))
 
-  (defun grvspv-nan-format (name)
-    "the format whose quiet NaN kind NAME's meaning gives for every NaN result (its body's outer IEEE
-     primitive: the result's format), or nil: a kind whose result is no new float"
-    (let ((body (grv-kind-prop name :body)))
-      (and (consp body)
-           (member (car body) '(fadd fsub fmul ffma fdiv fsqrt fminnum fmaxnum fexp2 flog2 fsin fcos fround-int
-                                fpow fcvt))
-           (member (second body) '(:f32 :f16))
-           (second body))))
-
   (defun grvspv-kind-form (name plan)
     "the form writing kind NAME's node X by PLAN, its id set"
     (let* ((want (if (eq (grv-kind-prop name :type) :bool) :bool :u32))
            (f (grvspv-gen plan want (lambda (n) `(gs-val (grv-arg-of x ,n))) (grv-kind-prop name :okinds)))
            ;; the unsafe float model keeps the device's NaN payload (as gen 9's back end, docs/todo/gpu.md)
-           (fmt (and (not (eq *grv-float-model* :unsafe)) (grvspv-nan-format name)))
+           (fmt (and (not (eq *grv-float-model* :unsafe)) (grv-kind-nan-format name)))
            (f (case fmt (:f32 `(gs-canon-nan ,f #x7FFFFFFF #x7F800000 #x7FC00000))
                     (:f16 `(gs-canon-nan ,f #x7FFF #x7C00 #x7E00))
                     (t f))))

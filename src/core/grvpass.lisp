@@ -611,11 +611,17 @@
       "image-load" "image-store" "input" "output" "cbank" "kill" "sample" "ddx" "ddy")
     "the kinds of a region, a dispatch or a graphics stage: a back end of plain blocks refuses them")
 
-  (defun grv-kind-makes-nan-p (name)
-    "does kind NAME's meaning make an f32 NaN of its own (its outer IEEE primitive's)?"
+  (defun grv-kind-nan-format (name)
+    "the format (:f32 :f16) whose quiet NaN kind NAME's meaning gives for every NaN result (its body's outer IEEE
+     primitive's: the result's format), or nil: a kind whose result is no new float"
     (let ((body (grv-kind-prop name :body)))
-      (and (consp body) (eq (second body) :f32)
-           (member (car body) '(fadd fsub fmul ffma fdiv fsqrt fminnum fmaxnum fexp2 flog2 fsin fcos fround-int fpow))))))
+      (and (consp body)
+           (member (car body) '(fadd fsub fmul ffma fdiv fsqrt fminnum fmaxnum fexp2 flog2 fsin fcos fround-int fpow fcvt))
+           (find (second body) '(:f32 :f16)))))
+
+  (defun grv-kind-makes-nan-p (name)
+    "does kind NAME's meaning make an f32 NaN of its own (its outer IEEE primitive's), a conversion's aside?"
+    (and (eq (grv-kind-nan-format name) :f32) (not (eq (car (grv-kind-prop name :body)) 'fcvt)))))
 
 (defmacro grv-stage-kind-p (k) `(or ,@(mapcar (lambda (n) `(= ,k ,(grv-kind-number n))) *grv-stage-kinds*)))
 
@@ -6141,7 +6147,7 @@
                 grv-p-out-type grv-p-out grv-p-read-out grv-p-own-out-p grv-p-theta-out
                 grv-p-alias grv-p-compress-aliases grv-p-outs grv-p-count-uses grv-p-fuse-pattern-tests
                 define-grv-fuse-switches define-grv-fuse-again grv-p-again define-grv-expand-table define-grv-plans define-grv-region
-                *grv-stage-kinds* grv-stage-kind-p grv-kind-makes-nan-p
+                *grv-stage-kinds* grv-stage-kind-p grv-kind-makes-nan-p grv-kind-nan-format
                 grv-flush-form grv-flush-meaning grv-p-fuse grv-p-uses-of grv-p-shl2-base grv-p-absorb-word-addr grv-p-liveness-reset grv-p-def-pos grv-p-use-pos
                 grv-p-theta-extend grv-p-gamma-states-same-p grv-p-gamma-sel-p grv-p-theta-carry-p
                 grv-p-theta-move-kind grv-p-theta-pred-clobbered-p grv-p-theta-max-carry grv-p-ctz32 grv-p-ctz64
