@@ -50,6 +50,10 @@
 (defconstant +dig-err-rpkg+ 7)
 (defconstant +dig-err-mux+ 8)
 (defconstant +dig-err-walk+ 9)
+(defconstant +dig-err-tag-bytes+ 10)
+(defconstant +dig-err-pkg-undo+ 11)
+(defconstant +dig-err-pkg-cap+ 12)
+(defconstant +dig-err-pkg-bytes+ 13)
 
 ;;; ---- host boundary (tools/ctil/c/digest.c, prefix digc) -----------------------------------------
 
@@ -82,7 +86,7 @@
 (defhost out-push-u32 ((v u32)) nil)
 
 (defhost is-win32 () u32)
-(defhost dig-error ((code u32)) nil)
+(defhost dig-error ((code u32) (val u32) (limit u32)) nil)
 
 (defhost obj-consp ((x u32)) u32)
 (defhost obj-car ((x u32)) u32)
@@ -202,6 +206,9 @@
   (mk-pkg-undo-n +dig-max-marks+)
   (mk-pkg-n +dig-max-marks+)
   (mk-pkg-bytes-n +dig-max-marks+)
+  (mk-global-ntags +dig-max-marks+)
+  (mk-tag-bytes-n +dig-max-marks+)
+  (mk-global-nowned +dig-max-marks+)
   (mk-last-len +dig-max-marks+)
   (mk-last +dig-mark-last-bytes+ (unsigned-byte 8))
   (mk-form +dig-max-marks+)
@@ -499,7 +506,7 @@
   (let ((n (+ (dig nsegs) 1)))
     (declare (type u32 n))
     (when (>= n +dig-max-segs+)
-      (dig-error +dig-err-segs+)
+      (dig-error +dig-err-segs+ n (- +dig-max-segs+ 1))
       (return-from push-seg 0))
     (setf (dig nsegs) n
           (dig seg-load n) (if (/= is-load 0) 1 0)
@@ -531,7 +538,7 @@
           (t
            (setq f (+ (dig nforms) 1))
            (when (>= f +dig-max-forms+)
-             (dig-error +dig-err-forms+)
+             (dig-error +dig-err-forms+ f (- +dig-max-forms+ 1))
              (return-from alloc-form 0))
            (setf (dig nforms) f)))
     (setf (dig form-seg f) seg
@@ -697,7 +704,7 @@
     (let ((u (dig pkg-undo-n)))
       (declare (type u32 u))
       (when (>= u +dig-pkg-undo+)
-        (dig-error +dig-err-marks+)
+        (dig-error +dig-err-pkg-undo+ (+ u 1) +dig-pkg-undo+)
         (return-from pkg-push-undo 0))
       (setf (dig pkg-undo-slot u) slot
             (dig pkg-undo-voff u) old-voff
@@ -726,8 +733,11 @@
                       ;; new entry
                       (let ((bn (dig pkg-bytes-n)))
                         (declare (type u32 bn))
-                        (when (or (> (+ bn ll rl) +dig-pkg-bytes+)
-                                  (>= (+ (dig pkg-n) 1) (- +dig-pkg-cap+ 1)))
+                        (when (>= (+ (dig pkg-n) 1) (- +dig-pkg-cap+ 1))
+                          (dig-error +dig-err-pkg-cap+ (+ (dig pkg-n) 1) (- +dig-pkg-cap+ 2))
+                          (return-from pkg-lookup-changed 1))
+                        (when (> (+ bn ll rl) +dig-pkg-bytes+)
+                          (dig-error +dig-err-pkg-bytes+ (+ bn ll rl) +dig-pkg-bytes+)
                           (return-from pkg-lookup-changed 1))
                         (pkg-push-undo idx 0 0 1)
                         (dotimes (i pl)
@@ -752,23 +762,34 @@
                      ((and (= (dig pkg-hash idx) h) (/= (pkg-key-eq-p idx pl sl) 0))
                       (when (/= (pkg-val-eq-p idx hl status) 0)
                         (return-from pkg-lookup-changed 0))
-                      ;; value changed
-                      (let ((bn (dig pkg-bytes-n)))
-                        (declare (type u32 bn))
-                        (when (> (+ bn rl) +dig-pkg-bytes+)
-                          (return-from pkg-lookup-changed 1))
-                        (pkg-push-undo idx (dig pkg-voff idx) (dig pkg-vlen idx) 0)
-                        (dotimes (i hl)
-                          (setf (dig pkg-bytes (+ bn i)) (buf-at 2 i)))
-                        (setf (dig pkg-bytes (+ bn hl)) 0
-                              (dig pkg-bytes (+ bn hl 1)) (+ 48 (logand status 7))
-                              (dig pkg-bytes-n) (+ bn rl)
-                              (dig pkg-voff idx) bn
-                              (dig pkg-vlen idx) rl))
+                      ;; value changed: reuse slot in place when no mark is open and new value fits
+                      (cond ((and (= (dig nmarks) 0) (<= rl (dig pkg-vlen idx)))
+                             (let ((voff (dig pkg-voff idx)))
+                               (declare (type u32 voff))
+                               (dotimes (i hl)
+                                 (setf (dig pkg-bytes (+ voff i)) (buf-at 2 i)))
+                               (setf (dig pkg-bytes (+ voff hl)) 0
+                                     (dig pkg-bytes (+ voff hl 1)) (+ 48 (logand status 7))
+                                     (dig pkg-vlen idx) rl)))
+                            (t
+                             (let ((bn (dig pkg-bytes-n)))
+                               (declare (type u32 bn))
+                               (when (> (+ bn rl) +dig-pkg-bytes+)
+                                 (dig-error +dig-err-pkg-bytes+ (+ bn rl) +dig-pkg-bytes+)
+                                 (return-from pkg-lookup-changed 1))
+                               (pkg-push-undo idx (dig pkg-voff idx) (dig pkg-vlen idx) 0)
+                               (dotimes (i hl)
+                                 (setf (dig pkg-bytes (+ bn i)) (buf-at 2 i)))
+                               (setf (dig pkg-bytes (+ bn hl)) 0
+                                     (dig pkg-bytes (+ bn hl 1)) (+ 48 (logand status 7))
+                                     (dig pkg-bytes-n) (+ bn rl)
+                                     (dig pkg-voff idx) bn
+                                     (dig pkg-vlen idx) rl))))
                       (return-from pkg-lookup-changed 1))
                      (t
                       (setq idx (logand (+ idx 1) mask)
                             probes (+ probes 1))))))
+    (dig-error +dig-err-pkg-cap+ +dig-pkg-cap+ (- +dig-pkg-cap+ 2))
     1))
 
 ;;; ---- settings and --mux tracking ----------------------------------------------------------------
@@ -820,8 +841,11 @@
     (let ((vl (if (/= has-val 0) (buf-len val-slot) 0))
           (bn (dig mux-bytes-n)))
       (declare (type u32 vl bn))
-      (when (or (>= nm +dig-max-mux-sets+) (> (+ bn nl vl) +dig-mux-bytes+))
-        (dig-error +dig-err-mux+)
+      (when (>= nm +dig-max-mux-sets+)
+        (dig-error +dig-err-mux+ (+ nm 1) +dig-max-mux-sets+)
+        (return-from mux-record-setting 0))
+      (when (> (+ bn nl vl) +dig-mux-bytes+)
+        (dig-error +dig-err-mux+ (+ bn nl vl) +dig-mux-bytes+)
         (return-from mux-record-setting 0))
       (dotimes (k nl)
         (setf (dig mux-bytes (+ bn k)) (buf-at name-slot k)))
@@ -876,13 +900,13 @@
       (loop while (and (> n 1) (= done 0))
             do (let ((last (if (= which 0) (dig tmp-src (- n 1)) (dig tmp-bin (- n 1)))))
                  (declare (type u32 last))
-                 (if (/= last 47)
-                     (setq done 1)
-                     (if (and (/= win32 0)
-                              (= n 3)
-                              (= (if (= which 0) (dig tmp-src 1) (dig tmp-bin 1)) 58))
-                         (setq done 1)
-                         (setq n (- n 1)))))))
+                 (cond
+                   ((/= last 47) (setq done 1))
+                   ((and (/= win32 0)
+                         (= n 3)
+                         (= (if (= which 0) (dig tmp-src 1) (dig tmp-bin 1)) 58))
+                     (setq done 1))
+                   (t (setq n (- n 1)))))))
     (let ((b0 (if (= which 0) (dig tmp-src 0) (dig tmp-bin 0)))
           (b1 (if (> n 1) (if (= which 0) (dig tmp-src 1) (dig tmp-bin 1)) 0))
           (b2 (if (> n 2) (if (= which 0) (dig tmp-src 2) (dig tmp-bin 2)) 0)))
@@ -1317,7 +1341,7 @@
     (declare (type u32 n))
     (when (>= n +dig-walk-max+)
       (walk-cleanup)
-      (dig-error +dig-err-walk+)
+      (dig-error +dig-err-walk+ (+ n 1) +dig-walk-max+)
       (return-from walk-push 0))
     (setf (dig walk-todo n) x (dig walk-ntodo) (+ n 1))
     0))
@@ -1351,7 +1375,7 @@
 
 (defun walk-file-mark (f val)
   (declare (type u32 f val))
-  (when (= (dig walk-files f) 0)
+  (when (and (/= val 0) (= (dig walk-files f) 0))
     (let ((nf (dig walk-nfdirty)))
       (declare (type u32 nf))
       (when (< nf +dig-files-cap+)
@@ -1367,11 +1391,11 @@
     (loop while (and (> p 0) (= done 0))
           do (let ((c (buf-at slot (- p 1))))
                (declare (type u32 c))
-               (cond ((or (= c 47) (= c 92))
-                      (setq names (+ names 1))
-                      (if (= names 4) (setq done 1) (setq p (- p 1))))
-                     (t
-                      (setq p (- p 1))))))
+               (case c
+                 ((47 92)
+                   (setq names (+ names 1))
+                   (if (= names 4) (setq done 1) (setq p (- p 1))))
+                 (t (setq p (- p 1))))))
     p))
 
 (defun parse-text-num (end most stop)
@@ -1495,7 +1519,7 @@
   (let ((d (dig rpkg-depth)))
     (declare (type u32 d))
     (when (>= d +dig-max-rpkg+)
-      (dig-error +dig-err-rpkg+)
+      (dig-error +dig-err-rpkg+ (+ d 1) +dig-max-rpkg+)
       (return-from dig-read-pkg-save 0))
     (setf (dig rpkg-st-active d) (dig rpkg-active)
           (dig rpkg-st-any d) (dig rpkg-any)
@@ -1669,8 +1693,11 @@
           (ti (+ (dig ntags) 1))
           (bn (dig tag-bytes-n)))
       (declare (type u32 g nl ti bn))
-      (when (or (>= ti +dig-max-tags+) (> (+ bn nl) +dig-tag-bytes+))
-        (dig-error +dig-err-tags+)
+      (when (>= ti +dig-max-tags+)
+        (dig-error +dig-err-tags+ ti (- +dig-max-tags+ 1))
+        (return-from dig-form-tag-add 0))
+      (when (> (+ bn nl) +dig-tag-bytes+)
+        (dig-error +dig-err-tag-bytes+ (+ bn nl) +dig-tag-bytes+)
         (return-from dig-form-tag-add 0))
       (setf (dig seg-has-tags g) 1)
       (dotimes (i nl)
@@ -1693,7 +1720,7 @@
     (let ((oi (+ (dig nowned) 1)))
       (declare (type u32 oi))
       (when (>= oi +dig-max-owned+)
-        (dig-error +dig-err-owned+)
+        (dig-error +dig-err-owned+ oi (- +dig-max-owned+ 1))
         (return-from dig-form-tag-own 0))
       (setf (dig own-sym oi) sym-id
             (dig own-next oi) (dig form-own-head f)
@@ -1809,7 +1836,7 @@
   (let ((m (dig nmarks)))
     (declare (type u32 m))
     (when (>= m +dig-max-marks+)
-      (dig-error +dig-err-marks+)
+      (dig-error +dig-err-marks+ (+ m 1) +dig-max-marks+)
       (return-from dig-notes-mark 0))
     (setf (dig mk-inputs-sha m) (sha-snap (dig inputs-sha))
           (dig mk-inputs-read m) (dig inputs-read)
@@ -1827,6 +1854,9 @@
           (dig mk-pkg-undo-n m) (dig pkg-undo-n)
           (dig mk-pkg-n m) (dig pkg-n)
           (dig mk-pkg-bytes-n m) (dig pkg-bytes-n)
+          (dig mk-global-ntags m) (dig ntags)
+          (dig mk-tag-bytes-n m) (dig tag-bytes-n)
+          (dig mk-global-nowned m) (dig nowned)
           (dig mk-last-len m) (dig last-len)
           (dig mk-form m) 0
           (dig mk-seg m) 0
@@ -1862,7 +1892,7 @@
 (define-engine-entry digestcore dig-notes-reset "notes_reset" ()
   "restore state to top mark; returns 1 with late string in obuf, or 0 for NIL"
   (when (= (dig nmarks) 0)
-    (dig-error +dig-err-no-mark+)
+    (dig-error +dig-err-no-mark+ 0 0)
     (return-from dig-notes-reset 0))
   (let* ((m (- (dig nmarks) 1))
          (late (if (or (> (dig inputs-read) (dig mk-inputs-read m))
@@ -1903,9 +1933,12 @@
                (free-seg-forms cur-ns)
                (setq cur-ns (- cur-ns 1)))
       (setf (dig nsegs) old-ns))
-    ;; restore settings
+    ;; restore settings and rewind global tag/owned pools
     (setf (dig nsettings) (dig mk-nsettings m)
-          (dig set-bytes-n) (dig mk-set-bytes-n m))
+          (dig set-bytes-n) (dig mk-set-bytes-n m)
+          (dig ntags) (dig mk-global-ntags m)
+          (dig tag-bytes-n) (dig mk-tag-bytes-n m)
+          (dig nowned) (dig mk-global-nowned m))
     ;; restore current form & segment state
     (let ((mf (dig mk-form m))
           (ms (dig mk-seg m)))
@@ -2061,7 +2094,7 @@
   (canon-path-core 0 2 3 4 cap file-mode))
 
 (define-engine-entry digestcore dig-uncanon-path "uncanon_path" (cap)
-  "expand $BIN/$SRC in hbuf[0]=path using hbuf[2..4] into obuf; returns 1 if expanded"
+  "expand $BIN/$SRC in hbuf[0]=path using hbuf[2..4] into obuf; returns 1 expanded in obuf, 2 bare $BIN, 3 bare $SRC, 0 unchanged"
   (declare (type u32 cap))
   (let ((plen (buf-len 0))
         (blen (resolve-bin-root 3))
@@ -2074,10 +2107,7 @@
       (declare (type u32 is-bin is-src))
       (when (and (/= is-bin 0) (> blen 0))
         (cond ((= plen 4)
-               (when (< blen cap)
-                 (out-reset)
-                 (dotimes (i blen) (out-push (dig tmp-bin i)))
-                 (return-from dig-uncanon-path 1)))
+               (return-from dig-uncanon-path 2))
               ((= (buf-at 0 4) 47)
                (let ((rest (- plen 5)))
                  (declare (type u32 rest))
@@ -2089,10 +2119,7 @@
                    (return-from dig-uncanon-path 1))))))
       (when (and (/= is-src 0) (> slen 0))
         (cond ((= plen 4)
-               (when (< slen cap)
-                 (out-reset)
-                 (dotimes (i slen) (out-push (dig tmp-src i)))
-                 (return-from dig-uncanon-path 1)))
+               (return-from dig-uncanon-path 3))
               ((= (buf-at 0 4) 47)
                (let ((rest (- plen 5)))
                  (declare (type u32 rest))
@@ -2215,8 +2242,7 @@
                                                   (if (>= skip m)
                                                       (setq more 0)
                                                       (setq skip (+ skip 1)))))
-                                       (when (/= fid 0)
-                                         (walk-file-mark f fid)))
+                                       (walk-file-mark f fid))
                                      (setf (dig prs-pos) (+ p2 m 1)))))
                                 (t
                                  (when (= (parse-text-num end 65535 32) 0)

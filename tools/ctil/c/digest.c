@@ -73,16 +73,24 @@ static size_t olen, ocap;
 static const unsigned char **seg_bufs;
 static size_t seg_bufs_cap;
 
+static uint32_t check_u32_size(size_t n, const char *what)
+{
+	if (n > (size_t)UINT32_MAX)
+		ctil_error(cur_err_form, "digest: %s too large (%zu bytes, limit %u)",
+			   what, n, UINT32_MAX);
+	return (uint32_t)n;
+}
+
 static void set_buf(int slot, const void *p, size_t n)
 {
 	hbuf[slot] = (const unsigned char *)p;
-	hlen[slot] = p ? n : 0;
+	hlen[slot] = p ? check_u32_size(n, "input buffer") : 0;
 }
 
 static void set_str_buf(int slot, const char *s)
 {
 	hbuf[slot] = (const unsigned char *)s;
-	hlen[slot] = s ? strlen(s) : 0;
+	hlen[slot] = s ? check_u32_size(strlen(s), "input string") : 0;
 }
 
 static void set_root_bufs(void)
@@ -94,11 +102,17 @@ static void set_root_bufs(void)
 
 static void out_ensure(size_t need)
 {
+	check_u32_size(need, "output buffer");
 	if (need <= ocap)
 		return;
 	size_t ncap = ocap ? ocap * 2 : 256;
-	while (ncap < need)
+	while (ncap < need) {
+		if (ncap > ((size_t)UINT32_MAX) / 2) {
+			ncap = need;
+			break;
+		}
 		ncap *= 2;
+	}
 	unsigned char *p = realloc(obuf, ncap);
 	if (!p)
 		ctil_error(cur_err_form, "digest: out of memory");
@@ -269,20 +283,25 @@ uint32_t digc_host_is_win32(void)
 #endif
 }
 
-void digc_host_dig_error(uint32_t code)
+void digc_host_dig_error(uint32_t code, uint32_t val, uint32_t limit)
 {
 	switch (code) {
-	case 1: ctil_error(cur_err_form, "%%form-digest: too many file segments");
-	case 2: ctil_error(cur_err_form, "%%form-digest: too many top-level forms");
-	case 3: ctil_error(cur_err_form, "%%form-tag: too many tags");
-	case 4: ctil_error(cur_err_form, "%%form-tag: too many owned symbols");
-	case 5: ctil_error(cur_err_form, "%%notes-mark: mark stack or undo log full");
+	case 1: ctil_error(cur_err_form, "%%form-digest: too many file segments (%u, limit %u)", val, limit);
+	case 2: ctil_error(cur_err_form, "%%form-digest: too many top-level forms (%u, limit %u)", val, limit);
+	case 3: ctil_error(cur_err_form, "%%form-tag: too many tags (%u, limit %u)", val, limit);
+	case 4: ctil_error(cur_err_form, "%%form-tag: too many owned symbols (%u, limit %u)", val, limit);
+	case 5: ctil_error(cur_err_form, "%%notes-mark: mark stack full (%u, limit %u)", val, limit);
 	case 6: ctil_error(cur_err_form, "%%notes-reset: no %%notes-mark is open");
-	case 7: ctil_error(cur_err_form, "%%form-digest: read-pkg stack full");
+	case 7: ctil_error(cur_err_form, "%%form-digest: read-pkg stack full (%u, limit %u)", val, limit);
 	case 8:
-		fputs("ctil: --mux: out of memory recording shared settings\n", stderr);
+		fprintf(stderr, "ctil: --mux: shared-settings store full (%u, limit %u)\n", val, limit);
 		exit(1);
-	default: ctil_error(cur_err_form, "%%form-lines: no memory");
+	case 9: ctil_error(cur_err_form, "%%form-lines: walk stack full (%u, limit %u)", val, limit);
+	case 10: ctil_error(cur_err_form, "%%form-tag: tag string pool full (%u bytes, limit %u)", val, limit);
+	case 11: ctil_error(cur_err_form, "%%notes-mark: pkg undo log full (%u, limit %u)", val, limit);
+	case 12: ctil_error(cur_err_form, "%%form-digest: pkg lookup table full (%u, limit %u)", val, limit);
+	case 13: ctil_error(cur_err_form, "%%form-digest: pkg lookup string pool full (%u bytes, limit %u)", val, limit);
+	default: ctil_error(cur_err_form, "digest: internal limit reached (code %u, value %u, limit %u)", code, val, limit);
 	}
 }
 
@@ -407,12 +426,18 @@ void ctil_form_file_end(long seg)
 
 long ctil_form_begin(long seg, const void *bytes, size_t n)
 {
+	uint32_t ulen = check_u32_size(n, "form");
+	uint32_t useg = seg > 0 ? check_u32_size((size_t)seg, "segment index") : 0;
 	uint32_t off = 0;
-	if (seg > 0 && (size_t)seg < seg_bufs_cap && seg_bufs[seg])
-		off = (uint32_t)((const unsigned char *)bytes - seg_bufs[seg]);
-	else
-		set_buf(0, bytes, n);
-	return (long)dig_call3("DIG-FORM-BEGIN", (uint64_t)(seg > 0 ? (uint32_t)seg : 0), off, (uint64_t)n, 0);
+	if (useg > 0 && (size_t)useg < seg_bufs_cap && seg_bufs[useg]) {
+		const unsigned char *p = (const unsigned char *)bytes;
+		if (p < seg_bufs[useg])
+			ctil_error(cur_err_form, "%%form-digest: form pointer precedes segment buffer");
+		off = check_u32_size((size_t)(p - seg_bufs[useg]), "form offset");
+	} else {
+		set_buf(0, bytes, ulen);
+	}
+	return (long)dig_call3("DIG-FORM-BEGIN", (uint64_t)useg, (uint64_t)off, (uint64_t)ulen, 0);
 }
 
 void ctil_form_end(long prev) { dig_call1("DIG-FORM-END", (uint64_t)(uint32_t)prev, 0); }
@@ -449,11 +474,13 @@ const char *ctil_bin_root(void)
 
 const char *ctil_canon_path(const char *path, char *buf, size_t cap)
 {
+	uint32_t ucap;
 	if (!path || !buf || cap < 6)
 		return path;
+	ucap = cap > (size_t)UINT32_MAX ? UINT32_MAX : (uint32_t)cap;
 	set_str_buf(0, path);
 	set_root_bufs();
-	if (dig_call2("DIG-CANON-PATH", (uint64_t)cap, 0, 0) && olen < cap) {
+	if (dig_call2("DIG-CANON-PATH", (uint64_t)ucap, 0, 0) && olen < cap) {
 		if (olen)
 			memcpy(buf, obuf, olen);
 		buf[olen] = 0;
@@ -464,11 +491,13 @@ const char *ctil_canon_path(const char *path, char *buf, size_t cap)
 
 const char *ctil_canon_file_path(const char *path, char *buf, size_t cap)
 {
+	uint32_t ucap;
 	if (!path || !buf || !cap)
 		return path;
+	ucap = cap > (size_t)UINT32_MAX ? UINT32_MAX : (uint32_t)cap;
 	set_str_buf(0, path);
 	set_root_bufs();
-	if (dig_call2("DIG-CANON-PATH", (uint64_t)cap, 1, 0) && olen < cap) {
+	if (dig_call2("DIG-CANON-PATH", (uint64_t)ucap, 1, 0) && olen < cap) {
 		if (olen)
 			memcpy(buf, obuf, olen);
 		buf[olen] = 0;
@@ -479,11 +508,23 @@ const char *ctil_canon_file_path(const char *path, char *buf, size_t cap)
 
 const char *ctil_uncanon_path(const char *path, char *buf, size_t cap)
 {
+	uint32_t ucap;
+	uint64_t r;
 	if (!path || !buf || !cap)
 		return path;
+	ucap = cap > (size_t)UINT32_MAX ? UINT32_MAX : (uint32_t)cap;
 	set_str_buf(0, path);
 	set_root_bufs();
-	if (dig_call1("DIG-UNCANON-PATH", (uint64_t)cap, 0) && olen < cap) {
+	r = dig_call1("DIG-UNCANON-PATH", (uint64_t)ucap, 0);
+	if (r == 2) {
+		const char *bin = ctil_bin_root();
+		return bin ? bin : path;
+	}
+	if (r == 3) {
+		const char *src = ctil_src_root();
+		return src ? src : path;
+	}
+	if (r == 1 && olen < cap) {
 		if (olen)
 			memcpy(buf, obuf, olen);
 		buf[olen] = 0;
@@ -598,7 +639,7 @@ int ctil_self_digest(unsigned char out[32])
 			if (found == 1) {
 				memset(p + at, 0, field);
 				wbuf = p;
-				wlen = n;
+				wlen = check_u32_size(n, "self binary");
 				dig_call0("DIG-SELF-SCRUB", 0);
 				wbuf = NULL;
 				wlen = 0;
