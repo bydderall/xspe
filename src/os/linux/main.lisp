@@ -17,7 +17,9 @@
 
 (defun machine-open () 0)
 (defun machine-exit-status () (wrap 8 *unix-status*))
-(defun machine-summary (real-us) (declare (type u64 real-us) (ignore real-us)) nil)
+(defun machine-summary (real-us) (declare (type u64 real-us) (ignore real-us))
+  (when (>= *opt-log* 1) (run::rec-summary-if-any))
+  nil)
 
 (defmacro define-linux-machine (state step &key exception syscall trap reset tls)
   "An ISA either raises a call exception with the next PC available or traps before the step."
@@ -30,6 +32,7 @@
          (reg (lambda (name) `(aref (,gpr *cpu*) ,(abi-reg-number abi name))))
          (tp (if (stringp tls) (funcall reg tls) `(,tls *cpu*)))
          (control (find-control state))
+         (rec (run::cpu-recompiled-p))
          (pc (first (getf control :pc)))
          (npc (first (getf control :npc)))
          (make (intern (format nil "MAKE-~A" state) (symbol-package state))))
@@ -78,25 +81,35 @@
                        (linux-call number ,@(mapcar reg (unix-conv-fact conv :args)))))
                  ,tp (wrap ,bits os.linux::*thread-pointer*)))
          nil)
+       (defun linux-step ()
+         (incf *insns*)
+         ,(if exception
+              `(progn
+                 (,step *cpu*)
+                 (when (/= (,exception *cpu*) 0)
+                   (unless (= (,exception *cpu*) ,syscall)
+                     (say 0 "Linux exception " (udec (,exception *cpu*)) " at " (hex (,pc *cpu*) 16))
+                     (return-from linux-step +run-fault+))
+                   (setf (,exception *cpu*) 0 (,pc *cpu*) (,npc *cpu*))
+                   (linux-enter)))
+              `(let ((size (,trap (,pc *cpu*))))
+                 (cond ((/= size 0)
+                        (setf (,pc *cpu*) (wrap ,bits (+ (,pc *cpu*) size)))
+                        (linux-enter))
+                       ((/= (,step *cpu*) 0)
+                        (say 0 "Linux instruction fault at " (hex (,pc *cpu*) 16))
+                        (return-from linux-step +run-fault+)))))
+         +run-go+)
+       ,@(when rec
+           `((,(find-symbol "DEFINE-REC-MACHINE" :rec) :os.linux.main ,state
+              :entries :guest :steps linux-blocks)))
        (defun machine-run (until)
          (declare (type u64 until) (ignore until))
          (loop while (and (= *unix-stopped* 0) (or (= *opt-insns* 0) (< *insns* *opt-insns*)))
-               do (incf *insns*)
-                  ,(if exception
-                       `(progn
-                          (,step *cpu*)
-                          (when (/= (,exception *cpu*) 0)
-                            (unless (= (,exception *cpu*) ,syscall)
-                              (say 0 "Linux exception " (udec (,exception *cpu*)) " at " (hex (,pc *cpu*) 16))
-                              (return-from machine-run +run-fault+))
-                            (setf (,exception *cpu*) 0 (,pc *cpu*) (,npc *cpu*))
-                            (linux-enter)))
-                       `(let ((size (,trap (,pc *cpu*))))
-                          (cond ((/= size 0)
-                                 (setf (,pc *cpu*) (wrap ,bits (+ (,pc *cpu*) size)))
-                                 (linux-enter))
-                                ((/= (,step *cpu*) 0)
-                                 (say 0 "Linux instruction fault at " (hex (,pc *cpu*) 16))
-                                 (return-from machine-run +run-fault+))))))
+               do ,@(when rec
+                      '((incf *insns* (linux-blocks *cpu*
+                                        (if (= *opt-insns* 0) #xffffffffffffffff (- *opt-insns* *insns*))))
+                        (when (and (/= *opt-insns* 0) (>= *insns* *opt-insns*)) (return))))
+                  (when (= (linux-step) +run-fault+) (return-from machine-run +run-fault+)))
          (if (= *unix-stopped* 0) +run-go+ +run-exit+))
        (define-machine-entry))))

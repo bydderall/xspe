@@ -3,16 +3,32 @@
 cmake_minimum_required(VERSION 3.28)
 execute_process(COMMAND "${XCC}" -t "${TRIPLE}" --standalone -nostdlib
     -o "${OUT}" "${CMAKE_CURRENT_LIST_DIR}/line.c" COMMAND_ERROR_IS_FATAL ANY)
-execute_process(COMMAND "${KIT}" --audio none --unpaced --log 0 "${OUT}"
-    RESULT_VARIABLE status OUTPUT_VARIABLE out ERROR_VARIABLE err TIMEOUT 30)
-if(NOT status STREQUAL "7" OR NOT out STREQUAL "Linux user mode\n" OR NOT err STREQUAL "stderr\n${OUT}")
-    message(FATAL_ERROR "Linux program exited ${status}, stdout [${out}], stderr [${err}]")
-endif()
+
+function(check_program image stdout stderr)
+    foreach(mode IN ITEMS "" "--interp")
+        execute_process(COMMAND "${KIT}" --audio none --unpaced --log 0 ${mode} "${image}"
+            RESULT_VARIABLE status OUTPUT_VARIABLE out ERROR_VARIABLE err TIMEOUT 30)
+        if(NOT status STREQUAL "7" OR NOT out STREQUAL stdout OR NOT err STREQUAL stderr)
+            message(FATAL_ERROR "${image} ${mode} exited ${status}, stdout [${out}], stderr [${err}]")
+        endif()
+    endforeach()
+endfunction()
+
+check_program("${OUT}" "Linux user mode\n" "stderr\n${OUT}")
 
 execute_process(COMMAND "${XCC}" -t "${TRIPLE}" --standalone
     -o "${OUT}-libc" "${CMAKE_CURRENT_LIST_DIR}/libc.c" COMMAND_ERROR_IS_FATAL ANY)
-execute_process(COMMAND "${KIT}" --audio none --unpaced --log 0 "${OUT}-libc"
-    RESULT_VARIABLE status OUTPUT_VARIABLE out ERROR_VARIABLE err TIMEOUT 30)
-if(NOT status STREQUAL "7" OR NOT out STREQUAL "Linux malloc 42\n" OR NOT err STREQUAL "")
-    message(FATAL_ERROR "${TRIPLE} libc exited ${status}, stdout [${out}], stderr [${err}]")
+check_program("${OUT}-libc" "Linux malloc 42\n" "")
+
+# An interpreter-only build has no blocks to count.
+execute_process(COMMAND "${KIT}" --audio none --unpaced --log 1 "${OUT}-libc"
+    RESULT_VARIABLE status OUTPUT_VARIABLE log ERROR_VARIABLE err TIMEOUT 30)
+if(NOT status STREQUAL "7")
+    message(FATAL_ERROR "${TRIPLE} summary run exited ${status}: ${log} ${err}")
+endif()
+if(log MATCHES "cpu recompiled")
+    if(NOT log MATCHES "ran [1-9][0-9]* blocks, [0-9]+ instructions [(][1-9][0-9]* native[)]")
+        message(FATAL_ERROR "${TRIPLE} did not run native instructions: ${log}")
+    endif()
+    message(STATUS "${TRIPLE}: ${CMAKE_MATCH_0}")
 endif()

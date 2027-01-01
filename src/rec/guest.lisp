@@ -5552,6 +5552,22 @@
          ;; the family's own parts, by its name: each instruction's own entry, and its line of the summary
          (own (find-symbol (format nil "DEFINE-~A-REC-STEPS" (symbol-name state)) :rec))
          (say (find-symbol (format nil "REC-SAY-~A-CODE" (symbol-name state)) :rec)))
+    ;; A decoded guest already supplies its entries, fetch and code cache.
+    ;; Return at the first instruction its machine must handle (including traps).
+    (when (and (eq entries :guest) (getf ctrl :decoded))
+      (let ((one (getf (getf ctrl :decoded) :run)))
+        (unless one (error "define-rec-machine: ~S has no decoded :run hook" isa))
+        (return-from define-rec-machine
+          `(defun ,steps (cpu left)
+             (declare (type ,state cpu) (type u64 left))
+             (let ((total 0))
+               (declare (type u64 total))
+               (loop while (and (< total left) (= ,exc 0))
+                     do (let ((n (,one cpu (- left total))))
+                          (declare (type u32 n))
+                          (when (= n 0) (return))
+                          (incf total n)))
+               total)))))
     (unless (cond (second (and retired on running (not (or run clock costs hooks))))
                   (clock (not (or run retired costs)))
                   (costs (not (or run retired hooks)))

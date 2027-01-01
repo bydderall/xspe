@@ -14,6 +14,7 @@ if(XSPE_MODE STREQUAL "hle")
         set(XSPE_MEM_WIDE ON)
     else()
         # Select IA-32 with the flat default map of ia32/bus.lisp.
+        set(XSPE_MACHINE_REC i386)
         set(XSPE_I386_BUS ON)
     endif()
     string(REGEX REPLACE "^sysv-" "" XSPE_MACHINE_CPU "${XSPE_MACHINE_ABI}")
