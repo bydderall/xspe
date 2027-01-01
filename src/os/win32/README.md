@@ -56,8 +56,8 @@ declaration, `win32_hello_x86` and `win32_hello_arm64` run a program.
 
 `tools/winspec/winspec.py` reads a Wine tree's `dlls/<dir>/<dir>.spec` ([WINESRC]: names, ordinals,
 calling conventions, argument kinds and forwards, facts only; Wine's code is not taken) and writes one file a
-DLL: 649 DLLs and their x86-64 exports (the 16-bit modules and the entries only a 32-bit or ARM build
-exports left out). Each function a stub: it says its name at its first call and returns 0.
+DLL: 649 DLLs, the 16-bit modules left out. An entry that only some CPUs' builds export gets `:arch (TARGET ...)`,
+which a build of another target skips (the files here are from before that: x86-64's exports, until the next run). Each function a stub: it says its name at its first call and returns 0.
 
 The files are **patched**, never overwritten (`XSPE_REGEN=ON`, `XSPE_WINE_DIR=<a Wine checkout>`, the
 target `win32_spec_gen`; the test `win32_spec_regen` in `tests/os/win32/tests.cmake` fails when a run

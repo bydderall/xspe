@@ -5,6 +5,12 @@
 if(XSPE_REGEN AND XSPE_WINSPEC)
     add_test(NAME win32_spec_regen COMMAND ${XSPE_WINSPEC} --check)
 endif()
+# - win32_spec_arch: the NT targets winspec gives an entry of one architecture (wsarch.py; no Wine tree)
+if(Python3_EXECUTABLE)
+    add_test(NAME win32_spec_arch COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_CURRENT_LIST_DIR}/wsarch.py
+             ${PROJECT_SOURCE_DIR}/tools/winspec/winspec.py)
+    set_tests_properties(win32_spec_arch PROPERTIES PASS_REGULAR_EXPRESSION "PASS: spec targets")
+endif()
 # - win32_decls: ctil reads and expands the area (no kit; the packages it uses, not their files): every DLL's form accepted, the tables' counts
 #   (decls.lisp), the declarations in core's hook grammar
 # (the tests are of the NT target x64, whatever the build's: src/os/win32/target.cmake)

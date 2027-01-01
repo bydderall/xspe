@@ -65,28 +65,28 @@ def lstr(s):
     return '"' + s.replace('\\', '\\\\').replace('"', '\\"') + '"'
 
 
-def arch_ok(flags):
-    """the entry is exported by the x86-64 build"""
+# the NT targets of src/os/win32/model, each with the names winebuild's -arch= option knows it by ([WINESRC]
+# tools/winebuild/winebuild.man.in, "-arch": a CPU, or win32 and win64 for every one of that width)
+ARCHS = {'x64': ('x86_64', 'win64'), 'x86': ('i386', 'win32'), 'arm64': ('arm64', 'aarch64', 'win64'),
+         'ia64': ('win64',), 'mips': ('win32',), 'powerpc': ('win32',)}
+
+
+def arch_list(flags):
+    """the NT targets whose build exports the entry, in ARCHS's order; None when every one does"""
+    out = None
     for f in flags:
         if f == '-i386':
-            return False
-        if f.startswith('-arch='):
-            ok = None
-            for a in f[6:].split(','):
-                neg = a.startswith('!')
-                a = a.lstrip('!')
-                hit = a in ('x86_64', 'win64')
-                if neg:
-                    if hit:
-                        return False
-                    ok = True if ok is None else ok
-                elif hit:
-                    ok = True
-                else:
-                    ok = bool(ok)
-            if not ok:
-                return False
-    return True
+            want = lambda names: 'i386' in names
+        elif f.startswith('-arch='):
+            words = f[6:].split(',')
+            yes = [a for a in words if not a.startswith('!')]
+            no = [a[1:] for a in words if a.startswith('!')]
+            want = lambda names, yes=yes, no=no: ((not yes or any(a in names for a in yes))
+                                                  and not any(a in names for a in no))
+        else:
+            continue
+        out = [t for t in (ARCHS if out is None else out) if want(ARCHS[t])]
+    return out
 
 
 def number(tok):
@@ -110,7 +110,7 @@ def parse_spec(path):
     """-> ([entry], [note]); an entry (kind, name, plist-text, info): a function's plist holds PROTO where
     its prototype goes, info its spec argument kinds, whether it is variadic, its forward and the name of the
     C function that implements it (the spec's handler, else the export's own name)"""
-    out, notes, seen = [], [], set()
+    out, notes, seen = [], [], {}
     for line in spec_lines(path):
         info = None
         tok = line.split()
@@ -135,7 +135,8 @@ def parse_spec(path):
             flags.append(tok[i])
             i += 1
         rest = ' '.join(tok[i:])
-        if kind == 'pascal' or '-ret16' in flags or not arch_ok(flags):
+        archs = arch_list(flags)
+        if kind == 'pascal' or '-ret16' in flags or archs == []:
             continue
         keys = []
         if ordinal is not None:
@@ -195,10 +196,16 @@ def parse_spec(path):
         if name is None or name == '@':
             notes.append('no name: ' + line)
             continue
-        if name in seen:
+        # one export a target: a name again is another target's (memcpy for i386 and for the others), or a mistake
+        have, mine = seen.setdefault(name, set()), list(ARCHS if archs is None else archs)
+        if have & set(mine):
             notes.append('again, left out: ' + name)
-            continue
-        seen.add(name)
+            archs = [t for t in mine if t not in have]
+            if not archs:
+                continue
+        have |= set(mine)
+        if archs is not None:
+            keys.insert(0, ':arch (%s)' % ' '.join(':' + a for a in archs))
         out.append((head, name, ' '.join(keys), info))
     return out, notes
 
