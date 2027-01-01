@@ -20,15 +20,21 @@
 ;;;;       and records the declaration, from which a recompiler makes STEP-BLOCK again (src/rec/cpuloop.lisp,
 ;;;;       DEFINE-REC-CPU-LOOP), with where code lies from MAP (DEFINE-BUSMAP-CODE, busmap.lisp).
 ;;;;
+;;;; A machine that counts the instructions of a slice itself says instead
+;;;;
+;;;;   (define-cpu-slice STATE NAME)
+;;;;       (NAME cpu max): up to MAX instructions, to an exception, a call of the system or a store into code at the
+;;;;       latest -> how many ran. Here the interpreter's one; DEFINE-REC-CPU-LOOP makes it again of blocks
+;;;;
 ;;;; No plan search reads this file: an ISA or machine that declares one names XSPE_CORE_CPULOOP (src/files.cmake).
 
 (in-package :core)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (export '(defhalt find-halt halt-place halt-asleep-form halt-alone-forms define-cpu-loop find-cpu-loop))
+  (export '(defhalt find-halt halt-place halt-asleep-form halt-alone-forms define-cpu-loop define-cpu-slice find-cpu-loop))
 
   (defvar *halts* nil "((state . plist) ...): DEFHALT's")
-  (defvar *cpu-loops* nil "((package-name . plist) ...): DEFINE-CPU-LOOP's")
+  (defvar *cpu-loops* nil "((package-name . plist) ...): DEFINE-CPU-LOOP's and DEFINE-CPU-SLICE's")
 
   (defun cpu-form (form cpu)
     "FORM, an ISA's or a machine's, with its variable CPU as CPU"
@@ -51,8 +57,11 @@
     (cons (halt-place state cpu) (cpu-form (getf (find-halt state) :alone) cpu)))
 
   (defun find-cpu-loop (machine)
-    "the DEFINE-CPU-LOOP of MACHINE, a package or its name, or nil"
+    "the DEFINE-CPU-LOOP or DEFINE-CPU-SLICE of MACHINE, a package or its name, or nil"
     (cdr (assoc (package-name (or (find-package machine) (error "no package ~S" machine))) *cpu-loops* :test #'string=)))
+
+  (defun note-cpu-loop (package plist)
+    (setq *cpu-loops* (acons package plist (remove package *cpu-loops* :key #'car :test #'string=))))
 
   (defun isa-step-function (isa)
     "the interpreter's step of ISA (DEFINE-EXECUTOR's name for it)"
@@ -72,9 +81,8 @@
     (find-busmap map)
     `(progn
        (eval-when (:compile-toplevel :load-toplevel :execute)
-         (setq *cpu-loops* (acons ,key '(:isa ,isa :step ,step :block ,block :map ,map :now ,now :next-event ,next-event
-                                         :insns ,insns :insn-limit ,insn-limit)
-                                  (remove ,key *cpu-loops* :key #'car :test #'string=))))
+         (note-cpu-loop ,key '(:isa ,isa :step ,step :block ,block :map ,map :now ,now :next-event ,next-event
+                               :insns ,insns :insn-limit ,insn-limit)))
        (defun ,step (cpu)
          "one instruction of the interpreter; asleep, the clock goes on to the next event"
          (declare (type ,state cpu))
@@ -87,3 +95,14 @@
          "one instruction, or a recompiled block where the kit has a recompiler (which defines this again)"
          (declare (type ,state cpu))
          (,step cpu)))))
+
+(defmacro define-cpu-slice (state name)
+  `(progn
+     (eval-when (:compile-toplevel :load-toplevel :execute)
+       (note-cpu-loop ,(package-name *package*) '(:state ,state :slice ,name)))
+     (declaim (notinline ,name))
+     (defun ,name (cpu max)
+       "up to MAX instructions at CPU's pc -> how many ran: one of the interpreter, unless the kit has a recompiler"
+       (declare (type ,state cpu) (type u64 max) (ignore max))
+       (,(isa-step-function state) cpu)
+       1)))

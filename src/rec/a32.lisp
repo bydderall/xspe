@@ -34,7 +34,11 @@
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun rec-board (name) (and (find-package :sys.gbads) (find-symbol name :sys.gbads)))
   (defun rec-a32-watch (name)
-    (some (lambda (p) (and (find-package p) (find-symbol name p))) '(:sys.ngage :sys.zeebo)))
+    "the symbol NAME of the machine that runs slices (DEFINE-CPU-SLICE) and whose stores say that they reached code
+     (DEFINE-CODE-WATCH :stored), in a build of one, else nil"
+    (some (lambda (w) (and (getf (cdr w) :stored) (fboundp 'core::find-cpu-loop)
+                           (getf (core::find-cpu-loop (car w)) :slice) (find-symbol name (car w))))
+          *code-watches*))
   (defun rec-a32-system (name)
     "the symbol NAME of the machine whose system's code runs in blocks (DEFINE-A32-SYSTEM-BLOCKS), in a build of one,
      else nil"
@@ -544,15 +548,9 @@
          (defparameter *rec-lines-dropped* 0 "lines of code a store reached, their blocks dropped")
          (defparameter *rec-code-resets* 0 "times a store to code dropped every block")
 
-         ;; The GBA and DS run ARM blocks on the main thread alone (stream units never execute recompiled blocks),
-         ;; and do not enter SCHED-LOOP; override block.lisp's SCHED-STOP-WORLD hooks so region resets do not
-         ;; underflow *SCHED-UNLOCKED* (same pattern as n64.lisp).
-         (defun rec-stop-world () nil)
-         (defun rec-resume-world () nil)
-
          ;; the drop of a written line's blocks: a Thumb block's key has bit 32 and starts at any halfword, an A32
          ;; one's at a word. A block in an IT block has ITSTATE in its key besides, which no address gives
-         (define-rec-code-check :sys.gbads arm :keys ((#x100000000 2) (0 4)) :unfindable *rec-it-keys*
+         (define-rec-code-check :sys.gbads arm :unfindable *rec-it-keys*
            :dropped *rec-lines-dropped* :resets *rec-code-resets* :keep-marks t)
 
          ;; the block the board's loop runs, as REC-BOARD-BEFORE and REC-BOARD-AFTER read it, and what its links took

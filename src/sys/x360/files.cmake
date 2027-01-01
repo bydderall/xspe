@@ -8,6 +8,7 @@ if(XSPE_MODE STREQUAL "lle")
     return()
 endif()
 list(APPEND XSPE_LISP
+    ${XSPE_CORE_CPULOOP}
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
     ${CMAKE_CURRENT_LIST_DIR}/sched.lisp
     ${XSPE_CORE_BUSMAP}

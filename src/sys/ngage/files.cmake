@@ -4,6 +4,7 @@
 # (present.lisp), 32-bit bus and a32 bus hooks (bus.lisp), Symbian's hooks on this machine
 # (symbhw.lisp, src/os/symbian), Symbian E32 / ARM ELF32 loader (loader.lisp), and reset / run loop (loop.lisp).
 list(APPEND XSPE_LISP
+    ${XSPE_CORE_CPULOOP}
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
     ${CMAKE_CURRENT_LIST_DIR}/sched.lisp
     ${XSPE_CORE_DEVREG}

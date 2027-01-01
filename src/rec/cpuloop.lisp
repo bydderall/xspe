@@ -13,14 +13,55 @@
 ;;;;   what it costs          DEFINE-ACCESS-COSTS :fixed; a block stops before the instruction that would pass the next event
 ;;;;   who may run a block    nothing is halted or stepped alone (DEFHALT), no interrupt is to be taken (DEFEXCEPTIONS)
 ;;;;
+;;;; or, for a machine that counts a slice's instructions itself (DEFINE-CPU-SLICE), the run of that slice: its blocks start
+;;;; in the code memory of its DEFINE-CODE-WATCH, and the written lines' are dropped before; a machine without one, whose
+;;;; loader says what code went, runs through the blocks' links.
+;;;;
 ;;;; A block is entered only where a plan takes its first instruction; else the machine's step runs one.
 ;;;; Loaded by src/rec/files.cmake, which writes the one form that calls it for a machine with a DEFINE-CPU-LOOP.
 
 (in-package :rec)
 
 (defmacro define-rec-cpu-loop (machine)
+  (let ((l (or (find-cpu-loop machine) (error "define-rec-cpu-loop: ~S declares no DEFINE-CPU-LOOP" machine))))
+    (if (getf l :slice) `(define-rec-slice ,machine ,(getf l :state) ,(getf l :slice)) `(define-rec-event-loop ,machine))))
+
+(defmacro define-rec-slice (machine state name)
+  (let* ((w (cdr (assoc (package-name (find-package machine)) *code-watches* :test #'string=)))
+         (ctrl (find-control state)) (pc (rec-guest-place (getf ctrl :pc) "pc (DEFCONTROL :pc)" state))
+         (most (* +rec-max-insns+ (rec-most-insn-bytes state)))
+         (carried (and w (rec-carried-key-shift state))))
+    `(progn
+       ,@(when carried
+           '((declaim (type u8 *rec-carried-keys*))
+             (defparameter *rec-carried-keys* 0
+               "1 once a block's key held state that the instruction before it left (DEFPREDICATE :carried): a written line of
+                code then drops every block, as no address gives such a key")))
+       ,@(when w
+           `((define-rec-code-check ,machine ,state :keep-marks t :unfindable ,(when carried '*rec-carried-keys*))))
+       (defun ,name (cpu max)
+         "up to MAX instructions at CPU's pc -> how many ran, in blocks where they may"
+         (declare (type ,state cpu) (type u64 max))
+         ,(if w
+              `(progn
+                 ,(if (getf w :stored)
+                      `(unless (= ,(find-symbol "*CODE-STORED*" machine) 0) (rec-code-check))
+                      '(rec-code-check))
+                 (if (and (/= *rec-enabled* 0)
+                          (< (wrap 32 (- ,pc ,(getf w :base))) ,(- (getf w :bytes) most)))
+                     (progn
+                       ,@(when carried
+                           `((unless (= (ash (rec-key cpu) ,(- carried)) 0) (setq *rec-carried-keys* 1))))
+                       (rec-run-one cpu max))
+                     (progn (,(core::isa-step-function state) cpu) 1)))
+              `(if (= *rec-enabled* 0)
+                   (progn (,(core::isa-step-function state) cpu) 1)
+                   ;; no address to stop at
+                   (rec-run cpu #xFFFFFFFFFFFFFFFF (wrap 32 (min max #xFFFFFFFF)))))))))
+
+(defmacro define-rec-event-loop (machine)
   (let* ((pkg (or (find-package machine) (error "define-rec-cpu-loop: no package ~S" machine)))
-         (l (or (find-cpu-loop machine) (error "define-rec-cpu-loop: ~S declares no DEFINE-CPU-LOOP" machine)))
+         (l (find-cpu-loop machine))
          (isa (getf l :isa)) (state (isa-state (find-isa isa))) (ctrl (find-control state)) (mem (find-mem state))
          (unit (getf ctrl :insn-align)) (bits (* 8 unit)) (units (floor 4 unit))
          (pc (rec-guest-place (getf ctrl :pc) "pc (DEFCONTROL :pc)" state))

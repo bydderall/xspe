@@ -49,12 +49,7 @@
       (setf (ppu-exc cpu) 0)))
   nil)
 
-(declaim (notinline x360-steps))
-(defun x360-steps (cpu max)
-  "Run up to MAX Xenon instructions at pc -> how many ran (redefined by src/rec/x360.lisp)."
-  (declare (type ppu cpu) (type u32 max) (ignore max))
-  (ppu-step cpu)
-  1)
+(define-cpu-slice ppu x360-steps)
 
 (defun x360-run ()
   "Run Xenon until a frame ends, *frame-limit*, *insn-limit*, guest exit (*x360-stop*=2) or fault (*x360-stop*=3)."

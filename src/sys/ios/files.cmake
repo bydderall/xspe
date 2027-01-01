@@ -4,6 +4,7 @@
 # board package (package.lisp), 24 MHz counter & CPU state (sched.lisp),
 # AArch64 Darwin ABI & stub adapters (abi.lisp), and EL0 exception/frame run loop (loop.lisp).
 list(APPEND XSPE_LISP
+    ${XSPE_CORE_CPULOOP}
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
     ${CMAKE_CURRENT_LIST_DIR}/sched.lisp
     ${CMAKE_CURRENT_LIST_DIR}/abi.lisp

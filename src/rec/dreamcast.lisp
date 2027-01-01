@@ -11,9 +11,3 @@
   ;; a CPU that sleeps or stopped, a branch to take, a delay slot, addresses that are translated
   :pending ((/= (isa.sh::sh-stop cpu) 0) (/= (isa.sh::sh-taken cpu) 0) isa.sh::sh-slot
             (logbitp 0 (isa.sh::sh-mmucr cpu))))
-
-;; Dreamcast runs SH-4 recompiled blocks on the main thread alone (stream units never execute
-;; recompiled blocks) and does not enter SCHED-LOOP; override block.lisp's SCHED-STOP-WORLD
-;; hooks so region resets do not underflow *SCHED-UNLOCKED* (same pattern as saturn.lisp / a32.lisp).
-(defun rec-stop-world () nil)
-(defun rec-resume-world () nil)

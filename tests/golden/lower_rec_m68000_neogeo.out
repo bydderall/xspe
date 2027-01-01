@@ -10,4 +10,4 @@ prog 8: native 487, blocks 113
 prog 9: native 487, blocks 111
 prog 10: native 522, blocks 77
 prog 11: native 523, blocks 77
-neogeodiff: 14 programs, 0 failures, native 6161, blocks 1070, code lines dropped 97
+neogeodiff: 14 programs, 0 failures, native 6161, blocks 1070, code lines dropped 98

@@ -49,12 +49,7 @@
           (arm-exc cpu) 0))
   nil)
 
-(declaim (notinline ngage-steps))
-(defun ngage-steps (cpu max)
-  "Run up to MAX ARMv4T instructions at pc -> how many ran (redefined by src/rec/ngage.lisp)."
-  (declare (type arm cpu) (type u64 max) (ignore max))
-  (arm-step cpu)
-  1)
+(define-cpu-slice arm ngage-steps)
 
 (defun ngage-run-frame ()
   (let ((cpu *cpu*)

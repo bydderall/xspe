@@ -89,12 +89,7 @@
            (setq *ios-stop* 3))))
   nil)
 
-(declaim (notinline ios-steps))
-(defun ios-steps (cpu max)
-  "Run up to MAX AArch64 EL0 instructions at pc -> how many ran (redefined by src/rec/ios.lisp)."
-  (declare (type a64 cpu) (type u32 max) (ignore max))
-  (a64-step cpu)
-  1)
+(define-cpu-slice a64 ios-steps)
 
 (defun ios-run-frame ()
   (let ((cpu *cpu*)

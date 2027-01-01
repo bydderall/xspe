@@ -49,12 +49,7 @@
           (arm-exc *cpu*) 0))
   nil)
 
-(declaim (notinline zeebo-steps))
-(defun zeebo-steps (cpu max)
-  "Run up to MAX ARM11 instructions at pc -> how many ran (redefined by src/rec/zeebo.lisp)."
-  (declare (type arm cpu) (type u64 max) (ignore max))
-  (arm-step cpu)
-  1)
+(define-cpu-slice arm zeebo-steps)
 
 (defun zeebo-step ()
   "Execute one ARM11 instruction and dispatch any BREW SWI/SVC. Returns 0=ok, 2=exit, 3=fault."

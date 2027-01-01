@@ -740,18 +740,25 @@
 (defparameter *rec-reset-used* 0 "the region's bytes in use at the last reset for the region")
 (defparameter *rec-reset-held* 0 "the table's blocks at the last reset for the table")
 
+(defmacro rec-world-counts-p ()
+  "is the calling host thread one that the thread machinery counts as in its code: a guest's, a unit's, or the main
+   thread inside an unlocked stream (*SCHED-MAIN-UNLOCKED*)?"
+  (flet ((of (n) (find-symbol n :sched)))
+    `(or (/= (,(of "HOST-SCHED-SELF")) ,(of "THREAD-MAX")) (> ,(of "*SCHED-MAIN-UNLOCKED*") 0))))
+
 (defmacro define-rec-world ()
   "rec-stop-world and rec-resume-world: while the region is reset, every
    other host thread that runs blocks stops, through the thread machinery's
    stop-the-world (src/core/sched, loaded before the recompiler); a build without
    it, or whose guest's threads are not the machinery's (:boot-direct: the console's
    own kernel runs, and units alone have host threads), runs blocks on one thread,
-   and they do nothing"
+   and they do nothing. Nor do they for a caller that the machinery does not count among the threads in their code:
+   the main thread of a machine with a loop of its own, whose stream units run no blocks"
   (let ((stop (and (not (build-has :boot-direct)) (find-package :sched) (find-symbol "SCHED-STOP-WORLD" :sched)))
         (resume (and (not (build-has :boot-direct)) (find-package :sched) (find-symbol "SCHED-RESUME-WORLD" :sched))))
     `(progn
-       (defun rec-stop-world () ,(if stop `(,stop) nil) nil)
-       (defun rec-resume-world () ,(if resume `(,resume) nil) nil))))
+       (defun rec-stop-world () ,(if stop `(when (rec-world-counts-p) (,stop)) nil) nil)
+       (defun rec-resume-world () ,(if resume `(when (rec-world-counts-p) (,resume)) nil) nil))))
 
 (declaim (notinline rec-stop-world rec-resume-world)) ; a machine's glue defines them again (n64.lisp)
 (define-rec-world)
@@ -3499,12 +3506,34 @@
 ;;; lines stay marked when every block is dropped. AFTER: a form run once the blocks are dropped. A watch with :STORED
 ;;; has *CODE-STORED* cleared first; one with :LINES gives a line's address by the machine's CODE-LINE-ADDRESS.
 
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun rec-set-kinds (state)
+    "((KEY-BITS STEP) ...): of a state of several instruction sets (DEFCONTROL :sets), what each mode puts in a block's key
+     over the address, and the least bytes of an instruction there; nil for a state of one set"
+    (let ((sets (core::control-sets state)) (aw (getf (find-control state) :addr-width)))
+      (loop for mode in (remove-duplicates (mapcar (lambda (s) (getf (rest s) :mode)) sets))
+            collect (list (ash mode aw)
+                          (loop for s in sets when (eql (getf (rest s) :mode) mode) minimize (getf (rest s) :bytes))))))
+  (defun rec-carried-key-shift (state)
+    "the lowest bit of a block's key that holds what the instruction before it left (DEFPREDICATE :carried), nil where no
+     instruction of the model leaves any"
+    (let ((sets (core::control-sets state)) (c (find-control state)))
+      (when (some (lambda (s) (and (getf (rest s) :carried t)
+                                   (some (lambda (i) (isel::guest-predicate-carried-written (first s) i)) (isa-insn-list (first s)))))
+                  sets)
+        (+ (getf c :addr-width) (isel::field-position (first (first sets)) (cons :flag (first (getf c :sets))))))))
+  (defun rec-most-insn-bytes (state)
+    "the most bytes of an instruction of STATE"
+    (let ((sets (core::control-sets state)))
+      (if sets (loop for s in sets maximize (getf (rest s) :bytes)) (getf (find-control state) :insn-bytes)))))
+
 (defmacro define-rec-code-check (machine state &key (prefix 'rec) at (key 0) keys unfindable dropped resets keep-marks after)
   "P-CODE-CHECK from MACHINE's code memory (above)"
   (let* ((pkg (or (find-package machine) (error "define-rec-code-check: no package ~S" machine)))
          (w (or (cdr (assoc (package-name pkg) *code-watches* :test #'string=))
                 (error "define-rec-code-check: ~S declares no code memory (DEFINE-CODE-WATCH)" machine)))
          (c (find-control state))
+         (keys (or keys (rec-set-kinds state)))
          ;; of a variable length: the unit a block goes on by (its native instructions are one unit each, and the one
          ;; that ends it is the interpreter's: DEFINE-REC-BLOCK-GUEST)
          (ib (if (eq (getf c :insn-bytes) :variable) (getf c :insn-align) (getf c :insn-bytes)))
