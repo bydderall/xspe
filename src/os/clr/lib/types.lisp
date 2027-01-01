@@ -92,7 +92,7 @@
 (defclr-type "System.Nullable`1" (:flags (:value :sealed :nullable)) ("hasValue" :bool) ("value" (:var 0)))
 (defclr-type "System.TypedReference" (:flags (:value :sealed :byref-like)) ("_value" :i) ("_type" :i))
 (defclr-type "System.Delegate" (:flags (:abstract) :ifaces ("System.ICloneable"))
-  ("_target" :object) ("_method" :u8) ("_next" :object))
+  ("_target" :object) ("_method" :u8) ("_next" :object) ("_native" :u8))
 (defclr-type "System.MulticastDelegate" (:parent "System.Delegate" :flags (:abstract)))
 (defclr-type "System.Attribute" (:flags (:abstract)))
 (defclr-type "System.Span`1" (:flags (:value :sealed :byref-like)) ("_reference" (:ref (:var 0))) ("_length" :i4))
@@ -394,6 +394,38 @@
 (defclr-type "System.Runtime.InteropServices.GCHandle" (:flags (:value :sealed)) ("_handle" :i))
 (defclr-type "System.Runtime.InteropServices.MemoryMarshal" (:flags (:abstract :sealed)))
 (defclr-type "System.Runtime.CompilerServices.Unsafe" (:flags (:abstract :sealed)))
+
+;;; ---- vectors ----------------------------------------------------------------------------------------------------
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defparameter *vec-types*
+    ;; the static class, the struct, its 64-bit words. Vector`1 has 16 bytes, the least that .NET gives it
+    '(("System.Runtime.Intrinsics.Vector64" "System.Runtime.Intrinsics.Vector64`1" 1)
+      ("System.Runtime.Intrinsics.Vector128" "System.Runtime.Intrinsics.Vector128`1" 2)
+      ("System.Runtime.Intrinsics.Vector256" "System.Runtime.Intrinsics.Vector256`1" 4)
+      ("System.Runtime.Intrinsics.Vector512" "System.Runtime.Intrinsics.Vector512`1" 8)
+      ("System.Numerics.Vector" "System.Numerics.Vector`1" 2)))
+  (defparameter *no-cpu-classes*
+    ;; the classes of one processor, each of which only says that it is not there
+    (append (loop for n in '("X86Base" "Sse" "Sse2" "Sse3" "Ssse3" "Sse41" "Sse42" "Avx" "Avx2" "Bmi1" "Bmi2" "Fma"
+                             "Lzcnt" "Popcnt" "Aes" "Pclmulqdq")
+                  collect (format nil "System.Runtime.Intrinsics.X86.~A" n)
+                  collect (format nil "System.Runtime.Intrinsics.X86.~A+X64" n))
+            (loop for n in '("ArmBase" "AdvSimd" "Aes" "Crc32" "Dp" "Rdm" "Sha1" "Sha256")
+                  collect (format nil "System.Runtime.Intrinsics.Arm.~A" n)
+                  collect (format nil "System.Runtime.Intrinsics.Arm.~A+Arm64" n)))))
+(defmacro defclr-vector-types ()
+  `(progn
+     ,@(loop for (class struct words) in *vec-types*
+             collect `(defclr-type ,class (:flags (:abstract :sealed)))
+             collect `(defclr-type ,struct (:flags (:value :sealed))
+                        ,@(loop for i below words collect (list (format nil "_~D" i) :u8))))
+     ,@(loop for c in *no-cpu-classes* collect `(defclr-type ,c (:flags (:abstract))))
+     ,@(loop for (name . fields) in '(("System.Numerics.Vector2" "X" "Y") ("System.Numerics.Vector3" "X" "Y" "Z")
+                                      ("System.Numerics.Vector4" "X" "Y" "Z" "W"))
+             collect `(defclr-type ,name (:flags (:value :sealed) :ifaces ((:inst "System.IEquatable`1" ,name)))
+                        ,@(loop for f in fields collect (list f :r4))))))
+(defclr-vector-types)
 
 ;;; ---- attributes that compilers put in an image; nothing reads them, a program may ask for the type --------------
 

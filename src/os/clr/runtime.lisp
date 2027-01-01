@@ -209,10 +209,10 @@ arguments in brackets"
   nil)
 
 ;;; ---- delegates (II.14.6) ----------------------------------------------------------------------------------------
-;;; _target: the receiver, null for a static method; _method: the record; _native: an unmanaged function; _next: the
+;;; _target: the receiver, null for a static method; _method: the record, or _native: a native function; _next: the
 ;;; delegate called before this one in a list (an invocation list is a chain, its last member first)
 
-(defhelper delegate-new ((mth u32)) u64
+(defhelper delegate-new () u64
   ".ctor(object, native int): the second is ldftn's or ldvirtftn's method record"
   (lets ((base u16 (wrap 16 (- (cil-sp cpu) 3))) (d u32 (wrap 32 (arg-slot 0))) (target u32 (wrap 32 (arg-slot 1)))
          (ptr u64 (arg-slot 2)))
@@ -222,11 +222,34 @@ arguments in brackets"
     (set-u8 d "System.Delegate" "_method" ptr)
     0))
 
+(defun push-given (cpu base given)
+  "push the GIVEN arguments that follow the delegate at BASE again"
+  (declare (type cil cpu) (type u16 base) (type u32 given))
+  (dotimes (k given)
+    (let* ((i (wrap 16 (+ base 1 k))) (kind (aref (cil-kinds cpu) i)))
+      (declare (type u16 i) (type u8 kind))
+      (push-slot (aref (cil-slots cpu) i) (logand kind #x7F))))
+  nil)
+(defhelper native-delegate-call ((invoke u32) (ptr u64)) u64
+  (let ((ok (clr-os-native-delegate cpu invoke ptr)))
+    (declare (type s32 ok))
+    (when (pending-p) (ret 0))
+    (when (<= ok 0) (throw-new :platform "The system calls no native function through a delegate."))
+    (when (= (fld invoke +mth-ret-kind+) +ret-void+) (ret 0))
+    (let ((sp (wrap 16 (- (cil-sp cpu) 1))))
+      (declare (type u16 sp))
+      (setf (cil-sp cpu) sp)
+      (aref (cil-slots cpu) sp))))
+
 (defhelper delegate-call ((d u32) (nargs u32) (base u16)) u64
   "call the one method of D on the NARGS arguments at BASE -> the result's slot"
   (lets ((target u32 (get-ref d "System.Delegate" "_target")) (m u32 (wrap 32 (get-u8 d "System.Delegate" "_method")))
          (given u32 (- nargs 1)))
-    (when (= m 0) (throw-new :not-supported "A delegate of a native function is called by the loader."))
+    (when (/= (get-u8 d "System.Delegate" "_native") 0)
+      (setq m (find-named (type-of d) "Invoke"))
+      (push-given cpu base given)
+      (ret (native-delegate-call cpu m (get-u8 d "System.Delegate" "_native"))))
+    (when (= m 0) (throw-new :null))
     (cond ((flagp (fld m +mth-flags+) +mthf-static+)
            ;; closed over its first argument, when it takes one more (II.14.6.1)
            (when (= (fld m +mth-nargs+) (+ given 1)) (push-ref target)))
@@ -234,10 +257,7 @@ arguments in brackets"
            (when (= target 0) (throw-new :null))
            (push-this target m)))
     ;; else an open instance method: its receiver is the first argument given
-    (dotimes (k given)
-      (let* ((i (wrap 16 (+ base 1 k))) (kind (aref (cil-kinds cpu) i)))
-        (declare (type u16 i) (type u8 kind))
-        (push-slot (aref (cil-slots cpu) i) (logand kind #x7F))))
+    (push-given cpu base given)
     (invoke-mth cpu m)))
 
 (defhelper delegate-invoke ((mth u32)) u64 (delegate-run cpu (fld mth +mth-nargs+)))

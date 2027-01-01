@@ -9,7 +9,8 @@
 (declaim (notinline clr-module-type clr-module-method-instance clr-module-method-ready clr-os-write clr-os-read clr-os-utc-ticks clr-os-tick-usec clr-os-exit
                     clr-os-self clr-os-thread-start clr-os-thread-ended-p clr-os-pause clr-os-slots clr-os-slot
                     clr-os-stop-world clr-os-resume-world clr-os-file-open clr-os-file-size clr-os-file-read
-                    clr-os-file-write clr-os-file-close clr-os-arg clr-os-env clr-os-native-thunk))
+                    clr-os-file-write clr-os-file-close clr-os-arg clr-os-env clr-os-native-thunk
+                    clr-os-native-delegate))
 
 (defun clr-module-type (module token)
   "the record of the type that the TypeDefOrRef or TypeSpec TOKEN of MODULE names, 0 for none"
@@ -107,3 +108,9 @@ for a number with no thread"
   "-> its address, or 0"
   (declare (type u32 delegate) (ignore delegate))
   0)
+(defun clr-os-native-delegate (cpu invoke ptr)
+  "call the native function at PTR with the arguments on top of the stack, one fewer than INVOKE has, and the types and
+the marshalling of INVOKE, the record of a delegate type's Invoke. They are taken off and the result, if INVOKE gives
+one, is pushed, as a call does -> 1, 0 with an exception pending, or -1 for a system that calls none"
+  (declare (type cil cpu) (type u32 invoke) (type u64 ptr) (ignore cpu invoke ptr))
+  -1)

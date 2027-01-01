@@ -80,7 +80,7 @@
 
   (defun im-signature (e)
     "the MethodDefSig of the method E [ECMA-335 II.23.2.1]"
-    (destructuring-bind (nil nil args ret static) (car e)
+    (destructuring-bind (args ret static) (cddr (car e))
       (let ((gen (getf (cdr e) :gen)))
         (dolist (x (append (list (logior (if static 0 #x20) (if (> gen 0) #x10 0)))
                            (when (> gen 0) (list gen))

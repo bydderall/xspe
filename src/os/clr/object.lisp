@@ -477,7 +477,7 @@ interface, as its elements do"
   "the methods that the runtime provides for any delegate or array type; any other number is refused"
   (let ((n (fld mth +mth-native+)))
     (declare (type u32 n))
-    (cond ((= n +ic-delegate-new+) (delegate-new cpu mth))
+    (cond ((= n +ic-delegate-new+) (delegate-new cpu))
           ((= n +ic-delegate-invoke+) (delegate-invoke cpu mth))
           ((and (>= n +ic-array-new+) (<= n +ic-array-address+)) (array-special cpu mth n))
           (t (throw-type cpu (type-rec "System.MissingMethodException") 0) 0))))

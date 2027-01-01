@@ -569,7 +569,9 @@
   "1 when two delegates call the same one method on the same target"
   (declare (type u32 a b))
   (if (and (= (dg-ref a "_target") (dg-ref b "_target"))
-           (= (get-u8 a "System.Delegate" "_method") (get-u8 b "System.Delegate" "_method"))) 1 0))
+           (= (get-u8 a "System.Delegate" "_method") (get-u8 b "System.Delegate" "_method"))
+           (= (get-u8 a "System.Delegate" "_native") (get-u8 b "System.Delegate" "_native")))
+      1 0))
 
 (defun delegate-prefix (a b)
   "1 when the last members of the list A are the list B"
@@ -631,15 +633,15 @@
       (setq at (dg-ref at "_next")))
     arr))
 (defclr-method "System.Delegate" "DynamicInvoke" ((args (:array :object))) :object ()
-  (let* ((m (wrap 32 (get-u8 this "System.Delegate" "_method"))) (n (if (= args 0) 0 (len-of args))) (r 0) (type 0)
+  (let* ((n (if (= args 0) 0 (len-of args))) (r 0) (type 0)
          (inv (find-named (type-of this) "Invoke")))
-    (declare (type u32 m n type inv) (type u64 r))
+    (declare (type u32 n type inv) (type u64 r))
     (when (or (= inv 0) (/= (fld inv +mth-nargs+) (+ n 1))) (throw-new :argument "Parameter count mismatch."))
     (push-ref this)
     (chk (push-objects cpu inv args 1))
     (setq r (chk (delegate-run cpu (+ n 1))))
     (setf (cil-sp cpu) (wrap 16 (- (cil-sp cpu) n 1)))
-    (if (= (fld m +mth-ret-kind+) +ret-void+)
+    (if (= (fld inv +mth-ret-kind+) +ret-void+)
         0
         (progn (setq type (nth32 (fld inv +mth-locals-sig+) (fld inv +mth-nargs+)))
                (box-value cpu type r)))))

@@ -256,11 +256,12 @@
   (let* ((room 1024) (a (chk (new-array cpu (type-rec "System.Char") room)))
          (n (if (= name 0) (clr-os-arg i (w+ a 8) room) (clr-os-env (w+ name 8) (len-of name) (w+ a 8) room))))
     (declare (type u32 room a) (type s64 n))
+    ;; a full array may hold a part only
+    (loop while (and (>= n room) (< room #x100000)) do
+      (setq room (* room 2) a (chk (new-array cpu (type-rec "System.Char") room)))
+      (setq n (if (= name 0) (clr-os-arg i (w+ a 8) room) (clr-os-env (w+ name 8) (len-of name) (w+ a 8) room))))
     (when (< n 0) (ret 0))
-    (when (> n room)
-      (setq room (wrap 32 n) a (chk (new-array cpu (type-rec "System.Char") room)))
-      (setq n (if (= name 0) (clr-os-arg i (w+ a 8) room) (clr-os-env (w+ name 8) (len-of name) (w+ a 8) room)))
-      (when (or (< n 0) (> n room)) (ret 0)))
+    (when (> n room) (throw-new :memory))
     (clr-string-new cpu (w+ a 8) (wrap 32 n))))
 (defhelper arg-array ((first u32)) u32
   "the command line's arguments from FIRST on"

@@ -105,9 +105,9 @@
            (e (gethash key *cm-index*)))
       (if e
           (setf (cdr e) (list* :number (getf (cdr e) :number) plist))
-          (setq *cm* (cons (list* key :number (+ 1 (length *cm*)) plist) *cm*)
-                e (first *cm*)
-                (gethash key *cm-index*) e))
+          (progn
+            (setq *cm* (cons (list* key :number (+ 1 (length *cm*)) plist) *cm*) e (first *cm*))
+            (setf (gethash key *cm-index*) e)))
       (getf (cdr e) :number)))
 
   (defun cm-of (type)

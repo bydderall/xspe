@@ -3,7 +3,7 @@
 
 (defpackage :os.clr
   (:use :cl :core :lib :isa.cil)
-  (:shadow #:type-of)                                          ; an object's type record (word.lisp)
+  (:shadow #:type-of #:store-value)                           ; an object's type record (word.lisp), object.lisp
   (:export
     ;; what the image loader calls
     #:clr-start #:clr-type-named #:clr-type-instance #:clr-array-of #:clr-array-rank-of #:clr-find-method
@@ -17,6 +17,7 @@
     #:clr-os-self #:clr-os-thread-start #:clr-os-thread-ended-p #:clr-os-pause #:clr-os-slots #:clr-os-slot
     #:clr-os-stop-world #:clr-os-resume-world #:clr-os-file-open #:clr-os-file-size #:clr-os-file-read
     #:clr-os-file-write #:clr-os-file-close #:clr-os-arg #:clr-os-env #:clr-os-native-thunk
+    #:clr-os-native-delegate
     #:clr-os-thread-main
     ;; the collector
     #:clr-collect #:clr-heap-live #:clr-collections

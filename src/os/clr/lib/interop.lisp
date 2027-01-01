@@ -256,11 +256,22 @@
 
 (defhelper function-pointer ((d u32)) u32
   (when (= d 0) (throw-new :argument-null))
-  (let ((p (clr-os-native-thunk d)))
+  (let ((p (get-u8 d "System.Delegate" "_native")))
+    (declare (type u64 p))
+    (when (= p 0) (setq p (clr-os-native-thunk d)))
     (when (= p 0) (throw-new :platform "The system makes no native code for a delegate."))
     p))
 (defclr-marshal "GetFunctionPointerForDelegate" ((d "System.Delegate")) :i () (function-pointer cpu d))
 (defclr-marshal "GetFunctionPointerForDelegate" ((d (:mvar 0))) :i ((:gen 1)) (function-pointer cpu (wrap 32 d)))
+
+(defhelper native-delegate ((p u64) (type u32)) u32
+  "a delegate of TYPE that calls the native function at P"
+  (when (= p 0) (throw-new :argument-null))
+  (unless (flagp (fld type +typ-flags+) +typf-delegate+) (throw-new :argument "Type must derive from Delegate."))
+  (let ((d (chk (new-obj cpu type)))) (set-u8 d "System.Delegate" "_native" p) d))
+(defclr-marshal "GetDelegateForFunctionPointer" ((p :i) (type "System.Type")) "System.Delegate" ()
+  (native-delegate cpu (wrap 64 p) (chk (type-arg cpu type))))
+(defclr-marshal "GetDelegateForFunctionPointer" ((p :i)) (:mvar 0) ((:gen 1)) (native-delegate cpu (wrap 64 p) (marg 0)))
 
 ;;; ---- GCHandle ---------------------------------------------------------------------------------------------------
 
