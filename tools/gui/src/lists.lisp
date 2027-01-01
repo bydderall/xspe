@@ -783,7 +783,7 @@
        (item (act-compiler) icon-wrench ("Compiler")
              ((edit-words ui act-compiler 0 (compiler-word (edited ui act-compiler set-compiler))))
              ((edit-help ui act-compiler 0
-                         "The C compiler for builds. Auto uses the system cc if present, else xcc.")) :needs can-build)
+                         "The C compiler for builds. Auto is xcc, xspe's own.")) :needs can-build)
        (item (act-scale) icon-window ("Render scale")
              ((edit-words ui act-scale 0 (scale-word (edited ui act-scale set-scale))))
              ((edit-help ui act-scale 0 "The share of the screen's dots that xspe draws; the GPU scales it up. Auto: measured at the start.")))

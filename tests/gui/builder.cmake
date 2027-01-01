@@ -6,9 +6,10 @@
 # answers.txt, by an xcc that needs --xcc-libc too. With COMMANDS, no CMake file on the way to a kit has a command that the
 # builder does not know, in the branches of other machines too; those that it never comes to are below, each with its reason.
 # With NEXT_CC, a cc that makes no program is passed over for the next one on the PATH, and one asked for by name is not.
+# With XCC_FIRST, the compiler that nobody named is xcc, and cc only where -D XSPE_KIT_CC=cc asks for it.
 # cmake -DBUILDER=<xmbtools> [-DSCRIPT=<file>] [-DMACHINE=<name> -DSRC=<tree> -DOUT=<dir>]
 #   [-DTREE=<folder> -DCC=<C compiler> -DGENERATOR=<CMake's> -DSRC=<tree> -DOUT=<dir>] [-DCOMMANDS=ON -DSRC=<tree>]
-#   [-DNEXT_CC=<C compiler> -DSRC=<tree> -DOUT=<dir>] -P builder.cmake
+#   [-DNEXT_CC=<C compiler> -DSRC=<tree> -DOUT=<dir>] [-DXCC_FIRST=<C compiler> -DOUT=<dir>] -P builder.cmake
 cmake_minimum_required(VERSION 3.28)
 if(SCRIPT)
     execute_process(COMMAND ${CMAKE_COMMAND} -P ${SCRIPT} RESULT_VARIABLE want_rc OUTPUT_VARIABLE want ERROR_VARIABLE want)
@@ -120,6 +121,48 @@ exec '${CC}' \"$@\"
         message(FATAL_ERROR "xcc with --xcc-libc:\n--- CMake\n${want}--- the builder\n${got}")
     endif()
 endif()
+if(XCC_FIRST)
+    file(REMOVE_RECURSE ${OUT})
+    file(MAKE_DIRECTORY ${OUT}/tree/src/sys ${OUT}/none)
+    file(WRITE ${OUT}/tree/CMakeLists.txt "cmake_minimum_required(VERSION 3.28)\nproject(tree C)\nset(XSPE_KIT_CC xcc CACHE STRING \"\")\n"
+        "set(XSPE_TOOLS_CC xcc CACHE STRING \"\")\nmessage(STATUS \"kit \${XSPE_KIT_CC}, tools \${XSPE_TOOLS_CC}\")\n")
+    file(WRITE ${OUT}/path/cc "#!/bin/sh\nPATH='$ENV{PATH}' exec '${XCC_FIRST}' \"$@\"\n")
+    file(WRITE ${OUT}/whole/xcc "#!/bin/sh\n[ \"$1\" = --version ] && { echo 'xcc (xspe) 1.0'; exit 0; }\nPATH='$ENV{PATH}' exec '${XCC_FIRST}' \"$@\"\n")
+    file(WRITE ${OUT}/broken/xcc "#!/bin/sh\n[ \"$1\" = --version ] && { echo 'xcc (xspe) 1.0'; exit 0; }\necho 'xcc: no cbcaot' >&2\nexit 3\n")
+    file(CHMOD ${OUT}/path/cc ${OUT}/whole/xcc ${OUT}/broken/xcc PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE)
+    foreach(d whole broken none)
+        file(COPY_FILE ${BUILDER} ${OUT}/${d}/xmbtools)
+        file(CHMOD ${OUT}/${d}/xmbtools PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE)
+    endforeach()
+    # the folder of the builder | the PATH | its options | it ends well | what it says
+    foreach(case "whole|${OUT}/path||yes|the C compiler: ${OUT}/whole/xcc (XCC "
+            "whole|${OUT}/path|CMAKE_C_COMPILER=xcc|yes|the C compiler: ${OUT}/whole/xcc (XCC "
+            "whole|${OUT}/path|XSPE_KIT_CC=cc|yes|the C compiler: ${OUT}/path/cc ("
+            "whole|${OUT}/path|XSPE_KIT_CC=cc|yes|kit cc, tools cc"
+            "whole|${OUT}/path|CMAKE_C_COMPILER=cc|yes|the C compiler: ${OUT}/path/cc ("
+            "none|${OUT}/path||yes|${OUT}/path/cc makes the tree's xcc, which compiles kit.c"
+            "none|${OUT}/path||yes|kit xcc, tools xcc"
+            "none|${OUT}/whole||yes|the C compiler: ${OUT}/whole/xcc (XCC "
+            "none|${OUT}/none||no|no xcc is beside this program or on the PATH"
+            "broken|${OUT}/path||no|no other compiler is taken in xcc's place (the system's compiler: Settings, Compiler, System cc, or -D XSPE_KIT_CC=cc)")
+        string(REPLACE "|" ";" case "${case}")
+        list(GET case 0 dir)
+        list(GET case 1 path)
+        list(GET case 2 option)
+        list(GET case 3 well)
+        list(GET case 4 want)
+        set(ENV{PATH} "${path}")
+        if(option)
+            set(option -D ${option})
+        endif()
+        execute_process(COMMAND ${OUT}/${dir}/xmbtools --build tree --configure-only --src ${OUT}/tree --out ${OUT}/kit ${option}
+            RESULT_VARIABLE rc OUTPUT_VARIABLE text ERROR_VARIABLE text)
+        string(FIND "${text}" "${want}" at)
+        if(at EQUAL -1 OR (rc EQUAL 0 AND NOT well) OR (well AND NOT rc EQUAL 0))
+            message(FATAL_ERROR "the builder in ${dir}, PATH=${path} ${option}: ${rc}, and not \"${want}\"\n${text}")
+        endif()
+    endforeach()
+endif()
 if(NEXT_CC)
     file(REMOVE_RECURSE ${OUT})
     file(MAKE_DIRECTORY ${OUT}/bad ${OUT}/good)
@@ -162,7 +205,7 @@ if(NEXT_CC)
     set(ENV{PATH} "${OUT}/bad")
     execute_process(COMMAND ${OUT}/bad/${name} --build subleq --configure-only --src ${SRC} --out ${OUT}/kit
         RESULT_VARIABLE rc OUTPUT_VARIABLE text ERROR_VARIABLE text)
-    if(rc EQUAL 0 OR NOT text MATCHES "Clang 22 was refused and no xcc was found")
+    if(rc EQUAL 0 OR NOT text MATCHES "no xcc is beside this program or on the PATH.*Clang 22 was refused")
         message(FATAL_ERROR "missing diagnostic for Clang 22 alone: ${rc}\n${text}")
     endif()
     # Keep xcc beside the builder and off PATH. Stop after proving which compiler was selected.

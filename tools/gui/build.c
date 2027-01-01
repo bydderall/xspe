@@ -1800,14 +1800,25 @@ static int maybe_rebuild_xcc(const BuildOpts *o, const char *bundled_cc, int all
 	return rc == 0 ? 1 : -1;
 }
 
+/* where a program of xcc's links: not on macOS yet, whose kits are the system compiler's (cmake/kitcc.cmake, #6851) */
+#ifdef __APPLE__
+#define XCC_LINKS 0
+#else
+#define XCC_LINKS 1
+#endif
+#define CC_CHOICE "the system's compiler: Settings, Compiler, System cc, or -D XSPE_KIT_CC=cc"
+
 static Cmk *configure(const BuildOpts *o, char **ccp, int allow_rebuild_xcc)
 {
 	char tmp[PATH_MAX];
 	Cmk *m = cmk_new(say, NULL);
 	struct utsname u;
 	uname(&u);
-	/* the compiler a -D CMAKE_C_COMPILER=... names (CMake's own way), else cc, gcc or clang, else xcc */
+	/* the compiler: the one that -D CMAKE_C_COMPILER=... names (CMake's own way), else xcc (#6851): this program's own, else one
+	   on the PATH, else the tree's, which the system's C compiler makes first (XSPE_KIT_CC, cmake/kitcc.cmake). The system's
+	   compiler makes the kit only where the user asks for it, by its name or by -D XSPE_KIT_CC=cc */
 	const char *ccdef = NULL;
+	int kit_cc = 0;
 	char *cc = NULL;
 	memset(&cc_search, 0, sizeof cc_search);
 	cc_libc = NULL; /* a configure() before this one may have found xcc */
@@ -1821,15 +1832,20 @@ static Cmk *configure(const BuildOpts *o, char **ccp, int allow_rebuild_xcc)
 		size_t n = strcspn(*d, ":=");
 		if (n == strlen("CMAKE_C_COMPILER") && !strncmp(*d, "CMAKE_C_COMPILER", n))
 			ccdef = eq + 1;
+		else if (n == strlen("XSPE_KIT_CC") && !strncmp(*d, "XSPE_KIT_CC", n))
+			kit_cc = !strcmp(eq + 1, "cc");
 		else if (n == strlen("XSPE_ALLOW_LLVM22") && !strncmp(*d, "XSPE_ALLOW_LLVM22", n))
 			cc_search.allow_llvm22 = prop_is_true(eq + 1);
 	}
-	if (ccdef && !strcmp(ccdef, "xcc")) {
+	const int named = ccdef && *ccdef, by_xcc = named ? !strcmp(ccdef, "xcc") : XCC_LINKS && !kit_cc;
+	if (by_xcc)
 		cc = find_xcc(o->self);
-	} else if (ccdef && *ccdef) {
+	if (cc) {
+		printf("-- the kit's compiler is xcc, %s%s\n", cc, named ? "" : " (" CC_CHOICE ")");
+	} else if (named && !by_xcc) {
 		cc_search.first = strpbrk(ccdef, "/\\") != NULL;
 		cc = find_cc(&ccdef, 1, getenv("PATH"));
-	} else {
+	} else if (XCC_LINKS || !named) {
 		static const char *const names[] = {"cc", "gcc", "clang"};
 		const size_t n = sizeof names / sizeof *names;
 		char bins[PATH_MAX];
@@ -1839,33 +1855,29 @@ static Cmk *configure(const BuildOpts *o, char **ccp, int allow_rebuild_xcc)
 			cc_search.first = 1;
 			cc = find_cc(names, n, bins);
 		}
-		if (!cc) {
-			cc = find_xcc(o->self);
-			if (cc)
-				printf("-- no cc, gcc or clang %s: the C compiler is xcc, %s\n",
-				       cc_search.broken || cc_search.refused_llvm22 || cc_search.layer[0]
-					       ? "that works is on the PATH"
-					       : "is on the PATH",
-				       cc);
-		}
+		if (cc && by_xcc)
+			printf("-- no xcc is beside this program or on the PATH: %s makes the tree's xcc, which compiles kit.c, and then "
+			       "the host's C files and the link (" CC_CHOICE ")\n", cc);
 	}
 	if (!cc) {
+		if (by_xcc)
+			printf("-- no xcc is beside this program or on the PATH; to make the tree's, a C compiler of the system is needed\n");
 		if (cc_search.refused_llvm22)
-			printf("error: no usable C compiler: Clang 22 was refused and no xcc was found beside this program or on the PATH. "
+			printf("error: no usable C compiler: Clang 22 was refused. "
 			       "Use Clang 23 or later or GCC, or pass -D XSPE_ALLOW_LLVM22=ON to accept the AVX-512 risk.\n");
 		else if (cc_search.layer[0])
 			printf("error: %s makes programs of MSYS2 or Cygwin, not of Windows, and so no kit. Install a C compiler for "
 			       "Windows, MSYS2's of UCRT64 (pacman -S mingw-w64-ucrt-x86_64-gcc) or llvm-mingw, and put the folder of "
 			       "its gcc.exe or clang.exe on the PATH\n",
 			       cc_search.layer);
-		else if (ccdef && *ccdef)
+		else if (named && !(by_xcc && XCC_LINKS))
 			printf("error: no C compiler: -D CMAKE_C_COMPILER=%s was not found\n", ccdef);
 		else if (cc_search.broken)
 			printf("error: no C compiler: of cc, gcc and clang, those on the PATH make no program (each is named above with "
-			       "its messages), and no xcc is beside this program or on it (or give -D CMAKE_C_COMPILER=...)\n");
+			       "its messages). Put xcc beside this program, or give -D CMAKE_C_COMPILER=...\n");
 		else
-			printf("error: no C compiler: none of cc, gcc and clang is on the PATH, nor xcc beside this program "
-			       "or on it (or give -D CMAKE_C_COMPILER=...)\n");
+			printf("error: no C compiler: none of cc, gcc and clang is on the PATH. Put xcc beside this program, or give "
+			       "-D CMAKE_C_COMPILER=...\n");
 		cmk_free(m);
 		return NULL;
 	}
@@ -1875,6 +1887,8 @@ static Cmk *configure(const BuildOpts *o, char **ccp, int allow_rebuild_xcc)
 	printf("-- the C compiler: %s (%s %s)\n", cc, id, ver);
 	cc_libc = !strcmp(id, "XCC") && o->xcc_libc && *o->xcc_libc ? o->xcc_libc : NULL;
 	if (cc_works(o->self, cc, cc_runkit, o->out, 0)) {
+		if (by_xcc && !strcmp(id, "XCC"))
+			printf("-- no other compiler is taken in xcc's place (" CC_CHOICE ")\n");
 		cmk_free(m);
 		free(cc);
 		return NULL;
@@ -1961,6 +1975,8 @@ static Cmk *configure(const BuildOpts *o, char **ccp, int allow_rebuild_xcc)
 		cmk_cache(m, "XSPE_VK_LIMITS", o->vk_limits);
 	for (size_t i = 0; i < sizeof fixed / sizeof *fixed; i++)
 		cmk_cache(m, fixed[i].name, fixed[i].value);
+	if (kit_cc) /* the system's compiler, asked for, makes the build's tools too; a -D of them below counts over it */
+		cmk_cache(m, "XSPE_TOOLS_CC", "cc");
 	cmk_cache(m, "XSPE_WITH_EXPLORE", "ON"); /* the Explore tab runs KIT --explore; a -D below can turn it off */
 #ifdef __APPLE__
 	/* xcc, the kit's compiler by default, has its programs' image in the first 4 GiB, which macOS gives no program: the

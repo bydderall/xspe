@@ -764,6 +764,12 @@ const char *fe_cc_key(int cc)
 	return cc == CC_SYS ? "cc" : cc == CC_XCC ? "xcc" : NULL;
 }
 
+/* what the builder is given with -D for it: none for Auto, which is xcc (configure, build.c) */
+static const char *fe_cc_def(int cc)
+{
+	return cc == CC_SYS ? "XSPE_KIT_CC=cc" : cc == CC_XCC ? "CMAKE_C_COMPILER=xcc" : NULL;
+}
+
 /* a GPU back end (XSPE_GPU, src/files.cmake's doc) in plain words */
 const char *fe_gpu_words(const char *v)
 {
@@ -1705,12 +1711,11 @@ void fe_build_start(Fe *a)
 	a->log_failed = !a->logf;
 	if (!a->logf)
 		fe_log_add(a, "log.txt cannot be written: this build's messages are kept here only");
-	char key[64], gpu[48], ccdef[32] = "";
+	char key[64], gpu[48];
+	const char *ccdef = fe_cc_def(a->cc);
 	snprintf(key, sizeof key, "gpu.%s", m->name);
 	const char *g = fe_conf_get(a, key);
 	snprintf(gpu, sizeof gpu, "XSPE_GPUS=%s", g ? g : "");
-	if (fe_cc_key(a->cc))
-		snprintf(ccdef, sizeof ccdef, "CMAKE_C_COMPILER=%s", fe_cc_key(a->cc));
 	/* the GPU back end: the CMake files' default (XSPE_GPUS=auto) unless More chose another, alone (-D, as
 	   cmake -D); the C compiler when Settings chose System cc or xcc */
 	char *argv[22];
@@ -1731,9 +1736,9 @@ void fe_build_start(Fe *a)
 		argv[na++] = "-D";
 		argv[na++] = gpu;
 	}
-	if (ccdef[0]) {
+	if (ccdef) {
 		argv[na++] = "-D";
-		argv[na++] = ccdef;
+		argv[na++] = (char *)ccdef;
 	}
 	if (a->xcc_libc) {
 		argv[na++] = "--xcc-libc";
@@ -2200,13 +2205,12 @@ void fe_opts_request(Fe *a)
 {
 	if (a->cur < 0 || a->machs[a->cur].refused[0])
 		return;
-	char key[48], gk[64], gd[48] = "", ccdef[32] = "";
+	char key[48], gk[64], gd[48] = "";
+	const char *ccdef = fe_cc_def(a->cc);
 	snprintf(gk, sizeof gk, "gpu.%s", a->machs[a->cur].name);
 	const char *g = fe_conf_get(a, gk);
 	if (g)
 		snprintf(gd, sizeof gd, "XSPE_GPUS=%s", g);
-	if (fe_cc_key(a->cc))
-		snprintf(ccdef, sizeof ccdef, "CMAKE_C_COMPILER=%s", fe_cc_key(a->cc));
 	snprintf(key, sizeof key, "%s %s %d %s", a->machs[a->cur].name, fe_cur_mode(a), a->cc, g ? g : "");
 	if (!strcmp(key, a->optkey))
 		return;
@@ -2239,9 +2243,9 @@ void fe_opts_request(Fe *a)
 		argv[na++] = "-D";
 		argv[na++] = gd;
 	}
-	if (ccdef[0]) {
+	if (ccdef) {
 		argv[na++] = "-D";
-		argv[na++] = ccdef;
+		argv[na++] = (char *)ccdef;
 	}
 	if (a->xcc_libc) {
 		argv[na++] = "--xcc-libc";

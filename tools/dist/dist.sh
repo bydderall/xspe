@@ -626,7 +626,7 @@ fi
 
 # ---- xcc's link: cbcaot, its runtime and xcc's C library (Linux x86-64 and Linux arm64) ----
 # xcc links a program by cbcaot --exec (tools/xcc/README.md, "The link"), so that xspe makes a kit where no system C
-# compiler is: the GUI's build takes the xcc beside it when no other is on the PATH, and xcc takes cbcaot, cbcaot_exe
+# compiler is: the GUI's build takes the xcc beside it, whatever else is on the PATH, and xcc takes cbcaot, cbcaot_exe
 # and libc beside itself (on linux-arm64: cbcaot_a64, cbcaot_exe_a64, libcbcaot_lib_a64.so and libc, N2b).
 # On x86-64 cbcaot is built for the x86-64-v3 level (XSPE_CPU_MODEL): its x86 pair needs the VEX forms.
 if [ "$target" = linux-x86_64 ] && [ "$host" = linux-x86_64 ]; then
@@ -1210,28 +1210,33 @@ if [ -d "$stage/sdk" ]; then
 fi
 case $target in
 windows-*)
-	kitcc="xspe makes a kit with a C compiler: gcc or clang on the
-PATH, or without one the xcc.exe and bundled sdk/ of this archive (no MSYS2 or
-external C compiler required). A kit by xcc uses the native Windows back ends
-(dx12/sw, win_raw, wasapi, rawinput_hid_xinput, lisp) and has no Vulkan SDK,
-SDL 3 or FFmpeg."
-	xcc_note="xspe makes a kit with xcc.exe where no other C compiler is on the PATH.
-For that keep xcc.exe, cbcaot*.exe, libc/ and sdk/ in one folder." ;;
+	kitcc="xspe makes a kit with its own C compiler, the xcc.exe and
+bundled sdk/ of this archive (no MSYS2 or external C compiler required). A kit
+by xcc uses the native Windows back ends (dx12/sw, win_raw, wasapi,
+rawinput_hid_xinput, lisp) and has no Vulkan SDK, SDL 3 or FFmpeg. For a kit by
+the gcc or clang on the PATH choose Settings, Compiler, System cc."
+	xcc_note="xspe makes a kit with xcc.exe. For that keep xcc.exe, cbcaot*.exe,
+libc/ and sdk/ in one folder." ;;
 android-arm64)
 	kitcc="The ARM64 app builds kits with its bundled compiler and transpiler."
 	xcc_note="The app loads the resulting kit through its packaged runtime." ;;
 linux-x86_64 | linux-arm64)
-	kitcc="xspe makes a kit with a C compiler: cc, gcc or
-clang on the PATH, or without one the xcc of this archive. A kit by xcc has no
-Vulkan, FFmpeg or other library of the system."
-	xcc_note="xspe makes a kit with xcc where no other C compiler is on the PATH. For that
-keep xcc, cbcaot* and libc/ in one folder." ;;
+	kitcc="xspe makes a kit with its own C compiler, the xcc of
+this archive. A kit by xcc has no Vulkan, FFmpeg or other library of the system.
+For a kit by the cc, gcc or clang on the PATH choose Settings, Compiler, System
+cc."
+	xcc_note="xspe makes a kit with xcc. For that keep xcc, cbcaot* and libc/ in
+one folder." ;;
 *)
-	kitcc="xspe makes a kit with a C compiler: put cc, gcc or
-clang on the PATH."
 	case $target in
-	macos-*) xcc_note="Without another C compiler xspe tries xcc, which has not been tested on macOS." ;;
-	*) xcc_note="xcc cannot replace the C compiler that makes a kit on $target." ;;
+	macos-*)
+		kitcc="xspe makes a kit with the system's C compiler: put cc, gcc
+or clang on the PATH."
+		xcc_note="xcc makes no kit on macOS yet." ;;
+	*)
+		kitcc="xcc makes no kit on $target yet: put cc, gcc or clang on
+the PATH and choose Settings, Compiler, System cc."
+		xcc_note="xcc cannot replace the C compiler that makes a kit on $target." ;;
 	esac ;;
 esac
 case $os in

@@ -83,7 +83,7 @@ bar: Games Home consoles Handhelds Arcade Computers Other machines Making Messag
   item Jobs at once = 4
   item Graphics limits = Standard
 > item Compiler = xcc
-    about: The C compiler for builds. Auto uses the system cc if present, else xcc.
+    about: The C compiler for builds. Auto is xcc, xspe's own.
   item Render scale = Auto
   off File picker = Auto
   item Update xspe sources = Pull

@@ -634,7 +634,8 @@ jobs:
             exit 0
           }
           $env:PATH = "C:\msys64\ucrt64\bin;$env:SystemRoot\System32;$env:SystemRoot"
-          $buildOut = & ./package/xmbtools.exe --build a2600 --src src --out kit-ucrt | Out-String
+          # xcc.exe is beside the builder and makes the kit unless the system's compiler is asked for
+          $buildOut = & ./package/xmbtools.exe --build a2600 --src src --out kit-ucrt -D XSPE_KIT_CC=cc | Out-String
           $buildOut
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           foreach ($want in @('XSPE_AUDIO_HOST=auto resolves to wasapi', 'XSPE_WINDOW_HOST=auto resolves to win_raw', 'XSPE_INPUT_HOST=auto resolves to rawinput_hid_xinput')) {

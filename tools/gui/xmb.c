@@ -1359,7 +1359,7 @@ static void make_items(App *a, int cat)
 			it->val_col = ec ? X_AMBER : X_SKY;
 			snprintf(it->sub, sizeof it->sub, "%s",
 				 ec ? "Left and right change it. Enter keeps it, Esc does not."
-				    : "The C compiler for builds. Auto uses the system cc if present, else xcc.");
+				    : "The C compiler for builds. Auto is xcc, xspe's own.");
 		}
 		if (!FLAT) {
 			int er = editing(a, ED_ITEM, A_RSCALE, 0);

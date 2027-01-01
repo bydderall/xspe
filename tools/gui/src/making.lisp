@@ -228,7 +228,15 @@
       (word "--vk-limits") (word (if (= 1 (aref *set* set-limits)) (line-more "device") (line-more "spec")))
       ;; the build's own choice of graphics drivers and compiler stands but where the settings have another
       (when (/= driver 0) (word "-D") (word "XSPE_GPUS=" (:text driver)))
-      (when (/= 0 (aref *set* set-compiler)) (word "-D") (word "CMAKE_C_COMPILER=" (compiler-key (aref *set* set-compiler)))))
+      (let ((compiler (aref *set* set-compiler)))   ; its words' order, lists.lisp: Auto, System cc, xcc
+        (declare (type s32 compiler))
+        (case compiler
+          (1
+            (word "-D")
+            (word "XSPE_KIT_CC=cc"))
+          (2
+            (word "-D")
+            (word "CMAKE_C_COMPILER=xcc")))))
     ;; the command among the messages
     (log-command ui)
     (let ((at (slot-address ui argv-slot)))
