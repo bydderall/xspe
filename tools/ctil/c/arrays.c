@@ -45,7 +45,7 @@ const char *gpu_epoch_for(L sym, int slot, L form)
 	e = ctil_alloc(sizeof *e);
 	e->sym = sym;
 	e->slot = slot;
-	e->cname = cn;
+	e->cname = ctil_strdup(cn, strlen(cn));
 	e->next = gpu_epochs;
 	gpu_epochs = e;
 	if (ctil_opt.emit_parts > 1 && !lowering_engine) {

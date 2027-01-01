@@ -20,7 +20,8 @@ void sb_printf(sbuf *b, const char *fmt, ...)
     __attribute__((format(printf, 2, 3)))
 #endif
     ;
-char *sb_take(sbuf *b); /* arena copy; resets b */
+char *sb_take(sbuf *b); /* a step's text (ctil_text); resets b */
+char *sb_hold(sbuf *b); /* its own memory, for free(); resets b */
 char *fmt(const char *f, ...)
 #if defined(__GNUC__)
     __attribute__((format(printf, 1, 2)))

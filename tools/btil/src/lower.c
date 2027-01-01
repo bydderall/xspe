@@ -86,8 +86,21 @@ void sb_printf(sbuf *b, const char *f, ...)
 
 char *sb_take(sbuf *b)
 {
-	char *r = ctil_strdup(b->p ? b->p : "", b->n);
+	char *r = ctil_text(b->p ? b->p : "", b->n);
 	free(b->p);
+	b->p = NULL;
+	b->n = b->cap = 0;
+	return r;
+}
+
+char *sb_hold(sbuf *b)
+{
+	char *r;
+	if (!b->p)
+		sb_add(b, "");
+	r = realloc(b->p, b->n + 1);
+	if (!r)
+		r = b->p; /* as large as it was */
 	b->p = NULL;
 	b->n = b->cap = 0;
 	return r;
@@ -231,7 +244,7 @@ char *fmt(const char *f, ...)
 	va_end(ap2);
 	if (n >= 0) {
 		va_end(ap);
-		return ctil_strdup(tmp, (size_t)n);
+		return ctil_text(tmp, (size_t)n);
 	}
 	n = vsnprintf(tmp, sizeof tmp, f, ap);
 	va_end(ap);
@@ -241,11 +254,11 @@ char *fmt(const char *f, ...)
 		va_start(ap, f);
 		vsnprintf(big, (size_t)n + 1, f, ap);
 		va_end(ap);
-		r = ctil_strdup(big, (size_t)n);
+		r = ctil_text(big, (size_t)n);
 		free(big);
 		return r;
 	}
-	return ctil_strdup(tmp, (size_t)n);
+	return ctil_text(tmp, (size_t)n);
 }
 
 /* ---- symbols used here --------------------------------------------------------- */
@@ -702,7 +715,7 @@ char *mangle(const char *prefix, L sym)
 				buf[n++] = hex[c & 15u];
 			}
 		}
-		return ctil_strdup(buf, n);
+		return ctil_text(buf, n);
 	}
 slow:
 	{
@@ -958,7 +971,7 @@ static char *cond_text(const char *e)
 		e++;
 		n -= 2;
 	}
-	return ctil_strdup(e, n);
+	return ctil_text(e, n);
 }
 
 char *newtmp(fctx *c, const char *base) { return fmt("%s%d", base, ++c->tmp); }
@@ -5338,7 +5351,10 @@ static spec *get_spec(L sym, L fn, lt **plt, int n, L form)
 	s->nargs = n;
 	s->plt = plt;
 	s->ret = lt_k(LT_BOT);
-	s->cname = fmt("%s_%d", mangle("f_", sym), ++spec_counter);
+	{
+		char *name = fmt("%s_%d", mangle("f_", sym), ++spec_counter);
+		s->cname = ctil_strdup(name, strlen(name));
+	}
 	s->id = (uint32_t)spec_counter;
 	s->next = specs;
 	specs = s;
@@ -5355,6 +5371,7 @@ static int lower_body(spec *s)
 	L params = FN_PARAMS(s->fn), body;
 	L save_pkg = code_pkg;
 	const char *save_fn = lowering_fn;
+	const ctil_text_mark text = ctil_text_now();
 	s->state = 1;
 	pass_fn_begin(s);
 	code_pkg = FN_PKG(s->fn);
@@ -5367,6 +5384,7 @@ static int lower_body(spec *s)
 			out.n = 0;
 			if (out.p)
 				out.p[0] = 0;
+			ctil_text_release(text); /* the pass before */
 			pass_fn_pass(s);
 			L p;
 			int i;
@@ -5422,8 +5440,10 @@ static int lower_body(spec *s)
 				if (!s->nargs)
 					sb_add(&proto, "void");
 				sb_add(&proto, ")");
-				s->proto = sb_take(&proto);
-				s->code = sb_take(&out);
+				free(s->proto);
+				free(s->code);
+				s->proto = sb_hold(&proto);
+				s->code = sb_hold(&out);
 				pass_fn_done(s);
 				break;
 			}
@@ -5437,6 +5457,7 @@ static int lower_body(spec *s)
 	code_pkg = save_pkg;
 	lowering_fn = save_fn;
 	pass_fn_end();
+	ctil_text_release(text);
 	return !lt_same(before, s->ret);
 }
 
@@ -5568,6 +5589,11 @@ gvar *get_gvar(L sym, L form)
 		need_struct(g->t->elem->sname);
 	g->next = gvars;
 	gvars = g;
+	{
+		const char *name = g->cname, *expr = g->expr;
+		g->cname = ctil_strdup(name, strlen(name));
+		g->expr = expr == name ? g->cname : ctil_strdup(expr, strlen(expr));
+	}
 	gvar_ht_put(sym, g);
 	return g;
 }
@@ -6695,6 +6721,7 @@ void lower_program(FILE *out, const char *resolutes, const char *engine)
 		if (p.sps[k]->state == 0)
 			lower_spec(p.sps[k]);
 	}
+	ctil_memory_note("it is lowered");
 	if (!pass_program(out, &p) && out)
 		emit_program(out, &p);
 }

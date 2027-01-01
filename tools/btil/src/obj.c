@@ -55,10 +55,13 @@ static size_t arena_chunk_sz = 1u << 18; /* starts at 256 KiB, doubles up to 4 M
 static char *str_arena_p, *str_arena_end;
 static size_t str_chunk_sz = 1u << 18;
 
+size_t ctil_alloc_bytes, ctil_strdup_bytes, ctil_text_bytes, ctil_text_most;
+
 void *ctil_alloc(size_t n)
 {
 	void *r;
 	n = (n + 15) & ~(size_t)15;
+	ctil_alloc_bytes += n;
 	if ((size_t)(arena_end - arena_p) < n) {
 		size_t sz = n > arena_chunk_sz ? n : arena_chunk_sz;
 		if (arena_chunk_sz < (1u << 22))
@@ -81,6 +84,7 @@ char *ctil_strdup(const char *s, size_t n)
 {
 	size_t need = n + 1;
 	char *r;
+	ctil_strdup_bytes += need;
 	if ((size_t)(str_arena_end - str_arena_p) < need) {
 		size_t sz = need > str_chunk_sz ? need : str_chunk_sz;
 		if (str_chunk_sz < (1u << 22))
@@ -97,6 +101,75 @@ char *ctil_strdup(const char *s, size_t n)
 	memcpy(r, s, n);
 	r[n] = 0;
 	return r;
+}
+
+/* ---- text that a step makes and lets go ---------------------------------------------------------- */
+
+/* The lowering writes each expression as text and copies it into the one around it, several times for a function whose
+ * types take more than one pass: for a kit this is many times what is kept. So it stands on a stack, and who ends a
+ * step releases what the step made. What outlives a function is copied (ctil_strdup, sb_hold). What was released is
+ * overwritten: a name that somebody kept shows in the C at once. */
+typedef struct text_piece {
+	struct text_piece *below;
+	size_t size, used, before; /* BEFORE: the bytes in the pieces below */
+	char b[];
+} text_piece;
+static text_piece *text_top, *text_spare; /* the spare: the piece released last, so that one loop does not ask for it each time */
+enum { TEXT_PIECE = 1 << 20 };
+
+char *ctil_text(const char *s, size_t n)
+{
+	text_piece *p = text_top;
+	char *r;
+	if (!p || p->size - p->used < n + 1) {
+		size_t size = n + 1 > TEXT_PIECE ? n + 1 : TEXT_PIECE;
+		if (text_spare && text_spare->size >= size) {
+			p = text_spare;
+			text_spare = NULL;
+		} else {
+			p = malloc(sizeof *p + size);
+			if (!p) {
+				fputs("ctil: out of memory\n", stderr);
+				exit(2);
+			}
+			p->size = size;
+		}
+		p->used = 0;
+		p->before = text_top ? text_top->before + text_top->used : 0;
+		p->below = text_top;
+		text_top = p;
+	}
+	r = p->b + p->used;
+	p->used += n + 1;
+	ctil_text_bytes += n + 1;
+	if (p->before + p->used > ctil_text_most)
+		ctil_text_most = p->before + p->used;
+	memcpy(r, s, n);
+	r[n] = 0;
+	return r;
+}
+
+ctil_text_mark ctil_text_now(void)
+{
+	ctil_text_mark m = {text_top, text_top ? text_top->used : 0};
+	return m;
+}
+
+void ctil_text_release(ctil_text_mark m)
+{
+	while (text_top != m.piece) {
+		text_piece *p = text_top;
+		text_top = p->below;
+		memset(p->b, '@', p->used);
+		if (p->size == TEXT_PIECE && !text_spare)
+			text_spare = p;
+		else
+			free(p);
+	}
+	if (text_top) {
+		memset(text_top->b + m.used, '@', text_top->used - m.used);
+		text_top->used = m.used;
+	}
 }
 
 /* ---- the containers and their collector ---------------------------------------------------------- */
@@ -1016,6 +1089,8 @@ static void gc_collect_inner(void)
 	ctil_made = 0;
 	ctil_cut_due = 0;
 }
+
+size_t ctil_objects(void) { return live_count(); }
 
 void gc_collect(void)
 {

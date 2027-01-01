@@ -569,7 +569,7 @@ static void parse_one_job(mux_job *j, int idx, const str_vec *global_opts, const
 				sv_push(&j->cmd_argv, xstrdup(a));
 				if (k + 1 < jargs->n)
 					sv_push(&j->cmd_argv, xstrdup(jargs->v[++k]));
-			} else if (!strcmp(a, "--time") || !strcmp(a, "--gc-stats") || !strcmp(a, "--indep-debug") ||
+			} else if (!strcmp(a, "--time") || !strcmp(a, "--memory") || !strcmp(a, "--gc-stats") || !strcmp(a, "--indep-debug") ||
 				   !strcmp(a, "--recognise") || !strcmp(a, "--multi-target") ||
 				   !strcmp(a, "--plan-debug") || !strcmp(a, "--gpu-plan") || !strcmp(a, "--gpu-stats") ||
 				   !strcmp(a, "--emit-parts-stable") || !strcmp(a, "--no-inline-shared")) {
@@ -1668,7 +1668,7 @@ int ctil_mux_run(int argc, char **argv)
 			sv_push(&global_opts, argv[i]);
 			sv_push(&global_opts, argv[i + 1]);
 			i += 2;
-		} else if (i < argc && (!strcmp(argv[i], "--time") || !strcmp(argv[i], "--gc-stats") ||
+		} else if (i < argc && (!strcmp(argv[i], "--time") || !strcmp(argv[i], "--memory") || !strcmp(argv[i], "--gc-stats") ||
 					!strcmp(argv[i], "--indep-debug") || !strcmp(argv[i], "--recognise") ||
 					!strcmp(argv[i], "--multi-target") || !strcmp(argv[i], "--plan-debug") ||
 					!strcmp(argv[i], "--gpu-plan") || !strcmp(argv[i], "--gpu-stats") ||

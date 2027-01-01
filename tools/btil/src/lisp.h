@@ -392,6 +392,14 @@ void *ctil_alloc(size_t n);
  * syscall (ReadFile/fread) without touching/committing the pages first. */
 void *ctil_valloc(size_t bytes);
 char *ctil_strdup(const char *s, size_t n);
+/* text of a step: a copy of N bytes that stays until CTIL_TEXT_RELEASE of a mark taken before it */
+typedef struct {
+	struct text_piece *piece;
+	size_t used;
+} ctil_text_mark;
+char *ctil_text(const char *s, size_t n);
+ctil_text_mark ctil_text_now(void);
+void ctil_text_release(ctil_text_mark m);
 
 L cons(L a, L d);
 L mk_int(iv v);
@@ -754,6 +762,7 @@ void load_file(const char *path);
 #define CTIL_SETS_MAX 64
 struct ctil_opts {
 	long workers;            /* --workers N: the most worker processes (WORKER-MAP); 1 when not given */
+	int memory;              /* --memory: what each step holds when it ends (timing.c) */
 	int gc_stats;            /* --gc-stats: each collection on stderr (obj.c) */
 	long gc_stress;          /* --gc-stress N: a collection every N allocations (0: none forced) */
 	const char *independent; /* --independent serial|workers|lanes|gpu|all: the plans an independent loop may have */
@@ -798,6 +807,11 @@ extern int ctil_time_on;
 uint64_t ctil_now_us(void);
 void ctil_time_note(const char *step, const char *what, uint64_t us);
 void ctil_time_report(void);
+/* --memory: what ctil holds when STEP ends, on stderr */
+void ctil_memory_note(const char *step);
+extern size_t ctil_text_bytes, ctil_text_most;     /* what ctil_text gave in all, and the most of it at one time */
+extern size_t ctil_alloc_bytes, ctil_strdup_bytes; /* what ctil_alloc and ctil_strdup gave, which stays until ctil ends */
+size_t ctil_objects(void);                         /* the Lisp objects in use */
 L parse_body(L body, L *decls, L *doc);
 L fn_name_sym(L name); /* NAME or (SETF NAME) -> symbol */
 extern L code_pkg;     /* package of the code being run or lowered (ABSENT: *PACKAGE*) */

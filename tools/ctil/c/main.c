@@ -35,6 +35,7 @@
  *   --cache-bin DIR    build folder normalised as <bin> in the run cache (unkeyed; runcache.c)
  *   --cache-src DIR    source folder normalised as <src> in the run cache (unkeyed; runcache.c)
  *   --time             each file's and the lowering's wall time on stderr when ctil ends
+ *   --memory           what ctil holds when it has read a program, lowered it and written it, on stderr
  *   --gc-stats         each collection on stderr;  --gc-stress N  a collection every N allocations
  *   --independent P    the plans an independent loop may have: serial, workers, lanes, gpu or all (default)
  *   --indep-debug      each independent loop's checks;  --plan-debug  each one's facts and plan
@@ -82,7 +83,7 @@ static void usage(void)
 	      "       @FILE reads whitespace-separated arguments from FILE (quotes kept)\n"
 	      "  interleaved with FILE...: --package-alias FROM=TO, --package-alias FROM=, --package-alias-clear\n"
 	      "  options of every mode: --workers N, --set NAME=VALUE, --cache-bin DIR, --cache-src DIR, --time,\n"
-	      "                         --gc-stats, --gc-stress N, --independent serial|workers|lanes|gpu|all,\n"
+	      "                         --memory, --gc-stats, --gc-stress N, --independent serial|workers|lanes|gpu|all,\n"
 	      "                         --indep-debug, --plan-debug, --recognise, --multi-target, --gpu-plan,\n"
 	      "                         --gpu-cal FILE, --profile FILE [--profile-us N],\n"
 	      "                         --gpu-backends all|none|LIST (vk,amdgpu,amdgpu_gfx9,d3dkmt_nv),\n"
@@ -504,11 +505,11 @@ struct ctil_opts ctil_opt = {.workers = 1};
 int ctil_cache_verify;
 
 /* The options of take_options that are no input of a kept run's key as they were given (runcache.c): the ones
- * whose value a run's output does not show (--workers: the output is the same with any count; --time and the
+ * whose value a run's output does not show (--workers: the output is the same with any count; --time, --memory and the
  * profile: on stderr after the run is kept, or with no cache), and --set, which is an input each time the Lisp
  * reads it (%SETTING), not before. Every other option is an input with its last value, the options in one order:
  * an option added to take_options is part of the key until it is put here */
-static const char *const unkeyed_options[] = {"--workers", "--time", "--profile", "--profile-us", "--set",
+static const char *const unkeyed_options[] = {"--workers", "--time", "--memory", "--profile", "--profile-us", "--set",
 					      "--cache-bin", "--cache-src", NULL};
 
 /* option A (with its value V, or NULL) among the key's options unless it is one of unkeyed_options */
@@ -596,7 +597,9 @@ void ctil_take_options_into(int *argc, char **argv, struct ctil_opts *opt, int *
 		if (!strcmp(a, "--time")) {
 			if (time_on)
 				*time_on = 1;
-		} else if (!strcmp(a, "--gc-stats"))
+		} else if (!strcmp(a, "--memory"))
+			opt->memory = 1;
+		else if (!strcmp(a, "--gc-stats"))
 			opt->gc_stats = 1;
 		else if (!strcmp(a, "--indep-debug"))
 			opt->indep_debug = 1;
@@ -902,7 +905,9 @@ static int run(int argc, char **argv)
 		{
 			uint64_t t0 = ctil_time_on ? ctil_now_us() : 0;
 			ctil_opt.emit_out_path = worker_is_child() ? NULL : outp;
+			ctil_memory_note("the program is read and evaluated");
 			lower_program(out, res, engine);
+			ctil_memory_note("it is written");
 			ctil_opt.emit_out_path = NULL;
 			if (ctil_time_on)
 				ctil_time_note("lower", outp, ctil_now_us() - t0);

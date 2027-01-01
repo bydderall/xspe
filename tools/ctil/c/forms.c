@@ -175,7 +175,7 @@ const char *pass_mv_struct(const lt *t)
 		if (!strcmp(p->name, name))
 			return fmt("struct %s", name);
 	p = ctil_alloc(sizeof *p);
-	p->name = name;
+	p->name = ctil_strdup(name, strlen(name));
 	p->next = mv_names;
 	mv_names = p;
 	sb_printf(&structs_out, "struct %s {", name);
@@ -440,6 +440,7 @@ cv lw_local_array(fctx *c, L form)
 		need_int(sz, form);
 		t->n = -1;
 		t->ne = fmt("%s_n", name);
+		t->ne = ctil_strdup(t->ne, strlen(t->ne)); /* the type store has T at the next pass */
 		emit(c, "const int64_t %s = (int64_t)%s;", t->ne, to_dom(sz, 1, form));
 		emit(c, "if (%s < 1 || %s > %d / (int64_t)sizeof(%s)) " PFX "trap(\"local array size\", %s);", t->ne, t->ne,
 		     LOCAL_ARRAY_MAX, lt_ctype(t->elem), where(form));

@@ -403,7 +403,11 @@ void pass_fn_pass(spec *s)
 }
 
 /* the last pass is over */
-void pass_fn_done(spec *s) { s->par = pass_fn_top->par.n ? sb_take(&pass_fn_top->par) : NULL; }
+void pass_fn_done(spec *s)
+{
+	free(s->par);
+	s->par = pass_fn_top->par.n ? sb_hold(&pass_fn_top->par) : NULL;
+}
 
 void pass_fn_end(void)
 {

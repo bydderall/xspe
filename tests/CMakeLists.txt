@@ -3554,6 +3554,9 @@ if(Python3_Interpreter_FOUND)
         add_test(NAME ctil_madename COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches}
             "-DINPUT=${XSPE_CORE};${xspe_tests}/ctil/madename.lisp" -DOUT=${CMAKE_CURRENT_BINARY_DIR}/madename
             -P ${xspe_tests}/ctil/madename.cmake)
+        add_test(NAME ctil_memory COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil>
+            "-DINPUT=${XSPE_CORE};${xspe_tests}/ctil/madename.lisp" -DOUT=${CMAKE_CURRENT_BINARY_DIR}/ctilmemory
+            -P ${xspe_tests}/ctil/memory.cmake)
         add_test(NAME ctil_image_size COMMAND ${Python3_EXECUTABLE} ${xspe_tests}/ctil/imagesize.py $<TARGET_FILE:ctil> ${CMAKE_NM})
         # the picture of a kit (tools/pencil/kit.lisp) on a made-up tree: a file called, one registered, one loose
         add_test(NAME tools_pencil_kit COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/pencil/test_kit.py

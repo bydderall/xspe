@@ -67,6 +67,7 @@ int prof_on;
 volatile int prof_n;
 L prof_stack[PROF_DEPTH];
 int ctil_time_on;
+void ctil_memory_note(const char *step) { (void)step; }
 void ctil_time_note(const char *step, const char *what, uint64_t us) { (void)step, (void)what, (void)us; }
 
 /* pass.h: each form is lowered the plain way */

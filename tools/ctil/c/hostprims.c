@@ -68,7 +68,7 @@ char *c_string(L s)
 			}
 		}
 		buf[n++] = '"';
-		return ctil_strdup(buf, n);
+		return ctil_text(buf, n);
 	}
 	{
 		sbuf b = {0, 0, 0};

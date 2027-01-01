@@ -301,7 +301,7 @@ besides: a setting (`--set`), a file that it opens, loads or probes.
   last `/` (the emitted C says `name:line` where a check may fail). The
   folders of the files are no input. The key also holds every option of
   every mode with its last value, in one order (`main.c`'s `key_option`), but `--workers`,
-  `--time`, `--profile`, `--profile-us` (their values the output does not
+  `--time`, `--memory`, `--profile`, `--profile-us` (their values the output does not
   show) and `--set` (an input when the Lisp reads it): `--gc-stats`,
   `--gc-stress`, `--independent` (the C `--emit` writes), `--indep-debug`,
   `--plan-debug`, and an option added later, until `unkeyed_options` names
@@ -622,6 +622,8 @@ allowed inside `@FILE` and included in the run cache key and
 --cache-src DIR    source folder normalised as <src> in the run cache (unkeyed)
 --time             each file's own time and the lowering's, the dearest
                    first, on stderr when ctil ends
+--memory           what ctil holds when a program is read, lowered and
+                   written, on stderr (--emit, and no kept run taken)
 --gc-stats         each collection on stderr
 --gc-stress N      a collection every N allocations (to test the GC)
 --independent P    the plans an independent loop may have: serial,
