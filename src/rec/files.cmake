@@ -137,9 +137,10 @@ if(xspe_rec_pairs)
         endif()
     endforeach()
     # a machine that declares its processor's loop has its half made from that (cpuloop.lisp), and one of its modes that
-    # has a loop of its own (src/sys/<machine>/<mode>) from that one
+    # has a loop of its own (src/sys/<machine>/<mode>) from that one; the Wii's is the GameCube's, which it is built on
     set(_rec_half ${XSPE_REC_MACHINE})
-    foreach(p ${XSPE_MACHINE}/${XSPE_MODE} ${XSPE_MACHINE})
+    string(REGEX REPLACE "(^|;)sys/" "\\1" _rec_bases "${XSPE_MACHINE_BASE}")
+    foreach(p ${XSPE_MACHINE}/${XSPE_MODE} ${XSPE_MACHINE} ${_rec_bases})
         if("${_rec_half}" STREQUAL "${XSPE_REC_MACHINE}")
             xspe_rec_cpu_loop(XSPE_REC_MACHINE "${CMAKE_CURRENT_BINARY_DIR}/gen/rec" "${PROJECT_SOURCE_DIR}" "${p}")
         endif()

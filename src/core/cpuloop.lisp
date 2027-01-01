@@ -35,6 +35,10 @@
 ;;;;       runs, as while the ISA's DEFHALT says so. MAP (DEFBUSMAP) has the RAM that a block may reach by itself. The
 ;;;;       rest is DEFINE-REC-MACHINE's (src/rec/guest.lisp), whose half of the recompiler this declares
 ;;;;
+;;;;       ALONE in :clock (:one ONE :alone ALONE ...) is the step without a recompiler or with it off (one that looks for
+;;;;       waiting loops itself), where it is not ONE. :prof names the guest profiler's CPU (DEFINE-GUEST-PROF-CPU) that what
+;;;;       the blocks ran is told to. In :translate, :map has the lines that a block's loads and stores may reach by themselves
+;;;;       beside the code memory: each further RAM and each line of :append that the code memory's views show
 ;;;;   (define-cpu-slice STATE NAME :isa ISA :costs STEP :insns PLACE :map MAP [:takes FN] [:pending (FORM ...)])
 ;;;;       of one whose instructions have the package's DEFINE-ACCESS-COSTS :pipeline: (NAME cpu), by default (STEP cpu), one
 ;;;;       instruction and what it costs. MAP has the RAM and the scratchpads that a block may reach by itself, and the
@@ -141,7 +145,7 @@
      ,(cond (clock `(defun ,name (cpu each)
                       "the instructions at CPU's pc, each of EACH cycles: one, unless the kit has a recompiler"
                       (declare (type ,state cpu) (type u32 each))
-                      (,(getf clock :one) cpu each)
+                      (,(or (getf clock :alone) (getf clock :one)) cpu each)
                       nil))
             (costs `(defun ,name (cpu)
                       "the instructions at CPU's pc: one, unless the kit has a recompiler"

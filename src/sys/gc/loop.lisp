@@ -12,7 +12,7 @@
 ;;;; whoever found it (*GC-STOP* 3).
 ;;;;
 ;;;; In a build with the recompiler GC-STEPS runs the instructions at the pc a block at a time, up to the next
-;;;; event: what the machine declares of itself for that is src/rec/gc.lisp's DEFINE-REC-MACHINE. A run is the
+;;;; event: what the machine declares of itself for that is the DEFINE-CPU-SLICE below. A run is the
 ;;;; same recompiled and interpreted (--interp).
 
 (in-package :sys.gc)
@@ -239,22 +239,19 @@
     (setq *wait-last-pc* pc))
   nil)
 
-(declaim (notinline gc-steps gc-run-bucket))
-(defun gc-steps (cpu cpi)
-  "the instructions at the pc, CPI cycles each: one interpreted (or a proven wait loop); with a recompiler,
-   a block of them where one runs (src/rec/gc.lisp defines this again)"
-  (declare (type ppu cpu) (type u32 cpi))
-  (gc-interp-step cpu cpi)
-  nil)
-
-(defun gc-run-bucket ()
-  "the time bucket that GC-RUN bills CPU execution to: :step without a recompiler"
-  +tb-step+)
+;; The instructions at the pc, CPI cycles each: one interpreted (or a proven wait loop); with a recompiler
+;; (src/rec/cpuloop.lisp), blocks of them up to the next event. None runs while the machine stops, or with an interrupt to
+;; take. The BATs translate; 128 KiB is the smallest block of them
+(define-cpu-slice ppu gc-steps :insns *insns* :takes cpu-exception :prof gekko
+  :clock (:one gc-step-one :alone gc-interp-step :each cpi :now *now* :next-event *next-event* :limit *insn-limit*
+          :wait-turns gc-wait-try)
+  :pending ((/= *gc-stop* 0) (interrupt-due-p cpu))
+  :translate (:by isa.ppc:ppc-translate :reads isa.ppc::bat-reads :grain #x20000 :map gc))
 
 (defun gc-run-alone ()
   "run the machine until a field ends, a limit is reached, or a fault stops it"
   (irq-pending-sync)
-  (with-time-bucket-id-void ((gc-run-bucket))
+  (with-time-bucket-id-void ((cpu-bucket))
     (let ((cpu *cpu*) (cpi *cpi*))
       (declare (type u32 cpi))
       (run-until-frame-end (*gc-stop* *frame-done* *insns* *insn-limit* *frames* *frame-limit*)

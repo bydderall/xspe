@@ -67,7 +67,7 @@
     (sys.gc::gc-gx-touch-range #x20000000 #x100)
     (ram-program)
     (setq *rec-enabled* 1 sys.gc::*cpi* 1)
-    (unless (and (rec-translated-p cpu) (= *rec-gc-mem2-size* sys.gc::+mem2-size+)
+    (unless (and (rec-translated-p cpu) (= *rec-window-mem2* sys.gc::+mem2-size+)
                  (= (logand (aref *rec-mask* (rec-lookup #x80010000)) #x1FFF) #x1FFF))
       (host-write-string "missing native access") (host-newline) (return-from main 1))
     (sys.gc::gc-run)
@@ -98,7 +98,7 @@
           (ppu-pc cpu) #x80010200 (ppu-npc cpu) #x80010200
           (aref r 3) #x933FFFFC (aref r 4) #xD33FFFFC (aref r 5) #xD3400000
           (aref r 6) #x13579BDF (aref r 8) #x2468ACE0)
-    (unless (and (rec-translated-p cpu) (= *rec-gc-mem2-size* #x03400000) (= *rec-held* 0))
+    (unless (and (rec-translated-p cpu) (= *rec-window-mem2* #x03400000) (= *rec-held* 0))
       (host-write-string "partial MEM2 prefix") (host-newline) (return-from main 1))
     (let ((stw0 (aref *rec-interp-counts* (stw-index)))
           (lwz0 (aref *rec-interp-counts* (lwz-index))))
@@ -114,7 +114,7 @@
         (host-write-string "partial MEM2 access mismatch") (host-newline) (return-from main 1)))
     ;; Remap DBAT4. MEM1 stays native, but the old MEM2 block must go.
     (setf (aref (ppu-spr cpu) 569) 2 (ppu-pc cpu) #x80010000)
-    (unless (and (rec-translated-p cpu) (= *rec-gc-mem2-size* 0) (= *rec-held* 0))
+    (unless (and (rec-translated-p cpu) (= *rec-window-mem2* 0) (= *rec-held* 0))
       (host-write-string "stale DBAT") (host-newline) (return-from main 1)))
   (host-write-string "Broadway RAM guards and integer accesses passed") (host-newline)
   0)

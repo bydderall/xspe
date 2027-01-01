@@ -650,7 +650,7 @@ if(XSPE_MACHINE STREQUAL "dreamcast" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_6
     set_tests_properties(lower_rec_sh4_dreamcast PROPERTIES ${xspe_rec_props})
     xspe_ctil_opts(TESTS lower_rec_sh4_dreamcast OPTS --workers ${xspe_rec_workers})
 endif()
-# The GameCube's Gekko recompiled onto x86-64 (src/rec/ppc.lisp, gc.lisp) against its interpreter on the machine itself
+# The GameCube's Gekko recompiled onto x86-64 (src/rec/ppc.lisp, cpuloop.lisp) against its interpreter on the machine itself
 # (src/sys/gc), in a GameCube build on an x86-64 machine: programs drawn from the description, with the VI's and the
 # decrementer's interrupts, system calls, BATs switched and stores into their own code (gcdiff.lisp)
 if(XSPE_MACHINE STREQUAL "gc" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
@@ -2166,7 +2166,7 @@ if(XSPE_REC AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(amd64|AMD64|x86_64)$")
     # what the kit loads before the recompiler: the plans it makes ahead, then src/isel/recplans.lisp, which keeps
     # them and searches the SPU's
     set(rec_isel ${XSPE_CORE} ${rec_build} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_SPIRV} ${XSPE_X86_BUILD} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPV} ${XSPE_ISEL_X86} ${isel_ppu_start} ${XSPE_ISEL_PPCX86} ${XSPE_ISEL_SPUX86} ${rec_plans} ${XSPE_ISEL_RECPLANS})
-    # the kit's recompiler but for the machine's half (src/rec/gc.lisp), whose machine these tests do not load
+    # the kit's recompiler but for the machine's half (XSPE_REC_MACHINE), whose machine these tests do not load
     set(rec_kit ${XSPE_REC})
     if(XSPE_REC_MACHINE)
         list(REMOVE_ITEM rec_kit ${XSPE_REC_MACHINE})

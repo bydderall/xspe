@@ -3,8 +3,8 @@
 ;;; BY HAND (#4379): a processor's glue to its recompiler. Wanted: one form, as DEFINE-REC-M68K-MACHINE is.
 ;;;;
 ;;;; The PS3's HLE and MLE run their blocks from the scheduler's step (DEFINE-PPC-SCHED-STEP), its LLE through
-;;;; HW-CPU-BLOCK (DEFINE-HW-BLOCK). The GameCube's and the Wii's half of it is a declaration (gc.lisp), and the
-;;;; guest is made there, after it.
+;;;; HW-CPU-BLOCK (DEFINE-HW-BLOCK). The GameCube's and the Wii's half of it is a declaration (DEFINE-CPU-SLICE), and
+;;;; the guest is made after it (cpuloop.lisp).
 
 (in-package :rec)
 
@@ -19,22 +19,6 @@
   (defun rec-x360 (name) (and (find-package :sys.x360) (find-symbol name :sys.x360)))
   (defun rec-ppc-declared-p () (or (rec-gc "GC-STEPS") (rec-wiiu "WIIU-STEPS")))
   (defun rec-hw (name) (and (find-package :sys.ps3.hw) (find-symbol name :sys.ps3.hw))))
-
-(eval-when (:compile-toplevel :load-toplevel :execute)
-  (defun rec-gc-pipe ()
-    "the GameCube's bus map's line with :append: (EA SIZE ORDER BUF COUNT OPEN), EA its address in the last, uncached,
-     view of MEM1's DBATs; nil where the map has none or the build is of another machine. A build of another machine
-     need not have FIND-BUSMAP to name, so it is looked for here; the GameCube's and the Wii's must"
-    (let ((find (find-symbol "FIND-BUSMAP" :core)) (gc (rec-gc "GC")))
-      (when gc
-        (unless (and find (fboundp find))
-          (error "REC-GC-PIPE: this build has the GameCube's bus map but no CORE::FIND-BUSMAP (src/core/busmap.lisp)"))
-        (destructuring-bind (name options lines) (funcall find gc)
-          (declare (ignore name))
-          (let ((line (find-if (lambda (l) (getf (cdddr l) :append)) lines)))
-            (when line
-              (list* (+ (car (last (getf (rec-code-watch-of :sys.gc "rec-gc-pipe") :views))) (second line))
-                     (third line) (getf options :order) (getf (cdddr line) :append)))))))))
 
 ;; the PS3 LLE's hooks in an interpreted instruction of a block: its block's instructions before it passed, and after
 ;; it whether the block must be left; elsewhere nothing
@@ -211,10 +195,10 @@
            (lines (if gc-p (rec-gc "*CODE-LINES*") (rec-wiiu "*CODE-LINES*")))
            (gx (and gc-p (rec-gc "*GX*")))
            (mem1 (and gc-p (rec-gc "+MEM1-SIZE+")))
-           (wii (and gc-p (= (symbol-value (rec-gc "+GC-WII+")) 1)))
-           (mem2 (and gc-p (rec-gc "+MEM2-BASE+")))
+           (windows (and gc-p (rec-map-windows :sys.gc (rec-gc "GC"))))
+           (rams (remove :ram windows :key #'second :test-not #'eq))
            (npages (and gc-p (symbol-value (find-symbol "+HOST-PAGES+" :isa.gx))))
-           (pipe (and gc-p (rec-gc-pipe)))
+           (pipe (find :append windows :key #'second))
            (burst (and pipe (symbol-value (rec-gc "+WGP-BURST+"))))
            (gx-pages (and gc-p (find-symbol "FL-HOST-PAGES" :isa.gx)))
            (gx-shift (and gc-p (symbol-value (find-symbol "+HOST-SHIFT+" :isa.gx))))
@@ -329,10 +313,9 @@
              '((defhost host-rec-also-lines-at ((lines (simple-array u8 (1)))) u64
                  (declare (ignore lines))
                  0)))
-         ,@(when wii '((declaim (type u32 *rec-gc-mem2-size*)) (defparameter *rec-gc-mem2-size* 0)))
+         ,@(when windows `((define-rec-windows :sys.gc ,(rec-gc "GC"))))
          ,@(when pipe
-             `((declaim (type u8 *rec-gc-wgp*)) (defparameter *rec-gc-wgp* 0)
-               (defhost host-wgp-buf-at ((b (simple-array u8 (,burst)))) u64
+             `((defhost host-wgp-buf-at ((b (simple-array u8 (,burst)))) u64
                  (declare (ignore b))
                  0)
                (defhost host-wgp-cell-at ((b (simple-array u8 (1)))) u64
@@ -411,17 +394,17 @@
                        :cross (:load #x1000 :store #x100)
                        :marks ((:table (host-lcode-bytes-at (,gx-pages ,gx)) :base 0 :shift ,gx-shift :pre-marked 8)
                                (:table (host-rec-lines-at ,lines) :base 0 :shift 8 :stores-only t :single-grain-max 8)))
-                 ,@(when wii
-                     `((:row :mem2
-                             :when (> *rec-gc-mem2-size* 0)
-                             :mask #xBFFFFFFF :base (+ #x80000000 ,mem2) :size *rec-gc-mem2-size* :pa :keep
+                 ,@(loop for (name nil place lo) in rams
+                         collect `(:row ,(intern (symbol-name name) :keyword)
+                             :when (> ,place 0)
+                             :mask #xBFFFFFFF :base ,(+ #x80000000 lo) :size ,place :pa :keep
                              :cross (:load #x1000 :store #x100)
                              :marks ((:table (host-lcode-bytes-at (,gx-pages ,gx))
-                                      :base (- ,mem2 ,mem1) :shift ,gx-shift :pre-marked 8)))))
+                                      :base (- ,lo ,mem1) :shift ,gx-shift :pre-marked 8))))
                  ,@(when pipe
-                     (destructuring-bind (ea size order buf count open) pipe
+                     (destructuring-bind (place ea size order buf count open) (cddr pipe)
                        `((:row :pipe
-                               :append t :when (= *rec-gc-wgp* 1)
+                               :append t :when (> ,place 0)
                                :mask #xFFFFFFFF :base ,ea :size ,size
                                :buf (host-wgp-buf-at ,buf) :count (host-wgp-cell-at ,count)
                                :open (host-wgp-cell-at ,open)

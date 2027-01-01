@@ -107,12 +107,17 @@
               :pending ,(remove-duplicates (mapcan (lambda (l) (when (core::bl l :when) (list (core::bl l :when)))) before)
                                            :test #'equal))))))))
 
-(defmacro define-rec-billed-step (name state step)
-  "(NAME cpu): STEP, an instruction of the interpreter, billed to :step (no-op when already in :step)"
-  `(defun ,name (cpu)
-     (declare (type ,state cpu))
-     (lib:with-time-bucket-void (:step) (,step cpu))
-     nil))
+(defmacro define-rec-billed-step (name state step &key each alone)
+  "(NAME cpu), with EACH (NAME cpu each): STEP, an instruction of the interpreter, billed to :step (no-op when already in
+   :step); ALONE, where there is one, while the recompiler is off"
+  (let ((args `(cpu ,@(when each '(each)))))
+    `(defun ,name ,args
+       (declare (type ,state cpu) ,@(when each '((type u32 each))))
+       (lib:with-time-bucket-void (:step)
+         ,(if alone
+              `(if (= *rec-enabled* 0) (,alone ,@args) (,step ,@args))
+              `(,step ,@args)))
+       nil)))
 
 (defmacro define-rec-cpu-bucket ()
   `(defun lib:cpu-bucket ()
@@ -137,25 +142,70 @@
       `(define-rec-costed ,machine ,state ,name ,@facts)
       `(define-rec-clocked-run ,machine ,state ,name ,@facts)))
 
-(defmacro define-rec-clocked-run (machine state name &key (isa state) step insns run clock map pending takes translate)
-  (let* ((halt (core:find-halt state nil)) (carried (getf (find-control state) :carried))
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun rec-read-back-form (machine map)
+    "what MAP does before a read of MACHINE's code memory, for the 4 bytes at P that are read as code; nil for nothing"
+    (when map
+      (let* ((w (rec-code-watch-of machine "define-rec-cpu-loop"))
+             (line (or (find (getf w :base) (third (core::find-busmap map)) :key #'second :test #'eql)
+                       (error "define-rec-cpu-loop: ~S has no line at ~S's code memory" map machine)))
+             (pkg (find-package machine)))
+        (subst 'p (find-symbol "A" pkg)
+               (subst 4 (find-symbol "BYTES" pkg) (or (getf (cdddr line) :before) (getf (cdddr line) :before-read)))))))
+
+  (defun rec-profiled-p ()
+    "does the build profile its guest (core/guestprof.lisp)?"
+    (let ((m (find-symbol "IF-GUEST-PROFILE" :core)))
+      (and m (macro-function m) (macroexpand-1 `(,m t nil)))))
+
+  (defun rec-bucketed-p ()
+    "does the build have its machine's run loop billed (LIB:CPU-BUCKET)? A test may have no LIB"
+    (let ((pkg (find-package :lib)))
+      (and pkg (find-symbol "CPU-BUCKET" pkg) t))))
+
+(defmacro define-rec-clocked-run (machine state name &key (isa state) step insns run clock map pending takes translate prof)
+  (let* ((told (and prof (rec-profiled-p))) (steps-name (if told 'rec-told-steps name))
+         (billed (and clock (rec-bucketed-p))) (one (getf clock :one)) (alone (getf clock :alone))
+         (halt (core:find-halt state nil)) (carried (getf (find-control state) :carried))
          (steps (when map (rec-ram-steps machine map)))
          ;; a guest whose glue is made after its machine's, by its name
          (late (find-symbol (format nil "DEFINE-~A-MACHINE-GUEST" (symbol-name state)) :rec))
          (clock (when clock
-                  `(,@clock ,@(when halt `(:waits ,(halt-asleep-form state 'cpu)))
+                  `(:one ,(if billed 'rec-billed-step one)
+                            ,@(loop for (k v) on clock by #'cddr unless (member k '(:one :alone)) append (list k v))
+                            ,@(when halt `(:waits ,(halt-asleep-form state 'cpu)))
                             ,@(when late '(:links (not (rec-i386-p))))))))
     `(progn
        ,@(when steps `((define-rec-ram-read ,@steps) (define-rec-ram-write ,@steps (:code ,machine))))
+       ,@(when billed
+           `((define-rec-billed-step rec-billed-step ,state ,one :each t :alone ,alone)
+             (define-rec-cpu-bucket)))
        (define-rec-machine ,machine ,isa
-         :step ,(or step (core::isa-step-function isa)) :steps ,name :insns ,insns
+         :step ,(or step (core::isa-step-function isa)) :steps ,steps-name :insns ,insns
          ,@(when run `(:run ,run)) ,@(when clock `(:clock ,clock)) ,@(when takes `(:takes ,takes))
-         ,@(when late '(:entries :guest)) ,@(when translate `(:translate ,translate))
+         ,@(when late '(:entries :guest)) ,@(when translate
+               `(:translate (,@translate
+                             ;; a map of what loads and stores may reach: natively, where the host's emitter can
+                             ,@(when (getf translate :map)
+                                 '(:native (and (fboundp 'rec-emit-window-access) (not (rec-i386-p))))))))
+         ,@(let ((touch (rec-read-back-form machine (getf translate :map)))) (when touch `(:touch ,touch)))
          :pending (,@(when halt
                        (loop for f in (halt-alone-forms state 'cpu)
                              ;; a place of DEFCONTROL's :carried by its name: no block starts there as it is
                              collect (if (member (first f) carried :key #'car) (first f) `(/= ,f 0))))
                    ,@(mapcar (lambda (f) (if (symbolp f) f (core::cpu-form f 'cpu))) pending)))
+       ,@(when told
+           `((defun ,name (cpu each)
+               "the blocks' step, what they ran told to the guest profiler"
+               (declare (type ,state cpu) (type u32 each))
+               (let ((before (rec-ran)))
+                 (declare (type u64 before))
+                 (,steps-name cpu each)
+                 (let ((after (rec-ran)))
+                   (declare (type u64 after))
+                   (when (> after before)
+                     (,(find-symbol "GUEST-PROF-RECOMPILED" :core) ,prof (- after before)))))
+               nil)))
        ,@(when late `((,late))))))
 
 (defmacro define-rec-slice (machine state name &optional once)

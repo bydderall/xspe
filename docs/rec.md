@@ -1847,8 +1847,8 @@ The GameCube's default build has the PowerPC's recompiler, the pair
 `ppcx86` with its plans searched for the build's model, `gekko` (a 32-bit
 PowerPC 750; no floating-point instruction has a plan, since each writes
 the paired singles too). The Wii's has the same. `src/rec/ppc.lisp` makes
-the guest, as for the PS3's PPU; the machine's half is a declaration,
-`src/rec/gc.lisp`'s `define-rec-machine`:
+the guest, as for the PS3's PPU; the machine's half is made from a declaration,
+`define-cpu-slice` in `src/sys/gc/loop.lisp`:
 
 - time (`:clock`): each instruction takes a fixed number of cycles
   (`--cpi`). A block runs only up to the next event, and linked blocks as
@@ -1866,9 +1866,11 @@ the guest, as for the PS3's PPU; the machine's half is a declaration,
   128 KiB, and goes with all others when a register of `bat-reads` changed; an
   instruction that writes one leaves its block. Code in real mode, or mapped
   elsewhere, is interpreted. Native loads and stores (x86-64, `define-gc-mem-emitter`)
-  reach MEM1 through both views, so blocks also wait until the DBATs map both;
-- `:touch`: what GX keeps on the GPU of a copy is written back to MEM1
-  before code is read there.
+  reach MEM1 through both views, so blocks also wait until the DBATs map both. The
+  map of `:map` gives what else they reach by themselves, the Wii's MEM2 and the
+  write-gather pipe (`rec-map-windows`), as far as the DBATs have it at its place;
+- what GX keeps on the GPU of a copy is written back to MEM1 before code is
+  read there, as the map's line for MEM1 does before a read.
 
 A store to a line of MEM1 that a block was read from drops the blocks at both
 its addresses before the next one runs, and so does a GX copy over it

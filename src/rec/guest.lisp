@@ -4647,7 +4647,7 @@
            ,@(when touch (list touch))
            (with-isa (,isa) (mem-read ,(* 8 ib) p ,(getf (find-mem state) :order))))))))
 
-;;; (define-rec-translated MACHINE STATE :by F :reads R :grain G [:native N] [:data-change FN]): the code memory of a CPU that translates
+;;; (define-rec-translated MACHINE STATE :by F :reads R :grain G [:native N] [:map MAP]): the code memory of a CPU that translates
 ;;; its addresses. (F cpu address 1) is where the CPU fetches ADDRESS, (F cpu address 0) where it loads and stores it; all
 ;;; of G bytes at a multiple of G go together, and what the two answer rests on the u32 forms that the function R gives
 ;;; while the kit is built, (R 1 VAR) and (R 0 VAR), of the variable VAR that holds the CPU. A block is known by its
@@ -4670,9 +4670,55 @@
                         (when (/= (aref ,seen ,k) x) (setf (aref ,seen ,k) x) (setq changed t))))
      changed))
 
-(defmacro define-rec-translated (machine state &key by reads grain native data-change)
-  "REC-STOP-P and REC-TRANSLATED-P for a CPU that translates its addresses (above). (DATA-CHANGE CPU GRAIN) runs
-   on changes to the data translation, before reusing native accesses to additional RAM windows."
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun rec-map-windows (machine map)
+    "what loads and stores reach in MAP (DEFBUSMAP) through the views of MACHINE's code memory beside that memory: its
+     further RAMs, each (NAME :ram PLACE LO BYTES), and its lines of :append, each (NAME :append PLACE EA BYTES ORDER BUF
+     COUNT OPEN), EA in the last view, LO and PLACE: the u32 that holds what is mapped of it now, in bytes. Nil without MAP"
+    (when map
+      (destructuring-bind (prefix options lines) (funcall 'core::find-busmap map)
+        (declare (ignore prefix))
+        (let* ((w (rec-code-watch-of machine "rec-map-windows")) (views (getf w :views))
+               (top (reduce #'min (remove 0 views) :initial-value #x100000000)))
+          (loop for (name lo bytes . props) in lines
+                for ram = (getf props :ram) for append = (getf props :append)
+                for place = (intern (format nil "*REC-WINDOW-~A*" (symbol-name name)) :rec)
+                when (and (integerp lo) (< lo top) (or ram append) (not (eql lo (getf w :base)))
+                          (or (null (getf props :when)) (eval (getf props :when))))
+                  collect (if append
+                              (list* name :append place (+ (car (last views)) lo) bytes (getf options :order) append)
+                              (list name :ram place lo (if (getf props :limit) (eval (getf props :limit)) bytes)))))))))
+
+(defmacro define-rec-windows (machine map)
+  "the places that say what is mapped of each of REC-MAP-WINDOWS"
+  `(progn
+     ,@(loop for (name nil place) in (rec-map-windows machine map)
+             collect `(declaim (type u32 ,place))
+             collect `(defparameter ,place 0 ,(format nil "the bytes of ~A that blocks may reach by themselves now" name)))))
+
+(defmacro rec-windows-change (machine map by cpu grain)
+  "find again what is mapped of each window at its own physical address; a change drops the blocks, whose loads and stores
+   may reach it by themselves"
+  (let* ((windows (rec-map-windows machine map)) (views (getf (rec-code-watch-of machine "rec-windows-change") :views))
+         (found (loop for w in windows collect (gensym (symbol-name (first w))))))
+    (when windows
+      `(let ,(loop for f in found collect `(,f 0))
+         (declare (type u32 ,@found))
+         ,@(loop for (nil kind nil lo bytes) in windows for f in found
+                 collect (if (eq kind :append)
+                             `(setq ,f (if (= (,by ,cpu ,lo 0) ,(- lo (car (last views)))) ,bytes 0))
+                             `(loop for p of-type u32 from ,lo below ,(+ lo bytes) by ,grain
+                                    while (and ,@(loop for v in views collect `(= (,by ,cpu (logior ,v p) 0) p)))
+                                    do (setq ,f (+ ,f ,grain)))))
+         ;; the code memory itself stays as it is
+         (when (or ,@(loop for w in windows for f in found collect `(/= ,f ,(third w))))
+           (rec-reset)
+           (rec-link-forget)
+           ,@(loop for w in windows for f in found collect `(setq ,(third w) ,f)))))))
+
+(defmacro define-rec-translated (machine state &key by reads grain native map)
+  "REC-STOP-P and REC-TRANSLATED-P for a CPU that translates its addresses (above). When the data translation changed, what
+   is mapped of MAP's windows (REC-MAP-WINDOWS) is found again before blocks run"
   (let* ((w (rec-code-watch-of machine "define-rec-translated"))
          (pc (rec-guest-place (getf (find-control state) :pc) "pc (DEFCONTROL :pc)" state))
          (native (eval native)) (fetch (funcall reads 1 'cpu)) (data (funcall reads 0 'cpu)))
@@ -4708,7 +4754,7 @@
                 ,(if native
                      `(progn
                         (when (rec-changed-p *rec-data-seen* ,@data)
-                          ,@(when data-change `((,data-change cpu ,grain)))
+                          ,@(when (rec-map-windows machine map) `((rec-windows-change ,machine ,map ,by cpu ,grain)))
                           (setq *rec-data-mapped* (if (rec-data-mapped-p cpu) 1 0)))
                         (when (= *rec-data-mapped* 0)
                           (setq *rec-unmapped-steps* (+ *rec-unmapped-steps* 1)))

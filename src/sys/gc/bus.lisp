@@ -101,7 +101,7 @@
 (defmacro mem1-p (pa n) `(<= (+ ,pa ,(floor n 8)) +mem1-size+))
 (defmacro mem2-p (pa n)
   `(and (= +gc-wii+ 1) (>= ,pa +mem2-base+) (<= (+ ,pa ,(floor n 8)) (+ +mem2-base+ +mem2-size+))))
-;;; ---- code for the recompiler's blocks (src/rec/gc.lisp) -----------------------------------------------------
+;;; ---- code for the recompiler's blocks (src/rec/cpuloop.lisp) -------------------------------------------------
 ;;; A block holds the Gekko's code where its fetch is translated as the IPL leaves the BATs, MEM1 at 80000000h
 ;;; (cached) and C0000000h (uncached): an effective address whose physical one is its low 30 bits, in MEM1, so a block
 ;;; keyed by its effective address holds the same code whatever BATs map it so; code in real mode or mapped otherwise

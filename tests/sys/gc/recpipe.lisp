@@ -91,7 +91,7 @@
 (define-entry main "main" ()
   (start 0 0)
   (setq *rec-enabled* 1)
-  (unless (and (rec-translated-p sys.gc::*cpu*) (= *rec-gc-wgp* 1))
+  (unless (and (rec-translated-p sys.gc::*cpu*) (> *rec-window-pipe* 0))
     (host-write-string "the pipe is not mapped") (host-newline) (return-from main 1))
   (let ((diffs 0) (left 0) (wrong 0))
     (declare (type u32 diffs wrong) (type u64 left))
@@ -151,6 +151,6 @@
   (host-write-string " of ") (host-write-dec +wg-stores+) (host-newline)
   ;; DBAT1 narrowed to 32 MiB: MEM1 stays in both views, the window at the pipe goes
   (setf (aref (ppu-spr sys.gc::*cpu*) 538) #xC00003FF (ppu-pc sys.gc::*cpu*) #x80010000)
-  (unless (and (rec-translated-p sys.gc::*cpu*) (= *rec-gc-wgp* 0))
+  (unless (and (rec-translated-p sys.gc::*cpu*) (= *rec-window-pipe* 0))
     (host-write-string "stale DBAT") (host-newline) (return-from main 1))
   0)
