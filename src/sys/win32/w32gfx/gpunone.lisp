@@ -12,3 +12,7 @@
 (defun w3d-hook-show (gva width height format)
   (declare (type u64 gva) (type u32 width height format) (ignorable gva width height format))
   0)
+
+(defun w3d-hook-picture (ea width height)
+  (declare (type u64 ea) (type u32 width height) (ignorable ea width height))
+  0)

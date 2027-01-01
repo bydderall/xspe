@@ -33,3 +33,15 @@
                (if (/= img 0)
                    (progn (present:present-frame-end p img) 1)
                    (progn (present:present-show-black) 0)))))))
+
+(defun w3d-hook-picture (ea width height)
+  "a picture that the processor made shown: R, G, B, A bytes at EA, the rows packed -> 1, 0 when nothing is shown"
+  (declare (type u64 ea) (type u32 width height))
+  (let ((p present:*present*))
+    (cond ((or (null p) (= (present:pr-open p) 0)) 0)
+          (t (when (or (/= width *w3d-told-w*) (/= height *w3d-told-h*))
+               (setq *w3d-told-w* width *w3d-told-h* height)
+               (present:present-video-mode width height width height))
+             (if (= (present:present-picture width height) 1)
+                 (progn (present:present-picture-guest (wrap 32 ea)) (present:present-show) 1)
+                 0)))))

@@ -561,6 +561,7 @@
   "window S hidden: its visible bit cleared; a host window stays shown (said: the window state has no hide)"
   (declare (type u32 s))
   (setf (aref *wn-style* s) (logand (aref *wn-style* s) (lognot +wnd-ws-visible+)))
+  (setq *surf-dirty* 1)
   (wnd-tell +wnd-g-show-proc+ "win32: NtUserShowWindow: the window proc is not called"
     (ucb-send (wnd-handle s) +wm-showwindow+ 0 0 +ucb-plain+ +ucb-ignore+)
     (ucb-send (wnd-handle s) +wm-windowposchanged+ 0 +wnd-pos-hidden+ +ucb-pos+ +ucb-ignore+))
@@ -588,6 +589,7 @@
            (when (= was 0)
              (wnd-set-visible s)
              (wnd-host-open s)
+             (surf-shown s)
              (u32-invalidate-rect (wnd-handle s) 0 1)
              (wnd-tell +wnd-g-show-proc+ "win32: NtUserShowWindow: the window proc is not called"
                (ucb-send (wnd-handle s) +wm-showwindow+ 1 0 +ucb-plain+ +ucb-ignore+)
@@ -611,6 +613,7 @@
     (when (= *wnd-focus* h) (setq *wnd-focus* 0))
     (when (= *wnd-active* h) (setq *wnd-active* 0))
     (when (= *wnd-foreground* h) (setq *wnd-foreground* 0))
+    (surf-free s)
     (setf (aref *wn-used* s) 0)
     nil))
 
@@ -1006,7 +1009,7 @@
 ;; [WINESRC] dlls/win32u/window.c, NtUserSetWindowPos: the rectangle (SWP_NOMOVE, SWP_NOSIZE), the show and the hide
 ;; (SWP_SHOWWINDOW, SWP_HIDEWINDOW). The z order (after) is not kept, and the messages are not sent: said
 (defun wnd-set-pos (hwnd after x y cx cy flags)
-  (declare (type u64 hwnd after) (ignorable after) (type s32 x y cx cy) (type u32 flags))
+  (declare (type u64 hwnd after) (type s32 x y cx cy) (type u32 flags))
   (let ((s (wnd-slot hwnd)))
     (declare (type u32 s))
     (cond ((= s +wnd-max+) (wnd-err +wnd-err-invalid-window-handle+) 0)
@@ -1019,8 +1022,8 @@
                   (width (if nosize (wnd-width s) cx))
                   (height (if nosize (wnd-height s) cy)))
              (declare (type s32 left top width height))
-             (when (= (logand flags +wnd-swp-nozorder+) 0)
-               (wnd-gap +wnd-g-zorder+ "win32: NtUserSetWindowPos: the z order is not kept (no stacking model)"))
+             (when (and (= (logand flags +wnd-swp-nozorder+) 0) (/= after 0))
+               (wnd-gap +wnd-g-zorder+ "win32: NtUserSetWindowPos: no place in the z order but the top"))
              (let ((moved (or (/= left (aref *wn-left* s)) (/= top (aref *wn-top* s))))
                    (sized (or (/= width (wnd-width s))
                               (/= height (wnd-height s)))))
@@ -1035,6 +1038,8 @@
                                      (if sized 0 +wnd-swp-noclientsize+))
                              +ucb-pos+ +ucb-ignore+))))
              (wnd-host-want-size s)
+             (setq *surf-dirty* 1)
+             (when (and (= after 0) (= (logand flags +wnd-swp-nozorder+) 0)) (surf-shown s)) ; HWND_TOP
              (when (/= (logand flags +wnd-swp-hidewindow+) 0) (wnd-hide s))
              (when (/= (logand flags +wnd-swp-showwindow+) 0) (wnd-show-slot s +wnd-sw-show+))
              1)))))

@@ -395,13 +395,41 @@ add_test(NAME win32_font COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/win32_
          ${PROJECT_SOURCE_DIR}/src/os/win32/nt/start.lisp ${PROJECT_SOURCE_DIR}/src/os/win32/nt/ucb.lisp
          ${PROJECT_SOURCE_DIR}/src/os/win32/nt/wnd.lisp
          ${PROJECT_SOURCE_DIR}/src/os/win32/nt/msg.lisp ${PROJECT_SOURCE_DIR}/src/os/win32/nt/disp.lisp
-         ${PROJECT_SOURCE_DIR}/src/os/win32/nt/gdi.lisp ${PROJECT_SOURCE_DIR}/src/os/win32/nt/font.lisp
+         ${PROJECT_SOURCE_DIR}/src/os/win32/nt/gdi.lisp ${PROJECT_SOURCE_DIR}/src/os/win32/nt/font.lisp ${PROJECT_SOURCE_DIR}/src/os/win32/nt/surface.lisp
          ${PROJECT_SOURCE_DIR}/src/os/win32/dll/ntdll.lisp
          ${PROJECT_SOURCE_DIR}/src/os/win32/dll/kernelbase.lisp
          ${PROJECT_SOURCE_DIR}/src/os/win32/dll/user32.lisp ${PROJECT_SOURCE_DIR}/src/os/win32/dll/gdi32.lisp
          ${PROJECT_SOURCE_DIR}/src/os/win32/dll/ws2_32.lisp
          ${CMAKE_CURRENT_LIST_DIR}/font.lisp)
 set_tests_properties(win32_font PROPERTIES PASS_REGULAR_EXPRESSION "PASS: the fonts of GDI" FAIL_REGULAR_EXPRESSION "FAIL:")
+# - win32_surface: the windows' surfaces (nt/surface.lisp): a child, a window on another, a new size, the frame
+add_test(NAME win32_surface COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/win32_decls.rsp --eval ${xspe_ctil_cache_args}
+         ${XSPE_CORE} ${XSPE_X86} ${XSPE_CORE_ADDRSPACE}
+         ${PROJECT_SOURCE_DIR}/src/lib/package.lisp ${PROJECT_SOURCE_DIR}/src/lib/util.lisp
+         ${PROJECT_SOURCE_DIR}/src/lib/hosts.lisp ${PROJECT_SOURCE_DIR}/src/lib/window.lisp
+         ${PROJECT_SOURCE_DIR}/src/lib/gstruct.lisp ${PROJECT_SOURCE_DIR}/src/lib/truetype.lisp
+         ${PROJECT_SOURCE_DIR}/src/lib/net.lisp ${PROJECT_SOURCE_DIR}/src/lib/loopnet.lisp
+         ${PROJECT_SOURCE_DIR}/src/lib/nethost.lisp ${PROJECT_SOURCE_DIR}/src/lib/netdns.lisp
+         ${PROJECT_SOURCE_DIR}/src/sys/x64/package.lisp ${XSPE_NT_TARGET_LISP} ${PROJECT_SOURCE_DIR}/src/sys/win32/params.lisp
+         ${PROJECT_SOURCE_DIR}/src/sys/x64/cpu.lisp ${PROJECT_SOURCE_DIR}/src/sys/x64/pe.lisp
+         ${PROJECT_SOURCE_DIR}/src/os/win32/package.lisp ${PROJECT_SOURCE_DIR}/src/os/win32/abi.lisp ${PROJECT_SOURCE_DIR}/src/os/win32/win32.lisp
+         ${PROJECT_SOURCE_DIR}/src/os/win32/types.lisp
+         ${PROJECT_SOURCE_DIR}/src/os/win32/nt/layout.lisp ${PROJECT_SOURCE_DIR}/src/os/win32/nt/object.lisp
+         ${PROJECT_SOURCE_DIR}/src/os/win32/nt/thread.lisp ${PROJECT_SOURCE_DIR}/src/os/win32/nt/context.lisp
+         ${PROJECT_SOURCE_DIR}/src/os/win32/nt/vm.lisp ${PROJECT_SOURCE_DIR}/src/os/win32/nt/sync.lisp
+         ${PROJECT_SOURCE_DIR}/src/os/win32/nt/file.lisp ${PROJECT_SOURCE_DIR}/src/os/win32/nt/pipe.lisp ${PROJECT_SOURCE_DIR}/src/os/win32/nt/afd.lisp
+         ${PROJECT_SOURCE_DIR}/src/os/win32/nt/reg.lisp ${PROJECT_SOURCE_DIR}/src/os/win32/nt/sysinfo.lisp
+         ${PROJECT_SOURCE_DIR}/src/os/win32/nt/dlls.lisp ${PROJECT_SOURCE_DIR}/src/os/win32/nt/process.lisp
+         ${PROJECT_SOURCE_DIR}/src/os/win32/nt/start.lisp ${PROJECT_SOURCE_DIR}/src/os/win32/nt/ucb.lisp
+         ${PROJECT_SOURCE_DIR}/src/os/win32/nt/wnd.lisp
+         ${PROJECT_SOURCE_DIR}/src/os/win32/nt/msg.lisp ${PROJECT_SOURCE_DIR}/src/os/win32/nt/disp.lisp
+         ${PROJECT_SOURCE_DIR}/src/os/win32/nt/gdi.lisp ${PROJECT_SOURCE_DIR}/src/os/win32/nt/font.lisp ${PROJECT_SOURCE_DIR}/src/os/win32/nt/surface.lisp
+         ${PROJECT_SOURCE_DIR}/src/os/win32/dll/ntdll.lisp
+         ${PROJECT_SOURCE_DIR}/src/os/win32/dll/kernelbase.lisp
+         ${PROJECT_SOURCE_DIR}/src/os/win32/dll/user32.lisp ${PROJECT_SOURCE_DIR}/src/os/win32/dll/gdi32.lisp
+         ${PROJECT_SOURCE_DIR}/src/os/win32/dll/ws2_32.lisp
+         ${CMAKE_CURRENT_LIST_DIR}/surface.lisp)
+set_tests_properties(win32_surface PROPERTIES PASS_REGULAR_EXPRESSION "PASS: the windows' surfaces" FAIL_REGULAR_EXPRESSION "FAIL:")
 # - win32_smoke: a minimal PE32+ executable built by mkwin32.c runs in the win32 kit with virtual DLLs
 #   (API-set import, stdout via WriteFile, exit status 42) and a faulting executable exits non-zero
 if(XSPE_MACHINE STREQUAL "win32" AND TARGET ${XSPE_PREFIX})

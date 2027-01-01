@@ -18,6 +18,9 @@
 (defconstant +t-stub+ #x7000)
 (defconstant +t-sp+ #x13FFF008)
 (defun ucb-dispatcher () +t-dispatcher+)
+(defparameter *surf-dirty* 0)          ; nt/surface.lisp's, which is not loaded
+(defun surf-free (s) (declare (ignore s)) nil)
+(defun surf-shown (s) (declare (ignore s)) nil)
 
 (defmacro t-syscall (&body body)
   "a system call whose body is BODY, as SYSCALL-CALL runs it: its result in RAX when it returns at once"

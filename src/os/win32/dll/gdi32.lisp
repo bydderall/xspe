@@ -229,10 +229,10 @@
   nil)
 
 (defun g32-dc-bmp-slot (s)
-  "bitmap slot of DC slot S when it is a backed memory DC, else +GDI-OBJ-MAX+"
+  "bitmap slot of DC slot S: a memory DC's bitmap, a window DC's view (nt/surface.lisp); +GDI-OBJ-MAX+ for none"
   (declare (type u32 s))
   (if (= (aref *go-disp* s) 1)
-      +gdi-obj-max+
+      (surf-view s)
       (let ((bs (gdi-slot-of (aref *go-bmp* s))))
         (declare (type u32 bs))
         (if (and (< bs +gdi-obj-max+) (/= (aref *g32-bmp-bits* bs) 0)) bs +gdi-obj-max+))))
@@ -740,6 +740,21 @@
                   (g32-bmp-set-pixel bs (sext 32 (wrap 32 x)) (sext 32 (wrap 32 dy)) cr)))))
           count))))
 
+(defun g32-copy-rows (dbs xd yd wd hd sbs xs ys)
+  "the box of WD by HD pixels at (XS, YS) of the bitmap in slot SBS to (XD, YD) of the one in slot DBS, both of 32 bits a
+   pixel: rows of bytes, where both have them"
+  (declare (type u32 dbs sbs) (type s32 xd yd wd hd xs ys))
+  (let* ((l (max 0 (- xd) (- xs))) (tp (max 0 (- yd) (- ys)))
+         (r (min wd (- (sext 32 (aref *go-width* dbs)) xd) (- (sext 32 (aref *go-width* sbs)) xs)))
+         (b (min hd (- (sext 32 (aref *go-height* dbs)) yd) (- (sext 32 (aref *go-height* sbs)) ys))))
+    (declare (type s32 l tp r b))
+    (when (< l r)
+      (loop for j of-type s32 from tp below b
+            do (guest-move (+ (g32-bmp-row-addr dbs (+ yd j)) (* 4 (wrap 32 (+ xd l))))
+                           (+ (g32-bmp-row-addr sbs (+ ys j)) (* 4 (wrap 32 (+ xs l))))
+                           (* 4 (wrap 32 (- r l)))))))
+  nil)
+
 (defun g32-bitblt (hdc-dst xd yd wd hd hdc-src xs ys rop)
   (declare (type u64 hdc-dst hdc-src) (type s32 xd yd wd hd xs ys) (type u32 rop))
   (g32-ensure-init)
@@ -757,6 +772,11 @@
                (when (and (< dbs +gdi-obj-max+) (< ss +gdi-obj-max+) (> wd 0) (> hd 0))
                  (let ((sbs (g32-dc-bmp-slot ss)))
                    (declare (type u32 sbs))
+                   (when (and (< sbs +gdi-obj-max+) (= rop #x00CC0020) (= (aref *go-disp* ss) 0)
+                              (= (aref *g32-dc-has-clip* ds) 0) (/= sbs dbs)
+                              (= (aref *g32-bmp-bpp* dbs) 32) (= (aref *g32-bmp-bpp* sbs) 32))
+                     (g32-copy-rows dbs xd yd wd hd sbs xs ys)
+                     (return-from g32-bitblt 1))
                    (when (< sbs +gdi-obj-max+)
                      (dotimes (j (wrap 32 hd))
                        (dotimes (i (wrap 32 wd))

@@ -60,6 +60,7 @@
   (declare (type u64 until) (ignorable until))
   (let ((r (cpu-run 100000)))
     (os.win32::thread-tick)
+    (os.win32::surf-present)
     (if (and (= r +cpu-go+) (= *cpu-stopped* 0)) +run-go+ +run-exit+)))
 
 (defun machine-summary (real-us)
