@@ -1,7 +1,7 @@
 ;; The register maps derived from a host's description (src/rec/regmap.lisp, REGMAP-DERIVE): for each CPU host
 ;; whose ABI declares :host, the registers a role may take, the call sequence's, and the map the rule gives a
-;; guest with GPR aliases, checked as a pair's map is (CHECK-REGMAP). RV64 has no hand map and no recompiler layer:
-;; its map comes from its ABI alone. Then every x86-64 pair's map as its pair derives it, against the table the
+;; guest with GPR aliases, checked as a pair's map is (CHECK-REGMAP), and once more with the guest's stack addressed
+;; directly where the host has a register for it. RV64 has no hand map: its map comes from its ABI alone. Then every x86-64 pair's map as its pair derives it, against the table the
 ;; pair wrote by hand before (copied here): "same", or each role that differs (a pair pins it, with its reason).
 (in-package :rec)
 
@@ -25,13 +25,19 @@
   (format t "~A:~%" what)
   (when (same-map-p hand derived) (format t "    same~%")))
 
-(dolist (host '(:x86-64 :i386 :a64 :rv64))
+(dolist (host '(:x86-64 :i386 :a64 :rv64 :ppc))
   (let ((table (regmap-derive host)))
     (format t "~(~A~) (~(~A~)): may take ~A~%" host (abi-of-host host) (show-regs (regmap-allocatable host)))
     (format t "  call ~A; own ~A~%" (show-regs (host-call-regs host)) (show-regs (host-layer-own host)))
     (show-map table)
     (let ((*rec-regmap* table)) (check-regmap))
-    (format t "  checked~%")))
+    (format t "  checked~%")
+    (let ((stack (host-stack-reg host)))
+      (if stack
+          (let ((*rec-regmap* (regmap-derive host :stack-host stack)))
+            (check-regmap)
+            (format t "  with a direct stack ~(~A~): scratch ~A; checked~%" stack (show-regs (regmap :scratch))))
+          (format t "  no register for a direct stack~%")))))
 
 ;; the x86-64 pairs: the hand tables of ppcx86m, spux86m, mipsx86m, n64x86m, ps2x86m, cbcx86m, a64x86m, a32x86m and
 ;; m68kx86m before their maps were derived

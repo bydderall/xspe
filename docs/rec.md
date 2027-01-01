@@ -375,7 +375,7 @@ name up to 64), and from there on an alias for each of the guest's GPRs. A pair 
 reason)` gives its registers (a pin, written `(role (register ...) reason)` in `:pins` before), and `(:prefer
 role (register ...) weight reason)` adds a finite weight to a register in a role of several registers, the rule's
 role worth 1, so that without a preference the rule's map stands; the test
-`rec_regmapderive` prints each CPU host's derived map (RV64's from its ABI alone: no hand map, no layer yet) and
+`rec_regmapderive` prints each CPU host's derived map (RV64's from its ABI alone: no hand map), a direct stack's too, and
 every x86-64 pair's against the table it wrote by hand. Every x86-64 pair derives its map except the VU1's
 (`XSPE_REC_MACHINE_REGMAP_ps2x86` in `cmake/recpairs.cmake`); the A32 pair pins its vector scratch and aliases (one temporary, fifteen aliases)
 from its bring-up.

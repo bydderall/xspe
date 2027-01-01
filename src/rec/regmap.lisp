@@ -44,12 +44,17 @@
           (and (> (length s) 3) (string= (subseq s 0 3) "XMM") (parse-integer s :start 3))
           (error "~S is not a register of the host ~(~A~)" name (rec-host-key)))))
 
-  (defun regmap-stack-host (host)
-    "the host register (a name) holding the guest stack pointer's host address on HOST, nil if none"
-    (let ((guest (abi-of-build)) (ram (getf (find-model 'build nil) :stack-ram)) (h (abi-of-host host)))
-      (and guest ram (not (host-layer host :byte-regs)) (abi guest :sp) (abi h :fp-optional)
+  (defun host-stack-reg (host)
+    "HOST's frame pointer (a name) when its ABI leaves that register to the code: a guest's stack address can have it; nil if not"
+    (let ((h (abi-of-host host)))
+      (and (not (host-layer host :byte-regs)) (abi h :fp-optional)
            (member (abi h :fp) (abi h :callee-saved) :test #'string=)
            (abi h :fp))))
+
+  (defun regmap-stack-host (host)
+    "the host register (a name) holding the guest stack pointer's host address on HOST, nil if none"
+    (let ((guest (abi-of-build)) (ram (getf (find-model 'build nil) :stack-ram)))
+      (and guest ram (abi guest :sp) (host-stack-reg host))))
 
   (defparameter *rec-host-layers*
     '((:x86-64 :name "x86-64" :word-bits 64 :cmake-host :x86 :isel-host :x86 :layer "emitx86.lisp" :membase t :flat-mem t :bulk-mem t :lcode-chain t :min-scratch 6
@@ -59,7 +64,7 @@
       (:a64 :name "A64" :word-bits 64 :cmake-host :a64 :isel-host :a64 :layer "emita64.lisp" :membase t :bulk-mem t :lcode-chain t :min-scratch 6 :own ("X0" :fp :link)
             :vector-file (:package "ISA.A64" :state "A64" :file "VREG" :prefix "V" :alias :top))
       (:rv64 :name "RV64" :word-bits 64 :cmake-host :rv64 :isel-host :rv64 :layer "emitrv64.lisp" :membase t :bulk-mem nil :lcode-chain nil :min-scratch 6
-             :own ("X5" "X6" "X10" :fp :link))
+             :own ("X5" "X6" "X10" :link))
       (:ppc :name "PPC64" :word-bits 64 :cmake-host :ppc :isel-host :ppc :layer "emitppc.lisp" :membase t :bulk-mem nil :lcode-chain nil :min-scratch 6
             :own ("R0" "R3" "R11" "R12") :big-endian t
             :vector-file (:package "ISA.PPC" :state "PPU" :file "VR" :prefix "V" :alias :pool))
