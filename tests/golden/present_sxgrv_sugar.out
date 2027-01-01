@@ -1,0 +1,11 @@
+1+: ok
+1-: ok
+zerop: ok
+plusp: ok
+minusp: ok
+evenp: ok
+oddp: ok
+cond: ok
+case: ok
+passthrough: ok
+[exit 0]

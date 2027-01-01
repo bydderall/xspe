@@ -1,0 +1,2 @@
+ctil: <src>/src/present/sxgrv.lisp:<line>: sx: unsupported operator FLOOR in (FLOOR X 3): (ERROR "sx: unsupported operator ~S in ~S" HEAD F)
+[exit 1]

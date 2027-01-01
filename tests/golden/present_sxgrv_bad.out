@@ -1,0 +1,2 @@
+ctil: <src>/src/present/sxgrv.lisp:<line>: sx: unsupported operator MOD in (MOD X 3): (ERROR "sx: unsupported operator ~S in ~S" HEAD F)
+[exit 1]

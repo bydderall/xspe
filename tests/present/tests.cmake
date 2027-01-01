@@ -1685,6 +1685,14 @@ endif()
 xspe_eval_test(present_gsgrv ${XSPE_CORE} ${XSPE_LIB} ${XSPE_GS} ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_GRV}
     ${PROJECT_SOURCE_DIR}/src/isel/grvrun.lisp ${PROJECT_SOURCE_DIR}/src/present/swpkg.lisp
     ${PROJECT_SOURCE_DIR}/src/present/sxgrv.lisp ${xspe_gs_shaders} ${present_t}/gsgrv.lisp)
+# sxgrv.lisp CL sugar desugaring (1+/1-/zerop/plusp/minusp/evenp/oddp/cond/case) and refusal of unsupported :cl operators
+xspe_eval_test(present_sxgrv_sugar ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_GRV}
+    ${PROJECT_SOURCE_DIR}/src/isel/grvrun.lisp ${PROJECT_SOURCE_DIR}/src/present/swpkg.lisp
+    ${PROJECT_SOURCE_DIR}/src/present/sxgrv.lisp ${present_t}/sxgrv_sugar.lisp)
+xspe_eval_test(present_sxgrv_bad EXPECT_NONZERO ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_GRV}
+    ${PROJECT_SOURCE_DIR}/src/present/swpkg.lisp ${PROJECT_SOURCE_DIR}/src/present/sxgrv.lisp ${present_t}/sxgrv_bad.lisp)
+xspe_eval_test(present_sxgrv_bad_floor EXPECT_NONZERO ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_GRV}
+    ${PROJECT_SOURCE_DIR}/src/present/swpkg.lisp ${PROJECT_SOURCE_DIR}/src/present/sxgrv.lisp ${present_t}/sxgrv_bad_floor.lisp)
 # Multisample/TIR coverage-bit and coverage-resolve shaders (src/core/gfx/covshade.lisp) run on grvrun (no GPU needed)
 xspe_eval_test(present_covshade ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_GRV}
     ${PROJECT_SOURCE_DIR}/src/isel/grvrun.lisp ${present_t}/covshade.lisp)
