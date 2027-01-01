@@ -54,7 +54,8 @@
 
   (defun fp-copy-items (items value-fn simp-fn)
     "those of ITEMS, an instruction's cases ((assume writes . more) ...), that move a number into another format
-     (FP-COPY-SPLIT), each with the (:trap) write that is not 0 where one of its numbers is a rare one"
+     (FP-COPY-SPLIT), each with the (:trap) write that is not 0 where one of its numbers is a rare one; a case that
+     has such a write already stays out"
     (loop for (assume writes . more) in items
           for tests = nil
           for seen = (make-hash-table :test 'eq)
@@ -66,7 +67,7 @@
                                                 (cond (test (pushnew test tests :test #'equal) y)
                                                       (t (let ((ks (mapcar #'walk (cdr x)))) (if (every #'eq ks (cdr x)) x (cons (car x) ks)))))))))))
                       (loop for (place . v) in writes collect (cons place (let ((y (walk v))) (if (eq y v) v (funcall simp-fn y))))))
-          when tests
+          when (and tests (not (assoc '(:trap) writes :test #'equal)))
             collect (list* assume (append new (list (cons '(:trap) (funcall simp-fn (if (rest tests) (cons 'logior tests) (first tests))))))
                            more)))
 

@@ -37,6 +37,13 @@
                (nth-value 1 (core::fp-copy-split `(if (or (> (bit-field x ,place ,bits) ,e) (fzero-p ,fmt x)) 0 1) #'identity))
                `(b2i (and (<= (bit-field x ,place ,bits) ,e) (not (fzero-p ,fmt x))))))
 
+;; a case gets one (:trap) write; one that has its own stays out
+(flet ((traps (&rest more)
+         (mapcar (lambda (case) (count '(:trap) (second case) :key #'car :test #'equal))
+                 (core:fp-copy-items `((nil (((:reg 0) . (if (fnan-p :f32 x) 0 (fcvt :f64 :f32 :rne x))) ,@more))) #'identity #'identity))))
+  (check "a case gets one trap" (equal (traps) '(1)))
+  (check "a case with a trap of its own stays out" (null (traps '((:trap) . (b2i (= x 0)))))))
+
 (format t "the guests' own conversions~%")
 (defun moved (what fmt form)
   "FORM of X, a guest's: its value by the rule where the rule's test is 0"
