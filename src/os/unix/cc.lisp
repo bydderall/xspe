@@ -4,5 +4,5 @@
 (in-package :os.cc)
 
 (defcc-os unix ()
-  :libc ("io.c" "proc.c" "pthread.c") :libc-c ("system.c")
+  :libc ("fnmatch.c" "glob.c" "io.c" "proc.c" "pthread.c") :libc-c ("system.c")
   :macros (("__unix__" "1") ("__unix" "1")))

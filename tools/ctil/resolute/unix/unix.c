@@ -1718,6 +1718,18 @@ static int64_t cbc_sys_ext(uint32_t k, uint64_t a0, uint64_t a1, uint64_t a2, ui
 #endif
 		if (a0 == 73)
 			return flock((int)a1, (int)a2) < 0 ? cbc_err(errno) : 0;
+		if (a0 == 80) { /* chdir (path) */
+			if (!CTIL_N(cbc_path)(a1, p0, sizeof p0))
+				return cbc_err(ENAMETOOLONG);
+			return chdir(p0) < 0 ? cbc_err(errno) : 0;
+		}
+		if (a0 == 88) { /* symlink (to, path) */
+			char p1[4096];
+
+			if (!CTIL_N(cbc_path)(a1, p0, sizeof p0) || !CTIL_N(cbc_path)(a2, p1, sizeof p1))
+				return cbc_err(ENAMETOOLONG);
+			return symlink(p0, p1) < 0 ? cbc_err(errno) : 0;
+		}
 		if (a0 == 91)
 			return fchmod((int)a1, (mode_t)(a2 & 07777)) < 0 ? cbc_err(errno) : 0;
 		if (a0 == 102)

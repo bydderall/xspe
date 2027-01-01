@@ -38,6 +38,7 @@
 #include <sys/syscall.h>
 #include <sys/sysctl.h>
 #include <sys/time.h>
+#include <sys/utsname.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
@@ -356,6 +357,19 @@ readlink(const char *restrict p, char *restrict b, size_t n)
 {
 	return (ssize_t)proc_ret(__xcc_sys(XCC_SYS_READLINK, (long long)(uintptr_t)p, (long long)(uintptr_t)b,
 	    (long long)n, 0, 0, 0));
+}
+
+int
+chdir(const char *p)
+{
+	return (int)proc_ret(__xcc_sys(XCC_SYS_SYSCALL, SYS_chdir, (long long)(uintptr_t)p, 0, 0, 0, 0));
+}
+
+int
+symlink(const char *to, const char *p)
+{
+	return (int)proc_ret(
+	    __xcc_sys(XCC_SYS_SYSCALL, SYS_symlink, (long long)(uintptr_t)to, (long long)(uintptr_t)p, 0, 0, 0));
 }
 
 /* P with no link, "." or ".." left in it ([POSIX] realpath), every name of it there: into R, PATH_MAX bytes, or, for
@@ -906,17 +920,23 @@ shmctl(int id, int c, struct shmid_ds *b)
 }
 
 int
+uname(struct utsname *u)
+{
+	return (int)proc_ret(__xcc_sys(XCC_SYS_SYSCALL, SYS_uname, (long long)(uintptr_t)u, 0, 0, 0, 0));
+}
+
+int
 gethostname(char *b, size_t n)
 {
-	char u[6][65]; /* Linux's struct utsname: the second is the machine's name on the network */
+	struct utsname u;
 
-	if (proc_ret(__xcc_sys(XCC_SYS_SYSCALL, SYS_uname, (long long)(uintptr_t)u, 0, 0, 0, 0)) < 0)
+	if (uname(&u) < 0)
 		return -1;
-	if (strlen(u[1]) >= n) {
+	if (strlen(u.nodename) >= n) {
 		errno = ENAMETOOLONG;
 		return -1;
 	}
-	strcpy(b, u[1]);
+	strcpy(b, u.nodename);
 	return 0;
 }
 

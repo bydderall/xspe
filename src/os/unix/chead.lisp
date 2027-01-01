@@ -20,7 +20,7 @@ typedef long ssize_t; typedef long off_t; typedef int pid_t; typedef unsigned mo
 
 (defcc-header unix "unistd.h"
   "#include <sys/types.h>
-ssize_t read(int fd, void *b, size_t n); ssize_t write(int fd, const void *b, size_t n); ssize_t pread(int fd, void *b, size_t n, off_t o); ssize_t pwrite(int fd, const void *b, size_t n, off_t o); int close(int fd); off_t lseek(int fd, off_t o, int w); int ftruncate(int fd, off_t l); int truncate(const char *p, off_t l); int fsync(int fd); int fdatasync(int fd); int pipe(int fd[2]); int dup(int fd); int dup2(int a, int b); pid_t fork(void); int execv(const char *p, char *const a[]); int execvp(const char *f, char *const a[]); _Noreturn void _exit(int s); pid_t getpid(void); int gethostname(char *b, size_t n); pid_t getppid(void); uid_t getuid(void); int pause(void); int setpgid(pid_t p, pid_t g); uid_t geteuid(void); gid_t getgid(void); gid_t getegid(void); int isatty(int fd); int access(const char *p, int m); int unlink(const char *p); int chown(const char *p, uid_t u, gid_t g); int fchown(int fd, uid_t u, gid_t g); int lchown(const char *p, uid_t u, gid_t g); int rmdir(const char *p); int chdir(const char *p); char *getcwd(char *b, size_t n); ssize_t readlink(const char *__restrict p, char *__restrict b, size_t n); unsigned sleep(unsigned s); int usleep(unsigned u); long sysconf(int n); long pathconf(const char *p, int n); long fpathconf(int fd, int n); long syscall(long n, ...); unsigned alarm(unsigned s);
+ssize_t read(int fd, void *b, size_t n); ssize_t write(int fd, const void *b, size_t n); ssize_t pread(int fd, void *b, size_t n, off_t o); ssize_t pwrite(int fd, const void *b, size_t n, off_t o); int close(int fd); off_t lseek(int fd, off_t o, int w); int ftruncate(int fd, off_t l); int truncate(const char *p, off_t l); int fsync(int fd); int fdatasync(int fd); int pipe(int fd[2]); int dup(int fd); int dup2(int a, int b); pid_t fork(void); int execv(const char *p, char *const a[]); int execvp(const char *f, char *const a[]); _Noreturn void _exit(int s); pid_t getpid(void); int gethostname(char *b, size_t n); pid_t getppid(void); uid_t getuid(void); int pause(void); int setpgid(pid_t p, pid_t g); uid_t geteuid(void); gid_t getgid(void); gid_t getegid(void); int isatty(int fd); int access(const char *p, int m); int unlink(const char *p); int chown(const char *p, uid_t u, gid_t g); int fchown(int fd, uid_t u, gid_t g); int lchown(const char *p, uid_t u, gid_t g); int rmdir(const char *p); int chdir(const char *p); char *getcwd(char *b, size_t n); ssize_t readlink(const char *__restrict p, char *__restrict b, size_t n); int symlink(const char *to, const char *p); unsigned sleep(unsigned s); int usleep(unsigned u); long sysconf(int n); long pathconf(const char *p, int n); long fpathconf(int fd, int n); long syscall(long n, ...); unsigned alarm(unsigned s);
 #define _SC_PAGESIZE 30
 #define _SC_PAGE_SIZE 30
 #define _SC_NPROCESSORS_ONLN 84
@@ -270,6 +270,33 @@ struct FTW { int base; int level; }; int ftw(const char *p, int (*fn)(const char
 #define FTW_DEPTH 8
 ")
 
+(defcc-header unix "fnmatch.h"
+  "int fnmatch(const char *pattern, const char *string, int flags);
+#define FNM_NOMATCH 1
+#define FNM_PATHNAME 1
+#define FNM_NOESCAPE 2
+#define FNM_PERIOD 4
+")
+
+(defcc-header unix "glob.h"
+  "#include <stddef.h>
+typedef struct { size_t gl_pathc; char **gl_pathv; size_t gl_offs; } glob_t; int glob(const char *__restrict pattern, int flags, int (*err)(const char *path, int e), glob_t *__restrict g); void globfree(glob_t *g);
+#define GLOB_ERR 1
+#define GLOB_MARK 2
+#define GLOB_NOSORT 4
+#define GLOB_DOOFFS 8
+#define GLOB_NOCHECK 16
+#define GLOB_APPEND 32
+#define GLOB_NOESCAPE 64
+#define GLOB_NOSPACE 1
+#define GLOB_ABORTED 2
+#define GLOB_NOMATCH 3
+")
+
+(defcc-header unix "sys/utsname.h"
+  "struct utsname { char sysname[65]; char nodename[65]; char release[65]; char version[65]; char machine[65]; char domainname[65]; }; int uname(struct utsname *u);
+")
+
 (defcc-header unix "sched.h"
   "#include <sys/types.h>
 typedef struct { unsigned long __bits[16]; } cpu_set_t; int sched_yield(void); int sched_setaffinity(pid_t pid, size_t cpusetsize, const cpu_set_t *mask); int sched_getaffinity(pid_t pid, size_t cpusetsize, cpu_set_t *mask);
@@ -509,6 +536,7 @@ int clock_gettime(clockid_t c, struct timespec *t); int nanosleep(const struct t
 
 (defcc-header unix "limits.h"
   "#define PATH_MAX 4096
+#define NAME_MAX 255
 ")
 
 (defcc-header unix "signal.h"

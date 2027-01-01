@@ -30,6 +30,8 @@
 #define __NR_uname 63
 #define __NR_shmdt 67
 #define __NR_flock 73
+#define __NR_chdir 80
+#define __NR_symlink 88
 #define __NR_fchmod 91
 #define __NR_getuid 102
 #define __NR_setpgid 109
@@ -52,6 +54,8 @@
 #define SYS_uname __NR_uname
 #define SYS_shmdt __NR_shmdt
 #define SYS_flock __NR_flock
+#define SYS_chdir __NR_chdir
+#define SYS_symlink __NR_symlink
 #define SYS_fchmod __NR_fchmod
 #define SYS_getuid __NR_getuid
 #define SYS_setpgid __NR_setpgid
