@@ -17,7 +17,7 @@
 (defparameter *bus-fault-addr* 0)
 
 ;;; ---- code lines (the recompiler) -------------------------------------------------------------
-;; A recompiler (src/rec/psp.lisp) translates the CPU's code from RAM; what it translated must not change under
+;; A recompiler (src/rec/cpuloop.lisp) translates the CPU's code from RAM; what it translated must not change under
 ;; it. It marks the 256-byte lines of RAM it read code from (*CODE-LINES*); a store of the CPU into a marked line
 ;; unmarks it and queues it (*CODE-DIRTY*), and the recompiler drops the blocks that may hold its code before it
 ;; runs another (all of them when more lines were written than the queue holds: *CODE-OVERFLOW*), as the PS1's

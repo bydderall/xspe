@@ -8,7 +8,7 @@
   ;; core's sparse page table starts zero-filled on fresh runs.
   nil)
 
-;; Watch the 32 MiB SDRAM (00000000h..01FFFFFFh) for src/rec/zeebo.lisp
+;; Watch the 32 MiB SDRAM (00000000h..01FFFFFFh) for the recompiler
 (define-code-watch :base 0 :bytes #x02000000 :views (0) :stored t)
 (defmacro code-store (pa) `(build-case (:interp nil) (t (code-line-check ,pa))))
 

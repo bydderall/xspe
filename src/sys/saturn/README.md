@@ -6,7 +6,7 @@ and `src/isa/m68k` (model `m68000`, routed through `XSPE_M68K_BUS`).
 
 ## What is described
 
-- **CPUs (`sched.lisp`, `loop.lisp`, `bus.lisp`, `src/rec/saturn.lisp`):** Dual Hitachi SH-2 (SH7604) at 28.63636 MHz
+- **CPUs (`sched.lisp`, `loop.lisp`, `bus.lisp`, `src/rec/cpuloop.lisp`):** Dual Hitachi SH-2 (SH7604) at 28.63636 MHz
   (Master + Slave SH-2, both recompiled declaratively through `shx86`/`shppc` with guarded WRAM-H/WRAM-L
   direct loads and stores, bounds-checked WRAM-H code-watch invalidation, and `--interp` fallback; Slave
   started/stopped by SMPC `SSHON`/`SSHOFF`, Master/Slave FRT

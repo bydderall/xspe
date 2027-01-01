@@ -46,7 +46,7 @@
 (own-memory (+lc-ram+ +lc-size+))
 (own-staging #x01400000)                ; what the files fill, where a host has RAM for a part alone (src/core/guestram.lisp)
 
-;; Watch MEM1 + RPX code/trampoline window (00000000h..+code-base++code-size+) for src/rec/wiiu.lisp
+;; Watch MEM1 + RPX code/trampoline window (00000000h..+code-base++code-size+) for the recompiler
 (defconstant +code-watch-bytes+ (+ +code-base+ +code-size+))
 (define-code-watch :base 0 :bytes +code-watch-bytes+ :views (0))
 (defmacro code-store (pa) `(build-case (:interp nil) (t (code-line-check ,pa))))

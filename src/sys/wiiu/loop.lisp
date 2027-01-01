@@ -129,12 +129,11 @@
         *now* (+ *now* cpi))
   nil)
 
-(declaim (notinline wiiu-steps))
-(defun wiiu-steps (cpu cpi)
-  "Run Espresso at pc, CPI cycles per instruction (redefined by src/rec/wiiu.lisp)."
-  (declare (type ppu cpu) (type u32 cpi))
-  (wiiu-step-one cpu cpi)
-  nil)
+;; Espresso's 8 IBATs and 8 DBATs: 128 KiB is their smallest block
+(define-cpu-slice ppu wiiu-steps :insns *insns* :takes wiiu-handle-exception
+  :clock (:one wiiu-step-one :each cpi :now *now* :next-event *next-event* :limit *insn-limit*)
+  :pending ((/= *wiiu-stop* 0) (/= (wiiu-irq-due-p cpu) 0))
+  :translate (:by isa.ppc:ppc-translate :reads isa.ppc::bat-reads :grain #x20000))
 
 (defun wiiu-run ()
   "Run Espresso until a frame ends, *frame-limit*, *insn-limit*, guest exit (*wiiu-stop*=2) or fault (*wiiu-stop*=3)."

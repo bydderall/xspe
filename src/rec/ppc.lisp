@@ -1013,6 +1013,10 @@
 
 (define-ppu-blocks)
 
+(defmacro define-ppu-machine-guest ()
+  "the PPU as the guest of a machine whose half DEFINE-REC-CPU-LOOP made: after it, as the blocks ask for its parts"
+  `(rec-ppu-guest (rec-host-tilings 'isa.ppc::ppu)))
+
 (define-ppc-sched-step)
 
 (defmacro define-ppc-page-fault-capture ()

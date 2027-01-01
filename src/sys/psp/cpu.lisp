@@ -286,12 +286,10 @@
     nil))
 
 ;; The instructions at the pc, at most MAX, until one raises an exception -> how many ran (the one that raised
-;; among them). The interpreter steps them; the recompiler (src/rec/psp.lisp, loaded after this) redefines it to
-;; run blocks.
-(declaim (notinline cpu-steps))
-(defun cpu-steps (cpu max)
-  (declare (type mips cpu) (type u32 max))
-  (allegrex-run cpu #xFFFFFFFF max))
+;; among them). The interpreter steps them; the recompiler makes this again of blocks. An FPU compare's hazard, which
+;; the step counts down and a native instruction does not, is stepped through.
+(define-cpu-slice mips cpu-steps :isa isa.mips::allegrex :run allegrex-run :insns *cpu-insns* :map isa.mips::mips-bus
+  :pending (mips-fcch))
 
 ;; run up to MAX instructions -> +cpu-go+, or +cpu-stop+ once the run ended (an exit, a fault)
 (defun cpu-run (max)

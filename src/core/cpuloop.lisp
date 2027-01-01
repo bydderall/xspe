@@ -26,6 +26,14 @@
 ;;;;       (NAME cpu max): up to MAX instructions, to an exception, a call of the system or a store into code at the
 ;;;;       latest -> how many ran. Here the interpreter's one; DEFINE-REC-CPU-LOOP makes it again of blocks
 ;;;;
+;;;;   (define-cpu-slice STATE NAME [:isa ISA] [:step STEP] :insns PLACE :run RUN | :clock (:one ONE :each EACH ...) [:map MAP]
+;;;;                     [:pending (FORM ...)] ...)
+;;;;       of a CPU with instructions of one length whose clock the machine keeps beside it: (NAME cpu max), by default
+;;;;       (RUN cpu #xFFFFFFFF max), or, with :clock, (NAME cpu each): at least one instruction, each of EACH cycles, by
+;;;;       default (ONE cpu each). STEP is one instruction (ISA's own step by default). While a FORM of CPU holds no block
+;;;;       runs, as while the ISA's DEFHALT says so. MAP (DEFBUSMAP) has the RAM that a block may reach by itself. The
+;;;;       rest is DEFINE-REC-MACHINE's (src/rec/guest.lisp), whose half of the recompiler this declares
+;;;;
 ;;;; No plan search reads this file: an ISA or machine that declares one names XSPE_CORE_CPULOOP (src/files.cmake).
 
 (in-package :core)
@@ -43,8 +51,8 @@
           ((consp form) (cons (cpu-form (car form) cpu) (cpu-form (cdr form) cpu)))
           (t form)))
 
-  (defun find-halt (state)
-    (or (cdr (assoc state *halts*)) (error "~S does not say when it sleeps (DEFHALT)" state)))
+  (defun find-halt (state &optional (errorp t))
+    (or (cdr (assoc state *halts*)) (and errorp (error "~S does not say when it sleeps (DEFHALT)" state))))
 
   (defun halt-place (state cpu) (cpu-form (getf (find-halt state) :place) cpu))
 
@@ -96,13 +104,23 @@
          (declare (type ,state cpu))
          (,step cpu)))))
 
-(defmacro define-cpu-slice (state name)
+(defmacro define-cpu-slice (state name &rest facts &key isa run clock &allow-other-keys)
+  (when (and run clock) (error "DEFINE-CPU-SLICE ~S: :run and :clock both" name))
   `(progn
      (eval-when (:compile-toplevel :load-toplevel :execute)
-       (note-cpu-loop ,(package-name *package*) '(:state ,state :slice ,name)))
+       (note-cpu-loop ,(package-name *package*) '(:state ,state :slice ,name ,@(when (or isa run clock) `(:facts ,facts)))))
      (declaim (notinline ,name))
-     (defun ,name (cpu max)
-       "up to MAX instructions at CPU's pc -> how many ran: one of the interpreter, unless the kit has a recompiler"
-       (declare (type ,state cpu) (type u64 max) (ignore max))
-       (,(isa-step-function state) cpu)
-       1)))
+     ,(cond (clock `(defun ,name (cpu each)
+                      "the instructions at CPU's pc, each of EACH cycles: one, unless the kit has a recompiler"
+                      (declare (type ,state cpu) (type u32 each))
+                      (,(getf clock :one) cpu each)
+                      nil))
+            (run `(defun ,name (cpu max)
+                    "up to MAX instructions at CPU's pc -> how many ran: the interpreter's, unless the kit has a recompiler"
+                    (declare (type ,state cpu) (type u32 max))
+                    (,run cpu #xFFFFFFFF max)))
+            (t `(defun ,name (cpu max)
+                  "up to MAX instructions at CPU's pc -> how many ran: one of the interpreter, unless the kit has a recompiler"
+                  (declare (type ,state cpu) (type u64 max) (ignore max))
+                  (,(isa-step-function state) cpu)
+                  1)))))

@@ -1074,7 +1074,7 @@ interpreter can go on from.
 | Form | Says | Used by |
 |---|---|---|
 | `define-rec-machine` | the machine's step and run function, its count of instructions, its clock, and one list, `:pending`: no block starts while an entry of it holds, and none goes on after an interpreted instruction that made it hold; an interrupt that the CPU would take is one by itself (`defexceptions` :interrupts) | PSP, PS2 (EE), Dreamcast, PS1, GameCube and Wii |
-| `define-rec-cpu-loop` | (`src/rec/cpuloop.lisp`) nothing: the whole half of a machine that declares its processor's loop (`define-cpu-loop`, `src/core/cpuloop.lisp`) is made from that, and no file of `src/rec` names the machine. Where code lies is the ROM of its `defbusmap` and the RAM of its `define-code-watch`; the blocks go when a bank, an overlay's bit or a size that those lines rest on changed (`busmap-code-state`); when the processor sleeps or is stepped alone is the ISA's `defhalt` | the 68000 boards |
+| `define-rec-cpu-loop` | (`src/rec/cpuloop.lisp`) nothing: the whole half of a machine that declares its processor's loop (`src/core/cpuloop.lisp`) is made from that, and no file of `src/rec` names the machine. Of `define-cpu-loop`, instructions of any length and a clock that goes from event to event: where code lies is the ROM of its `defbusmap` and the RAM of its `define-code-watch`; the blocks go when a bank, an overlay's bit or a size that those lines rest on changed (`busmap-code-state`). Of `define-cpu-slice`, a function that runs a slice: the blocks of the code memory, or `define-rec-machine` with the facts declared. When the processor sleeps or is stepped alone is the ISA's `defhalt` | the 68000 boards; Xbox 360, iOS, Zeebo, N-Gage; Saturn, Dreamcast, PSP, Wii U |
 | `define-rec-code-views` | `rec-phys` and `rec-fetch` from the machine's `define-code-watch` and the state's `defcontrol`; `define-rec-machine` has it inside | the same |
 | `define-rec-timed-step` | the machine's step where each instruction takes one price and the clock runs up to the next event (`:clock`) | Dreamcast, GameCube and Wii |
 | `define-rec-translated` | `rec-stop-p` and `rec-translated-p`, for a CPU that translates its addresses (`:translate`): blocks are made, kept and run only while the views of the code memory are mapped to it, and left after an instruction whose body sets a register that the translation rests on. The ISA gives the translation and those registers | GameCube and Wii |
@@ -1725,7 +1725,7 @@ build with `-DXSPE_MACHINE_INTERP=ON`, interprets. On IA-32 the PSP
 interprets (the MIPS map there holds the VR4300's registers only).
 
 The glue is the R3000A's, `src/rec/mips.lisp`, and the PSP's own part is
-`src/rec/psp.lisp`. The PSP's time is its instructions (`src/sys/psp`'s
+declared by the machine (`define-cpu-slice`, `src/sys/psp/cpu.lisp`). The PSP's time is its instructions (`src/sys/psp`'s
 `cpu.lisp`), so a block runs only where it fits in what is left of the
 run's slice, and a recompiled run is the interpreted one instruction for
 instruction.
@@ -1734,8 +1734,8 @@ instruction.
 |---|---|
 | the pair: the R3000A's terms (a guest register in a host register's low half, a result zero-extended) without a load delay: a load's value goes to its register | `src/isel/guest-mips.lisp` (`mips-rec-host-derive`), `define-auto-regmap` (`src/rec/regmap.lisp`) |
 | branches as the R3000A's; a delay slot the interpreter runs gets bd and jmp the condition and slotk the taken branch's kind (1 a jump, 2 a conditional branch), as the branch's step leaves them (`alx-slot-post`); a native slot after a taken branch leaves slota its target. A branch whose slot holds a branch or a jump ends the block before it (the Allegrex's rules for it are the interpreter's) | `rec-emit-one`, `rec-block-end-pc`, `rec-mips-model-if` |
-| loads (LQ too) from RAM: the address a plan, aligned, its physical address (AND 1FFFFFFFh: any segment, any mirror) in RAM (08000000h to 0A000000h), a load from guest memory there; VRAM, the scratchpad and a bus error through the interpreter in the block | `mips-load-info`, psp.lisp's `rec-mem-read` |
-| stores (SB SH SW SWL SWR SWC1) to RAM likewise, past the code lines' test: a store into a line that holds a block's code goes through the interpreter, which drops the blocks | `mips-store-info`, psp.lisp's `define-rec-ram-write` |
+| loads (LQ too) from RAM: the address a plan, aligned, its physical address (AND 1FFFFFFFh: any segment, any mirror) in RAM (08000000h to 0A000000h), a load from guest memory there; VRAM, the scratchpad and a bus error through the interpreter in the block | `mips-load-info`, `rec-mem-read`, from the RAM line of the machine's `defbusmap` |
+| stores (SB SH SW SWL SWR SWC1) to RAM likewise, past the code lines' test: a store into a line that holds a block's code goes through the interpreter, which drops the blocks | `mips-store-info`, `rec-mem-write`, from the same line |
 | a block starts from RAM through the segments 00000000h and 80000000h, outside a delay slot (bd, slotk) and with no FPU compare's hazard counting (fcch: the step counts it, a native instruction does not); an interpreted compare leaves the block | `rec-phys`, `rec-may-run-p`, `rec-step` |
 | the run's slice (up to the next vblank): a block runs only when its length fits in what is left, so the vblank and the HLE's calls come between the same two instructions | `sys.psp::cpu-steps` (cpu.lisp, redefined by psp.lisp) |
 | code written in RAM (a store of the CPU, an HLE call's: `hle-write`) drops the blocks that can hold it, per 256-byte line; a block's store into one leaves it | `src/sys/psp/bus.lisp` (`code-write`), `rec-code-check` |

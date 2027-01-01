@@ -17,7 +17,7 @@ function(xspe_sh_files var models)
     xspe_isa_model_files(model_files sh ${d} "${models}")
     set(l ${d}/package.lisp ${d}/model.lisp ${model_files} ${d}/state.lisp)
     if(bus)
-        list(APPEND l ${d}/bus.lisp)
+        list(APPEND l ${XSPE_CORE_CPULOOP} ${d}/bus.lisp)
     endif()
     list(APPEND l ${d}/defsh.lisp ${d}/gen/opcodes.lisp ${d}/alu.lisp ${d}/move.lisp
         ${d}/flow.lisp ${d}/fpmode.lisp ${d}/fpu.lisp ${d}/mmu.lisp ${d}/exc.lisp ${d}/exec.lisp ${d}/asm.lisp

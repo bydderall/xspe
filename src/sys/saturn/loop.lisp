@@ -87,11 +87,9 @@
         (when (and (= slept 1) (= (sh-stop cpu) 1) (= (sh-taken cpu) 0))
           (return max))))))
 
-(declaim (notinline saturn-sh2-slice))
-(defun saturn-sh2-slice (cpu max)
-  "run up to MAX SH-2 instructions through recompiled blocks (when src/rec is loaded) or interpreter"
-  (declare (type sh cpu) (type u32 max))
-  (saturn-sh2-run-interp cpu #xFFFFFFFF max))
+;; no block runs while the SCU's DSP does
+(define-cpu-slice sh saturn-sh2-slice :isa sh2 :step saturn-sh2-step-one :run saturn-sh2-run-interp :insns *sh2-insns*
+  :pending ((and (= *dsp-ex* 1) (= *dsp-ep* 0))))
 
 (defun saturn-sh2-run (cpu max)
   "run up to MAX SH-2 instructions on CPU, fast-forwarding halted SLEEP slices in O(1)"

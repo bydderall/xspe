@@ -5,6 +5,7 @@
 # machine (cafehw.lisp, src/os/cafe), RPX/RPL and ELF32 loader (loader.lisp), and reset / run loop (loop.lisp).
 set(XSPE_WIIU_BASE
     ${CMAKE_CURRENT_LIST_DIR}/start.lisp
+    ${XSPE_CORE_CPULOOP}
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
     ${CMAKE_CURRENT_LIST_DIR}/sched.lisp
     ${XSPE_CORE_DEVREG}

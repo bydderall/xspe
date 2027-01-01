@@ -10,7 +10,7 @@
   (setq *ng-unmapped* 0)
   nil)
 
-;; Watch the 16 MiB code region (+code-base+) for src/rec/ngage.lisp
+;; Watch the 16 MiB code region (+code-base+) for the recompiler
 (define-code-watch :base #x10000000 :bytes #x01000000 :views (0) :stored t)
 (defmacro code-store (pa) `(build-case (:interp nil) (t (code-line-check ,pa))))
 

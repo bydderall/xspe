@@ -13,3 +13,7 @@
   (if (eq (getf (find-model (first (sh-models))) :endian) :little) :le :be))
 
 (defbus sh-bus sh :order (sh-bus-order) :addr-width 32 :sizes (8 16 32))
+
+;; SLEEP waits for an interrupt (1); a CPU that stopped, or refused what is not described, is more. A taken branch and the
+;; instruction in its slot are one step each
+(defhalt sh :place (sh-stop cpu) :alone ((sh-taken cpu) (sh-slot cpu)))

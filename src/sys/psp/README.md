@@ -3,7 +3,7 @@
 
 `XSPE_MACHINE=psp`. Package `SYS.PSP` (the machine, and its HLE in its own area) and `SYS.PSP.MAIN`
 (the binary's entry). The PSP's CPU is the Allegrex, a model of `src/isa/mips` (`allegrex`, with its
-FPU and its VFPU), recompiled on x86-64 (`src/rec/psp.lisp`, [docs/rec.md](../../../docs/rec.md)), interpreted
+FPU and its VFPU), recompiled on x86-64 (`src/rec/cpuloop.lisp`, [docs/rec.md](../../../docs/rec.md)), interpreted
 with `--interp` and on other hosts. The machine is a behaviour model of the console: its memory map, the
 loader of its programs, the CPU's threads; the system's software (the kernel, the libraries a program
 imports by NID) is high-level emulated in `hle/`. Work in progress: see "Status".

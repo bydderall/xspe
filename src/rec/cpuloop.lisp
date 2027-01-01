@@ -15,7 +15,9 @@
 ;;;;
 ;;;; or, for a machine that counts a slice's instructions itself (DEFINE-CPU-SLICE), the run of that slice: its blocks start
 ;;;; in the code memory of its DEFINE-CODE-WATCH, and the written lines' are dropped before; a machine without one, whose
-;;;; loader says what code went, runs through the blocks' links.
+;;;; loader says what code went, runs through the blocks' links. With a clock of its own or a run of the interpreter
+;;;; (DEFINE-CPU-SLICE :clock, :run) it is DEFINE-REC-MACHINE's (guest.lisp), from the same declarations: what halts the CPU
+;;;; or leaves it between two instructions is the ISA's (DEFHALT), the RAM that a block reaches the map's line.
 ;;;;
 ;;;; A block is entered only where a plan takes its first instruction; else the machine's step runs one.
 ;;;; Loaded by src/rec/files.cmake, which writes the one form that calls it for a machine with a DEFINE-CPU-LOOP.
@@ -24,7 +26,44 @@
 
 (defmacro define-rec-cpu-loop (machine)
   (let ((l (or (find-cpu-loop machine) (error "define-rec-cpu-loop: ~S declares no DEFINE-CPU-LOOP" machine))))
-    (if (getf l :slice) `(define-rec-slice ,machine ,(getf l :state) ,(getf l :slice)) `(define-rec-event-loop ,machine))))
+    (cond ((getf l :facts) `(define-rec-clocked ,machine ,(getf l :state) ,(getf l :slice) ,@(getf l :facts)))
+          ((getf l :slice) `(define-rec-slice ,machine ,(getf l :state) ,(getf l :slice)))
+          (t `(define-rec-event-loop ,machine)))))
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun rec-ram-steps (machine map)
+    "the steps of DEFINE-REC-RAM-READ for the RAM of MAP that holds MACHINE's code (DEFINE-CODE-WATCH): the address's bits
+     that the line compares and those of its offset, and the line's range. An error for a line that is not so plain"
+    (destructuring-bind (prefix options lines) (core::find-busmap map)
+      (let* ((w (rec-code-watch-of machine "define-rec-cpu-loop")) (bits (getf options :bits 32))
+             (rows (mapcar (lambda (l) (core::parse-bus-line prefix bits l)) (core::bus-rows prefix lines)))
+             (l (first rows)) (size (core::bl l :mirror)) (test (core::bl-test l)))
+        (unless (and (core::bl l :ram) test size (eql (eval (core::bl l :ram)) (getf w :base)) (= size (getf w :bytes))
+                     (= (getf w :base) (cdr test))
+                     (notany (lambda (k) (core::bl l k)) '(:when :from :limit :wraps :before :after :before-read :after-read :before-write)))
+          (error "define-rec-cpu-loop: ~S's first line, ~S, is not its code memory alone, mirrored" map (core::bl-name l)))
+        `(:align (:mask ,(logior (car test) (1- size))) (:in ,(getf w :base) ,(+ (getf w :base) size)))))))
+
+(defmacro define-rec-clocked (machine state name &key (isa state) step insns run clock map pending takes translate)
+  (let* ((halt (core:find-halt state nil)) (carried (getf (find-control state) :carried))
+         (steps (when map (rec-ram-steps machine map)))
+         ;; a guest whose glue is made after its machine's, by its name
+         (late (find-symbol (format nil "DEFINE-~A-MACHINE-GUEST" (symbol-name state)) :rec))
+         (clock (when clock
+                  `(,@clock ,@(when halt `(:waits ,(halt-asleep-form state 'cpu)))
+                            ,@(when late '(:links (not (rec-i386-p))))))))
+    `(progn
+       ,@(when steps `((define-rec-ram-read ,@steps) (define-rec-ram-write ,@steps (:code ,machine))))
+       (define-rec-machine ,machine ,isa
+         :step ,(or step (core::isa-step-function isa)) :steps ,name :insns ,insns
+         ,@(when run `(:run ,run)) ,@(when clock `(:clock ,clock)) ,@(when takes `(:takes ,takes))
+         ,@(when late '(:entries :guest)) ,@(when translate `(:translate ,translate))
+         :pending (,@(when halt
+                       (loop for f in (halt-alone-forms state 'cpu)
+                             ;; a place of DEFCONTROL's :carried by its name: no block starts there as it is
+                             collect (if (member (first f) carried :key #'car) (first f) `(/= ,f 0))))
+                   ,@(mapcar (lambda (f) (if (symbolp f) f (core::cpu-form f 'cpu))) pending)))
+       ,@(when late `((,late))))))
 
 (defmacro define-rec-slice (machine state name)
   (let* ((w (cdr (assoc (package-name (find-package machine)) *code-watches* :test #'string=)))

@@ -2,6 +2,7 @@
 # The PSP machine (README.md), in load order: the memory map, the kernel's error codes (gen/), the bus, the
 # loader, the CPU's run loop and its threads. The HLE is its own area (hle/files.cmake); the entry (main.lisp) is XSPE_MACHINE_MAIN.
 list(APPEND XSPE_LISP
+    ${XSPE_CORE_CPULOOP}
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
     ${CMAKE_CURRENT_LIST_DIR}/params.lisp
     ${CMAKE_CURRENT_LIST_DIR}/gen/sce.lisp

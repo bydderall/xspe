@@ -74,11 +74,10 @@
     (run-events))
   nil)
 
-(declaim (notinline dreamcast-step-block))
-(defun dreamcast-step-block (cpu cpi)
-  "Execute one recompiled block (when src/rec is loaded) or one interpreted SH-4 step."
-  (declare (type sh cpu) (type u32 cpi))
-  (dreamcast-step cpu cpi))
+;; no block runs while addresses are translated (MMUCR.AT)
+(define-cpu-slice sh dreamcast-step-block :isa sh4 :insns *insns*
+  :clock (:one dreamcast-step :each cpi :now *now* :next-event *next-event* :events run-events :limit *insn-limit*)
+  :pending ((logbitp 0 (sh-mmucr cpu))))
 
 (defun dreamcast-run ()
   "Run the Dreamcast until frame end, CPU stop, or instruction limit."

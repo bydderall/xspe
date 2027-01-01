@@ -59,7 +59,7 @@
 (defun machine-status ()
   (say 0 "ok insns " (udec *cpu-insns*) " pc " (hex (mips-pc *cpu*) 8)))
 
-;; the recompiler's counts (src/rec/psp.lisp, REC-SUMMARY), in a build that has it
+;; the recompiler's counts (src/rec/guest.lisp, REC-SUMMARY), in a build that has it
 (defmacro psp-rec-summary ()
   (let ((f (and (find-package :rec) (find-symbol "REC-SUMMARY" :rec))))
     (and f (fboundp f) `(,f))))
