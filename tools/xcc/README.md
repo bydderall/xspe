@@ -720,9 +720,12 @@ or other output):
    `-lm` and the other parts of the C library stay xcc's. So a `printf` of
    the program stays xcc's `va_list`, and a library of the system (the
    Vulkan loader) is in `DT_NEEDED` alone, with `--aot-shared` too.
-   On x86-64 an executable with shared inputs is the zero-runtime one
-   (`tools/cbcaot/elfstandalone.lisp`), which has not every
-   `sys` call; the shared library of `--aot-shared` has the whole runtime.
+   On x86-64 such an executable takes its runtime from a library that the
+   link leaves beside it, `libcbcaot_lib_x64.so` (`cbcaot --shared-runtime`,
+   found by `$ORIGIN`), with threads and every `sys` call, as the shared
+   library of `--aot-shared` does. Without `--own-libc` an executable with
+   shared inputs is the zero-runtime one (`tools/cbcaot/elfstandalone.lisp`),
+   which has neither threads nor every `sys` call.
 
    xcc checks names against the input libraries' dynamic symbol sections
    and passes each SONAME (or the path if absent) to cbcaot with
@@ -1023,13 +1026,15 @@ xspe has: the window `x11_raw`, a raw GPU (`i915`, `amdgpu`) or `sw`, the
 audio by ALSA's ioctls, the input `evdev`. Configure must refuse the others
 with `XSPE_KIT_CC=xcc`, by name (K1).
 
-The one exception is `vk` with `-DXSPE_XCC_SHARED_KIT=ON`: the kit is then a
-shared library that a loader runs (`--run-kit`, the Android app's form on
-AArch64), linked `-static --own-libc --aot-shared`, and the loader brings the
-Vulkan library. The configure takes `XSPE_VULKAN_INCLUDE` (a folder with
-`vulkan/` and `vk_video/`, and nothing of a system's C library) and
-`XSPE_VULKAN_LIB` (the target's `libvulkan.so`; the NDK's serves), with
-`CMAKE_C_COMPILER` = xcc and `-t aarch64-aapcs` in `CMAKE_C_FLAGS`.
+`vk` is the exception. On x86-64 Linux the kit needs the Vulkan loader and the
+runtime beside it, both shared libraries, and the headers are derived from the
+registry (`cmake/vkheaders.cmake`). On AArch64 it takes
+`-DXSPE_XCC_SHARED_KIT=ON`: the kit is then a shared library that a loader
+runs (`--run-kit`, the Android app's form on AArch64), linked `-static
+--own-libc --aot-shared`, and the loader brings the Vulkan library. The
+configure takes `XSPE_VULKAN_LIB` (the target's `libvulkan.so`; the NDK's
+serves), with `CMAKE_C_COMPILER` = xcc and `-t aarch64-aapcs` in
+`CMAKE_C_FLAGS`.
 
 ### CMake
 

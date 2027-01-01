@@ -924,6 +924,7 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
         endif()
     elseif(XSPE_WITH_VULKAN)
         target_include_directories(${XSPE_PREFIX} PRIVATE ${XSPE_VULKAN_INCLUDE})
+        xspe_vk_headers(${XSPE_PREFIX})
     endif()
     # XSPE_NATIVE_CFLAGS come with add_compile_options (a build is for the system it is made on)
     target_compile_options(${XSPE_PREFIX} PRIVATE -O2 -Wall -Wextra)
@@ -952,6 +953,8 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
     if(CMAKE_C_COMPILER_ID STREQUAL "XCC" AND XSPE_XCC_SHARED_KIT)
         # a shared library with xcc's own C library; a system library (the Vulkan loader) gives the other names
         target_link_options(${XSPE_PREFIX} PRIVATE -static --own-libc --aot-shared)
+    endif()
+    if(CMAKE_C_COMPILER_ID STREQUAL "XCC")
         # no -rpath for the folder of a library by its path: xcc takes no option of a linker
         set_target_properties(${XSPE_PREFIX} PROPERTIES SKIP_BUILD_RPATH ON)
     endif()
@@ -1020,6 +1023,7 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
         add_dependencies(${XSPE_PREFIX} kit_mfmtgen)
         target_compile_definitions(${XSPE_PREFIX} PRIVATE CTIL_MEDIA_VKVIDEO)
         target_include_directories(${XSPE_PREFIX} PRIVATE ${XSPE_GEN_DIR}/mfmt)
+        xspe_vk_headers(${XSPE_PREFIX})
         if(XSPE_VKVIDEO_INCLUDE)
             target_include_directories(${XSPE_PREFIX} PRIVATE ${XSPE_VKVIDEO_INCLUDE})
         endif()

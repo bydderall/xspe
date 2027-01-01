@@ -83,6 +83,8 @@ set(XSPE_CTIL_WORKERS ${xspe_cores} CACHE STRING "the workers of ctil's plan sea
 include(cmake/searchcache.cmake)
 # where ctil keeps whole runs for the next build that reads the same (XSPE_CTIL_CACHE, XSPE_CTIL_CACHE_MAX)
 include(cmake/ctilcache.cmake)
+# the Vulkan headers of a build by xcc: <build>/gen/vkheaders
+include(cmake/vkheaders.cmake)
 # the Vulkan limits: <build>/gen/vklimits.{lisp,h} (XSPE_VK_LIMITS, XSPE_VK_API, XSPE_VK_GPU)
 include(cmake/vklimits.cmake)
 # <build>/gen/buildmodel.{h,lisp}: the families' values (cmake/buildmodel.cmake)

@@ -32,6 +32,7 @@
             (dolist (e (third l))
               (unless (fourth e)            ; offsetof does not apply to bit-fields
                 (format t "	OFF(~A, ~A, ~D);~%" (vkt-name ty) (first e) (second e))))
-            (format t "#else~%	SKIP(~A, \"not in these headers\");~%#endif~%" (vkt-name ty)))))))
+            (format t "#else~%	SKIP(~A, \"~A\");~%#endif~%" (vkt-name ty)
+                    (if (equal (vkt-in ty) "registry") "no feature or extension brings it" "not in these headers")))))))
 (format t "	printf(\"%d checks, %d wrong, %d skipped\\n\", n, bad, skipped);~%")
 (format t "	return n == 0 || bad != 0;~%}~%")

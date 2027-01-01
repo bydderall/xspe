@@ -196,47 +196,48 @@
                  (elf-put 4 (+ stub-ea 12) #xD503201F)))))) ; nop
     ok))
 
+(defun so-put-rel (at place target)
+  "the 32-bit distance to TARGET from the end of this field, at AT (runtime address PLACE)"
+  (declare (type u64 at place target))
+  (elf-put 4 at (ldb (byte 32 0) (wrap 64 (- target (+ place 4)))))
+  nil)
+
 (defun so-emit-entry (ea place link got program)
   "the code that enters the runtime, at most +so-main-stub-size+ bytes at EA (runtime address PLACE), with the link
    table's address LINK and the runtime's function in the slot GOT -> 1 or 0. A library's: cbc_aot_main(argc, argv,
    envp), whose fourth argument is the table. A PROGRAM's: the process's first instruction, which gives the stack as
    the kernel left it, the function that the loader wants called at the exit, and the table"
   (declare (type u64 ea place link got) (type u32 program))
-  (let ((at ea))
-    (declare (type u64 at))
-    (flet ((op (bytes v) (declare (type u32 bytes) (type u64 v)) (elf-put bytes at v) (setq at (+ at bytes)) nil)
-           ;; a 32-bit distance from the end of the field
-           (rel (target) (declare (type u64 target))
-             (elf-put 4 at (ldb (byte 32 0) (wrap 64 (- target (+ place (- at ea) 4))))) (setq at (+ at 4)) nil))
-      (cond ((and (= *elf-machine* +em-x86-64+) (= program 1))
-             (op 2 #xED31)                                     ; xor %ebp, %ebp
-             (op 3 #xE78948)                                   ; mov %rsp, %rdi
-             (op 3 #xD68948)                                   ; mov %rdx, %rsi
-             (op 3 #x158D48) (rel link)                        ; lea link(%rip), %rdx
-             (op 4 #xF0E48348)                                 ; and $-16, %rsp
-             (op 2 #x15FF) (rel got)                           ; call *got(%rip)
-             (op 1 #xF4)                                       ; hlt
-             1)
-            ((= *elf-machine* +em-x86-64+)
-             (op 3 #x0D8D48) (rel link)                        ; lea link(%rip), %rcx
-             (op 2 #x25FF) (rel got)                           ; jmp *got(%rip)
-             1)
-            (t
-             (let ((table (if (= program 1) 2 3)))
-               (declare (type u64 table))
-               (when (= program 1)
-                 (op 4 #xAA0003E1)                             ; mov x1, x0
-                 (op 4 #x910003E0))                            ; mov x0, sp
-               (let ((p (+ place (- at ea))))
-                 (declare (type u64 p))
-                 (when (or (= (so-emit-adrp at p link table) 0) (= (so-emit-adrp (+ at 8) (+ p 8) got 16) 0))
-                   (return-from so-emit-entry 0))
-                 (so-emit-add-lo12 (+ at 4) link table table)
-                 (so-emit-ldr-lo12-64 (+ at 12) got 16 16)
-                 (setq at (+ at 16))
-                 (op 4 #xD61F0200)                             ; br x16
-                 (loop while (< at (+ ea +so-main-stub-size+)) do (op 4 #xD503201F))) ; nop
-               1))))))
+  (cond ((and (= *elf-machine* +em-x86-64+) (= program 1))
+         (elf-put 2 ea #xED31)                                      ; xor %ebp, %ebp
+         (elf-put 3 (+ ea 2) #xE78948)                              ; mov %rsp, %rdi
+         (elf-put 3 (+ ea 5) #xD68948)                              ; mov %rdx, %rsi
+         (elf-put 3 (+ ea 8) #x158D48)                              ; lea link(%rip), %rdx
+         (so-put-rel (+ ea 11) (+ place 11) link)
+         (elf-put 4 (+ ea 15) #xF0E48348)                           ; and $-16, %rsp
+         (elf-put 2 (+ ea 19) #x15FF)                               ; call *got(%rip)
+         (so-put-rel (+ ea 21) (+ place 21) got)
+         (elf-put 1 (+ ea 25) #xF4)                                 ; hlt
+         1)
+        ((= *elf-machine* +em-x86-64+)
+         (elf-put 3 ea #x0D8D48)                                    ; lea link(%rip), %rcx
+         (so-put-rel (+ ea 3) (+ place 3) link)
+         (elf-put 2 (+ ea 7) #x25FF)                                ; jmp *got(%rip)
+         (so-put-rel (+ ea 9) (+ place 9) got)
+         1)
+        (t
+         (let* ((table (if (= program 1) 2 3)) (at (if (= program 1) (+ ea 8) ea)) (p (+ place (- at ea))))
+           (declare (type u64 table at p))
+           (loop for i from 0 below +so-main-stub-size+ by 4 do (elf-put 4 (+ ea i) #xD503201F)) ; nop
+           (when (= program 1)
+             (elf-put 4 ea #xAA0003E1)                              ; mov x1, x0
+             (elf-put 4 (+ ea 4) #x910003E0))                       ; mov x0, sp
+           (when (or (= (so-emit-adrp at p link table) 0) (= (so-emit-adrp (+ at 8) (+ p 8) got 16) 0))
+             (return-from so-emit-entry 0))
+           (so-emit-add-lo12 (+ at 4) link table table)
+           (so-emit-ldr-lo12-64 (+ at 12) got 16 16)
+           (elf-put 4 (+ at 16) #xD61F0200)                         ; br x16
+           1))))
 
 (defun so-cstr-len (s)
   (declare (type u64 s))
@@ -299,30 +300,21 @@
         (let* ((sec (elf-rel-sec-at k)) (sym (elf-rel-sym-at k))
                (type (elf-rel-type-at k)) (ssec (elf-sym-sec-at sym)))
           (declare (type u8 sec ssec) (type u32 sym) (type u16 type))
-          ;; a function's reference has a stub by way of its slot; an address in .data is the loader's to write
-          (flet ((undefined (fn)
-                   (declare (type u8 fn))
-                   (let ((d (so-import sym n-ext)))
-                     (declare (type u32 d))
-                     (cond ((= d 0) (setq bad 1))
-                           (t (when (= d (+ n-ext 2)) (setq n-ext (+ n-ext 1)))
-                              (when (and (= fn 1) (= (aref *so-ext-is-fn* (- d 2)) 0))
-                                (setf (aref *so-ext-is-fn* (- d 2)) 1
-                                      (aref *so-ext-got* (- d 2)) n-got)
-                                (setq n-got (+ n-got 1) n-plt (+ n-plt 1)))))
-                     nil)))
+          ;; WANT 1: an address in .data that the loader writes, 2: a function's reference, a stub by way of its slot
+          (let ((want 0))
+            (declare (type u8 want))
             (cond ((if (= *elf-machine* +em-x86-64+) (= type +r-x86-64-64+) (= type +r-aarch64-abs64+))
                    (cond ((/= sec +elf-data+)
                           (so-say "an absolute address outside .data (text relocations are forbidden)")
                           (host-newline) (setq bad 1))
-                         ((= ssec +elf-undef+) (undefined 0) (setq n-rel-abs (+ n-rel-abs 1)))
+                         ((= ssec +elf-undef+) (setq want 1 n-rel-abs (+ n-rel-abs 1)))
                          (t (setq n-rel-rel (+ n-rel-rel 1)))))
                   ((if (= *elf-machine* +em-x86-64+)
                        (or (= type +r-x86-64-plt32+) (= type +r-x86-64-pc32+))
                        (or (= type +r-aarch64-call26+) (= type +r-aarch64-jump26+)))
                    (cond ((/= sec +elf-text+)
                           (so-say "a call's relocation outside .text") (host-newline) (setq bad 1))
-                         ((= ssec +elf-undef+) (undefined 1))))
+                         ((= ssec +elf-undef+) (setq want 2))))
                   ((and (= *elf-machine* +em-aarch64+)
                         (or (= type +r-aarch64-adr-prel-pg-hi21+) (= type +r-aarch64-add-abs-lo12-nc+)))
                    (when (or (/= sec +elf-text+) (= ssec +elf-undef+))
@@ -331,7 +323,16 @@
                   (t
                    (so-say "unsupported relocation type ") (host-write-udec type)
                    (host-write-string " of machine ") (host-write-udec *elf-machine*) (host-newline)
-                   (setq bad 1))))))
+                   (setq bad 1)))
+            (when (> want 0)
+              (let ((d (so-import sym n-ext)))
+                (declare (type u32 d))
+                (cond ((= d 0) (setq bad 1))
+                      (t (when (= d (+ n-ext 2)) (setq n-ext (+ n-ext 1)))
+                         (when (and (= want 2) (= (aref *so-ext-is-fn* (- d 2)) 0))
+                           (setf (aref *so-ext-is-fn* (- d 2)) 1
+                                 (aref *so-ext-got* (- d 2)) n-got)
+                           (setq n-got (+ n-got 1) n-plt (+ n-plt 1))))))))))
       (when (= bad 1)
         (return-from elf-shared-write 0))
       ;; Layout calculations:

@@ -98,15 +98,15 @@ function(xspe_kit_cc_default out compiler_id)
     endif()
 endfunction()
 
-# xspe_kit_cc_hosts_check(KIT_CC COMPILER_ID GPU AUDIO WINDOW INPUT MEDIA WIN32 SHARED_KIT):
+# xspe_kit_cc_hosts_check(KIT_CC COMPILER_ID GPU AUDIO WINDOW INPUT MEDIA WIN32 IMPORTS):
 # K1 (tools/xcc/README.md): refuse host back ends that require external system libraries not in xcc's
 # self-contained libc or bundled Windows SDK (Vulkan/ROCm/CUDA loader, SDL 3, FFmpeg, PipeWire, PulseAudio,
 # alsa-lib, Xlib/XCB) when building/linking with CMAKE_C_COMPILER_ID=XCC, naming each refused host and its
 # supported alternatives. Hybrid XSPE_KIT_CC=xcc builds compile kit.c with xcc+cbcaot into kit.aot.o and
 # link against the host toolchain's system libraries (as kit_twin does), so they may use any host back end.
-# SHARED_KIT (XSPE_XCC_SHARED_KIT): the kit is a shared library that a loader runs (--run-kit), which takes the
-# system's Vulkan loader beside xcc's own C library (xcc --own-libc).
-function(xspe_kit_cc_hosts_check kit_cc compiler_id gpu audio window input media win32 shared_kit)
+# IMPORTS (XSPE_XCC_IMPORTS, cmake/vkheaders.cmake): the kit can name a shared library of the system, and takes its
+# Vulkan loader beside xcc's own C library (xcc --own-libc).
+function(xspe_kit_cc_hosts_check kit_cc compiler_id gpu audio window input media win32 imports)
     if(NOT compiler_id STREQUAL "XCC")
         return()
     endif()
@@ -128,8 +128,8 @@ function(xspe_kit_cc_hosts_check kit_cc compiler_id gpu audio window input media
             list(APPEND why "XSPE_MEDIA_HOST=ffmpeg needs FFmpeg libraries not in the bundled Windows SDK (use -DXSPE_MEDIA_HOST=lisp or none)")
         endif()
     else()
-        if(gpu MATCHES "^(vk|vk-rocm|rocm)$" AND NOT (gpu STREQUAL "vk" AND shared_kit))
-            list(APPEND why "XSPE_GPU=${gpu} needs the system Vulkan/ROCm loader (use -DXSPE_GPU=sw, amdgpu, or i915; vk with XSPE_XCC_SHARED_KIT=ON)")
+        if(gpu MATCHES "^(vk|vk-rocm|rocm)$" AND NOT (gpu STREQUAL "vk" AND imports))
+            list(APPEND why "XSPE_GPU=${gpu} needs the system Vulkan/ROCm loader (use -DXSPE_GPU=sw, amdgpu, or i915; vk on x86-64 Linux, or with XSPE_XCC_SHARED_KIT=ON)")
         endif()
         if(audio MATCHES "^(sdl3|alsa|pulse|pipewire)$")
             list(APPEND why "XSPE_AUDIO_HOST=${audio} needs a system audio library (use -DXSPE_AUDIO_HOST=tinyalsa, oss, or none)")
@@ -180,7 +180,7 @@ if(CMAKE_SCRIPT_MODE_FILE STREQUAL CMAKE_CURRENT_LIST_FILE)
     endif()
     if(DEFINED CHECK_HOSTS)
         xspe_kit_cc_hosts_check("${XSPE_KIT_CC}" "${COMPILER_ID}" "${XSPE_GPU}" "${XSPE_AUDIO_HOST}"
-            "${XSPE_WINDOW_HOST}" "${XSPE_INPUT_HOST}" "${XSPE_MEDIA_HOST}" "${_script_win32}" "${XSPE_XCC_SHARED_KIT}")
+            "${XSPE_WINDOW_HOST}" "${XSPE_INPUT_HOST}" "${XSPE_MEDIA_HOST}" "${_script_win32}" "${XSPE_XCC_IMPORTS}")
         message(STATUS "hosts check: taken")
         return()
     endif()
@@ -210,7 +210,7 @@ xspe_cc_check(XSPE_KIT_CC "${XSPE_KIT_CC}" "${XSPE_BUILD_XCC}" "${CMAKE_SYSTEM_P
     "${WIN32}" "${CMAKE_C_COMPILER}" "${XSPE_HOST}" "${APPLE}")
 xspe_kit_cc_hosts_check("${XSPE_KIT_CC}" "${CMAKE_C_COMPILER_ID}" "${XSPE_GPU}" "${XSPE_AUDIO_HOST_IS}"
     "${XSPE_WINDOW_HOST_IS}" "${XSPE_INPUT_HOST_IS}" "${XSPE_MEDIA_HOST_IS}" "${XSPE_ON_WINDOWS}"
-    "${XSPE_XCC_SHARED_KIT}")
+    "${XSPE_XCC_IMPORTS}")
 set(XSPE_TOOLS_CC cc CACHE STRING
     "the compiler of xcc and ctil: cc (the build's C compiler) or xcc (tools/xcc and tools/cbcaot), slower yet")
 set_property(CACHE XSPE_TOOLS_CC PROPERTY STRINGS cc xcc)

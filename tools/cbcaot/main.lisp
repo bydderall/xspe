@@ -295,7 +295,7 @@
       (lib::host-arg *aot-runtime-arg* ea 4000)
       (let ((d (aot-after-slash ea (wrap 32 (aot-put-exe-path ea)))))
         (declare (type u32 d))
-        (+ d (if (= elfout:*elf-machine* elfout:+em-x86-64+)
+        (+ d (if (= elfout::*elf-machine* elfout:+em-x86-64+)
                  (aot-put-lit (+ ea d) "libcbcaot_lib_x64.so")
                  (aot-put-lit (+ ea d) "libcbcaot_lib_a64.so"))))))
 

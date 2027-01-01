@@ -31,6 +31,7 @@
     extends        ; :struct the structs whose pNext chain it may join
     returned       ; :struct only ever written by Vulkan
     in             ; the feature or extension that brought it in
+    text           ; :basetype its C declaration (cheader.lisp)
     layout)        ; cached (size align offsets), see layout.lisp
 
   (defstruct (vk-member (:conc-name vkm-))
@@ -141,9 +142,8 @@
      nil))
 
 (defmacro vk-basetype (name &optional ctype text)
-  (declare (ignore text))
   `(eval-when (:compile-toplevel :load-toplevel :execute)
-     (vk-add-type (make-vk-type :name ,name :kind :basetype :base ,ctype))
+     (vk-add-type (make-vk-type :name ,name :kind :basetype :base ,ctype :text ,text))
      nil))
 
 (defmacro vk-define (name text)

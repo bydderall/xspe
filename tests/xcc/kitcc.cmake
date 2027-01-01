@@ -81,9 +81,9 @@ add_test(NAME kit_cc_hosts_refuse_vk
     COMMAND ${kitcc_run} "-DARGS=-DXSPE_KIT_CC=xcc|-DCOMPILER_ID=XCC|-DCHECK_HOSTS=1|-DXSPE_GPU=vk|-DXSPE_AUDIO_HOST=none|-DXSPE_WINDOW_HOST=none|-DXSPE_INPUT_HOST=none|-DXSPE_MEDIA_HOST=none"
         "-DEXPECT=CMAKE_C_COMPILER_ID=XCC cannot link host back ends|XSPE_GPU=vk needs the system Vulkan/ROCm loader" ${kitcc_check})
 add_test(NAME kit_cc_hosts_shared_vk_ok
-    COMMAND ${kitcc_run} "-DARGS=-DXSPE_KIT_CC=xcc|-DCOMPILER_ID=XCC|-DCHECK_HOSTS=1|-DXSPE_XCC_SHARED_KIT=ON|-DXSPE_GPU=vk|-DXSPE_AUDIO_HOST=none|-DXSPE_WINDOW_HOST=none|-DXSPE_INPUT_HOST=none|-DXSPE_MEDIA_HOST=none" ${kitcc_check})
+    COMMAND ${kitcc_run} "-DARGS=-DXSPE_KIT_CC=xcc|-DCOMPILER_ID=XCC|-DCHECK_HOSTS=1|-DXSPE_XCC_IMPORTS=ON|-DXSPE_GPU=vk|-DXSPE_AUDIO_HOST=none|-DXSPE_WINDOW_HOST=none|-DXSPE_INPUT_HOST=none|-DXSPE_MEDIA_HOST=none" ${kitcc_check})
 add_test(NAME kit_cc_hosts_shared_refuse_rocm
-    COMMAND ${kitcc_run} "-DARGS=-DXSPE_KIT_CC=xcc|-DCOMPILER_ID=XCC|-DCHECK_HOSTS=1|-DXSPE_XCC_SHARED_KIT=ON|-DXSPE_GPU=vk-rocm|-DXSPE_AUDIO_HOST=none|-DXSPE_WINDOW_HOST=none|-DXSPE_INPUT_HOST=none|-DXSPE_MEDIA_HOST=none"
+    COMMAND ${kitcc_run} "-DARGS=-DXSPE_KIT_CC=xcc|-DCOMPILER_ID=XCC|-DCHECK_HOSTS=1|-DXSPE_XCC_IMPORTS=ON|-DXSPE_GPU=vk-rocm|-DXSPE_AUDIO_HOST=none|-DXSPE_WINDOW_HOST=none|-DXSPE_INPUT_HOST=none|-DXSPE_MEDIA_HOST=none"
         "-DEXPECT=XSPE_GPU=vk-rocm needs the system Vulkan/ROCm loader" ${kitcc_check})
 add_test(NAME kit_cc_hosts_refuse_pipewire
     COMMAND ${kitcc_run} "-DARGS=-DXSPE_KIT_CC=xcc|-DCOMPILER_ID=XCC|-DCHECK_HOSTS=1|-DXSPE_GPU=sw|-DXSPE_AUDIO_HOST=pipewire|-DXSPE_WINDOW_HOST=none|-DXSPE_INPUT_HOST=none|-DXSPE_MEDIA_HOST=none"

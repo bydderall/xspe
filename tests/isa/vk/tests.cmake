@@ -31,6 +31,13 @@ if(XSPE_VULKAN_INCLUDE)
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/vklayoutchk -P ${vk_dir}/layoutchk.cmake)
 endif()
 
+# the headers that src/isa/vk/cheader.lisp derives for a build by xcc (cmake/vkheaders.cmake): every type of the registry
+# is there, with the registry's layout
+add_test(NAME vk_cheader
+    COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/vk_cheader.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
+        -DVKINC=${CMAKE_CURRENT_BINARY_DIR}/vkcheader/inc "-DINPUT=${XSPE_CORE};${XSPE_VK};${vk_dir}/layout.lisp"
+        "-DHEADERS=${XSPE_VK_HEADERS_LISP}" -DOUT=${CMAKE_CURRENT_BINARY_DIR}/vkcheader -P ${vk_dir}/layout.cmake)
+
 # a GPU's chip, family and cost model (src/isa/vk/gpus.lisp) on the cases cost_auto gives cmake/costauto.cmake
 file(GLOB_RECURSE vk_gpu_models ${PROJECT_SOURCE_DIR}/src/isa/spirv/cost/*.lisp)
 list(SORT vk_gpu_models)

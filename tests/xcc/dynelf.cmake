@@ -4,22 +4,35 @@ cmake_minimum_required(VERSION 3.28)
 file(MAKE_DIRECTORY "${OUT}")
 find_program(READELF readelf REQUIRED)
 if(MODE STREQUAL "own")
-    # --own-libc: the program prints by xcc's vprintf (a host's would refuse xcc's va_list) and calls a shared library
+    # --own-libc: the program prints by xcc's vprintf (a host's would refuse xcc's va_list), calls a shared library and
+    # has a thread, by the runtime that the link leaves beside it (cbcaot --shared-runtime)
     file(WRITE "${OUT}/fixture.c" "int adjust(int n) { return n + 7; }\n")
     execute_process(COMMAND "${CC}" -shared -fPIC -nostdlib -Wl,-soname,libfixture.so.1
         "${OUT}/fixture.c" -o "${OUT}/libfixture.so.1" COMMAND_ERROR_IS_FATAL ANY)
     file(WRITE "${OUT}/main.c" [=[
+#include <pthread.h>
 #include <stdarg.h>
 #include <stdio.h>
 int adjust(int);
+static void *add(void *p) { *(int *)p = adjust(*(int *)p); return p; }
 static void say(const char *f, ...) { va_list a; va_start(a, f); vprintf(f, a); va_end(a); }
-int main(void) { say("own %d\n", adjust(35)); return 37; }
+int main(void) {
+    pthread_t t;
+    void *back = 0;
+    int n = 28;
+    if (pthread_create(&t, 0, add, &n) || pthread_join(t, &back) || back != &n) return 1;
+    say("own %d\n", adjust(n));
+    return 37;
+}
 ]=])
     execute_process(COMMAND "${XCC}" --syslib -static --own-libc "${OUT}/main.c" "${OUT}/libfixture.so.1" -lm
         -o "${OUT}/exe" COMMAND_ERROR_IS_FATAL ANY)
     execute_process(COMMAND "${READELF}" -W -d "${OUT}/exe" OUTPUT_VARIABLE headers COMMAND_ERROR_IS_FATAL ANY)
     if(NOT headers MATCHES "libfixture.so.1" OR headers MATCHES "libc.so.6|libm.so")
-        message(FATAL_ERROR "--own-libc must need libfixture.so.1 alone:\n${headers}")
+        message(FATAL_ERROR "--own-libc must need libfixture.so.1 and the runtime alone:\n${headers}")
+    endif()
+    if(NOT headers MATCHES "NEEDED[^\n]*libcbcaot_lib_x64.so" OR NOT EXISTS "${OUT}/libcbcaot_lib_x64.so")
+        message(FATAL_ERROR "--own-libc with a shared library must take its runtime from the library beside it:\n${headers}")
     endif()
     execute_process(COMMAND "${CMAKE_COMMAND}" -E env "LD_LIBRARY_PATH=${OUT}" "${OUT}/exe"
         RESULT_VARIABLE rc OUTPUT_VARIABLE out)
