@@ -1,6 +1,7 @@
 ;;;; grvi915.lisp - the i915 back end of grv: a graph of grv.lisp lowered to a gen 9 EU kernel (SIMD16), by the build's proved tables.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#3988): words, registers and the walk of one grv back end. Wanted: all of it from its ISA.
+;;; BY HAND (#3988): the register layout, the operands' regions, the sequences of several instructions and the
+;;; kinds they serve. Wanted: these from the ISA too.
 ;;;; What the kit's build decides (docs/meta.md, "Build time pays, run time does not"): grvrules.lisp
 ;;;; proves each node kind's EU form and the two-node fusions (cmake/grvi915.lisp writes them), and
 ;;;; DEFINE-GRV-HOST-PLANS turns that file into two switches, GRVI915-EMIT-KIND (a kind's form) and

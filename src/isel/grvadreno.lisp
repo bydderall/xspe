@@ -1,6 +1,7 @@
 ;;;; grvadreno.lisp - the Adreno back end of grv: a graph of grv.lisp lowered to an ir3 compute program, by the build's proved tables.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#3988): words, registers and the walk of one grv back end. Wanted: all of it from its ISA.
+;;; BY HAND (#3988): the sync and delay rules, the register layout, the sequences of several instructions and the
+;;; kinds they serve. Wanted: these from the ISA too.
 ;;;; grvi915.lisp's sibling (read it first: the passes are the same). What the kit's build decides:
 ;;;; grvrules.lisp proves each node kind's ir3 form and the two-node fusions on the :ir3-scalar host
 ;;;; (src/isel/ir3.lisp; cmake/grvadreno.lisp writes them), and DEFINE-GRVADRENO-PLANS turns that file into

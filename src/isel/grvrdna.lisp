@@ -1,6 +1,7 @@
 ;;;; grvrdna.lisp - the RDNA 2 (gfx10.3) back end of grv: a graph of grv.lisp lowered to a wave32 compute program, by the build's proved tables.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#3988): words, registers and the walk of one grv back end. Wanted: all of it from its ISA.
+;;; BY HAND (#3988): the register layout, the pixel stage's inputs, the sequences of several instructions and the
+;;; kinds they serve. Wanted: these from the ISA too.
 ;;;; Sibling of grvadreno.lisp and grvi915.lisp. What the build decides:
 ;;;;   grvrules.lisp proves each 32-bit int, bool, and f32 kind's RDNA form and two-node fusions by SAT
 ;;;;   on :rdna-grv (src/isel/rdnaforms.lisp, src/isel/rdna.lisp; cmake/grvrdna.lisp writes them), and
