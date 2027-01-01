@@ -16,7 +16,7 @@
 #define PAR_IN 4096             /* the longest message of the server that is read whole; a longer one is passed over */
 
 struct pulse_raw_out {
-	int fd;                 /* the server's socket; 0: closed */
+	int fd;                 /* the server's socket; -1: closed */
 	char name[96];          /* the sink asked (KIT_AUDIO_DEV), or "" the default */
 	char sink[96];          /* the sink the stream went to */
 	unsigned rate, channels, fmt, bpf;

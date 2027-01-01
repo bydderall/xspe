@@ -211,6 +211,7 @@ static uint32_t par_new(struct pulse_raw_out *o, struct par_msg *m, uint32_t com
    in practice; a server that reads nothing for PAR_TIMEOUT_MS is lost */
 static int par_send(struct pulse_raw_out *o, const uint8_t *p, size_t n)
 {
+	uint64_t end = par_now_us() + PAR_TIMEOUT_MS * 1000ull;
 	while (n) {
 		ssize_t r = send(o->fd, p, n, MSG_DONTWAIT | MSG_NOSIGNAL);
 		if (r > 0) {
@@ -220,8 +221,15 @@ static int par_send(struct pulse_raw_out *o, const uint8_t *p, size_t n)
 			continue;
 		} else if (r < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
 			struct pollfd f = { o->fd, POLLOUT, 0 };
-			if (poll(&f, 1, PAR_TIMEOUT_MS) == 0)
+			uint64_t now = par_now_us();
+			int pr;
+			if (now >= end)
 				return par_lost(o, "the server", "it reads nothing");
+			pr = poll(&f, 1, (int)((end - now) / 1000u) + 1);
+			if (pr == 0)
+				return par_lost(o, "the server", "it reads nothing");
+			if (pr < 0 && errno != EINTR)
+				return par_lost(o, "the server", strerror(errno));
 		} else {
 			return par_lost(o, "the server", strerror(errno));
 		}
@@ -295,21 +303,23 @@ static void par_message(struct pulse_raw_out *o, const uint8_t *p, unsigned n)
 	} else if (command == PAR_PLAYBACK_STREAM_KILLED) {
 		par_lost(o, "the stream", "the server ended it");
 	} else {
-		/* to another sink, with its own buffer */
+		/* to another sink, with its own buffer (buffer attributes arrived in protocol v15) */
 		const char *sink;
 		uint32_t a[4], i;
 		par_u32(&g);
 		sink = par_str(&g);
 		par_bool(&g);
-		for (i = 0; i < 4; i++)
-			a[i] = par_u32(&g);
 		if (g.bad)
 			return;
 		snprintf(o->sink, sizeof o->sink, "%s", sink);
-		o->maxlength = a[0];
-		o->tlength = a[1];
-		o->prebuf = a[2];
-		o->minreq = a[3];
+		for (i = 0; i < 4; i++)
+			a[i] = par_u32(&g);
+		if (!g.bad) {
+			o->maxlength = a[0];
+			o->tlength = a[1];
+			o->prebuf = a[2];
+			o->minreq = a[3];
+		}
 	}
 }
 
@@ -446,9 +456,9 @@ static int par_connect(struct pulse_raw_out *o)
 	o->fd = socket(AF_UNIX, SOCK_STREAM, 0);
 	if (o->fd < 0 || fcntl(o->fd, F_SETFD, FD_CLOEXEC) < 0 || connect(o->fd, (struct sockaddr *)&a, sizeof a) != 0) {
 		snprintf(o->why, sizeof o->why, "no server: %s: %s", path, strerror(errno));
-		if (o->fd > 0)
+		if (o->fd >= 0)
 			close(o->fd);
-		o->fd = 0;
+		o->fd = -1;
 		return -1;
 	}
 	return 0;
@@ -559,6 +569,7 @@ int pulse_raw_open(struct pulse_raw_out *o, const char *dev, unsigned fmt, unsig
 		   unsigned periods)
 {
 	memset(o, 0, sizeof *o);
+	o->fd = -1;
 	o->stream = PAR_NONE;
 	snprintf(o->name, sizeof o->name, "%s", dev ? dev : "");
 	o->fmt = fmt > 3 || fmt == 2 ? 0 : fmt;
@@ -574,12 +585,16 @@ int pulse_raw_open(struct pulse_raw_out *o, const char *dev, unsigned fmt, unsig
 
 int pulse_raw_set_rate(struct pulse_raw_out *o, unsigned rate)
 {
-	unsigned period = o->frag / o->bpf, periods = o->tlength / o->frag;
+	unsigned period, periods;
 	struct par_msg m;
 	struct par_get g;
 	uint32_t tag;
+	if (o->fd < 0 || o->stalled || o->stream == PAR_NONE)
+		return -1;
 	if (rate == o->rate)
 		return 0;
+	period = o->frag / o->bpf;
+	periods = o->tlength / o->frag;
 	tag = par_new(o, &m, PAR_DELETE_PLAYBACK_STREAM);
 	par_add32(&m, o->stream);
 	o->stream = PAR_NONE;
@@ -592,7 +607,7 @@ int pulse_raw_set_rate(struct pulse_raw_out *o, unsigned rate)
 void *pulse_raw_begin(struct pulse_raw_out *o, unsigned bytes)
 {
 	o->cur = NULL;
-	if (!o->fd || par_hear(o) != 0 || o->room < (int64_t)bytes)
+	if (o->fd < 0 || par_hear(o) != 0 || o->room < (int64_t)bytes)
 		return NULL;
 	if (bytes > o->frag) {
 		snprintf(o->why, sizeof o->why, "%u bytes asked, more than a period of %u", bytes, o->frag);
@@ -603,7 +618,7 @@ void *pulse_raw_begin(struct pulse_raw_out *o, unsigned bytes)
 
 int pulse_raw_commit(struct pulse_raw_out *o, unsigned bytes)
 {
-	if (!o->cur)
+	if (!o->cur || bytes > o->frag)
 		return -1;
 	o->cur = NULL;
 	par_put32(o->block, bytes);
@@ -625,7 +640,7 @@ int pulse_raw_start(struct pulse_raw_out *o)
 uint64_t pulse_raw_taken(struct pulse_raw_out *o, uint64_t committed)
 {
 	uint64_t held;
-	if (!o->fd || par_hear(o) != 0)
+	if (o->fd < 0 || par_hear(o) != 0)
 		return committed;
 	held = o->room >= (int64_t)o->tlength ? 0 : (uint64_t)((int64_t)o->tlength - o->room);
 	return held > committed ? 0 : committed - held;
@@ -681,9 +696,9 @@ int pulse_raw_write(struct pulse_raw_out *o, const void *p, size_t n)
 
 int pulse_raw_delay(struct pulse_raw_out *o)
 {
-	uint64_t now = par_now_us(), us;
+	uint64_t now = par_now_us(), end, us;
 	int64_t held;
-	if (!o->fd || par_hear(o) != 0)
+	if (o->fd < 0 || par_hear(o) != 0)
 		return -1;
 	/* asked ten times a second, the time between counted here; only the first is waited for */
 	if (!o->lat_tag && (!o->lat_known || now - o->lat_at > 100000u)) {
@@ -695,15 +710,18 @@ int pulse_raw_delay(struct pulse_raw_out *o)
 		if (par_send_msg(o, &m) != 0)
 			return -1;
 	}
+	end = now + PAR_TIMEOUT_MS * 1000ull;
 	while (!o->lat_known && o->lat_tag && par_hear(o) == 0) {
 		struct pollfd f = { o->fd, POLLIN, 0 };
+		uint64_t cur;
 		if (o->lat_known || !o->lat_tag)
 			break;
-		if (par_now_us() - now > PAR_TIMEOUT_MS * 1000ull) {
+		cur = par_now_us();
+		if (cur >= end) {
 			par_lost(o, "the latency", "the server does not answer");
 			break;
 		}
-		poll(&f, 1, PAR_TIMEOUT_MS);
+		poll(&f, 1, (int)((end - cur) / 1000u) + 1);
 	}
 	if (!o->lat_known || o->stalled)
 		return -1;
@@ -717,7 +735,7 @@ int pulse_raw_delay(struct pulse_raw_out *o)
 
 int pulse_raw_wait_fds(struct pulse_raw_out *o, struct pollfd *p, int max)
 {
-	if (!o->fd || o->stalled || max < 1)
+	if (o->fd < 0 || o->stalled || max < 1)
 		return 0;
 	p->fd = o->fd;
 	p->events = POLLIN;
@@ -727,7 +745,7 @@ int pulse_raw_wait_fds(struct pulse_raw_out *o, struct pollfd *p, int max)
 
 int pulse_raw_driver_underruns(struct pulse_raw_out *o)
 {
-	if (o->fd)
+	if (o->fd >= 0)
 		par_hear(o);
 	return (int)o->underruns;
 }
@@ -743,10 +761,10 @@ void pulse_raw_describe(const struct pulse_raw_out *o, char *s, size_t n)
 
 void pulse_raw_close(struct pulse_raw_out *o)
 {
-	if (o->fd)
+	if (o->fd >= 0)
 		close(o->fd);   /* the server ends the stream */
 	free(o->block);
-	o->fd = 0;
+	o->fd = -1;
 	o->block = NULL;
 	o->cur = NULL;
 	o->stream = PAR_NONE;

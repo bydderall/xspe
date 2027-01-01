@@ -42,7 +42,8 @@ def case(name, files, want_rc, want_text=(), left=None):
 
 
 case('the platform\'s names', {'a.c': 'char *h = getenv("HOME"); char *x = getenv("XDG_CONFIG_HOME");\n'
-                               'char *a = getenv("XAUTHORITY"), *s = getenv("SSH_TTY"), *v = getenv("SDL_VIDEODRIVER");\n',
+                               'char *a = getenv("XAUTHORITY"), *s = getenv("SSH_TTY"), *v = getenv("SDL_VIDEODRIVER");\n'
+                               'char *p = getenv("PULSE_SERVER"), *c = getenv("PULSE_COOKIE"), *r = getenv("PULSE_RUNTIME_PATH");\n',
                                'b.cmake': 'set(d "$ENV{HOME}/.cache")\n'}, 0)
 case('a setting of our own in C', {'a.c': 'int f(void)\n{\n\treturn getenv("KIT_FOO") != 0;\n}\n'}, 1,
      ['a.c:3: getenv reads KIT_FOO'])
