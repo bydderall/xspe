@@ -775,7 +775,8 @@ isatty(int fd)
 }
 
 /* the arguments that the kernel's call NR takes, of the five that sys 55 carries: io_uring_enter's sixth, the size of
- * a signal mask, and the eight bytes of epoll_pwait's are the runtime's */
+ * a signal mask, and the eight bytes of epoll_pwait's are the runtime's. IORING_ENTER_EXT_ARG, whose fifth is a record
+ * and whose sixth is that record's size, does not go this way: the kernel answers EINVAL to the mask's size */
 static int
 syscall_args(long nr)
 {
