@@ -4,12 +4,15 @@
 #   2. Runs cbcaot_a64 --shared to emit an AArch64 ET_DYN shared library (default DT_NEEDED libcbcaot_lib_a64.so)
 #      and verifies every ELF header, PHDR, SHDR, .dynamic, .dynsym, SysV .hash, .gnu.hash, .rela.dyn,
 #      CBCLINK1 table, cbc_aot_main stub, and .plt stub via a64shared.py.
-#   3. Verifies --needed overrides DT_NEEDED, x86-64 cbcaot --shared is refused, and --exec + --shared is refused.
-#   4. On native AArch64 hosts (when LIBRT is provided), compiles a dlopen runner, chmod 444s the .so, calls
-#      cbc_aot_main(argc, argv, envp), and checks stdout and exit code 7.
-# cmake -DXCC=... -DCBCAOT=... -DCBCAOT_A64=... -DPYTHON=... -DSRC=<source tree> -DOUT=<dir> [-DLIBRT=...] [-DCC=...] -P a64shared.cmake
+#   3. Verifies --needed overrides DT_NEEDED, x86-64 cbcaot --shared writes an x86-64 ET_DYN file that needs
+#      libcbcaot_lib_x64.so, and --exec + --shared is refused.
+#   4. On the host whose runtime is built natively (LIBRT: AArch64's, LIBRT_X64: x86-64's), compiles a dlopen runner,
+#      chmod 444s the .so, calls cbc_aot_main(argc, argv, envp), and checks stdout and exit code 7.
+# cmake -DXCC=... -DCBCAOT=... -DCBCAOT_A64=... -DPYTHON=... -DSRC=<source tree> -DOUT=<dir> [-DLIBRT=...] [-DLIBRT_X64=...] [-DCC=...] -P a64shared.cmake
 cmake_minimum_required(VERSION 3.28)
 file(MAKE_DIRECTORY "${OUT}")
+# read-only since the last run (4.)
+file(REMOVE "${OUT}/libexec.so" "${OUT}/libexec_x64.so")
 
 file(GLOB libc_srcs "${SRC}/tools/xcc/libc/*.c" "${SRC}/src/os/*/libc/*.c")
 list(SORT libc_srcs)
@@ -102,12 +105,17 @@ if(NOT rc EQUAL 0)
     message(FATAL_ERROR "a64shared.py --needed verification failed (${rc}):\n${out}${err}")
 endif()
 
-# 3. Negative checks: x86-64 cbcaot refuses --shared; --exec + --shared refused
+# 3. The same program for x86-64, with x86-64's runtime by default; --exec + --shared refused
 if(CBCAOT)
-    execute_process(COMMAND "${CBCAOT}" --shared "${OUT}/bad_x64.so" "${img}"
-        OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc TIMEOUT 60)
-    if(rc EQUAL 0 OR NOT "${err}" MATCHES "AArch64")
-        message(FATAL_ERROR "expected x86-64 cbcaot --shared to fail mentioning AArch64 (rc=${rc}):\n${out}${err}")
+    set(img_x64 "${OUT}/exec_x64.img")
+    set(so_x64 "${OUT}/libexec_x64.so")
+    execute_process(COMMAND "${XCC}" --native --exe "${img_x64}" "${SRC}/tests/xcc/exec.c" ${libc_srcs}
+        COMMAND_ERROR_IS_FATAL ANY TIMEOUT 120)
+    execute_process(COMMAND "${CBCAOT}" --shared "${so_x64}" "${img_x64}" COMMAND_ERROR_IS_FATAL ANY TIMEOUT 120)
+    file(READ "${so_x64}" head OFFSET 16 LIMIT 4 HEX)
+    file(STRINGS "${so_x64}" needed REGEX "^libcbcaot_lib_[a-z0-9]+\\.so$")
+    if(NOT head STREQUAL "03003e00" OR NOT needed STREQUAL "libcbcaot_lib_x64.so")
+        message(FATAL_ERROR "cbcaot --shared wrote e_type and e_machine ${head} (not 03003e00), needing '${needed}'")
     endif()
 endif()
 execute_process(COMMAND "${CBCAOT_A64}" --exec "${OUT}/bad_both" --shared "${OUT}/bad_both.so" "${img}"
@@ -116,9 +124,9 @@ if(rc EQUAL 0 OR NOT "${err}" MATCHES "cannot be combined")
     message(FATAL_ERROR "expected --exec + --shared to be refused (rc=${rc}):\n${out}${err}")
 endif()
 
-# 4. Native AArch64 dlopen + cbc_aot_main execution check (when LIBRT is built natively)
-if(LIBRT AND CC)
-    get_filename_component(rt_dir "${LIBRT}" DIRECTORY)
+# 4. dlopen + cbc_aot_main on the host whose runtime is built natively
+function(run_library rt so)
+    get_filename_component(rt_dir "${rt}" DIRECTORY)
     set(runner_c "${OUT}/runner.c")
     file(WRITE "${runner_c}" [=[
 #include <dlfcn.h>
@@ -133,15 +141,22 @@ int main(int argc, char **argv)
     return entry(argc - 1, argv + 1, environ);
 }
 ]=])
-    execute_process(COMMAND "${CC}" -O2 "${runner_c}" -o "${OUT}/runner" -ldl "-Wl,-rpath,${rt_dir}"
+    execute_process(COMMAND "${CC}" -O2 "${runner_c}" -o "${OUT}/runner" -ldl
         OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc TIMEOUT 60)
     if(NOT rc EQUAL 0)
         message(FATAL_ERROR "failed to build native dlopen runner (${rc}):\n${out}${err}")
     endif()
-    file(CHMOD "${so_default}" PERMISSIONS OWNER_READ GROUP_READ WORLD_READ)
-    execute_process(COMMAND "${OUT}/runner" "${so_default}" 9 12 15
+    file(CHMOD "${so}" PERMISSIONS OWNER_READ GROUP_READ WORLD_READ)
+    # an executable's RUNPATH is not for what its libraries need, and the library has none
+    execute_process(COMMAND "${CMAKE_COMMAND}" -E env "LD_LIBRARY_PATH=${rt_dir}" "${OUT}/runner" "${so}" 9 12 15
         OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc TIMEOUT 60)
     if(NOT rc EQUAL 7 OR NOT "${out}" STREQUAL "exec: 4 arguments, 9, sum/3 12, 1/argc 0.250\n")
         message(FATAL_ERROR "native dlopen cbc_aot_main mismatch (rc=${rc}):\nstdout: ${out}\nstderr: ${err}")
     endif()
+endfunction()
+if(LIBRT AND CC)
+    run_library("${LIBRT}" "${so_default}")
+endif()
+if(LIBRT_X64 AND CC AND CBCAOT)
+    run_library("${LIBRT_X64}" "${so_x64}")
 endif()

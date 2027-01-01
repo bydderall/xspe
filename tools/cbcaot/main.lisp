@@ -6,10 +6,10 @@
 ;;;;                                         the executable OUT, with no linker (src/rec/elfexe.lisp): the
 ;;;;                                         runtime FILE (else cbcaot_exe of cbcaot's build, cbcaot_paths.c)
 ;;;;                                         with the object's sections. xcc's link (xcc -o) runs this
-;;;;   cbcaot_a64 [--needed LIB] --shared OUT IMAGE
-;;;;                                         the AArch64 ET_DYN shared library OUT (tools/cbcaot/elfso.lisp,
+;;;;   cbcaot [--needed LIB] --shared OUT IMAGE
+;;;;                                         the x86-64 or AArch64 ET_DYN shared library OUT (tools/cbcaot/elfso.lisp,
 ;;;;                                         N2c), exporting cbc_aot_main(argc, argv, envp) with DT_NEEDED LIB
-;;;;                                         (default libcbcaot_lib_a64.so)
+;;;;                                         (default libcbcaot_lib_x64.so or libcbcaot_lib_a64.so)
 ;;;;   cbcaot [--runtime STUB.EXE] --format=dos --exec OUT IMAGE
 ;;;;   cbcaot [--runtime STUB.EXE] --dos OUT IMAGE
 ;;;;                                         the MS-DOS DJGPP 32-bit COFF executable OUT (tools/cbcaot/dosexe.lisp,
@@ -180,7 +180,7 @@
     v))
 
 (defparameter *aot-runtime-arg* #xFFFFFFFF "--runtime's argument, #xFFFFFFFF: cbcaot_exe of the build")
-(defparameter *aot-needed-arg* #xFFFFFFFF "--needed's argument, #xFFFFFFFF: libcbcaot_lib_a64.so")
+(defparameter *aot-needed-arg* #xFFFFFFFF "--needed's argument, #xFFFFFFFF: aot-put-lib-name's")
 (defparameter *aot-obj* 0 "1 when --obj OUT was given instead of --exec OUT")
 (defparameter *aot-shared-runtime* 0 "1: --shared-runtime, the executable takes its runtime from a shared library beside it")
 (defparameter *aot-shared* 0 "1 when --shared OUT was given instead of --exec OUT")
@@ -288,6 +288,13 @@
     (declare (type u32 n))
     (dotimes (i len n) (when (= (mem-read 8 (+ ea i)) 47) (setq n (+ i 1))))))
 
+(defun aot-put-lib-name (ea)
+  "the file name of the shared runtime of the machine that this cbcaot writes for, at EA -> its bytes"
+  (declare (type u64 ea))
+  (if (= elfout::*elf-machine* elfout:+em-x86-64+)
+      (aot-put-lit ea "libcbcaot_lib_x64.so")
+      (aot-put-lit ea "libcbcaot_lib_a64.so")))
+
 (defun aot-shared-runtime-path (ea)
   "the shared runtime's path at EA: --runtime's, or the one beside this cbcaot's own runtime -> its bytes, 0 or less: none"
   (declare (type u64 ea))
@@ -295,9 +302,7 @@
       (lib::host-arg *aot-runtime-arg* ea 4000)
       (let ((d (aot-after-slash ea (wrap 32 (aot-put-exe-path ea)))))
         (declare (type u32 d))
-        (+ d (if (= elfout::*elf-machine* elfout:+em-x86-64+)
-                 (aot-put-lit (+ ea d) "libcbcaot_lib_x64.so")
-                 (aot-put-lit (+ ea d) "libcbcaot_lib_a64.so"))))))
+        (+ d (aot-put-lib-name (+ ea d))))))
 
 (defun aot-runtime-beside (out)
   "the shared runtime (--shared-runtime) copied into the folder of the program named by argument OUT, where the
@@ -340,7 +345,7 @@
    PROGRAM 1 an executable with its runtime beside it -> the process's status"
   (declare (type u32 out program))
   (let ((nlen (cond ((= program 1) (aot-shared-runtime-path +aot-stage+))
-                    ((= *aot-needed-arg* #xFFFFFFFF) (aot-put-lit +aot-stage+ "libcbcaot_lib_a64.so"))
+                    ((= *aot-needed-arg* #xFFFFFFFF) (aot-put-lib-name +aot-stage+))
                     (t (lib::host-arg *aot-needed-arg* +aot-stage+ 4000)))))
     (declare (type s32 nlen))
     (when (and (= program 1) (> nlen 0))

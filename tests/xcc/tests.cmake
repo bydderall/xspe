@@ -994,6 +994,9 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
             if(TARGET cbcaot_lib_a64)
                 list(APPEND cc_a64_shared_args "-DLIBRT=$<TARGET_FILE:cbcaot_lib_a64>" ${XSPE_CC_ARG})
             endif()
+            if(TARGET cbcaot_lib_x64)
+                list(APPEND cc_a64_shared_args "-DLIBRT_X64=$<TARGET_FILE:cbcaot_lib_x64>" ${XSPE_CC_ARG})
+            endif()
             add_test(NAME xcc_a64_shared
                 COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DCBCAOT_A64=$<TARGET_FILE:cbcaot_a64>
                     ${cc_a64_shared_args} -DPYTHON=${Python3_EXECUTABLE} -DSRC=${PROJECT_SOURCE_DIR}
