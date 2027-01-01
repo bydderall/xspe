@@ -368,8 +368,10 @@
 
 (defmacro define-rec-results (&rest rows)
   "what a block's translation leaves beside its code, for the commit and for a copy kept on disk: rows of NAME, TYPE,
-   FIRST (the value before a translation) and what it is. Each host thread has its own. REC-RESULTS-RESET sets them all
-   to FIRST"
+   FIRST (the value before a translation) and what it is, or (:when SWITCH ROW ...), rows of a build that has SWITCH.
+   Each host thread has its own. REC-RESULTS-RESET sets them all to FIRST"
+  (setq rows (loop for r in rows append (cond ((not (eq (first r) :when)) (list r))
+                                              ((member (second r) (core::build-features)) (cddr r)))))
   `(progn
      (eval-when (:compile-toplevel :load-toplevel :execute)
        (setq *rec-results* ',(loop for (name type first) in rows collect (list name type first))))
@@ -455,7 +457,14 @@
   (*rec-cur-cyc* u32 0
    "the cycles of the block's leading native instructions, where its guest counts them (DEFINE-REC-BLOCK-GUEST :cycles)")
   (*rec-cur-extra* u32 0
-   "their other counter (:extra)"))
+   "their other counter (:extra)")
+  (:when :a32-cycles                    ; the block's least internal cycles (a32.lisp, REC-IDLE-NOTE), which its commit keeps
+    (*rec-idle-0* u64 0
+     "bit I the low bit of native instruction I's least")
+    (*rec-idle-1* u64 0
+     "the high bit")
+    (*rec-idle-m* u64 0
+     "1: a multiply, up to 3 more")))
 
 (declaim (type (signed-byte 32) *rec-chain-guard* *rec-link-ctx-off*))
 (defparameter *rec-chain-guard* -1

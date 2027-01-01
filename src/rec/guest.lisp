@@ -5163,6 +5163,10 @@
              "the block's share of a run's cycles before the next event: the most its N instructions may take"
              (declare (type u64 pc) (type u32 n))
              (rec-worst pc (+ n 1)))
+           ,@(when each
+               `((defun rec-kept-run ()
+                   "the cycles that the run gives each instruction: they are in the exits' code (REC-CHAIN-COST)"
+                   (the u64 ,each))))
 
            (defun rec-self-loop-guest-ok-p () nil)
 

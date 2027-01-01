@@ -583,15 +583,17 @@ tells every word that it reads (`rec-kept-word`).
 
 - **The key.** A record is found by address and context, and holds only where every word its translation read is the same
   now. The address is a hint, the words are the key: code that moved, changed or belongs to another program at the same
-  address is translated. The files are picked by the kit's digest and by what of the host and the memory's layout is in
-  every block (`rec-kept-host`), so another kit's or another CPU's records are never read.
+  address is translated. The files are picked by the kit's digest and by what of the host, the memory's layout and the
+  run's options is in every block (`rec-kept-host`, `rec-kept-run`: the PS1's `--cpi`), so another kit's, another CPU's
+  or another setting's records are never read.
 - **The record.** The words, the translation's results and the code, its link cells' addresses 0. The results are the
   rows of `define-rec-results` (`emit.lisp`), the one table that also declares them, makes them thread-local and resets
   them before a translation: a result with no row there is not reset either, and a new row changes the format's version.
   The commit that follows is the one of every block, so a taken block is invalidated, linked and dropped as any other.
 - **Not kept,** counted in the run's summary: a block with an address of this process in its code, one whose flags
   were decided by pages that another block's walk read, one that a page fault looks into (fastmem), one that read more
-  than 512 words or one longer than 32 bits.
+  than 512 words or one longer than 32 bits. A build whose blocks count themselves (`-DXSPE_REC_HEAT=ON`) keeps
+  none.
 - **The files.** Parts of 2 MB, written on a host thread of their own as they fill, the last one as the run ends, and
   64 of them at most (128 MB). A run that finds all 64 begins the file anew with the later half: what the newest runs met
   stays.

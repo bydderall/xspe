@@ -13,8 +13,9 @@
 ;;;; Not kept, and counted: a block with an address of this process in its code (*REC-BLK-HOST-ADDR*), one whose flags were
 ;;;; decided by pages that another block's walk read (*REC-BLK-CFG-DEP-N*) or whose call's target was found in the program's
 ;;;; image (*REC-BLK-IMAGE*), one that a page fault looks into (fastmem's table), and one that read more words than
-;;;; +REC-KEPT-READS+. A guest whose blocks count themselves (:guest-profile) has no :kept: this run's numbers are in them. While a switch of the whole run is on that changes what is
-;;;; emitted (*REC-MODE-CHECK*, *REC-STACK-CHECK*, *REC-CALL-HOOK-ON*), nothing is taken and nothing kept.
+;;;; +REC-KEPT-READS+. In a build whose blocks count themselves (REC-HEAT-P) nothing is kept: this run's numbers are in
+;;;; them. While a switch of the whole run is on that changes what is emitted (*REC-MODE-CHECK*, *REC-STACK-CHECK*,
+;;;; *REC-CALL-HOOK-ON*), nothing is taken and nothing kept.
 ;;;;
 ;;;; The records lie in one array, in parts of 2 MB, none across two parts. A full part goes to disk on a host thread of
 ;;;; its own, the last one when the run ends (REC-KEPT-SAVE): a run that is killed loses that one. A file has 64 parts at
@@ -34,18 +35,21 @@
 (defconstant +rec-kept-places+ (if (fboundp 'dram-decorrelated-length) (dram-decorrelated-length +rec-kept-index+ 8) +rec-kept-index+)
   "the index's length, which is the table's (HOST-REC-TAG)")
 (defconstant +rec-kept-reads+ 512 "words that one translation may read")
+(defconstant +rec-kept-never+ (if (rec-heat-p) 1 0) "1: a build whose blocks count themselves")
 (defconstant +rec-kept-magic+ #x5450454B "KEPT")
 (defconstant +rec-kept-head+ 16 "a part's head: the magic, the results' digest, the file's generation, the part's bytes")
 (defconstant +rec-kept-rec+ 28 "a record's head: its bytes, pc (8), context (8), words read, bytes of code")
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (defun rec-results-digest ()
-    "32 bits that change with a row of DEFINE-REC-RESULTS: the format's version"
+  (defun rec-kept-digest (x)
+    "32 bits that change with X as it prints"
     (let ((h 5381))
-      (loop for c across (format nil "~S" *rec-results*) do (setq h (mod (+ (* h 33) (char-code c)) 4294967296)))
+      (loop for c across (format nil "~S" x) do (setq h (mod (+ (* h 33) (char-code c)) 4294967296)))
       h)))
 
-(defmacro rec-kept-version () (rec-results-digest))
+(defmacro rec-kept-version () "the format's: it changes with a row of DEFINE-REC-RESULTS" (rec-kept-digest *rec-results*))
+(defmacro rec-kept-owner () "this recompiler among those of the kit, each in a package of its own"
+  (rec-kept-digest (package-name (symbol-package 'rec-kept-owner))))
 
 (declaim (type (simple-array u8 (#.+rec-kept-bytes+)) *rec-kept-at*) (type (simple-array u64 (#.+rec-kept-places+)) *rec-kept-index*)
          (type u32 *rec-kept-used* *rec-kept-n* *rec-kept-from* *rec-kept-dirty*
@@ -129,9 +133,16 @@
                                      (u8 `(wrap 8 (rec-kept-get32 (+ ,p ,at))))))
                  do (incf at (if (eq type 'u64) 8 4)))))
 
+(declaim (notinline rec-kept-run))
+(defun rec-kept-run ()
+  "what the run's options decide in the code of every block, 0 by default (DEFINE-REC-COSTED-STEP :each)"
+  0)
+
 (defun rec-kept-host ()
-  "what of the host and of this run's memory decides the code of every block"
-  (logxor (the u64 (wrap 64 (* *rec-host-features* #x9E3779B97F4A7C15))) (ash (the u64 (rec-aot-cache-flags)) 56)))
+  "the files' key: this recompiler, and what of the host, of this run's memory and of its options decides the code of
+   every block"
+  (logxor (the u64 (rec-kept-owner)) (the u64 (wrap 64 (* *rec-host-features* #x9E3779B97F4A7C15))) (ash (the u64 (rec-aot-cache-flags)) 56)
+          (the u64 (wrap 64 (* (the u64 (rec-kept-run)) #xC2B2AE3D27D4EB4F)))))
 
 (defun rec-kept-home (pc ctx)
   "a record's first place in the index"
@@ -310,7 +321,7 @@
    noted from here on"
   (declare (type u64 pc ctx))
   (setq *rec-kept-state* 0 *rec-kept-same* 0)
-  (when (or (= *rec-kept-on* 0) (= *rec-aot* 1)
+  (when (or (= +rec-kept-never+ 1) (= *rec-kept-on* 0) (= *rec-aot* 1)
             (/= (logior *rec-mode-check* *rec-stack-check* *rec-call-hook-on*) 0))
     (return-from rec-kept-take nil))
   (rec-kept-first)

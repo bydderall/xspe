@@ -390,6 +390,13 @@
     (host-write-udec *rec-kept-callee*) (host-write-string " callee, ") (host-write-udec *rec-kept-faults*)
     (host-write-string " fault table, ") (host-write-udec *rec-kept-long*) (host-write-string " long")
     (host-newline))
+  ;; the cycles of --cpi are in the exits' code: a run with others reads other files
+  (let ((was sys.ps1::*cpi*) (key (rec-kept-host)))
+    (declare (type u32 was) (type u64 key))
+    (setq sys.ps1::*cpi* (+ was 1))
+    (host-write-string (if (= (rec-kept-host) key) "kept: another --cpi, the same files" "kept: another --cpi, other files"))
+    (setq sys.ps1::*cpi* was)
+    (host-newline))
   (setq *rec-kept-on* 0)
   nil)
 
