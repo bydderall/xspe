@@ -11,6 +11,9 @@
   (import '(lib.amdsrc:*amd-families* lib.amdsrc:gfmt lib.amdsrc:+amd-vcc-lo+ lib.amdsrc:+amd-vcc-hi+
             lib.amdsrc:+amd-exec-lo+ lib.amdsrc:+amd-exec-hi+ lib.amdsrc:+amd-src-vccz+ lib.amdsrc:+amd-src-execz+
             lib.amdsrc:+amd-src-scc+ lib.amdsrc:+amd-src-vgpr0+
+            lib.amdsrc:amd-data-format lib.amdsrc:amd-num-format lib.amdsrc:amd-data-comps lib.amdsrc:amd-data-bits
+            lib.amdsrc:amd-image-type lib.amdsrc:amd-image-coords lib.amdsrc:amd-image-array-p
+            lib.amdsrc:amd-export-target
             isa.rdna:rdna-sdwa-p isa.rdna:rdna-dpp-p isa.rdna:rdna-opsel-p
             isa.rdna:rdna-sdwa-src isa.rdna:rdna-sdwa-mods isa.rdna:rdna-sdwa-sdst isa.rdna:rdna-sdwa-ok
             isa.rdna:rdna-smem-offset isa.rdna:rdna-mtbuf-fmt isa.rdna:rdna-vsharp-fmt isa.rdna:rdna-tsharp-size)))

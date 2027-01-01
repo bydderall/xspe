@@ -19,6 +19,8 @@
 ;;;;
 ;;;; Here too: the microcode families both ISAs have, by one number each (GFMT), for the translator's dispatch and for
 ;;;; src/isa/rdna/decode.lisp's questions about SDWA, DPP and OP_SEL.
+;;;; And the codes of a buffer's DATA_FORMAT and NUM_FORMAT, of an image's TYPE and of an export's TARGET, which gfx10's
+;;;; descriptors are put in the terms of (src/isa/rdna/desc.lisp).
 ;;;;
 ;;;; Not described, so the readers refuse them by name (AMD-SRC-KNOWN-P, AMD-SRC-NAME): the memory apertures, the pixel
 ;;;; wave's id, a dword of the LDS, and what an SDWA or DPP dword picks. The translator reads SDWA before it asks here.
@@ -29,7 +31,9 @@
            #:amd-src-fwidth #:amd-dst-fwidth #:amd-dst16-p #:amd-dst-mods
            #:+amd-src-32+ #:+amd-src-16+ #:*amd-families* #:gfmt
            #:+amd-vcc-lo+ #:+amd-vcc-hi+ #:+amd-exec-lo+ #:+amd-exec-hi+
-           #:+amd-src-vccz+ #:+amd-src-execz+ #:+amd-src-scc+ #:+amd-src-literal+ #:+amd-src-vgpr0+))
+           #:+amd-src-vccz+ #:+amd-src-execz+ #:+amd-src-scc+ #:+amd-src-literal+ #:+amd-src-vgpr0+
+           #:amd-data-format #:amd-num-format #:amd-data-comps #:amd-data-bits
+           #:amd-image-type #:amd-image-coords #:amd-image-array-p #:amd-export-target))
 
 (in-package :lib.amdsrc)
 
@@ -54,6 +58,70 @@
   (or (position (if (string= (symbol-name name) "SMRD") "SMEM" (symbol-name name)) *amd-families*
                 :key #'symbol-name :test #'string=)
       (error "no AMD family ~A" name)))
+
+;;; ---- the codes of a descriptor and of an export -------------------------------------------------------
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defparameter *amd-data-formats*
+    '((1 8) (2 16) (3 8 8) (4 32) (5 16 16) (6 10 11 11) (7 11 11 10) (8 10 10 10 2) (9 2 10 10 10) (10 8 8 8 8)
+      (11 32 32) (12 16 16 16 16) (13 32 32 32) (14 32 32 32 32))
+    "(code bits ...): a buffer's DATA_FORMAT and the widths of its components ([AMDCI] 8.1.5)")
+  (defparameter *amd-num-formats*
+    '((unorm 0) (snorm 1) (uscaled 2) (sscaled 3) (uint 4) (sint 5) (float 7))
+    "a buffer's NUM_FORMAT ([AMDCI] 8.1.5)")
+  (defparameter *amd-image-types*
+    '((1d 8 1) (2d 9 2) (3d 10 3) (cube 11 2) (1d-array 12 1 :array) (2d-array 13 2 :array))
+    "(name code coordinates [:array]): an image descriptor's TYPE ([AMDCI] 8.2.5). A cube has its face besides, and an
+     array its slice")
+  (defparameter *amd-export-targets*
+    '((mrt 0 8) (mrtz 8 1) (null 9 1) (pos 12 4) (param 32 32))
+    "(name first count): an export's TARGET ([AMDCI] 13.7)")
+
+  (defun amd-code-of (name table)
+    (or (second (assoc name table :test #'string=)) (error "no ~A among ~S" name (mapcar #'first table)))))
+
+(defmacro amd-data-format (&rest bits)
+  "the DATA_FORMAT whose components are BITS wide"
+  (or (first (find bits *amd-data-formats* :key #'rest :test #'equal)) (error "no AMD data format ~S" bits)))
+
+(defmacro amd-num-format (name) "the NUM_FORMAT NAME" (amd-code-of name *amd-num-formats*))
+
+(defmacro amd-data-comps (code)
+  "the number of components of the DATA_FORMAT CODE, 0 for none of them"
+  `(case ,code
+     ,@(loop for n from 1 to 4
+             collect `(,(loop for (c . bits) in *amd-data-formats* when (= (length bits) n) collect c) ,n))
+     (otherwise 0)))
+
+(defmacro amd-data-bits (code)
+  "the width of each component of the DATA_FORMAT CODE, 0 if they are not of one width or it is none of them"
+  `(case ,code
+     ,@(loop for w in '(8 16 32)
+             collect `(,(loop for (c . bits) in *amd-data-formats*
+                              when (every (lambda (b) (= b w)) bits) collect c)
+                       ,w))
+     (otherwise 0)))
+
+(defmacro amd-image-type (name) "the TYPE of an image NAME" (amd-code-of name *amd-image-types*))
+
+(defmacro amd-image-coords (type)
+  "how many coordinates an image of TYPE has in its plane or volume, 2 for a code that is none of them"
+  `(case ,type
+     ,@(loop for n in '(1 3)
+             collect `(,(loop for (nil code coords) in *amd-image-types* when (= coords n) collect code) ,n))
+     (otherwise 2)))
+
+(defmacro amd-image-array-p (type)
+  "is an image of TYPE an array?"
+  `(or ,@(loop for (nil code nil array) in *amd-image-types* when array collect `(= ,type ,code))))
+
+(defmacro amd-export-target (name tgt)
+  "the place of the export target TGT among those NAME, or #xFFFFFFFF"
+  (destructuring-bind (first count) (or (rest (assoc name *amd-export-targets* :test #'string=))
+                                        (error "no AMD export target ~A" name))
+    `(if ,(if (= first 0) `(< ,tgt ,count) `(and (>= ,tgt ,first) (< ,tgt ,(+ first count))))
+         ,(if (= first 0) tgt `(- ,tgt ,first))
+         #xFFFFFFFF)))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defconstant +amd-src-32+ 3)

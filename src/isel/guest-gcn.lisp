@@ -13,6 +13,9 @@
   (import '(lib.amdsrc:*amd-families* lib.amdsrc:gfmt lib.amdsrc:+amd-vcc-lo+ lib.amdsrc:+amd-vcc-hi+
             lib.amdsrc:+amd-exec-lo+ lib.amdsrc:+amd-exec-hi+ lib.amdsrc:+amd-src-vccz+ lib.amdsrc:+amd-src-execz+
             lib.amdsrc:+amd-src-scc+ lib.amdsrc:+amd-src-vgpr0+
+            lib.amdsrc:amd-data-format lib.amdsrc:amd-num-format lib.amdsrc:amd-data-comps lib.amdsrc:amd-data-bits
+            lib.amdsrc:amd-image-type lib.amdsrc:amd-image-coords lib.amdsrc:amd-image-array-p
+            lib.amdsrc:amd-export-target
             isa.gcn:gcn-smem-offset isa.gcn:gcn-mtbuf-fmt isa.gcn:gcn-vsharp-fmt isa.gcn:gcn-tsharp-size)))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)

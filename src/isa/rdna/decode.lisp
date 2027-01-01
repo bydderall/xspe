@@ -233,8 +233,9 @@
     (let ((ty (ldb (byte 4 28) t3)))
       (case i
         (0 (+ 1 (logior (ldb (byte 2 30) t1) (ash (ldb (byte 12 0) t2) 2))))
-        (1 (if (or (= ty 8) (= ty 12)) 1 (+ 1 (ldb (byte 14 14) t2))))
-        (2 (if (or (= ty 10) (= ty 12) (= ty 13))
-               (+ 1 (- (ldb (byte 13 0) t4) (if (= ty 10) 0 (min (ldb (byte 13 0) t4) (ldb (byte 13 16) t4)))))
+        (1 (if (= (lib.amdsrc:amd-image-coords ty) 1) 1 (+ 1 (ldb (byte 14 14) t2))))
+        (2 (if (or (= ty (lib.amdsrc:amd-image-type 3d)) (lib.amdsrc:amd-image-array-p ty))
+               (+ 1 (- (ldb (byte 13 0) t4)
+                       (if (= ty (lib.amdsrc:amd-image-type 3d)) 0 (min (ldb (byte 13 0) t4) (ldb (byte 13 16) t4)))))
                1))
         (otherwise (+ 1 (- (ldb (byte 4 16) t3) (min (ldb (byte 4 16) t3) (ldb (byte 4 12) t3)))))))))
