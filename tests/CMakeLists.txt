@@ -2805,6 +2805,13 @@ add_test(NAME lower_softalias
         "-DINPUT_FMALIAS=${XSPE_CORE};${xspe_tests}/core/fmalias.lisp"
         "-DINPUT_ALIASEDGE=${XSPE_CORE};${xspe_tests}/core/aliasedge.lisp"
         -P ${xspe_tests}/core/softalias.cmake)
+# a file read into memory that is shared is seen at all its addresses, also where the read maps the file (unix)
+if(NOT WIN32)
+    add_test(NAME core_fileshare
+        COMMAND ${CMAKE_COMMAND} -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
+            -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower
+            -DTESTS=${xspe_tests} -P ${xspe_tests}/core/fileshare.cmake)
+endif()
 if(WIN32)
     add_test(NAME win32_placeholder
         COMMAND ${CMAKE_COMMAND} -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}

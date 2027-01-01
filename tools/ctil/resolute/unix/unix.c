@@ -8598,6 +8598,34 @@ static void alias_map(uint8_t *base, uint64_t to, uint64_t size, int fd, uint64_
 static struct alias_range wmem_shared[CTIL_WMEM_ALIASES];
 static unsigned wmem_nshared;
 
+#ifdef CTIL_MEM_IN_WMEM
+/* The flat memory is the wide space's first 4 GiB: its pages of 4 KiB that are an alias or have one, a bit each. An
+ * alias stays one when the range it was made from is gone (host_wmem_unshare), so the table above cannot tell. */
+static uint32_t wmem_low_shared[(CTIL_MEM_SIZE >> 12) / 32u];
+static void wmem_low_note(uint64_t ea, uint64_t size, int on)
+{
+	uint64_t page = ea >> 12, end = (ea + size) >> 12;
+	for (; page < end && page < (CTIL_MEM_SIZE >> 12); page++) {
+		uint32_t bit = 1u << (page & 31u);
+		if (on)
+			__atomic_fetch_or(&wmem_low_shared[page >> 5], bit, __ATOMIC_RELEASE);
+		else
+			__atomic_fetch_and(&wmem_low_shared[page >> 5], ~bit, __ATOMIC_RELEASE);
+	}
+}
+static int wmem_low_any(uint64_t ea, uint64_t size)
+{
+	uint64_t page = ea >> 12, end = (ea + size + 4095u) >> 12;
+	for (; page < end && page < (CTIL_MEM_SIZE >> 12); page++)
+		if (__atomic_load_n(&wmem_low_shared[page >> 5], __ATOMIC_ACQUIRE) >> (page & 31u) & 1u)
+			return 1;
+	return 0;
+}
+#else
+#define wmem_low_note(ea, size, on) ((void)0)
+#define wmem_low_any(ea, size) 0
+#endif
+
 static void wmem_check(uint64_t ea, uint64_t size, const char *who)
 {
 	uint64_t host_page = (uint64_t)sysconf(_SC_PAGESIZE);
@@ -8626,6 +8654,8 @@ void CTIL_N(host_wmem_alias)(uint64_t to, uint64_t from, uint64_t size)
 	wmem_check(from, size, "CTIL_N(host_wmem_alias)");
 	mem_watch_wide_twice(to, size, 1);
 	mem_watch_wide_twice(from, size, 1);
+	wmem_low_note(to, size, 1);
+	wmem_low_note(from, size, 1);
 #if CTIL_SOFT_ALIAS
 	if (alias_use_soft()) {
 		wmem_soft_alias(to, from, size, "CTIL_N(host_wmem_alias)");
@@ -8675,6 +8705,7 @@ void CTIL_N(host_wmem_unalias)(uint64_t to, uint64_t size)
 		pthread_mutex_unlock(&wmem_watch_lock);
 		CTIL_TRAP_HOST("mmap of an unalias failed", "CTIL_N(host_wmem_unalias)");
 	}
+	wmem_low_note(to, size, 0);
 	mem_watch_wide_twice(to, size, 0);
 	if (__atomic_load_n(&wmem_watch_active, __ATOMIC_ACQUIRE) != 0u)
 		wmem_watch_note_write(to, size);
@@ -8688,6 +8719,7 @@ void CTIL_N(host_wmem_share_zero)(uint64_t from, uint64_t size)
 	if (size == 0)
 		return;
 	wmem_check(from, size, "CTIL_N(host_wmem_share_zero)");
+	wmem_low_note(from, size, 1);
 #if CTIL_SOFT_ALIAS
 	if (alias_use_soft()) { /* the page table shares single pages: nothing to make before */
 		CTIL_N(host_wmem_zero)(from, size);
@@ -8979,6 +9011,7 @@ static void wmem_forget(void)
 	for (i = 0; i < wmem_nshared; i++)
 		close(wmem_shared[i].fd);
 	wmem_nshared = 0;
+	wmem_low_note(0, CTIL_MEM_SIZE, 0);
 }
 
 static void state_wide_load(FILE *f, const char *path)
@@ -9055,7 +9088,8 @@ static int filerd_cow_ok(const void *dst, uint64_t len)
 		return 0;
 #endif
 	/* a pointer below the base is an offset past the top, or, where the base wraps, one that mem_has knows */
-	return off <= CTIL_MEM_TOP && len <= CTIL_MEM_SIZE && mem_has((uint32_t)off, len);
+	/* a file mapped over shared memory would be seen here and not at its other addresses */
+	return off <= CTIL_MEM_TOP && len <= CTIL_MEM_SIZE && mem_has((uint32_t)off, len) && !wmem_low_any(off, len);
 }
 #endif
 
