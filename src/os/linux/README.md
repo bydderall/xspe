@@ -48,7 +48,22 @@ Programs currently use the interpreter. Step D will make the recompiler the defa
 
 The `linux_program` CTest runs the configured target. The native Linux
 `linux_programs_<target>` tests each build and run one resolved target,
-using the build's xcc and its backends. Each program writes to both streams
-and exits with status 7. The tests use `--standalone -nostdlib`. Dynamic
-loading, additional arguments, memory allocation calls, TLS and threads
-are still missing.
+using the build's xcc and its backends. The freestanding probe writes to
+both streams. A second program starts the xcc C library, uses malloc and
+free and prints a sum read back from the allocation. Both must exit with
+status 7 and match stdout and stderr exactly.
+
+## Process memory
+
+The loader places one static TLS module after the image, with its thread
+pointer according to the ABI. The break starts on the next page. Anonymous
+private mappings use a separate area of 32768 guest pages between the heap
+and the stack. In a flat 32-bit guest all three end below staging. Unix
+copies check ranges and page permissions. A pathname stops at its first NUL.
+The auxiliary vector includes the executable name and 16 random bytes
+from the host's /dev/urandom. Missing entropy fails startup.
+
+There is one thread. The mapping table controls syscall copies. The flat
+interpreter can still access unmapped or protected pages directly. Shared
+and file-backed mappings, dynamic loading, signals and additional arguments
+are outside this implementation.

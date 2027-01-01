@@ -30,34 +30,35 @@
 (in-package :os.linux.x86-64)
 (os:define-svc-table)
 ;; EM and user address bits: X86PSABI, x86/x86_64/mm.rst (four levels).
-(define-unix-system linux-x86-64 :numbers linux-x86-64 :conv linux-x86-64 :elf-machine 62 :va-bits 47
+(define-unix-system linux-x86-64 :numbers linux-x86-64 :conv linux-x86-64 :elf-machine 62 :uts-machine "x86_64" :tls :fs :va-bits 47
   :calls (("exit_group" "_exit"))
   :structs (("stat" linux-x86-64-stat) ("timespec" linux-timespec64)))
 
 (in-package :os.linux.i386)
 (os:define-svc-table)
 ;; EM and user address bits: ELF gABI, I386PSABI.
-(define-unix-system linux-i386 :numbers linux-i386 :conv linux-i386 :elf-machine 3 :va-bits 32
+(define-unix-system linux-i386 :numbers linux-i386 :conv linux-i386 :elf-machine 3 :uts-machine "i686" :tls :gs :va-bits 32
   :calls (("exit_group" "_exit"))
+  :structs (("stat" linux-stat32))
   :refused (("mmap" "takes a pointer to its six arguments (old_mmap)")))
 
 (in-package :os.linux.arm)
 (os:define-svc-table)
 ;; EM and user address bits: AAELF32, AAPCS32.
-(define-unix-system linux-arm :numbers linux-arm :conv linux-arm :elf-machine 40 :va-bits 32
-  :calls (("exit_group" "_exit")))
+(define-unix-system linux-arm :numbers linux-arm :conv linux-arm :elf-machine 40 :uts-machine "armv7l" :tls :arm :set-tls #xF0005 :va-bits 32
+  :calls (("exit_group" "_exit")) :structs (("stat" linux-stat32)))
 
 (in-package :os.linux.a64)
 (os:define-svc-table)
 ;; EM and user address bits: AAELF64, arm64/memory.rst (three levels).
-(define-unix-system linux-a64 :arch arm64 :numbers linux-a64 :conv linux-a64 :elf-machine 183 :va-bits 39
+(define-unix-system linux-a64 :arch arm64 :numbers linux-a64 :conv linux-a64 :elf-machine 183 :uts-machine "aarch64" :tls :arm :va-bits 39
   :calls (("exit_group" "_exit"))
   :structs (("stat" linux-generic-stat) ("timespec" linux-timespec64)))
 
 (in-package :os.linux.rv64)
 (os:define-svc-table)
 ;; EM and user address bits: RISC-V ELF psABI, riscv/vm-layout.rst (Sv39 lower half).
-(define-unix-system linux-rv64 :arch riscv64 :numbers linux-rv64 :conv linux-rv64 :elf-machine 243 :va-bits 38
+(define-unix-system linux-rv64 :arch riscv64 :numbers linux-rv64 :conv linux-rv64 :elf-machine 243 :uts-machine "riscv64" :tls :tp :va-bits 38
   :calls (("exit_group" "_exit"))
   :structs (("stat" linux-generic-stat) ("timespec" linux-timespec64)))
 

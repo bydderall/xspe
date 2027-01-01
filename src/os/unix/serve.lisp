@@ -92,7 +92,7 @@
 
 (defmacro unix-transfer (system memory direction fd buffer count)
   "The resolute reads flat addresses. A machine with separate memory supplies
-   (copy-in copy-out) between its guest and a flat staging buffer."
+   (copy-in copy-out copy-path) between its guest and a flat staging buffer."
   (let ((out (eq direction :write)))
     `(let ((fd (wrap 32 ,fd)) (address ,buffer) (n ,count))
        (declare (type u32 fd) (type u64 address n))
@@ -152,7 +152,8 @@
           (unix-neg ,system "EINVAL"))
          ((< fd 0) (unix-neg ,system "EMFILE"))
          ,@(when memory
-             `(((= (,(first memory) ,path 4096 1) 0) (unix-neg ,system "EFAULT"))))
+             `(((= (,(third memory) ,path) 0) (unix-neg ,system "EFAULT"))
+               ((= (cstr-len path 4096) 4096) (unix-neg ,system "ENAMETOOLONG"))))
          (t (let ((h (unix-path-open
                       path (cstr-len path 4096)
                       ;; the host's 0 1 2 are the system's O_RDONLY, O_WRONLY, O_RDWR from O_RDONLY up

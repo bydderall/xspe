@@ -4,6 +4,32 @@
 (defpackage :os.unix.test
   (:use :cl :core :lib :os.unix))
 
+(in-package :os.linux)
+
+;; Exercise the page table with a flat guest and a small heap.
+(defun linux-range (address n)
+  (declare (type u64 address n))
+  (<= (+ address n) stage-base))
+
+(define-linux-memory linux-i386 guest-zero)
+
+(defun check-pages ()
+  (map-reset)
+  (setq *linux-heap* #x10000 *linux-break* *linux-heap* *linux-map-base* #x20000)
+  (let ((at (linux-map 0 8192 3 #x22)))
+    (declare (type s64 at))
+    (unless (and (= at *linux-map-base*)
+                 (= (linux-brk (+ *linux-heap* 1)) (+ *linux-heap* 1))
+                 (= (linux-brk stage-base) (+ *linux-heap* 1))
+                 (mapping-access at 8192 2)
+                 (= (linux-change-pages (+ at 4096) 1 9) 0)
+                 (not (mapping-access at 8192 2))
+                 (mapping-access at 8192 1)
+                 (= (linux-change-pages at 4096 0) 0)
+                 (not (mapping-access at 1 1))
+                 (= (linux-map 0 1 3 #x22) at))
+      (say 0 "Linux page allocation failed"))))
+
 (in-package :os.unix.test)
 
 (defparameter *opened* 0 "the flags that reached the host's open")
@@ -28,7 +54,11 @@
   (declare (type u64 address) (type u32 n) (ignore address n))
   (say 0 "unexpected copy after a failed read"))
 
-(define-unix-dispatch staged linux-x86-64 :memory (copy-in copy-out))
+(defun copy-path (address)
+  (declare (type u64 address))
+  (copy-in address 2 1))
+
+(define-unix-dispatch staged linux-x86-64 :memory (copy-in copy-out copy-path))
 (define-unix-dispatch x64 linux-x86-64)
 (define-unix-dispatch o32 linux-o32)
 (define-unix-dispatch i386 linux-i386)
@@ -75,6 +105,7 @@
   (say 0 "word " (hex word 16) " flag " (udec flag)))
 
 (define-entry main "main" ()
+  (os.linux::check-pages)
   (put #x1000 104 105)
   (unix-reset)
   (unless (and (= (staged 2 #x100001000 0 0 0 0 0) 3)

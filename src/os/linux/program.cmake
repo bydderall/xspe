@@ -10,8 +10,8 @@ function(xspe_linux_programs sys_dir out)
     set(names)
     foreach(board IN LISTS boards)
         xspe_machine_list(guests XSPE_GUESTS "${sys_dir}/${board}" hle)
-        xspe_machine_list(os XSPE_MACHINE_OS "${sys_dir}/${board}" hle)
-        if(NOT linux IN_LIST os)
+        file(STRINGS "${sys_dir}/${board}" linux_board REGEX "^[ \t]*xspe_linux_machine[(]")
+        if(NOT linux_board)
             continue()
         endif()
         foreach(guest IN LISTS guests)
@@ -67,3 +67,17 @@ function(xspe_linux_program sys_dir spec out)
     set(${out} "${${spec}_BOARD}" PARENT_SCOPE)
     set(XSPE_LINUX_ABI "${${spec}_ABI}" PARENT_SCOPE)
 endfunction()
+
+# A program machine needs only the process loader and the board's CPU adapter.
+macro(xspe_linux_machine default_abi)
+    set(XSPE_MACHINE_OS linux)
+    set(XSPE_MACHINE_KIND program)
+    set(XSPE_MACHINE_ABI ${default_abi})
+    if(XSPE_LINUX_ABI)
+        set(XSPE_MACHINE_ABI ${XSPE_LINUX_ABI})
+    endif()
+    set(XSPE_MACHINE_MAIN ${PROJECT_SOURCE_DIR}/src/os/linux/memory.lisp
+        ${PROJECT_SOURCE_DIR}/src/os/linux/process.lisp
+        ${PROJECT_SOURCE_DIR}/src/os/linux/main.lisp
+        ${CMAKE_CURRENT_LIST_DIR}/linux-${XSPE_MACHINE_ABI}.lisp)
+endmacro()

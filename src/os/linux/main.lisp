@@ -19,7 +19,7 @@
 (defun machine-exit-status () (wrap 8 *unix-status*))
 (defun machine-summary (real-us) (declare (type u64 real-us) (ignore real-us)) nil)
 
-(defmacro define-linux-machine (state step &key exception syscall trap reset)
+(defmacro define-linux-machine (state step &key exception syscall trap reset tls)
   "An ISA either raises a call exception with the next PC available or traps before the step."
   (let* ((system (os.linux::linux-system))
          (conv (unix-system-fact system :conv))
@@ -28,13 +28,14 @@
          (exit-number (first (find "exit" (os.unix::unix-numbers system) :key #'second :test #'string=)))
          (gpr (rf-slot (regs-file state 'gpr)))
          (reg (lambda (name) `(aref (,gpr *cpu*) ,(abi-reg-number abi name))))
+         (tp (if (stringp tls) (funcall reg tls) `(,tls *cpu*)))
          (control (find-control state))
          (pc (first (getf control :pc)))
          (npc (first (getf control :npc)))
          (make (intern (format nil "MAKE-~A" state) (symbol-package state))))
     `(progn
        (os.linux::define-linux-process ,system ,state)
-       (define-unix-dispatch linux-dispatch ,system :memory (os.linux::linux-copy-in os.linux::linux-copy-out))
+       (os.linux::define-process-calls ,system)
        (defun linux-call (number a b c d e f)
          (declare (type u64 number a b c d e f))
          ;; The I/O buffer lives for one call. Leave earlier allocations intact.
@@ -44,7 +45,7 @@
            (when (< os.unix::*unix-room* 4096)
              (return-from linux-call (os.unix::unix-neg ,system "ENOMEM")))
            (setq os.unix::*unix-buffer* (stage-alloc os.unix::*unix-room*))
-           (let ((r (linux-dispatch number a b c d e f)))
+           (let ((r (os.linux::linux-call number a b c d e f)))
              (declare (type s64 r))
              (setq *stage-top* top)
              r)))
@@ -60,7 +61,8 @@
          (let ((r (os.linux::linux-load *opt-image*)))
            (when (= r fmt-ok)
              ,@reset
-             (setf (,pc *cpu*) (wrap ,bits os.linux::*linux-entry*)
+             (setf ,tp (wrap ,bits os.linux::*thread-pointer*)
+                   (,pc *cpu*) (wrap ,bits os.linux::*linux-entry*)
                    (,npc *cpu*) (,pc *cpu*)
                    ,(funcall reg (abi abi :sp)) (wrap ,bits os.linux::*linux-sp*)))
            r))
@@ -68,11 +70,13 @@
          ;; exit ends one thread. With a single thread it ends the process too.
          (let ((number ,(funcall reg (unix-conv-fact conv :number))))
            (declare (type u64 number))
+           (setq os.linux::*thread-pointer* ,tp)
            (setf ,(funcall reg (unix-conv-fact conv :result))
                  (unix-result-word ,system
                    (if (= number ,exit-number)
                        (unix-serve "_exit" ,system ,(funcall reg (first (unix-conv-fact conv :args))))
-                       (linux-call number ,@(mapcar reg (unix-conv-fact conv :args)))))))
+                       (linux-call number ,@(mapcar reg (unix-conv-fact conv :args)))))
+                 ,tp (wrap ,bits os.linux::*thread-pointer*)))
          nil)
        (defun machine-run (until)
          (declare (type u64 until) (ignore until))

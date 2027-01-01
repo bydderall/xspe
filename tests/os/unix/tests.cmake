@@ -10,7 +10,8 @@ block(SCOPE_FOR VARIABLES PROPAGATE os_unix_in os_unix_linux)
     list(REMOVE_DUPLICATES XSPE_LISP)
     list(APPEND os_unix_in ${XSPE_LISP})
 endblock()
-xspe_lower_test(os_unix ${os_unix_in} ${CMAKE_CURRENT_LIST_DIR}/unix.lisp)
+xspe_lower_test(os_unix ${os_unix_in} ${PROJECT_SOURCE_DIR}/src/os/linux/memory.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/unix.lisp)
 # - os_unix_kit: on an x86-64 Linux host, the header a kit takes (tools/osgen/osnums.lisp) agrees with the host's
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64")
     set(os_unix_nums ${PROJECT_SOURCE_DIR}/tools/isagen/core/package.lisp
