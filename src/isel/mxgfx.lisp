@@ -1013,17 +1013,23 @@
   (declare (type (unsigned-byte 32) code))
   (logand (dev.gpu.nvgpu::mx-texfmt-gpu code) #x7F))
 
+;; a depth format by the header's name for it: a texture header's COMPONENTS, a depth target's SET_ZT_FORMAT
+(defmacro mxgfx-tic-case (comps &body clauses)
+  `(dev.gpu.nvgpu::mx-value-case nil :tic-bl dev.gpu.nvgpu::components ,comps ,@clauses))
+(defmacro mxgfx-zt-case (zcode &body clauses)
+  `(dev.gpu.nvgpu::mx-value-case :3d dev.gpu.nvgpu::set-zt-format dev.gpu.nvgpu::v ,zcode ,@clauses))
+
 (defun mxgfx-stencil-offset (comps)
   "Guest byte offset of the stencil byte within a texel of TIC COMPONENTS code COMPS, or -1 if none."
   (declare (type (unsigned-byte 32) comps))
-  (case comps (#x29 0) (#x2B 3) (#x30 4) (otherwise -1)))
+  (mxgfx-tic-case comps ((sizes-z24s8) 0) ((sizes-s8z24) 3) ((sizes-zf32-x24s8) 4) (otherwise -1)))
 
 (defun mxgfx-stencil-component (comps)
   "Canonical component-swizzle of the stencil channel in TIC COMPONENTS code COMPS, or 0 for none."
   (declare (type (unsigned-byte 32) comps))
-  (case comps
-    ((#x0E #x29) (gfx-code component-swizzle r))
-    ((#x0D #x2B #x30) (gfx-code component-swizzle g))
+  (mxgfx-tic-case comps
+    ((sizes-g24r8 sizes-z24s8) (gfx-code component-swizzle r))
+    ((sizes-g8r24 sizes-s8z24 sizes-zf32-x24s8) (gfx-code component-swizzle g))
     (otherwise 0)))
 
 (defun mxgfx-reads-stencil-p (gfx u comps)
@@ -1068,20 +1074,21 @@
 (defun mxgfx-ds-repack-p (comps)
   "Non-nil when TIC COMPONENTS code COMPS requires 32-bit depth/stencil unpack on upload."
   (declare (type (unsigned-byte 32) comps))
-  (or (= comps #x29) (= comps #x2A) (= comps #x2B) (= comps #x30)))
+  (macrolet ((is (name) `(= comps (dev.gpu.nvgpu:mxtv :tic-bl dev.gpu.nvgpu::components ,name))))
+    (or (is sizes-z24s8) (is sizes-x8z24) (is sizes-s8z24) (is sizes-zf32-x24s8))))
 
 (defun mxgfx-ds-repack-bits (comps raw32)
   "Extract 24-bit depth bits from guest depth/stencil word RAW32 for TIC COMPONENTS COMPS."
   (declare (type (unsigned-byte 32) comps raw32))
-  (case comps
-    (#x29 (ldb (byte 24 8) raw32))
-    ((#x2A #x2B) (logand raw32 #xFFFFFF))
+  (mxgfx-tic-case comps
+    ((sizes-z24s8) (ldb (byte 24 8) raw32))
+    ((sizes-x8z24 sizes-s8z24) (logand raw32 #xFFFFFF))
     (otherwise raw32)))
 
 (defun mxgfx-depth-bpp (mxfmt)
   "Guest bytes per pixel for Maxwell depth/stencil surface format MXFMT."
   (declare (type (unsigned-byte 32) mxfmt))
-  (case (dev.gpu.nvgpu::mx-texfmt-gpu mxfmt) (#x13 2) (#x17 1) (#x19 8) (otherwise 4)))
+  (mxgfx-zt-case (dev.gpu.nvgpu::mx-texfmt-gpu mxfmt) ((z16) 2) ((s8) 1) ((zf32-x24s8) 8) (otherwise 4)))
 
 (defun mxgfx-depth-wb-info (mxfmt)
   "Guest depth/stencil writeback geometry for MXFMT -> (values zcode d-hbpp s-hbpp)."
@@ -1089,34 +1096,34 @@
   (let ((zcode (dev.gpu.nvgpu::mx-texfmt-gpu mxfmt)))
     (declare (type (unsigned-byte 32) zcode))
     (values zcode
-            (case zcode (#x13 2) (#x17 0) (otherwise 4))
-            (case zcode ((#x14 #x16 #x17 #x19) 1) (otherwise 0)))))
+            (mxgfx-zt-case zcode ((z16) 2) ((s8) 0) (otherwise 4))
+            (mxgfx-zt-case zcode ((z24s8 s8z24 s8 zf32-x24s8) 1) (otherwise 0)))))
 
 (defun mxgfx-wb-depth-texel (zcode dst raw-d d32f-p)
   "Write back one host depth sample RAW-D into guest surface address DST for Maxwell ZCODE."
   (declare (type (unsigned-byte 32) zcode raw-d) (type (unsigned-byte 64) dst))
-  (case zcode
-    (#x13 (mxgfx-write16 dst raw-d))
-    ((#x0A #x19) (mxgfx-write32 dst raw-d))
+  (mxgfx-zt-case zcode
+    ((z16) (mxgfx-write16 dst raw-d))
+    ((zf32 zf32-x24s8) (mxgfx-write32 dst raw-d))
     (otherwise
      (let ((d24 (if d32f-p
                     (let ((f (min 1.0 (max 0.0 (bits-f32 raw-d)))))
                       (ldb (byte 24 0) (fcvt-to-int :f32 :rne (f32-bits (* f 16777215.0)) 0 #xFFFFFF)))
                     (logand raw-d #xFFFFFF))))
        (declare (type (unsigned-byte 32) d24))
-       (case zcode
-         (#x14 (mxgfx-write32 dst (logior (ash d24 8) (mxgfx-read8 dst))))
-         (#x16 (mxgfx-write32 dst (logior d24 (ash (mxgfx-read8 (wrap 64 (+ dst 3))) 24))))
+       (mxgfx-zt-case zcode
+         ((z24s8) (mxgfx-write32 dst (logior (ash d24 8) (mxgfx-read8 dst))))
+         ((s8z24) (mxgfx-write32 dst (logior d24 (ash (mxgfx-read8 (wrap 64 (+ dst 3))) 24))))
          (otherwise (mxgfx-write32 dst d24))))))
   nil)
 
 (defun mxgfx-wb-stencil-texel (zcode dst s)
   "Write back one host stencil byte S into guest surface address DST for Maxwell ZCODE."
   (declare (type (unsigned-byte 32) zcode s) (type (unsigned-byte 64) dst))
-  (case zcode
-    ((#x14 #x17) (mxgfx-write8 dst s))
-    (#x19 (mxgfx-write32 (wrap 64 (+ dst 4)) s))
-    (#x16 (mxgfx-write8 (wrap 64 (+ dst 3)) s)))
+  (mxgfx-zt-case zcode
+    ((z24s8 s8) (mxgfx-write8 dst s))
+    ((zf32-x24s8) (mxgfx-write32 (wrap 64 (+ dst 4)) s))
+    ((s8z24) (mxgfx-write8 (wrap 64 (+ dst 3)) s)))
   nil)
 
 (defun mxgfx-depth-swizzle-component (s sc stencil-p &optional (stencil-chan (gfx-code component-swizzle g)))
