@@ -105,7 +105,6 @@
                          ,body)
                     body)))))
       '(defhost-if "HOST-LOCAL-OFFSET" (utc-sec)
-         (declare (ignore utc-sec))
          (when (= *unix-tz-said* 0)
            (setq *unix-tz-said* 1)
            (host-write-string "time: this host cannot report its local time offset: using UTC (0)")

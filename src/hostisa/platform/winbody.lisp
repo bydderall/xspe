@@ -92,7 +92,6 @@
                          (sext 64 (logior (logand (wrap 64 off-sec) #xFFFFFFFF)
                                           (if (/= dst 0) (ash 1 32) 0))))))))))
       '(defhost-if "HOST-LOCAL-OFFSET" (utc-sec)
-         (declare (ignore utc-sec))
          (when (= *win-tz-said* 0)
            (setq *win-tz-said* 1)
            (host-write-string "time: this host cannot report its local time offset: using UTC (0)")
