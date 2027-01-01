@@ -116,4 +116,24 @@
   (lwt-one (car pair) (cdr pair)))
 (lwt-expect-fail "gt64-pos-const" "(defun main () (ash #x123456789ABCDEF0123456789 -64))")
 (lwt-expect-fail "gt64-neg-const" "(defun main () -9223372036854775809)")
+(lwt-expect-fail "str-decl-gt4096"
+                 "(defun main () (let ((s \"a\")) (declare (type (string 4097) s)) (length s)))")
+(lwt-expect-fail "str-the-gt4096"
+                 "(defun main () (length (the (base-string 5000) \"abc\")))")
+(lwt-expect-fail "str-make-gt4096"
+                 "(defun main () (length (make-string 4097 :initial-element #\\a)))")
+(lwt-expect-fail "str-concat-gt4096"
+                 "(defun f (a b) (declare (type (string 2500) a) (type (string 2000) b)) (concatenate 'string a b))
+                  (defun main () (length (f \"x\" \"y\")))")
+(lwt-expect-fail "str-narrow-overflow"
+                 "(defun main () (let ((s \"abcdef\")) (declare (type (string 4) s)) (length s)))")
+(lwt-expect-fail "str-rec-unbounded"
+                 "(defun grow (n s) (declare (type s64 n) (type (string 8) s))
+                    (if (= n 0) s (concatenate 'string (grow (- n 1) s) \"x\")))
+                  (defun main () (length (grow 3 \"a\")))")
+(lwt-expect-fail "str-utf16le-gt4096"
+                 "(defun f (s) (declare (type (string 2049) s)) (utf8-to-utf16le-bytes s))
+                  (defun main () (utf8-byte-length (f \"a\")))")
+(lwt-expect-fail "str-mixed-branch"
+                 "(defun main () (length (if (= 1 1) \"abc\" 42)))")
 (format t "EMITTED ~D~%" (length *lw-files*))

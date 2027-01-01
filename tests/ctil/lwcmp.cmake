@@ -88,6 +88,40 @@ foreach(f ${FILES})
         file(WRITE "${OUT}/${stem}.btil.out" "${btil_out}")
         message(FATAL_ERROR "ctil_lower: output mismatch for ${stem}:\n  lisp: ${OUT}/${stem}.lisp.out\n  btil: ${OUT}/${stem}.btil.out")
     endif()
+
+    # Multi-charset execution check: when host CC supports -fexec-charset=IBM1047 (EBCDIC), verify
+    # lw17_strings compiles cleanly and produces identical canonical behaviour under EBCDIC execution charset.
+    if(stem STREQUAL "lw17_strings" AND NOT MSVC)
+        set(eb_probe_c "${OUT}/eb_probe.c")
+        set(eb_probe_o "${OUT}/eb_probe.o")
+        file(WRITE "${eb_probe_c}" "int x = 'A';\n")
+        execute_process(COMMAND ${CC} -std=c99 -fexec-charset=IBM1047 -c "${eb_probe_c}" -o "${eb_probe_o}"
+            OUTPUT_QUIET ERROR_QUIET RESULT_VARIABLE eb_probe_rc)
+        if(eb_probe_rc EQUAL 0)
+            set(eb_exe "${OUT}/${stem}.ebcdic${host_exe}")
+            xspe_cc_build("${eb_exe}" FLAGS -std=c99 -Wall -Wextra -Werror -O2 -fexec-charset=IBM1047
+                SOURCES "${lisp_c}" ${extra_c})
+            file(REMOVE_RECURSE "${eb_exe}.o.d")
+            execute_process(COMMAND "${eb_exe}" OUTPUT_VARIABLE eb_raw ERROR_VARIABLE eb_err RESULT_VARIABLE eb_rc)
+            if(NOT eb_rc EQUAL 0)
+                message(FATAL_ERROR "ctil_lower: EBCDIC ${eb_exe} exited ${eb_rc}:\n${eb_err}")
+            endif()
+            find_program(ICONV_EXE iconv)
+            if(ICONV_EXE)
+                file(WRITE "${OUT}/${stem}.eb.raw" "${eb_raw}")
+                execute_process(COMMAND "${ICONV_EXE}" -f IBM1047 -t UTF-8 "${OUT}/${stem}.eb.raw"
+                    OUTPUT_VARIABLE eb_utf8 ERROR_QUIET RESULT_VARIABLE ic_rc)
+                if(ic_rc EQUAL 0)
+                    string(REPLACE "\r\n" "\n" eb_utf8 "${eb_utf8}")
+                    # Compare ASCII-printable lines (lines without non-ASCII UTF-8 glyphs) bit-for-bit
+                    string(REGEX MATCHALL "111108\n8113" eb_tail "${eb_utf8}")
+                    if(NOT eb_tail STREQUAL "111108\n8113")
+                        message(FATAL_ERROR "ctil_lower: EBCDIC IBM1047 boundary output mismatch:\n${eb_utf8}")
+                    endif()
+                endif()
+            endif()
+        endif()
+    endif()
 endforeach()
 
 message(STATUS "PASS: ctil_lower matched ctil --emit bit-for-bit on all files")

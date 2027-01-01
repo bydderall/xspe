@@ -523,7 +523,27 @@ static int read_dispatch(reader *r, L *out, unsigned line)
 			*out = mk_chr((unsigned char)buf[0]);
 			return 1;
 		} else {
+			const unsigned char *u = (const unsigned char *)buf;
+			int u8 = -1;
 			size_t i;
+			if (n == 2 && u[0] >= 0xC2u && u[0] <= 0xDFu && (u[1] & 0xC0u) == 0x80u) {
+				u8 = (int)(((u[0] & 0x1Fu) << 6) | (u[1] & 0x3Fu));
+			} else if (n == 3 && u[0] >= 0xE0u && u[0] <= 0xEFu && (u[1] & 0xC0u) == 0x80u &&
+				   (u[2] & 0xC0u) == 0x80u) {
+				int cp = (int)(((u[0] & 0x0Fu) << 12) | ((u[1] & 0x3Fu) << 6) | (u[2] & 0x3Fu));
+				if (cp >= 0x800 && (cp < 0xD800 || cp > 0xDFFF))
+					u8 = cp;
+			} else if (n == 4 && u[0] >= 0xF0u && u[0] <= 0xF4u && (u[1] & 0xC0u) == 0x80u &&
+				   (u[2] & 0xC0u) == 0x80u && (u[3] & 0xC0u) == 0x80u) {
+				int cp = (int)(((u[0] & 0x07u) << 18) | ((u[1] & 0x3Fu) << 12) |
+					       ((u[2] & 0x3Fu) << 6) | (u[3] & 0x3Fu));
+				if (cp >= 0x10000 && cp <= 0x10FFFF)
+					u8 = cp;
+			}
+			if (u8 >= 0) {
+				*out = mk_chr(u8);
+				return 1;
+			}
 			for (i = 0; i < n; i++)
 				buf[i] = (char)toupper((unsigned char)buf[i]);
 			for (i = 0; i < sizeof char_names / sizeof char_names[0]; i++)

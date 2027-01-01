@@ -337,25 +337,46 @@ static void pr_obj(sbuf *b, L x, int esc)
 		} else
 			sb_putn(b, STR_P(x), STR_N(x));
 		break;
-	case K_CHR:
+	case K_CHR: {
+		int c = CHR_CODE(x);
 		if (esc) {
-			int c = CHR_CODE(x);
 			sb_puts(b, "#\\");
-			if (c == ' ')
+			if (c == ' ') {
 				sb_puts(b, "Space");
-			else if (c == '\n')
+				break;
+			} else if (c == '\n') {
 				sb_puts(b, "Newline");
-			else if (c == '\t')
+				break;
+			} else if (c == '\t') {
 				sb_puts(b, "Tab");
-			else if (c == '\r')
+				break;
+			} else if (c == '\r') {
 				sb_puts(b, "Return");
-			else if (c == 0)
+				break;
+			} else if (c == 0) {
 				sb_puts(b, "Nul");
-			else
-				sb_putc(b, (char)c);
-		} else
-			sb_putc(b, (char)CHR_CODE(x));
+				break;
+			}
+		}
+		if (c >= 0 && c <= 0x7F) {
+			sb_putc(b, (char)c);
+		} else if (c >= 0x80 && c <= 0x7FF) {
+			sb_putc(b, (char)(0xC0 | (c >> 6)));
+			sb_putc(b, (char)(0x80 | (c & 0x3F)));
+		} else if (c >= 0x800 && c <= 0xFFFF) {
+			sb_putc(b, (char)(0xE0 | (c >> 12)));
+			sb_putc(b, (char)(0x80 | ((c >> 6) & 0x3F)));
+			sb_putc(b, (char)(0x80 | (c & 0x3F)));
+		} else if (c >= 0x10000 && c <= 0x10FFFF) {
+			sb_putc(b, (char)(0xF0 | (c >> 18)));
+			sb_putc(b, (char)(0x80 | ((c >> 12) & 0x3F)));
+			sb_putc(b, (char)(0x80 | ((c >> 6) & 0x3F)));
+			sb_putc(b, (char)(0x80 | (c & 0x3F)));
+		} else {
+			sb_putc(b, (char)(c & 0xFF));
+		}
 		break;
+	}
 	case K_CONS: {
 		L h = CAR(x);
 		if (CONSP(CDR(x)) && CDR(CDR(x)) == NIL && !circ_shared(CDR(x)) &&
