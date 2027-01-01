@@ -7,11 +7,20 @@ ok core 0 WFI with ENABLE_EXT=1 clears CE0 and C0NC while keeping CRAIL on
 nx ccplex: core 0 starts at EL3 at 007C010004
 ok waking core 0 from ENABLE_EXT=1 restores CE0 and C0NC
 ok core 0 SC7 WFI with ENABLE_EXT=2 clears CE0, C0NC and CRAIL
+ok without CRAIL a pending interrupt powers nothing on
 ok PMC_SET_SW_CLAMP sets CRAIL in PMC_CLAMP_STATUS
 ok PMC_REMOVE_CLAMPING_CMD clears CRAIL clamp
 ok IO_DPD3_STATUS and IO_DPD4_STATUS are RO and 0 at reset
 ok IO_DPD3_REQ and IO_DPD4_REQ DPD_ON set Erista pad masks and clear code
 ok IO_DPD3_REQ and IO_DPD4_REQ DPD_OFF clear requested pads
 ok SC7 entry test has zero unmapped accesses
+nx soc: CCPLEX core 1 out of reset at 007C010000
+nx ccplex: core 1 starts at EL3 at 007C010000
+ok core 1 CPU_OFF clears CE1 while keeping CRAIL, C0NC, CE0 on
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok core 0 WFI with ENABLE_EXT=1 clears CE0 and C0NC while keeping CRAIL on
+nx ccplex: core 1 starts at EL3 at 007C010004
+ok waking core 1 first restores CE1 and C0NC, and core 0 stays off
 nx_sc7_entry: all passed
 [exit 0]

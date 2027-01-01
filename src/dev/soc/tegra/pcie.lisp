@@ -49,7 +49,7 @@
 
 (defun tpcie-rp-dev (p port)
   (declare (type tegra-pcie p) (type u32 port))
-  (if (= port 0) (tpcie-rp0 p) (tpcie-rp1 p)))
+  (if (zerop port) (tpcie-rp0 p) (tpcie-rp1 p)))
 
 ;;; ---- PADS (0100_3000h, 2 KiB) ----------------------------------------------------------------------
 
@@ -97,7 +97,7 @@
   :rest-write ((dev-store (tpcie-rp-dev p port) off v mask)))
 
 ;; Vendor/Device ID: NVIDIA 10DEh, T210 x4 RC 0FAEh (port 0), x1 RC 0FAFh (port 1) ([PCIIDS], [LINUXPCIE])
-(defdevreg tpcie-rp id #x000 :access :ro :read (if (= port 0) #x0FAE10DE #x0FAF10DE))
+(defdevreg tpcie-rp id #x000 :access :ro :read (if (zerop port) #x0FAE10DE #x0FAF10DE))
 
 ;; RP_LINK_CONTROL_STATUS (090h): Retrain Link (5) self-clears; Link Training (27) and DL_LINK_ACTIVE (29)
 ;; read 0 with no endpoint attached ([LINUXPCIE] tegra_pcie_port_check_link, tegra_pcie_change_link_speed)

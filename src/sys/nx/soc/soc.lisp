@@ -1494,12 +1494,13 @@
                   *flow-cpu-halted* (logior *flow-cpu-halted* bit)
                   *soc-touch-gen* (wrap 64 (+ *soc-touch-gen* 1)))
             (dev-clear-bits *pmc* #x38 (ash 1 ce))
-            (when (= (logand (dev-reg *pmc* #x38) #x4E00) 0)
+            (when (zerop (logand (dev-reg *pmc* #x38) #x4E00))
               (let ((ext (ldb (byte 2 12) csr)))
                 (declare (type u32 ext))
                 (cond ((= ext 1) (dev-clear-bits *pmc* #x38 #x8000))
                       ((= ext 2) (dev-clear-bits *pmc* #x38 #x8001))))))
-          ;; Wakeup when halted or powergated
+          ;; Wakeup when halted or powergated. A gated core needs the rail (CRAIL, 0), which the way into SC7 takes away and
+          ;; only the warm boot gives back; the cluster's C0NC (15) comes back with whichever core wakes first
           (when (or (logbitp n *flow-cpu-halted*) (logbitp n *flow-cpu-pwrgated*))
             (let* ((halt-reg (dev-reg *flow* halt-off))
                    (mode (ash halt-reg -29))
@@ -1511,7 +1512,8 @@
                                  (and (logbitp 1 fiq) (logbitp 10 halt-reg))))
                    (evt-wake (and (/= event 0)
                                   (or (logbitp 1 csr) (= mode 2) (= mode 3) (= mode 6)))))
-              (when (or irq-wake fiq-wake evt-wake)
+              (when (and (or irq-wake fiq-wake evt-wake)
+                         (or (not pwrgated) (logbitp 0 (dev-reg *pmc* #x38))))
                 (when (or irq-wake fiq-wake)
                   (dev-set-bits *flow* csr-off #x8000))
                 (when evt-wake
@@ -1520,7 +1522,7 @@
                 (when (/= mode 0)
                   (dev-clear-bits *flow* halt-off #xE0000000))
                 (when pwrgated
-                  (dev-set-bits *pmc* #x38 (logior (ash 1 ce) (if (= (ldb (byte 2 12) csr) 1) #x8000 0)))
+                  (dev-set-bits *pmc* #x38 (logior (ash 1 ce) #x8000))
                   (setq *flow-cpu-pwrgated* (logand *flow-cpu-pwrgated* (lognot bit))
                         woken 1))
                 (setq *soc-touch-gen* (wrap 64 (+ *soc-touch-gen* 1))))))

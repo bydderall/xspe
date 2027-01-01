@@ -20,7 +20,8 @@
 (defun w32 (pa v) (soc-write32 pa v +all+))
 (defun r32 (pa) (soc-read32 pa))
 
-(defun test-sc7-flow-and-pmc ()
+(defun both-cores-gated ()
+  "core 1 (ENABLE_EXT 0), then core 0 (ENABLE_EXT 1) wait in WFI without power: CE1, CE0 and C0NC are off, CRAIL is on"
   (soc-reset)
   (ccplex-reset)
   (setq *soc-ns* 0 *soc-cpu* 0)
@@ -52,14 +53,23 @@
          (list (ldb (byte 1 14) (r32 (+ +pmc+ #x038)))
                (ldb (byte 1 15) (r32 (+ +pmc+ #x038)))
                (ldb (byte 1 0) (r32 (+ +pmc+ #x038))))
-         '(0 0 1))
-  ;; Wake core 0 with GIC SGI 5: restores CE0 and C0NC at the updated reset vector (nop -> wfi)
-  (w32 (+ +sb+ #x230) (+ +tzram+ 4))
+         '(0 0 1)))
+
+(defun sgi-5 (n)
+  "SGI 5 enabled at core N's interface and sent to it"
+  (setq *soc-cpu* n)
   (w32 (+ +gicd+ #x000) 1)
   (w32 (+ +gicc+ #x00) 1)
   (w32 (+ +gicc+ #x04) #xF0)
   (w32 (+ +gicd+ #x100) (ash 1 5))
-  (w32 (+ +gicd+ #xF00) (logior (ash 1 16) 5))
+  (setq *soc-cpu* 0)
+  (w32 (+ +gicd+ #xF00) (logior (ash 1 (+ 16 n)) 5)))
+
+(defun test-sc7-flow-and-pmc ()
+  (both-cores-gated)
+  ;; Wake core 0 with GIC SGI 5: restores CE0 and C0NC at the updated reset vector (nop -> wfi)
+  (w32 (+ +sb+ #x230) (+ +tzram+ 4))
+  (sgi-5 0)
   (ccplex-step)
   (check "waking core 0 from ENABLE_EXT=1 restores CE0 and C0NC"
          (list (ldb (byte 1 14) (r32 (+ +pmc+ #x038)))
@@ -76,6 +86,10 @@
                (ldb (byte 1 15) (r32 (+ +pmc+ #x038)))
                (ldb (byte 1 0) (r32 (+ +pmc+ #x038))))
          '(0 0 0))
+  ;; an interrupt that comes now wakes nobody: the rail is off, and only the warm boot gives it back
+  (sgi-5 0)
+  (ccplex-step)
+  (check "without CRAIL a pending interrupt powers nothing on" (logand (r32 (+ +pmc+ #x038)) #xCE01) 0)
   ;; sc7fw DisableCrail: write PMC_SET_SW_CLAMP (47Ch) bit 0 -> PMC_CLAMP_STATUS (02Ch) bit 0 set
   (w32 (+ +pmc+ #x47C) 1)
   (check "PMC_SET_SW_CLAMP sets CRAIL in PMC_CLAMP_STATUS"
@@ -103,5 +117,15 @@
          '(#x0FFFFFF0 #x0FFF1FF0))
   (check "SC7 entry test has zero unmapped accesses" *soc-unmapped* 0))
 
+(defun test-other-core-first ()
+  "the cluster's part that core 0 took away comes back with core 1, whose own ENABLE_EXT is 0"
+  (both-cores-gated)
+  (w32 (+ +sb+ #x230) (+ +tzram+ 4))
+  (sgi-5 1)
+  (ccplex-step)
+  (check "waking core 1 first restores CE1 and C0NC, and core 0 stays off"
+         (logand (r32 (+ +pmc+ #x038)) #xCE01) #x8201))
+
 (test-sc7-flow-and-pmc)
+(test-other-core-first)
 (format t "nx_sc7_entry: all passed~%")
