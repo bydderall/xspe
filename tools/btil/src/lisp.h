@@ -391,13 +391,15 @@ void *ctil_alloc(size_t n);
  * catches user-mode faults: never pass an uncommitted ctil_valloc buffer directly to a kernel
  * syscall (ReadFile/fread) without touching/committing the pages first. */
 void *ctil_valloc(size_t bytes);
+void ctil_vfree(void *p, size_t bytes);
 char *ctil_strdup(const char *s, size_t n);
-/* text of a step: a copy of N bytes that stays until CTIL_TEXT_RELEASE of a mark taken before it */
+/* text and scratch records of a step: stay until CTIL_TEXT_RELEASE of a mark taken before them */
 typedef struct {
 	struct text_piece *piece;
 	size_t used;
 } ctil_text_mark;
 char *ctil_text(const char *s, size_t n);
+void *ctil_step_alloc(size_t n);
 ctil_text_mark ctil_text_now(void);
 void ctil_text_release(ctil_text_mark m);
 

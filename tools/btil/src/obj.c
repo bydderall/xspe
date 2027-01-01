@@ -149,6 +149,43 @@ char *ctil_text(const char *s, size_t n)
 	return r;
 }
 
+void *ctil_step_alloc(size_t n)
+{
+	text_piece *p = text_top;
+	size_t pad, need;
+	void *r;
+	n = n ? (n + 15u) & ~(size_t)15u : 16u;
+	pad = p ? ((16u - ((uintptr_t)(p->b + p->used) & 15u)) & 15u) : 0;
+	need = pad + n;
+	if (!p || p->size - p->used < need) {
+		size_t size = n + 16u > TEXT_PIECE ? n + 16u : TEXT_PIECE;
+		if (text_spare && text_spare->size >= size) {
+			p = text_spare;
+			text_spare = NULL;
+		} else {
+			p = malloc(sizeof *p + size);
+			if (!p) {
+				fputs("ctil: out of memory\n", stderr);
+				exit(2);
+			}
+			p->size = size;
+		}
+		p->used = 0;
+		p->before = text_top ? text_top->before + text_top->used : 0;
+		p->below = text_top;
+		text_top = p;
+		pad = (16u - ((uintptr_t)p->b & 15u)) & 15u;
+		need = pad + n;
+	}
+	r = p->b + p->used + pad;
+	p->used += need;
+	ctil_text_bytes += need;
+	if (p->before + p->used > ctil_text_most)
+		ctil_text_most = p->before + p->used;
+	memset(r, 0, n);
+	return r;
+}
+
 ctil_text_mark ctil_text_now(void)
 {
 	ctil_text_mark m = {text_top, text_top ? text_top->used : 0};
@@ -215,6 +252,7 @@ typedef struct {
 	uint32_t max;             /* the bound */
 	uint32_t first;           /* the first index made (the conses below it are the evaluator's stack) */
 	uint32_t top;             /* past the highest index made */
+	uint32_t hwm;             /* highest top reached since last page trim */
 	uint32_t used;            /* the slots in use */
 	uint32_t due;             /* used this far brings the next collection forward: half the room left */
 	uint32_t cur;             /* where the search for a free slot goes on: no slot below it is free */
@@ -227,6 +265,7 @@ typedef struct {
 
 static box g_box[K_NKINDS];
 static size_t live_after_gc;
+static size_t ctil_phase_limit = CTIL_PHASE_OBJECTS;
 size_t ctil_made;
 int ctil_cut_due;
 static char *stack_bottom;
@@ -367,7 +406,8 @@ static void win_valloc_release(void)
 	}
 	n = InterlockedExchange(&win_valloc_narenas, 0);
 	for (i = 0; i < n; i++)
-		VirtualFree((void *)win_valloc_arenas[i].lo, 0, MEM_RELEASE);
+		if (win_valloc_arenas[i].lo)
+			VirtualFree((void *)win_valloc_arenas[i].lo, 0, MEM_RELEASE);
 }
 
 static void win_objs_release(void)
@@ -454,7 +494,7 @@ static LONG CALLBACK win_valloc_veh(PEXCEPTION_POINTERS ep)
 	for (i = 0; i < n; i++) {
 		uintptr_t lo = win_valloc_arenas[i].lo;
 		uintptr_t hi = win_valloc_arenas[i].hi;
-		if (addr >= lo && addr < hi) {
+		if (lo && addr >= lo && addr < hi) {
 			uintptr_t clo = lo + ((addr - lo) & ~(WIN_VALLOC_COMMIT_CHUNK - 1u));
 			uintptr_t chi = clo + WIN_VALLOC_COMMIT_CHUNK;
 			size_t bytes;
@@ -515,6 +555,25 @@ void *ctil_valloc(size_t bytes)
 	return p;
 }
 
+void ctil_vfree(void *p, size_t bytes)
+{
+	LONG i, n;
+	(void)bytes;
+	if (!p)
+		return;
+	while (InterlockedCompareExchange(&win_valloc_lock, 1, 0) != 0)
+		SwitchToThread();
+	n = win_valloc_narenas;
+	for (i = 0; i < n; i++)
+		if (win_valloc_arenas[i].lo == (uintptr_t)p) {
+			win_valloc_arenas[i].lo = 0;
+			win_valloc_arenas[i].hi = 0;
+			break;
+		}
+	InterlockedExchange(&win_valloc_lock, 0);
+	VirtualFree(p, 0, MEM_RELEASE);
+}
+
 static void win_objs_reserve(void)
 {
 	g_objs_p = VirtualAlloc(NULL, sizeof *g_objs_p, MEM_RESERVE, PAGE_READWRITE);
@@ -568,6 +627,12 @@ void *ctil_valloc(size_t bytes)
 	return p;
 }
 
+void ctil_vfree(void *p, size_t bytes)
+{
+	if (p)
+		munmap(p, bytes ? bytes : 1);
+}
+
 static void posix_objs_reserve(void)
 {
 	g_objs_p = (struct ctil_objs *)ctil_valloc(sizeof *g_objs_p);
@@ -584,20 +649,122 @@ void *ctil_valloc(size_t bytes)
 	uintptr_t aligned;
 	if (bytes == 0)
 		bytes = 1;
-	if (bytes > SIZE_MAX - 4095u) {
+	if (bytes > SIZE_MAX - 4095u - sizeof(void *)) {
 		fprintf(stderr, "ctil: out of memory allocating %zu bytes\n", bytes);
 		exit(2);
 	}
-	raw = calloc(1, bytes + 4095u);
+	raw = calloc(1, bytes + 4095u + sizeof(void *));
 	if (!raw) {
 		fprintf(stderr, "ctil: out of memory allocating %zu bytes\n", bytes);
 		exit(2);
 	}
-	aligned = ((uintptr_t)raw + (uintptr_t)4095u) & ~(uintptr_t)4095u;
+	aligned = ((uintptr_t)raw + sizeof(void *) + (uintptr_t)4095u) & ~(uintptr_t)4095u;
+	((void **)aligned)[-1] = raw;
 	return (void *)aligned;
+}
+
+void ctil_vfree(void *p, size_t bytes)
+{
+	(void)bytes;
+	if (p)
+		free(((void **)p)[-1]);
 }
 #endif
 #undef OBJ_COLUMNS
+
+static size_t ctil_probe_phase_objects(void)
+{
+	uint64_t avail = 0;
+#ifdef CTIL_WIN32_VALLOC
+	MEMORYSTATUSEX ms;
+	ms.dwLength = sizeof ms;
+	if (GlobalMemoryStatusEx(&ms) && ms.ullAvailPhys > 0)
+		avail = (uint64_t)ms.ullAvailPhys;
+#else
+	{
+		FILE *f = fopen("/proc/meminfo", "r");
+		if (f) {
+			char line[128];
+			uint64_t total_kb = 0, avail_kb = 0;
+			while (fgets(line, sizeof line, f)) {
+				unsigned long long kb = 0;
+				if (!strncmp(line, "MemAvailable:", 13) && sscanf(line + 13, "%llu", &kb) == 1) {
+					avail_kb = (uint64_t)kb;
+					break;
+				}
+				if (!strncmp(line, "MemTotal:", 9) && sscanf(line + 9, "%llu", &kb) == 1)
+					total_kb = (uint64_t)kb;
+			}
+			fclose(f);
+			if (avail_kb > 0)
+				avail = avail_kb * 1024ull;
+			else if (total_kb > 0)
+				avail = (total_kb * 1024ull) / 2u;
+		}
+	}
+	{
+		FILE *fmax = fopen("/sys/fs/cgroup/memory.max", "r");
+		if (fmax) {
+			char buf[64];
+			unsigned long long cg_max = 0, cg_cur = 0;
+			if (fgets(buf, sizeof buf, fmax) && strncmp(buf, "max", 3) != 0 &&
+			    sscanf(buf, "%llu", &cg_max) == 1 && cg_max > 0) {
+				FILE *fcur = fopen("/sys/fs/cgroup/memory.current", "r");
+				if (fcur) {
+					if (fgets(buf, sizeof buf, fcur) && sscanf(buf, "%llu", &cg_cur) == 1) {
+						uint64_t cg_avail = cg_max > cg_cur ? (uint64_t)(cg_max - cg_cur) : 0;
+						if (avail == 0 || cg_avail < avail)
+							avail = cg_avail;
+					}
+					fclose(fcur);
+				}
+			}
+			fclose(fmax);
+		}
+	}
+#endif
+	if (avail > 0) {
+		uint64_t objs = (avail / 16u) / 32u;
+		if (objs < 65536u)
+			objs = 65536u;
+		if (objs < (uint64_t)CTIL_PHASE_OBJECTS)
+			return (size_t)objs;
+	}
+	return (size_t)CTIL_PHASE_OBJECTS;
+}
+
+static uint32_t box_next_due(const box *b)
+{
+	uint32_t room = (b->max - b->used) / 2u;
+	if ((size_t)room > ctil_phase_limit)
+		room = (uint32_t)ctil_phase_limit;
+	return b->used + (room ? room : 1u);
+}
+
+static void box_trim_pages(int k, uint32_t top, uint32_t hwm)
+{
+#if defined(CTIL_POSIX_MMAP) && defined(MADV_DONTNEED) && !defined(__xspe_cc__)
+	int s;
+	const uintptr_t pmask = 4095u;
+	if (hwm <= top)
+		return;
+	for (s = 0; s < g_nspans; s++) {
+		const field_span *f = &g_spans[s];
+		uintptr_t lo, hi;
+		if (f->k != k)
+			continue;
+		lo = (f->lo + (size_t)top * f->size + pmask) & ~pmask;
+		hi = f->lo + (size_t)hwm * f->size;
+		if (hi > f->hi)
+			hi = f->hi;
+		hi &= ~pmask;
+		if (hi > lo && hi - lo >= (64u << 10))
+			(void)madvise((void *)lo, (size_t)(hi - lo), MADV_DONTNEED);
+	}
+#else
+	(void)k, (void)top, (void)hwm;
+#endif
+}
 
 static void box_init(int k, const char *what, const char *macro, uint32_t max)
 {
@@ -605,7 +772,7 @@ static void box_init(int k, const char *what, const char *macro, uint32_t max)
 	b->what = what;
 	b->macro = macro;
 	b->max = max;
-	b->due = max / 2;
+	b->due = box_next_due(b);
 #ifdef CTIL_WIN32_VALLOC
 	b->committed = 0;
 #endif
@@ -621,6 +788,7 @@ static void objs_init(void)
 #error "ctil needs NIL, ABSENT and space for the evaluator stack after cons 0"
 #endif
 	enum { OBJS_UNDER_2_GIB = sizeof(char[sizeof(struct ctil_objs) < 0x7FFFFFFFu ? 1 : -1]) }; /* config.h */
+	ctil_phase_limit = ctil_probe_phase_objects();
 #ifdef CTIL_WIN32_VALLOC
 	win_objs_reserve();
 #elif defined(CTIL_POSIX_MMAP)
@@ -698,7 +866,7 @@ static void objs_init(void)
 	/* symbol 0 is NIL, the first symbol made; symbol 1 is ABSENT, never made, never given back */
 	BIT_SET(g_box[K_SYM].res, 1);
 	/* cons 0 unused (a handle that stands out), then the evaluator's stack */
-	g_box[K_CONS].first = g_box[K_CONS].top = g_box[K_CONS].cur = 1 + CTIL_MAX_FRAME_SLOTS;
+	g_box[K_CONS].first = g_box[K_CONS].top = g_box[K_CONS].hwm = g_box[K_CONS].cur = 1 + CTIL_MAX_FRAME_SLOTS;
 }
 
 /* ---- the evaluator's stack (lisp.h) ------------------------------------------ */
@@ -1072,7 +1240,11 @@ static void gc_collect_inner(void)
 		b->cur = (first_free != UINT32_MAX && first_free < b->max) ? first_free : b->top;
 		if (b->cur < b->first)
 			b->cur = b->first;
-		b->due = b->used + (b->max - b->used) / 2;
+		if (b->hwm > b->top) {
+			box_trim_pages(k, b->top, b->hwm);
+			b->hwm = b->top;
+		}
+		b->due = box_next_due(b);
 	}
 	int_tab_rebuild();
 	bc_post_gc();
@@ -1152,8 +1324,11 @@ static uint32_t slot_new_slow(int k)
 		win_box_commit_to(k, i + 1);
 #endif
 	b->cur = i + 1;
-	if (i >= b->top)
+	if (i >= b->top) {
 		b->top = i + 1;
+		if (b->top > b->hwm)
+			b->hwm = b->top;
+	}
 	if (++b->used >= b->due)
 		ctil_cut_due = 1;
 	BIT_SET(b->res, i);
@@ -1170,6 +1345,8 @@ static inline uint32_t slot_new_fast(int k)
 			win_box_commit_to(k, i + 1);
 #endif
 		b->cur = b->top = i + 1;
+		if (b->top > b->hwm)
+			b->hwm = b->top;
 		if (++b->used >= b->due)
 			ctil_cut_due = 1;
 		BIT_SET(b->res, i);
@@ -1185,7 +1362,7 @@ static inline uint32_t slot_alloc(int kind)
 	if (ctil_opt.gc_stress > 0 && gc_enabled && ctil_made >= (size_t)ctil_opt.gc_stress)
 		gc_collect();
 	i = slot_new_fast(kind);
-	if (++ctil_made >= CTIL_PHASE_OBJECTS)
+	if (++ctil_made >= ctil_phase_limit)
 		ctil_cut_due = 1;
 	return i;
 }

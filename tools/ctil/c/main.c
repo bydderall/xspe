@@ -905,6 +905,7 @@ static int run(int argc, char **argv)
 		{
 			uint64_t t0 = ctil_time_on ? ctil_now_us() : 0;
 			ctil_opt.emit_out_path = worker_is_child() ? NULL : outp;
+			gc_collect();
 			ctil_memory_note("the program is read and evaluated");
 			lower_program(out, res, engine);
 			ctil_memory_note("it is written");

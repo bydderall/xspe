@@ -6,7 +6,9 @@
 #include <stdlib.h>
 #include <string.h>
 #if defined(__unix__) || defined(__APPLE__)
+#ifndef __xspe_cc__
 #include <sys/resource.h>
+#endif
 #include <unistd.h>
 #endif
 
@@ -66,6 +68,7 @@ void ctil_time_report(void)
 /* ctil's most resident memory so far, in MiB */
 static double most_resident(void)
 {
+#ifndef __xspe_cc__
 	struct rusage u;
 	if (getrusage(RUSAGE_SELF, &u) != 0)
 		return 0;
@@ -73,6 +76,18 @@ static double most_resident(void)
 	return (double)u.ru_maxrss / 1048576; /* bytes there, KiB elsewhere */
 #else
 	return (double)u.ru_maxrss / 1024;
+#endif
+#else
+	FILE *f = fopen("/proc/self/status", "r");
+	char line[128];
+	unsigned long long hwm_kb = 0;
+	if (!f)
+		return 0;
+	while (fgets(line, sizeof line, f))
+		if (!strncmp(line, "VmHWM:", 6) && sscanf(line + 6, "%llu", &hwm_kb) == 1)
+			break;
+	fclose(f);
+	return (double)hwm_kb / 1024;
 #endif
 }
 #endif

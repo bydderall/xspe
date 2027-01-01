@@ -243,6 +243,7 @@ char *mask_lit(int n);
 char *flt_lit(double v, int dbl);
 L memo_get(L form, int tag);
 void memo_put(L form, int tag, L val);
+void lower_release_memos(void);
 L mexpand(L form, L fenv);
 L mexpand1(L form, L fenv);
 int body_assigns_list(L forms, L sym, L fenv, int depth);

@@ -345,7 +345,7 @@ struct pfacts *pf_save(void)
 	pfacts *f;
 	if (!pf_cur)
 		return NULL;
-	f = ctil_alloc(sizeof *f);
+	f = ctil_step_alloc(sizeof *f);
 	*f = *pf_cur;
 	return f;
 }
@@ -366,10 +366,17 @@ typedef struct pass_fn {
 	struct pass_fn *up;
 } pass_fn;
 static pass_fn *pass_fn_top;
+static pass_fn *pass_fn_free;
 
 void pass_fn_begin(spec *s)
 {
-	pass_fn *f = ctil_alloc(sizeof *f);
+	pass_fn *f;
+	if (pass_fn_free) {
+		f = pass_fn_free;
+		pass_fn_free = f->up;
+	} else {
+		f = ctil_alloc(sizeof *f);
+	}
 	memset(f, 0, sizeof *f);
 	f->save_par = par_out;
 	f->count = par_count;
@@ -421,4 +428,6 @@ void pass_fn_end(void)
 	pf_mult = f->mult;
 	pf_const_next = f->next_count;
 	pass_fn_top = f->up;
+	f->up = pass_fn_free;
+	pass_fn_free = f;
 }

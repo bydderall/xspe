@@ -716,7 +716,7 @@ void indep_outline(fctx *c, L form, L lvar, L body, L capt, lt *it,
 			L gs = CAR(CAR(gp));
 			int op = (int)iv_to_i64(INT_IV(CDR(CAR(gp))));
 			gvar *gv = get_gvar(gs, form);
-			var *sv = ctil_alloc(sizeof *sv);
+			var *sv = ctil_step_alloc(sizeof *sv);
 			sv->sym = gs;
 			sv->c = fmt("%s_gr_%d", mangle_var("v_", gs), ++c2.tmp);
 			sv->t = gv->t;
