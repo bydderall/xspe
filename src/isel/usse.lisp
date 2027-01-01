@@ -58,8 +58,11 @@
                     ;; a tile of F32 lanes: an encoding whose decode can give F32 in its destination and
                     ;; sources (V16NMAD's are F16: not one)
                     (when (and how (isa.usse::usse-encode (insn-name i)
-                                                          :slots (cons '(0 :type 5)
-                                                                       (mapcar (lambda (a) (list (second a) :type 5)) args))))
+                                                          :slots (cons (list 0 :type isa.usse:+t-f32+)
+                                                                       (mapcar (lambda (a)
+                                                                                 (list (second a)
+                                                                                       :type isa.usse:+t-f32+))
+                                                                               args))))
                       (push (list :op (insn-name i) :rkind kind :params params
                                   :okinds (mapcar (constantly kind) params) :body body
                                   :slots (mapcar #'second args) :per-lane (eq how :lane))

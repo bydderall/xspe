@@ -75,10 +75,11 @@
 (defun pica-register (cpu reg addr)
   "the value of source register REG (7 bits), a uniform offset by address register ADDR (0 none)"
   (declare (type pica cpu) (type (unsigned-byte 7) reg) (type (unsigned-byte 2) addr))
-  (cond ((< reg #x10) (pica-input-ref cpu reg))
-        ((< reg #x20) (pica-temp-ref cpu (- reg #x10)))
-        ((= addr 0) (pica-unif-ref cpu (- reg #x20)))
-        (t (let ((index (pica-addr-index +pica-addr-min+ +pica-addr-max+ (- reg #x20) (aref (pica-addr cpu) (1- addr)))))
+  (cond ((< reg +pica-reg-temp+) (pica-input-ref cpu reg))
+        ((< reg +pica-reg-uniform+) (pica-temp-ref cpu (- reg +pica-reg-temp+)))
+        ((= addr 0) (pica-unif-ref cpu (- reg +pica-reg-uniform+)))
+        (t (let ((index (pica-addr-index +pica-addr-min+ +pica-addr-max+ (- reg +pica-reg-uniform+)
+                                         (aref (pica-addr cpu) (1- addr)))))
              (declare (type u32 index))
              (if (>= index +pica-uniforms+)
                  (vec4-splat (fconst :f32 1.0))
@@ -94,9 +95,10 @@
   "the components of V that DESC's mask enables into destination register DEST"
   (declare (type pica cpu) (type (unsigned-byte 5) dest) (type (unsigned-byte 7) desc) (type vec4 v))
   (let ((mask (pica-pattern-mask (aref (pica-opdesc cpu) desc))))
-    (if (< dest #x10)
+    (if (< dest +pica-reg-temp+)
         (pica-set-out cpu dest (vec4-merge (pica-out-ref cpu dest) v mask))
-        (pica-set-temp cpu (- dest #x10) (vec4-merge (pica-temp-ref cpu (- dest #x10)) v mask))))
+        (pica-set-temp cpu (- dest +pica-reg-temp+)
+                       (vec4-merge (pica-temp-ref cpu (- dest +pica-reg-temp+)) v mask))))
   nil)
 
 (defmacro pica-src (n reg addr) `(pica-source cpu ,reg ,addr desc ,n))

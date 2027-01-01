@@ -47,6 +47,9 @@
 (defconstant +pica-code-words+ 4096)
 (defconstant +pica-opdescs+ 128)        ; a 7-bit descriptor field (5 bits in MAD) *(unverified: the count)*
 (defconstant +pica-uniforms+ 96)
+;; a register field: the inputs v0-v15 (the outputs o0-o15 for a destination), the temporaries r0-r15, the uniforms
+(defconstant +pica-reg-temp+ #x10)
+(defconstant +pica-reg-uniform+ #x20)
 
 (defstruct (pica (:conc-name pica-))
   ;; the uploaded state (the command processor writes it: cmd.lisp)

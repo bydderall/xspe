@@ -10,6 +10,7 @@
     #:pica-done #:pica-steps #:pica-unknown #:pica-geometry #:pica-emit-vertex #:pica-emit-prim
     #:pica-emit-winding #:pica-emits #:pica-reset #:pica-reset-registers
     #:+pica-code-words+ #:+pica-opdescs+ #:+pica-uniforms+
+    #:+pica-reg-temp+ #:+pica-reg-uniform+
     #:+exc-none+ #:+exc-illegal+ #:+exc-unsupported+ #:+why-none+ #:+why-dst+ #:+why-litp+
     ;; registers as vec4s (state.lisp)
     #:pica-input-ref #:pica-set-input #:pica-temp-ref #:pica-set-temp #:pica-out-ref #:pica-set-out
