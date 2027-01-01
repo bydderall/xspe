@@ -2492,31 +2492,69 @@
    FP mode restore, pc and npc (two forms each), the count and the jump"
   (* 15 (+ *rec-nalias* +rec-nscratch+ *rec-valias-n* 7)))
 
-(defun rec-translate-key (pc key &optional (drop 1))
-  "translate the block at guest address PC, in the guest's mode KEY (its
-   instruction set, its static state: rec-block-begin) -> its slot. A block
-   that does not fit: with DROP 1 (one thread) every block is dropped and
-   it goes in; with 0 -> +rec-no-room+, for the caller to drop them under no
-   lock (rec-room: another thread may run blocks) and translate again"
-  (declare (type u64 pc key) (type u8 drop))
+;;; A block that an earlier run translated comes from the disk (kept.lisp, which defines these three again): every guest
+;;; through the hooks has it, for REC-BLOCK-WORD is where the translator and the guests' own glue read a word.
+(declaim (notinline rec-kept-word rec-kept-take rec-kept-note))
+(defun rec-kept-word (at word)
+  "a translation found WORD at AT"
+  (declare (type u64 at word) (ignore at word))
+  nil)
+(defun rec-kept-take (pc ctx)
+  "is the block at PC under CTX in *REC-CODE* now, its results set?"
+  (declare (type u64 pc ctx) (ignore pc ctx))
+  nil)
+(defun rec-kept-note () "the block just translated, for a later run" nil)
+(defmacro rec-block-word (at)
+  "the guest's word at AT, for a block's translation"
+  (let ((a (gensym "AT")) (w (gensym "WORD")))
+    `(let* ((,a ,at) (,w (rec-fetch ,a)))
+       (declare (type u64 ,a))
+       (rec-kept-word ,a ,w)
+       ,w)))
+
+(defun rec-block-settings (pc key)
+  "what the block at PC in the mode KEY is made with, and what its commit reads of it"
+  (declare (type u64 pc key))
+  (setq *rec-chain* (if (rec-links-p) 1 0) *rec-step-pos* (if (rec-step-pos-p) 1 0)
+        *rec-chain-guard* -1 *rec-cell-per-inst* 0
+        *rec-blk-key-hi* (if (= key pc) 0 (logand key #xFFFFFFFF00000000))
+        *rec-blk-start-pc* pc *rec-loop-body* 0
+        *rec-link-probe* (if (and (= *rec-chain* 1) (rec-link-probe-p)) 1 0)
+        *rec-link-ways* (if (= *rec-chain* 1) (rec-link-ways-host) 1)
+        *rec-prefix-exit* (if (rec-prefix-exit-p) 1 0) *rec-prefix-n* 0)
+  (when (and (= *rec-prefix-exit* 1) (= *rec-chain* 1)) (rec-prefix-links pc))
+  nil)
+
+(defun rec-block-new-cell ()
+  "a link cell for the block in *REC-CODE*, whose code names it from here on -> the cell, or +code-full+"
+  (let ((cell (if (or (= *rec-blk-known* 1) (/= *rec-link-ways* 2)) (rec-new-cell) (rec-new-cell-pair))))
+    (declare (type u32 cell))
+    (when (or (= *rec-blk-known* 1) (= *rec-blk-dual-direct* 1)) (setq *rec-cells-once* 1))
+    (when (/= cell +code-full+)
+      (rec-cell-repatch cell)
+      (host-code-link-probe-set cell *rec-exit-probes*))
+    cell))
+
+(defun rec-compile-key (pc key)
+  "the block at PC in the mode KEY into *REC-CODE*, its results set -> its link cell, 0 for none"
+  (declare (type u64 pc key))
   (let ((n 0) (first-hook 0) (end nil) (at pc))
     (declare (type u32 n) (type u8 first-hook) (type u64 at))
-    ;; pass 1: the block's extent and its register uses (set the guest context before clearing *rec-uses*)
-    (rec-block-begin key)
+    ;; pass 1: the block's extent and its register uses
     (dotimes (g *rec-gprs-held*) (setf (aref *rec-uses* g) 0 (aref *rec-gpr-first* g) 0))
     (setq *rec-temps-max* 0 *rec-blk-feats* 0 *rec-blk-start-pc* pc)
     (rec-vbegin-block)
     (loop
       (when (or end (>= n +rec-max-insns+)) (return))
-      (let ((insn (rec-fetch at)))
+      (let ((insn (rec-block-word at)))
         (setq *rec-insn-pc* at)         ; REC-OUTSIDE-P may ask where INSN is
         (cond
           ;; a branch with a delay slot the block holds: it and its slot end the block
           ((and (rec-delay-branch-p at insn) (<= (+ n 2) +rec-max-insns+)
-                (let* ((sa (wrap 64 (+ at (rec-insn-bytes insn)))) (slot (rec-fetch sa)))
+                (let* ((sa (wrap 64 (+ at (rec-insn-bytes insn)))) (slot (rec-block-word sa)))
                   (not (or (rec-outside-p slot) (rec-hook-p slot) (rec-delay-branch-p sa slot)))))
            (dotimes (k 2)
-             (let ((w (rec-fetch at)))
+             (let ((w (rec-block-word at)))
                (setq *rec-insn-pc* at)
                (rec-count-one w)
                (rec-insn-done w 0)
@@ -2536,17 +2574,8 @@
     ;; pass 2: the code; a linking guest's block takes a cell, which its normal end jumps through; a guest with
     ;; prefix exits tests before each instruction past the first whether the block may run it
     (rec-block-begin key)
-    (setq *rec-chain* (if (rec-links-p) 1 0) *rec-step-pos* (if (rec-step-pos-p) 1 0)
-          *rec-chain-guard* -1 *rec-cell-per-inst* 0 *rec-blk-hook* 0
-          *rec-blk-key-hi* (if (= key pc) 0 (logand key #xFFFFFFFF00000000))
-          *rec-blk-start-pc* pc *rec-loop-body* 0
-          *rec-link-probe* (if (and (= *rec-chain* 1) (rec-link-probe-p)) 1 0)
-          *rec-probe-room* (if (and (= *rec-link-probe* 1) end) 1 0)
-          *rec-link-ways* (if (= *rec-chain* 1) (rec-link-ways-host) 1)
-          *rec-prefix-exit* (if (rec-prefix-exit-p) 1 0) *rec-prefix-n* 0)
-    (when (and (= *rec-prefix-exit* 1) (= *rec-chain* 1)) (rec-prefix-links pc))
-    (when (= *rec-link-probe* 1)
-      (if (= drop 0) (rec-probe-stub-ensure-locked) (rec-probe-stub-ensure)))
+    (rec-block-settings pc key)
+    (setq *rec-blk-hook* 0 *rec-probe-room* (if (and (= *rec-link-probe* 1) end) 1 0))
     (let ((entry (rec-emit-prologue)) (mask 0) (cell 0) (i 0))
       (declare (type u64 mask) (type u32 cell i))
       (when (and (= *rec-aot* 0) (= *rec-chain* 1) (= *rec-prefix-exit* 0) (>= n 2) (<= n 8))
@@ -2555,7 +2584,7 @@
       (loop
         ;; with prefix exits, the block ends before an instruction that might not fit with their stubs
         (when (or (>= i n) (and (> i 0) (= *rec-prefix-exit* 1) (not (rec-prefix-room-p)))) (return))
-        (let ((insn (rec-fetch at)))
+        (let ((insn (rec-block-word at)))
           (when (and (> i 0) (= *rec-prefix-exit* 1)) (rec-prefix-check at i))
           (rec-begin-insn)
           (setq *rec-insn-pc* at *rec-insn-index* i *rec-native-before* (logcount mask))
@@ -2584,27 +2613,46 @@
         (host-code-link-probe-set cell *rec-exit-probes*))
       (rec-prefix-stubs)
       (rec-emit-end-tail)
-      ;; one thread: a block that does not fit drops the others, and goes in; a linking one takes a cell again,
-      ;; the drop giving the one its code names to the next block
-      (let ((slot (rec-commit-block key n entry mask cell)))
-        (when (and (= slot +rec-no-room+) (= drop 1))
-          (rec-region-wait rec-translate-key key (rec-full-cause *rec-pos* 0))
-          (rec-reset-for (rec-full-cause *rec-pos* 0))
-          (when (= *rec-chain* 1)
-            (setq cell (if (or (= *rec-blk-known* 1) (/= *rec-link-ways* 2)) (rec-new-cell) (rec-new-cell-pair)))
-            (when (or (= *rec-blk-known* 1) (= *rec-blk-dual-direct* 1)) (setq *rec-cells-once* 1))
-            (when (/= cell +code-full+)
-              (rec-cell-repatch cell)
-              (host-code-link-probe-set cell *rec-exit-probes*)))
-          (setq slot (rec-commit-block key n entry mask cell)))
-        (when (and (/= slot +rec-no-room+) (= *rec-chain* 1) (rec-link-probe-p) (> *rec-blk-exit-n* 0))
+      (setq *rec-blk-n* n *rec-blk-entry* entry *rec-blk-mask* mask *rec-comp-native* (logcount mask)
+            *rec-comp-fallback* (- n (logcount mask)))
+      cell)))
+
+(defun rec-translate-key (pc key &optional (drop 1))
+  "translate the block at guest address PC, in the guest's mode KEY (its
+   instruction set, its static state: rec-block-begin) -> its slot. A block
+   that does not fit: with DROP 1 (one thread) every block is dropped and
+   it goes in; with 0 -> +rec-no-room+, for the caller to drop them under no
+   lock (rec-room: another thread may run blocks) and translate again"
+  (declare (type u64 pc key) (type u8 drop))
+  ;; the probe's stub is written through *REC-CODE*, before a block is in it
+  (when (and (rec-links-p) (rec-link-probe-p))
+    (if (= drop 0) (rec-probe-stub-ensure-locked) (rec-probe-stub-ensure)))
+  (rec-results-reset)
+  (rec-block-begin key)                 ; the guest's context, before anything is asked of it
+  (let ((cell 0))
+    (declare (type u32 cell))
+    (if (rec-kept-take pc key)
+        (progn (rec-block-settings pc key)
+               (when (= *rec-chain* 1) (setq cell (rec-block-new-cell)))
+               (setq *rec-native* (+ *rec-native* *rec-comp-native*) *rec-fallback* (+ *rec-fallback* *rec-comp-fallback*)))
+        (progn (setq cell (rec-compile-key pc key))
+               (rec-kept-note)))
+    ;; one thread: a block that does not fit drops the others, and goes in; a linking one takes a cell again,
+    ;; the drop giving the one its code names to the next block
+    (let ((slot (rec-commit-block key *rec-blk-n* *rec-blk-entry* *rec-blk-mask* cell)))
+      (declare (type u32 slot))
+      (when (and (= slot +rec-no-room+) (= drop 1))
+        (rec-region-wait rec-translate-key key (rec-full-cause *rec-pos* 0))
+        (rec-reset-for (rec-full-cause *rec-pos* 0))
+        (when (= *rec-chain* 1) (setq cell (rec-block-new-cell)))
+        (setq slot (rec-commit-block key *rec-blk-n* *rec-blk-entry* *rec-blk-mask* cell)))
+      (when (/= slot +rec-no-room+)
+        (when (and (= *rec-chain* 1) (rec-link-probe-p) (> *rec-blk-exit-n* 0))
           (rec-prelink-static cell *rec-blk-exit-n* *rec-blk-exit-t0* *rec-blk-exit-t1*
                               (if (= *rec-blk-known* 1) 1 *rec-link-ways*) 1 *rec-blk-key-hi* *rec-blk-dual-direct*))
-        (when (and (/= slot +rec-no-room+) (= *rec-blk-self-loop* 1))
-          (setq *rec-self-loops* (+ *rec-self-loops* 1)))
-        (when (and (/= slot +rec-no-room+) (= *rec-blk-dual-direct* 1))
-          (setq *rec-dual-directs* (+ *rec-dual-directs* 1)))
-        slot))))
+        (when (= *rec-blk-self-loop* 1) (setq *rec-self-loops* (+ *rec-self-loops* 1)))
+        (when (= *rec-blk-dual-direct* 1) (setq *rec-dual-directs* (+ *rec-dual-directs* 1))))
+      slot)))
 
 (defun rec-count-run (slot n)
   "count a run of block SLOT that ran N guest instructions (the first N)"

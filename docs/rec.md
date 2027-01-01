@@ -575,9 +575,11 @@ every block. A game translates a few hundred thousand block addresses.
 
 ### Translations kept from one run to the next (`kept.lisp`)
 
-A guest declared with `:kept CONTEXT` (`define-rec-guest`) finds the blocks that an earlier run of the same kit
-translated, and translates only what no run has met. `CONTEXT` is a 64-bit form: whatever decides a block's code beside
-its address and the guest's words. The guest's `:fetch` tells every word that it reads (`rec-kept-saw`).
+A guest finds the blocks that an earlier run of the same kit translated, and translates only what no run has met. Every
+guest through `block.lisp`'s hooks has it, with nothing to declare: the context is the block's key, and the translator
+and the guests' glue read words with `rec-block-word`, which notes them. A guest of `define-rec-guest` declares
+`:kept CONTEXT`, a 64-bit form: whatever decides a block's code beside its address and the guest's words; its `:fetch`
+tells every word that it reads (`rec-kept-word`).
 
 - **The key.** A record is found by address and context, and holds only where every word its translation read is the same
   now. The address is a hint, the words are the key: code that moved, changed or belongs to another program at the same
@@ -589,14 +591,15 @@ its address and the guest's words. The guest's `:fetch` tells every word that it
   The commit that follows is the one of every block, so a taken block is invalidated, linked and dropped as any other.
 - **Not kept,** counted in the run's summary: a block with an address of this process in its code, one whose flags
   were decided by pages that another block's walk read, one that a page fault looks into (fastmem), one that read more
-  than 512 words.
+  than 512 words or one longer than 32 bits.
 - **The files.** Parts of 2 MB, written on a host thread of their own as they fill, the last one as the run ends, and
   64 of them at most (128 MB). A run that finds all 64 begins the file anew with the later half: what the newest runs met
   stays.
 - **The check.** With `*rec-kept-on*` 2 nothing is taken: each block is translated and compared with its record, every
   byte. A difference is something that the key forgot. Run it on a guest's whole boot before giving the guest `:kept`.
 
-A machine turns it on (`*rec-kept-on*`); the Switch does, for its Cortex-A57s (`--kept-translations 0` turns it off).
+`--kept-translations` turns it on and off on every machine with a recompiler. It is on by default on the machines of
+`*kept-checked*` (`src/run/machine.lisp`), whose check over a whole run showed no difference.
 
 ### Code in a guest's own memory
 

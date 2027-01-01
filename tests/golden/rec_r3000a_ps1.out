@@ -61,3 +61,13 @@ gte ncds: FLAG bits 81F80000, same
 gte ncdt: FLAG bits 81F80000, same
 gte cc: FLAG bits 81F80000, same
 gte cdp: FLAG bits 81F80000, same
+kept, made: prog 0: state 6D4706A04C76D11D, pc 8001005C, insns 72614, now 196614: same, entered 14211 times, 1574 through links
+kept, made: a loop rewritten from another line: state F2C082785C3DE51C, pc 80014100, insns 196588, now 196608: same, entered 58971 times, 0 through links
+kept, made: both sides of a branch: state FA4F241A8D3F4763, pc 8001800C, insns 89358, now 196608: same, entered 11918 times, 11909 through links
+kept, taken: prog 0: state 6D4706A04C76D11D, pc 8001005C, insns 72614, now 196614: same, entered 14211 times, 1574 through links
+kept, taken: a loop rewritten from another line: state F2C082785C3DE51C, pc 80014100, insns 196588, now 196608: same, entered 58971 times, 0 through links
+kept, taken: both sides of a branch: state FA4F241A8D3F4763, pc 8001800C, insns 89358, now 196608: same, entered 11918 times, 11909 through links
+kept, compared: prog 0: state 6D4706A04C76D11D, pc 8001005C, insns 72614, now 196614: same, entered 14211 times, 1574 through links
+kept, compared: a loop rewritten from another line: state F2C082785C3DE51C, pc 80014100, insns 196588, now 196608: same, entered 58971 times, 0 through links
+kept, compared: both sides of a branch: state FA4F241A8D3F4763, pc 8001800C, insns 89358, now 196608: same, entered 11918 times, 11909 through links
+kept: 19672 made, 19674 of 19695 taken, 0 differ; not kept: 63 host address, 0 callee, 0 fault table, 0 long

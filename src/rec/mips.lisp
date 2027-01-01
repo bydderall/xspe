@@ -1021,7 +1021,8 @@
           (when (and (logbitp nreg *rec-kn*) (<= (aref *rec-kv* nreg) +rec-call-max+) (> (aref *rec-kv* nreg) 0)
                      ;; the plan's registers not the link's, nor in flight
                      (/= (ldb (byte 8 8) plan) 31) (/= (ldb (byte 8 16) plan) 31))
-            (setq *rec-call-plan* plan *rec-call-n* (aref *rec-kv* nreg)
+            (setq *rec-blk-image* 1     ; the function's words, which are not among the block's, gave the plan
+                  *rec-call-plan* plan *rec-call-n* (aref *rec-kv* nreg)
                   *rec-call-plans* (+ *rec-call-plans* 1)))))))
   nil)
 
@@ -1090,14 +1091,14 @@
   (declare (type u32 n))
   (cond ((= *rec-sys-state* 1) (rec-syscall-judge))
         ((and (= *rec-sys-state* 0) (> n 0) (= (rec-syscall-any) 1))
-         (let* ((pc (wrap 32 (+ *rec-insn-pc* (rec-insn-bytes (rec-fetch *rec-insn-pc*)))))
-                (insn (rec-fetch pc))
+         (let* ((pc (wrap 32 (+ *rec-insn-pc* (rec-insn-bytes (rec-block-word *rec-insn-pc*)))))
+                (insn (rec-block-word pc))
                 (e (rec-syscall-entry (rec-fold-jump insn pc))))
            (declare (type u32 pc insn) (type u8 e))
            (unless (= e 255)
              (setq *rec-sys-entry* e)
              (rec-fold insn)
-             (rec-fold (rec-fetch (wrap 32 (+ pc (rec-insn-bytes insn)))))
+             (rec-fold (rec-block-word (wrap 32 (+ pc (rec-insn-bytes insn)))))
              (rec-syscall-judge)))))
   nil)
 

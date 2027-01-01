@@ -357,6 +357,42 @@
         (host-newline)))
     rc))
 
+(defun kept-empty ()
+  (dotimes (i +rec-kept-index+) (setf (aref *rec-kept-index* i) 0))
+  (setf (aref *rec-kept-ready* 0) 1)    ; nothing is read from the disk
+  (setq *rec-kept-used* +rec-kept-head+ *rec-kept-n* 0 *rec-kept-dirty* 0)
+  nil)
+
+(defun kept-programs (what)
+  "the programs in the modes that the block kept and the block made may differ in, from blocks that are WHAT"
+  (declare (type string what))
+  (host-write-string what) (host-write-string ": prog 0") (compare (+ #x80000000 +org+) 0 +rlen+ 0)
+  (host-write-string what) (host-write-string ": a loop rewritten from another line")
+  (compare #x80014000 +selfmod-far-at+ +selfmod-far-len+ -1)
+  (host-write-string what) (host-write-string ": both sides of a branch")
+  (compare #x80018000 +two-ways-at+ +two-ways-len+ -1)
+  nil)
+
+(defun test-kept ()
+  "a guest through block.lisp's hooks with its translations kept (kept.lisp): made, taken, and made again and compared"
+  (kept-empty)
+  (setq *rec-stack-check* 0 *rec-kept-on* 1)
+  (kept-programs "kept, made")
+  (let ((made *rec-kept-n*) (hits *rec-kept-hits*) (blocks *rec-blocks*) (taken 0))
+    (declare (type u32 made) (type u64 hits blocks taken))
+    (kept-programs "kept, taken")
+    (setq taken (- *rec-kept-hits* hits) blocks (- *rec-blocks* blocks))
+    (setq *rec-kept-on* 2 *rec-kept-differ* 0)
+    (kept-programs "kept, compared")
+    (host-write-string "kept: ") (host-write-udec made) (host-write-string " made, ") (host-write-udec taken)
+    (host-write-string " of ") (host-write-udec blocks) (host-write-string " taken, ") (host-write-udec *rec-kept-differ*)
+    (host-write-string " differ; not kept: ") (host-write-udec *rec-kept-hosts*) (host-write-string " host address, ")
+    (host-write-udec *rec-kept-callee*) (host-write-string " callee, ") (host-write-udec *rec-kept-faults*)
+    (host-write-string " fault table, ") (host-write-udec *rec-kept-long*) (host-write-string " long")
+    (host-newline))
+  (setq *rec-kept-on* 0)
+  nil)
+
 (define-entry main "main" ()
   ;; The decoded NOP must have an entry of its own, even on a model with slot state.
   (when (= (rec-step-address 0) (entry-address rec-step))
@@ -411,6 +447,7 @@
   (unless (= (check-scratchpad-rmw) 0)
     (return-from main 1))
   (unless (= (check-gte) 0)
-    (return-from main 1)))
+    (return-from main 1))
+  (test-kept))
 
 #-ctil (main)

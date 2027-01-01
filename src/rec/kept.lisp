@@ -1,9 +1,9 @@
 ;;;; kept.lisp - translations kept on disk: a guest's blocks as an earlier run of the same kit made them.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; A guest declared with (define-rec-guest ... :kept CONTEXT) asks here before it translates a block, and hands over what
-;;;; it translated. CONTEXT is a form, 64 bits: everything that decides a block's code beside its address and the guest's
-;;;; words (a mode, a class of short blocks). The guest's :fetch tells every word it reads (REC-KEPT-SAW).
+;;;; A guest asks here before it translates a block, and hands over what it translated: each one through block.lisp's hooks
+;;;; (REC-TRANSLATE-KEY, CONTEXT the block's key), and one declared with (define-rec-guest ... :kept CONTEXT). CONTEXT is a form, 64 bits: everything that decides a block's code beside its address and the guest's
+;;;; words (a mode, a class of short blocks). The guest's :fetch tells every word it reads (REC-KEPT-WORD).
 ;;;;
 ;;;; A record is found by address and CONTEXT, and holds only where every word that its translation read is the same now:
 ;;;; the address is a hint, the words are the key. It has the words, the translation's results (emit.lisp,
@@ -28,7 +28,7 @@
 (in-package :rec)
 
 (defconstant +rec-kept-part+ 2097152 "the bytes of a part (host-blobcache-kit-get's buffer)")
-(defconstant +rec-kept-parts+ 64)
+(defconstant +rec-kept-parts+ (if (rec-i386-p) 16 64) "a 32-bit host has fewer addresses to give")
 (defconstant +rec-kept-bytes+ (* +rec-kept-part+ +rec-kept-parts+))
 (defconstant +rec-kept-index+ (ash 1 (rec-slot-bits)) "places of the index, as many as block.lisp's table has: twice the records it may hold")
 (defconstant +rec-kept-places+ (if (fboundp 'dram-decorrelated-length) (dram-decorrelated-length +rec-kept-index+ 8) +rec-kept-index+)
@@ -273,13 +273,15 @@
   (host-rec-unlock)
   nil)
 
-(defmacro rec-kept-saw (addr word)
-  "WORD, which the guest's fetch found at ADDR: noted while a translation goes on"
-  (let ((a (gensym "A")) (w (gensym "W")))
-    `(let ((,a ,addr) (,w ,word))
-       (declare (type u64 ,a) (type u32 ,w))
-       (when (= *rec-kept-state* 1) (rec-kept-note-word ,a ,w))
-       ,w)))
+(defun rec-kept-word (at word)
+  "a translation found WORD at AT: noted while one goes on. A record's words have 32 bits: a block with a longer one is
+   not kept"
+  (declare (type u64 at word))
+  (when (= *rec-kept-state* 1)
+    (if (= (ash word -32) 0)
+        (rec-kept-note-word at (wrap 32 word))
+        (setq *rec-kept-reads-n* (+ +rec-kept-reads+ 1))))
+  nil)
 
 (defun rec-kept-note-word (a w)
   (declare (type u64 a) (type u32 w))
@@ -303,46 +305,44 @@
   (setq *rec-kept-state* 1 *rec-kept-reads-n* 0 *rec-kept-pc* pc *rec-kept-ctx* ctx)
   nil)
 
-(defmacro define-rec-kept (fetch)
-  "REC-KEPT-TAKE for the guest whose word at an address FETCH reads"
-  `(defun rec-kept-take (pc ctx)
-     "is the block at PC under CTX in *REC-CODE* now, its results set, as its translation left them? Else its words are
-      noted from here on"
-     (declare (type u64 pc ctx))
-     (setq *rec-kept-state* 0 *rec-kept-same* 0)
-     (when (or (= *rec-kept-on* 0) (= *rec-aot* 1)
-               (/= (logior *rec-mode-check* *rec-stack-check* *rec-call-hook-on*) 0))
-       (return-from rec-kept-take nil))
-     (rec-kept-first)
-     (let ((h (rec-kept-home pc ctx)) (other 0))
-       (declare (type u32 h) (type u8 other))
-       (loop
-         (let ((e (host-rec-tag *rec-kept-index* h)))
-           (declare (type u64 e))
-           (when (= e 0) (return))
-           (let ((at (wrap 32 (- e 1))))
-             (declare (type u32 at))
-             (when (and (= (rec-kept-get64 (+ at 4)) pc) (= (rec-kept-get64 (+ at 12)) ctx))
-               (let* ((reads (rec-kept-get32 (+ at 20))) (r (+ at +rec-kept-rec+ (rec-results-bytes))) (same 1))
-                 (declare (type u32 reads r) (type u8 same))
-                 (dotimes (i reads)
-                   (unless (= (,fetch (wrap 64 (+ pc (sext 32 (rec-kept-get32 (+ r (* 8 i))))))) (rec-kept-get32 (+ r (* 8 i) 4)))
-                     (setq same 0)
-                     (return)))
-                 (when (= same 1)
-                   (when (= *rec-kept-on* 2) (setq *rec-kept-same* (+ at 1)) (return))
-                   (let ((code (rec-kept-get32 (+ at 24))) (c (+ r (* 8 reads))))
-                     (declare (type u32 code c))
-                     (dotimes (i code) (setf (aref *rec-code* i) (aref *rec-kept-at* (+ c i))))
-                     (rec-results-get (+ at +rec-kept-rec+))
-                     (setq *rec-pos* code *rec-kept-hits* (+ *rec-kept-hits* 1)))
-                   (return-from rec-kept-take t))
-                 (setq other 1)))))
-         (setq h (logand (+ h 1) (- +rec-kept-index+ 1))))
-       (when (= *rec-kept-same* 0)
-         (if (= other 1) (setq *rec-kept-other* (+ *rec-kept-other* 1)) (setq *rec-kept-none* (+ *rec-kept-none* 1)))))
-     (rec-kept-begin pc ctx)
-     nil))
+(defun rec-kept-take (pc ctx)
+  "is the block at PC under CTX in *REC-CODE* now, its results set, as its translation left them? Else its words are
+   noted from here on"
+  (declare (type u64 pc ctx))
+  (setq *rec-kept-state* 0 *rec-kept-same* 0)
+  (when (or (= *rec-kept-on* 0) (= *rec-aot* 1)
+            (/= (logior *rec-mode-check* *rec-stack-check* *rec-call-hook-on*) 0))
+    (return-from rec-kept-take nil))
+  (rec-kept-first)
+  (let ((h (rec-kept-home pc ctx)) (other 0))
+    (declare (type u32 h) (type u8 other))
+    (loop
+      (let ((e (host-rec-tag *rec-kept-index* h)))
+        (declare (type u64 e))
+        (when (= e 0) (return))
+        (let ((at (wrap 32 (- e 1))))
+          (declare (type u32 at))
+          (when (and (= (rec-kept-get64 (+ at 4)) pc) (= (rec-kept-get64 (+ at 12)) ctx))
+            (let* ((reads (rec-kept-get32 (+ at 20))) (r (+ at +rec-kept-rec+ (rec-results-bytes))) (same 1))
+              (declare (type u32 reads r) (type u8 same))
+              (dotimes (i reads)
+                (unless (= (rec-fetch (wrap 64 (+ pc (sext 32 (rec-kept-get32 (+ r (* 8 i))))))) (rec-kept-get32 (+ r (* 8 i) 4)))
+                  (setq same 0)
+                  (return)))
+              (when (= same 1)
+                (when (= *rec-kept-on* 2) (setq *rec-kept-same* (+ at 1)) (return))
+                (let ((code (rec-kept-get32 (+ at 24))) (c (+ r (* 8 reads))))
+                  (declare (type u32 code c))
+                  (dotimes (i code) (setf (aref *rec-code* i) (aref *rec-kept-at* (+ c i))))
+                  (rec-results-get (+ at +rec-kept-rec+))
+                  (setq *rec-pos* code *rec-kept-hits* (+ *rec-kept-hits* 1)))
+                (return-from rec-kept-take t))
+              (setq other 1)))))
+      (setq h (logand (+ h 1) (- +rec-kept-index+ 1))))
+    (when (= *rec-kept-same* 0)
+      (if (= other 1) (setq *rec-kept-other* (+ *rec-kept-other* 1)) (setq *rec-kept-none* (+ *rec-kept-none* 1)))))
+  (rec-kept-begin pc ctx)
+  nil)
 
 (defun rec-kept-blank (code imm)
   "the address of a link cell, which ends at IMM of the code at CODE, as 0: the commit writes this run's"

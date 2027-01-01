@@ -56,11 +56,10 @@
 (defparameter *opt-mod* arg-none)
 (defparameter *opt-mods-dir* arg-none)
 (defparameter *opt-firmware* arg-none)
-(declaim (type u64 *opt-watch* *opt-watch-pa* *opt-a57-rate* *opt-a57-turn* *opt-a57-span* *opt-gpu-delay* *opt-kept*))
+(declaim (type u64 *opt-watch* *opt-watch-pa* *opt-a57-rate* *opt-a57-turn* *opt-a57-span* *opt-gpu-delay*))
 (defparameter *opt-watch* 0)
 (defparameter *opt-watch-pa* 0)
 (defparameter *opt-a57-rate* 1)
-(defparameter *opt-kept* 1)
 (defparameter *opt-a57-turn* 128)
 (defparameter *opt-a57-span* 64)
 (defparameter *opt-gpu-delay* 1000)          ; src/sys/nx/gpuchan says why so many
@@ -88,7 +87,6 @@
      (:number "--watch" *opt-watch* "VA" "say each CPU write to the 64 bytes from virtual VA (#x hex), any process's, with its pc (--log 1; default 0: none)")
      (:number "--watch-pa" *opt-watch-pa* "PA" "say each CPU write to the 64 bytes from physical PA, at any EL (default 0: none)")
      (:number "--a57-rate" *opt-a57-rate* "K" "Cortex-A57 instructions per BPMP tick (32*K per us; a model of speed, not a cycle count; default 1)" :range (1 65536))
-     (:number "--kept-translations" *opt-kept* "N" "the Cortex-A57s' recompiled blocks, kept from one run to the next in the shader cache's folder: 0 no, 1 yes (default), 2 a check: each block is made afresh and compared" :range (0 2))
      (:number "--a57-turn" *opt-a57-turn* "N" "instructions a Cortex-A57 core runs before the next one at work has its turn (default 128; 1: the finest order)" :range (1 65536))
      (:number "--a57-span" *opt-a57-span* "US" "microseconds that Cortex-A57 cores at work run in one go while nothing is due (default 64; 1: each by itself)" :range (1 4096))
      (:flag "--no-idle-skip" *opt-no-idle-skip* "run a loop that only waits instruction by instruction (default: one turn, and those alike up to the next event counted)")
@@ -129,8 +127,7 @@
     `(setq ,(find-symbol "*CCPLEX-RATE*" "SYS.NX.CCPLEX") (wrap 32 *opt-a57-rate*)
            ,(find-symbol "*CCPLEX-QUANTUM*" "SYS.NX.CCPLEX") (wrap 32 *opt-a57-turn*)
            ,(find-symbol "*CCPLEX-SPAN*" "SYS.NX.CCPLEX") (wrap 32 *opt-a57-span*)
-           ,(find-symbol "*GPUCHAN-DELAY*" "SYS.NX.GPUCHAN") *opt-gpu-delay*
-           ,@(let ((on (and (find-package :rec) (find-symbol "*REC-KEPT-ON*" :rec)))) (when (and on (boundp on)) `(,on (wrap 8 *opt-kept*)))))))
+           ,(find-symbol "*GPUCHAN-DELAY*" "SYS.NX.GPUCHAN") *opt-gpu-delay*)))
 
 (defmacro nx-apply-idle-skip ()
   (cond

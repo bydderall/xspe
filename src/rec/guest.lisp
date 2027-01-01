@@ -2168,7 +2168,7 @@
    its float mode, which its
    blocks' keys hold (REC-MODE-FIELDS). KEPT, a form of 64 bits: its translations are kept on disk, under the address
    they are asked for (PC in the form) and this, which is all that decides a block's code beside them and the guest's
-   words; FETCH tells each word it reads (kept.lisp, REC-KEPT-SAW)"
+   words; FETCH tells each word it reads (kept.lisp, REC-KEPT-WORD)"
   ;; its blocks link, and its lookup and its counters are of the region's owner
   (when (rec-second-p)
     (error "define-rec-guest: ~S cannot be a kit's second recompiler, whose guest goes through block.lisp's hooks" guest))
@@ -2699,7 +2699,6 @@
                              (setq *rec-cfg-root-pc* s-rpc)
                              (when (= auto-tr 1) (rec-track-clear))
                              nil))))))))
-         ,@(when kept `((define-rec-kept ,fetch)))
          ,@(rec-guest-translator table chain prefix begin translate lookup fetch hook native ends step-address ib
                                  ;; a byte of the state that must be 0 for an exit to follow its link
                                  (if chain-guard `(slot-offset ,state ,chain-guard) -1)
@@ -3778,11 +3777,7 @@
                       (t ,align)))
                   (t `(,insn-bytes insn))))
          ,@(when per-insn-cyc
-             `((declaim (type u32 *rec-cur-cyc* *rec-cur-extra*)
-                        (type (simple-array u32 (,+rec-slots+)) *rec-slot-cost*))
-               (define-tls *rec-cur-cyc* *rec-cur-extra*)
-               (defparameter *rec-cur-cyc* 0 "cumulative cycles of leading native instructions in pass-2 block")
-               (defparameter *rec-cur-extra* 0 "cumulative extra counter of leading native instructions in pass-2 block")
+             `((declaim (type (simple-array u32 (,+rec-slots+)) *rec-slot-cost*))
                (defparameter *rec-slot-cost* (make-array +rec-slots+ :element-type 'u32 :initial-element 0)
                  "per-slot packed leading-native totals: bits 0..15 cycles, bits 16..31 extra counter")
                (defun rec-insn-cycles (insn)

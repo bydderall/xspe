@@ -451,7 +451,11 @@
   (*rec-reg-exit-t1* u64 0
    "second static exit target of the diamond region's secondary exit")
   (*rec-blk-host-addr* u32 0
-   "count of raw ASLR-dependent host addresses baked into the current block"))
+   "count of raw ASLR-dependent host addresses baked into the current block")
+  (*rec-cur-cyc* u32 0
+   "the cycles of the block's leading native instructions, where its guest counts them (DEFINE-REC-BLOCK-GUEST :cycles)")
+  (*rec-cur-extra* u32 0
+   "their other counter (:extra)"))
 
 (declaim (type (signed-byte 32) *rec-chain-guard* *rec-link-ctx-off*))
 (defparameter *rec-chain-guard* -1

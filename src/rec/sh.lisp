@@ -282,7 +282,7 @@
   "True when INSN at AT is a SAT-proved delayed branch whose delay slot is legal."
   (declare (type u64 at) (type u32 insn))
   (and (>= (rec-sh-br-kind insn) 2)
-       (let ((slot (rec-fetch (wrap 64 (+ at 2)))))
+       (let ((slot (rec-block-word (wrap 64 (+ at 2)))))
          (declare (type u32 slot))
          (not (or (rec-sh-no-slot-p slot) (rec-ends-block-p slot))))))
 
