@@ -28,4 +28,5 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/dfll.lisp
     ${CMAKE_CURRENT_LIST_DIR}/gm20b.lisp
     ${CMAKE_CURRENT_LIST_DIR}/gen/xusb.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/xusb.lisp)
+    ${CMAKE_CURRENT_LIST_DIR}/xusb.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/pcie.lisp)

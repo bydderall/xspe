@@ -52,4 +52,8 @@
     #:tgm20b-bar1-read #:tgm20b-bar1-write #:*gm20b-ctx-save* #:tgm20b-ctx-save
     #:tgm20b-iova #:tgm20b-pt #:tgm20b-no-page
     ;; XUSB (xusb.lisp)
-    #:tegra-xusb #:make-tegra-xusb #:txusb-reset #:txusb-read #:txusb-write))
+    #:tegra-xusb #:make-tegra-xusb #:txusb-reset #:txusb-read #:txusb-write
+    ;; PCIe (pcie.lisp)
+    #:tegra-pcie #:make-tegra-pcie #:tpcie-reset
+    #:tpcie-pads-read #:tpcie-pads-write #:tpcie-afi-read #:tpcie-afi-write
+    #:tpcie-rp-read #:tpcie-rp-write))

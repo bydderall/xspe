@@ -9288,6 +9288,32 @@ code is never translated or copied. Cite the file and the commit.
   EP_PAUSE (54h), EP_RELOAD (58h), EP_STCHG (5Ch) and the waits on them
   (ep_reload, ep_pause, ep_halt). Used by src/dev/soc/tegra/xusb.lisp.
 
+- **[LINUXPCIE]** The Linux kernel, tag v6.12 (GPL-2.0),
+  drivers/pci/controller/pci-tegra.c (SHA-256
+  a2ddf5517aefb82cfb7b869bfddc36f60b386d2b01cbbc38a902ae3aacd825dd) and
+  arch/arm64/boot/dts/nvidia/tegra210.dtsi (SHA-256
+  833245e6c1ddc75122fedc1901eb660a2dcdf402c2f2c33eaa0a5e00e99e7f10),
+  read 2027-01-02 for facts only: T210 PCIe windows (RP0 0100_0000h, RP1
+  0100_1000h, PADS 0100_3000h, AFI 0100_3800h), AFI_PCIE_PME (0F0h)
+  turn-off and ack bits (port 0: 0 and 5; port 1: 8 and 10),
+  AFI_PCIE_CONFIG (0F8h), AFI_PEX0/1_CTRL (110h/118h), AFI_MSI_VEC
+  (06Ch-088h), PADS_PLL_CTL_TEGRA30 (0B4h: RST_B4SM bit 1, LOCKDET bit
+  8), RP_LINK_CONTROL_STATUS (090h), RP_VEND_XP (F00h), and the suspend
+  and resume sequences (tegra_pcie_pme_turnoff, tegra_pcie_port_disable,
+  tegra_pcie_pm_suspend, tegra_pcie_pm_resume). Used by
+  src/dev/soc/tegra/pcie.lisp and src/sys/nx/soc/soc.lisp.
+
+- **[LINUXPMC]** The Linux kernel, tag v6.12 (GPL-2.0),
+  drivers/soc/tegra/pmc.c (SHA-256
+  ce41d7d56cce87fe25957cd8a4f120f842eda0339d074ba2a3ccd55859c8f063) and
+  include/soc/tegra/pmc.h (SHA-256
+  38dfeb513bceb220ac2f775ce542068c65d2ef5e21b3498f4dd91480d7588257),
+  read 2027-01-02 for facts only: TEGRA_POWERGATE_PCIE (3) and
+  TEGRA_POWERGATE_VDEC (4) bit swap in PMC_REMOVE_CLAMPING_CMD (034h),
+  and T210 PCIe IO DPD pads (pex-bias 4, pex-clk1 5, pex-clk2 6 in
+  IO_DPD_REQ 1B8h / IO_DPD_STATUS 1BCh). Used by
+  src/sys/nx/soc/soc.lisp.
+
 - **[L4TAGIC]** NVIDIA's kernel 4.4 for the Tegra (GPL-2.0), as in
   antmicro/tx2-deep-learning-kit-bsp at
   2cc8eb0b12be88d5f39717d63605a8a4f47464c7,

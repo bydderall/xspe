@@ -1,0 +1,21 @@
+ok AFI_PCIE_PME is 0 at reset
+ok AFI_PCIE_PME ack bits ignore direct writes
+ok port 0 PME_Turn_Off asserts PME_TO_Ack (bit 5)
+ok port 0 clearing PME_Turn_Off clears PME_TO_Ack
+ok port 1 PME_Turn_Off asserts PME_TO_Ack (bit 10)
+ok port 1 clearing PME_Turn_Off clears PME_TO_Ack
+ok both ports PME_Turn_Off via separate byte lanes assert both acks
+ok clearing port 0 lane leaves port 1 turn-off and ack set
+ok clearing port 1 lane clears AFI_PCIE_PME
+ok PADS_PLL_CTL LOCKDET is RO while RST_B4SM is 0
+ok PADS_PLL_CTL RST_B4SM=1 sets LOCKDET (bit 8)
+ok PADS_PLL_CTL RST_B4SM=0 clears LOCKDET
+ok PADS_CTL and PADS_REFCLK_CFG0 hold written values
+ok AFI_PCIE_CONFIG and AFI_PEX0/1_CTRL hold written values
+ok AFI_MSI_VEC0 is W1C
+ok tpcie-reset clears PADS and AFI registers
+ok RP0 and RP1 Vendor/Device IDs are RO
+ok RP0 LINK_CONTROL_STATUS masks RL, LT and DL_LINK_ACTIVE
+ok RP0 and RP1 VEND_XP mask DL_UP and stay isolated
+dev_tegra_pcie: all passed
+[exit 0]
