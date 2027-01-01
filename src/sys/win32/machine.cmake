@@ -50,10 +50,12 @@ set(XSPE_MACHINE_BASE sys/x64)
 set(XSPE_X64_PARAMS ${XSPE_NT_TARGET_LISP} ${CMAKE_CURRENT_LIST_DIR}/params.lisp)
 set(XSPE_X64_CPU ${XSPE_NT_CPU})
 # a 64-bit Windows process's space is 128 TiB, and a program reserves past 4 GiB (a Unity player's heaps are 512 MiB
-# blocks): the guest memory is the wide one, 39 bits (cmake/switch.cmake, XSPE_MEM_WIDE; src/os/win32/nt/vm.lisp).
+# blocks; a console emulator's arena is the console's whole 2^39): the guest memory is the wide one (cmake/switch.cmake,
+# XSPE_MEM_WIDE; src/os/win32/nt/vm.lisp), of 42 bits, 4 TiB, which a host's 47 hold.
 # A 32-bit process's is the flat 4 GiB
 if(XSPE_NT_WORD EQUAL 64)
     set(XSPE_MEM_WIDE ON)
+    set(XSPE_MACHINE_MEM_WIDE_BITS 42)
 endif()
 # every guest load, store and fetch through the page rights of the process's regions (src/os/win32/nt/vmpage.lisp);
 # AArch64 has no such bus: its fetches only (src/os/win32/nt/fetch.lisp)

@@ -154,7 +154,7 @@
 
 (defmacro define-x86-mem ()
   (if (mem-wide-p)
-      `(defmem x86 :order :le :addr-width 64 :space ,+mem-wide-bits+)
+      `(defmem x86 :order :le :addr-width 64 :space ,(mem-wide-bits))
       '(defmem x86 :order :le :addr-width 64)))
 (define-x86-mem)
 

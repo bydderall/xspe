@@ -215,7 +215,7 @@
          nil))))
 
 (defmacro guest-addr-mask (ea)
-  `(ldb (byte ,(if (mem-wide-p) +mem-wide-bits+ 32) 0) ,ea))
+  `(ldb (byte ,(if (mem-wide-p) (mem-wide-bits) 32) 0) ,ea))
 
 (defmacro guest-word-read (n ea)
   `(mem-read ,n ,ea ,(if (mem-wide-p) :le :be)))

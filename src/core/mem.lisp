@@ -304,11 +304,14 @@
     (and (> n 8) (not (eq (mem-order-key order env) *wmem-layout*)))))
 
 ;; the build's wide guest memory (XSPE_MEM_WIDE, cmake/switch.cmake): with the switch :mem-wide the flat 4 GiB is the
-;; first 4 GiB of a wide space of +MEM-WIDE-BITS+ bits (the resolute maps them as one: CTIL_MEM_IN_WMEM), and MEM-READ,
-;; MEM-WRITE and MEM-CAS take EA modulo 2^39 there, so that an address the guest gives past 4 GiB is that address.
+;; first 4 GiB of a wide space of (MEM-WIDE-BITS) bits (the resolute maps them as one: CTIL_MEM_IN_WMEM), and MEM-READ,
+;; MEM-WRITE and MEM-CAS take EA modulo that space there, so that an address the guest gives past 4 GiB is that address.
 ;; Read when a use expands (the build model loads after this file); no build model: the flat 4 GiB
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (defconstant +mem-wide-bits+ 39 "the wide guest memory's bits under :mem-wide (CTIL_MEM_IN_WMEM in cmake/kit.cmake)")
+  (defun mem-wide-bits ()
+    "the wide guest memory's bits under :mem-wide: the build model's :mem-wide-bits, which its machine gives
+     (XSPE_MACHINE_MEM_WIDE_BITS, cmake/switch.cmake; CTIL_MEM_IN_WMEM in cmake/kit.cmake), 39 where there is none"
+    (getf (funcall 'find-model 'build nil) :mem-wide-bits 39))
   (defun mem-wide-p ()
     "the build's guest memory is the wide one (the switch :mem-wide): a constant of the build"
     (and (fboundp 'build-features) (member :mem-wide (funcall 'build-features)) t)))
@@ -316,12 +319,12 @@
 ;; (mem-read n ea [order]) / (mem-write n ea value [order]): an n-bit access
 ;; in byte order ORDER (:be or :le; a model form; default :be, the
 ;; pre-norm spelling), n one of 8 16 32 64 128; ea is taken modulo 2^32
-;; (modulo 2^39 under :mem-wide: the wide space's access, the same bytes below 4 GiB)
+;; (modulo the wide space under :mem-wide: the wide space's access, the same bytes below 4 GiB)
 (defmacro mem-read (n ea &optional (order :be) &environment env)
   (if (mem-wide-p)
       (let ((read `(,(ecase n (8 'host-wmem-read8) (16 'host-wmem-read16) (32 'host-wmem-read32)
                              (64 'host-wmem-read64) (128 'host-wmem-read128))
-                    (ldb (byte ,+mem-wide-bits+ 0) ,ea))))
+                    (ldb (byte ,(mem-wide-bits) 0) ,ea))))
         (if (wmem-swap-p n order env) `(bswap ,n ,read) read))
       (let ((read `(,(ecase n (8 'host-mem-read8) (16 'host-mem-read16) (32 'host-mem-read32)
                              (64 'host-mem-read64) (128 'host-mem-read128))
@@ -332,7 +335,7 @@
   (if (mem-wide-p)
       `(,(ecase n (8 'host-wmem-write8) (16 'host-wmem-write16) (32 'host-wmem-write32)
                   (64 'host-wmem-write64) (128 'host-wmem-write128))
-        (ldb (byte ,+mem-wide-bits+ 0) ,ea)
+        (ldb (byte ,(mem-wide-bits) 0) ,ea)
         ,(if (wmem-swap-p n order env) `(bswap ,n (ldb (byte ,n 0) ,value)) `(ldb (byte ,n 0) ,value)))
       `(,(ecase n (8 'host-mem-write8) (16 'host-mem-write16) (32 'host-mem-write32)
                   (64 'host-mem-write64) (128 'host-mem-write128))
@@ -805,7 +808,7 @@
 
 (defmacro mem-cas (n ea old new &optional (order :be) &environment env)
   (if (mem-wide-p)
-      `(wmem-cas ,n (ldb (byte ,+mem-wide-bits+ 0) ,ea) ,old ,new ,order)
+      `(wmem-cas ,n (ldb (byte ,(mem-wide-bits) 0) ,ea) ,old ,new ,order)
       (let ((swap (mem-swap-p n order env)))
         `(,(ecase n (32 'host-mem-cas32) (64 'host-mem-cas64))
           (ldb (byte 32 0) ,ea)

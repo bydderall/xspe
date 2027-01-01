@@ -277,7 +277,7 @@
 ;; the model's addresses. Under the build's wide guest memory a 64-bit model reaches all of it (src/core/mem.lisp).
 (defmacro define-cil-mem ()
   (cond ((= (cil-model-ptr-bytes) 4) '(defmem cil :order :le :addr-width 32))
-        ((mem-wide-p) `(defmem cil :order :le :addr-width 64 :space ,+mem-wide-bits+))
+        ((mem-wide-p) `(defmem cil :order :le :addr-width 64 :space ,(mem-wide-bits)))
         (t '(defmem cil :order :le :addr-width 64))))
 (define-cil-mem)
 

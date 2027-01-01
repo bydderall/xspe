@@ -234,7 +234,7 @@ xspe_switch(hexagon-bus VAR XSPE_HEXAGON_BUS
 xspe_switch(x86-bus VAR XSPE_X86_BUS
     DOC "x86-64's loads, stores and fetches go through the machine's memory map (src/isa/x86/bus.lisp)")
 xspe_switch(mem-wide VAR XSPE_MEM_WIDE
-    DOC "the guest's memory is 39 bits (512 GiB), sparse: the flat 4 GiB is its first 4 GiB, and mem-read, mem-write and mem-cas take an address modulo 2^39 (src/core/mem.lisp; the C define CTIL_MEM_IN_WMEM, cmake/kit.cmake)")
+    DOC "the guest's memory is 39 bits (512 GiB), or the machine's XSPE_MACHINE_MEM_WIDE_BITS, sparse: the flat 4 GiB is its first 4 GiB, and mem-read, mem-write and mem-cas take an address modulo that space (src/core/mem.lisp; the C define CTIL_MEM_IN_WMEM, cmake/kit.cmake)")
 xspe_switch(x86-sys VAR XSPE_X86_SYSTEM
     DOC "x86-64's 64-bit mode on the IA-32 system level: IA-32e mode, 4-level paging, the 64-bit IDT, SYSCALL (src/isa/x86/sysforms.lisp, src/isa/x86/ia32/long.lisp)")
 xspe_switch(ppc-bus VAR XSPE_PPC_BUS
@@ -2144,6 +2144,14 @@ endif()
 if(NOT XSPE_MACHINE_NET_SOCKETS)
     set(XSPE_MACHINE_NET_SOCKETS 32)
 endif()
+# :mem-wide-bits, the bits of the wide guest memory (the switch mem-wide): the machine's, from its machine.cmake
+# (XSPE_MACHINE_MEM_WIDE_BITS), else 39. A 64-bit host's own program has 47
+if(NOT XSPE_MACHINE_MEM_WIDE_BITS)
+    set(XSPE_MACHINE_MEM_WIDE_BITS 39)
+endif()
+if(NOT XSPE_MACHINE_MEM_WIDE_BITS MATCHES "^[0-9]+$" OR XSPE_MACHINE_MEM_WIDE_BITS LESS 33 OR XSPE_MACHINE_MEM_WIDE_BITS GREATER 45)
+    message(FATAL_ERROR "XSPE_MACHINE_MEM_WIDE_BITS=${XSPE_MACHINE_MEM_WIDE_BITS}: 33 to 45")
+endif()
 if(NOT XSPE_MACHINE_NET_SOCKETS MATCHES "^[1-9][0-9]*$")
     message(FATAL_ERROR "XSPE_MACHINE_NET_SOCKETS=${XSPE_MACHINE_NET_SOCKETS}: a count of sockets")
 endif()
@@ -2508,7 +2516,7 @@ string(CONCAT xspe_build_text
     "(defmodel build :family build :role :build :machine :${xspe_machine_id}${xspe_cpu_lisp} :mode :${XSPE_MODE} :modes (${xspe_modes_lisp})\n"
     "  :rec (${xspe_rec_lisp}) :rec-host :${XSPE_HOST}${xspe_rec_also_lisp}${xspe_rec_slot_bits_lisp}\n"
     "  :host-map ${xspe_host_map_lisp} :mem-size ${xspe_mem_size} :mem-regions ${xspe_mem_regions_lisp}${xspe_host_space_lisp}${xspe_code_size_lisp}\n"
-    "  :net-sockets ${XSPE_MACHINE_NET_SOCKETS} :rt-targets ${XSPE_MACHINE_RT_TARGETS} :display-fourcc ${xspe_display_fourcc}\n"
+    "  :net-sockets ${XSPE_MACHINE_NET_SOCKETS} :mem-wide-bits ${XSPE_MACHINE_MEM_WIDE_BITS} :rt-targets ${XSPE_MACHINE_RT_TARGETS} :display-fourcc ${xspe_display_fourcc}\n"
     "  :present-views ${XSPE_MACHINE_PRESENT_VIEWS} :present-samplers ${XSPE_MACHINE_PRESENT_SAMPLERS} :present-snaps ${XSPE_MACHINE_PRESENT_SNAPS} :gfx-wins ${XSPE_MACHINE_GFX_WINS}\n"
     "  :abi ${xspe_abi_lisp} :stack-ram ${xspe_stack_ram_lisp}\n"
     "  :platform :${xspe_platform_lisp}${xspe_picture_pixels_lisp} :os :${xspe_os_lisp} :input-host :${XSPE_INPUT_HOST_IS} :hid-paths (${xspe_hid_paths_lisp})\n"

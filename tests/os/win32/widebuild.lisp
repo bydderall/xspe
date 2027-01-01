@@ -3,4 +3,4 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (in-package :core)
-(defmodel build :family build :role :build :machine :test :mode :hle :features (:hle :mem-wide))
+(defmodel build :family build :role :build :machine :test :mode :hle :features (:hle :mem-wide) :mem-wide-bits 42)
