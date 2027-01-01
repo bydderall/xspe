@@ -461,7 +461,7 @@ uses), and MCA's analytic price of a block (`src/isel/mcacore.lisp`, which
 `src/isel/mca.lisp`'s `mca-dag-cost` uses: the x86-64 cover prices each
 candidate with it), the cover's match batch (`src/core/matchcore.lisp` and `src/core/grvcover.lisp`, which
 `src/isel/tile.lisp`'s `batch-match` and cover frontier batching use), the declarative multi-target GPU kernel compiler engine
-(`tools/ctil/src/kernplan.lisp`, sharing `tools/ctil/src/kernbase.lisp` and driving the shared RVSDG core in `src/core/grv*.lisp` across all proved compute ISAs in `*KERN-TARGETS*`: `grvspv` for `"vk"` SPIR-V, `grvrdna` for raw Linux `"amdgpu"` GFX10.3 wave32 RDNA2, `grvsm89` for raw Windows `"d3dkmt_nv"` SM89 Ada SASS, `grvadreno` for `"adreno"` Qualcomm ir3, and `grvi915` for `"i915"` Intel Gen9 EU), the sibling GCN 5.1 / Vega GFX9 wave64 kernel engine (`tools/ctil/src/kerngfx9.lisp`, prefix `krng9`, compiling `grvrdna` under `src/isa/rdna/model/gfx90c.lisp` `[VEGAISA]` for raw Linux `"amdgpu_gfx9"`),
+(`tools/ctil/src/kernplan.lisp`, sharing `tools/ctil/src/kernbase.lisp` and driving the shared RVSDG core in `src/core/grv*.lisp` across all proved compute ISAs in `*KERN-TARGETS*`: `grvspv` for `"vk"` SPIR-V, `grvrdna` for raw Linux `"amdgpu"` GFX10.3 wave32 RDNA2, `grvsm89` for raw Windows `"d3dkmt_nv"` SM86 and SM89 SASS, `grvadreno` for `"adreno"` Qualcomm ir3, and `grvi915` for `"i915"` Intel Gen9 EU), the sibling GCN 5.1 / Vega GFX9 wave64 kernel engine (`tools/ctil/src/kerngfx9.lisp`, prefix `krng9`, compiling `grvrdna` under `src/isa/rdna/model/gfx90c.lisp` `[VEGAISA]` for raw Linux `"amdgpu_gfx9"`),
 and ctil in Lisp (`tools/btil/README.md`): its heap
 (`tools/ctil/src/heap.lisp`), its reader into the heap (`read.lisp`) and its
 printer (`print.lisp`) and its evaluator (`eval.lisp`, `evprim.lisp`), the engine `ctilcore`. An engine keeps its state in one store
@@ -1098,8 +1098,10 @@ builder in `tools/ctil/src/kernbase.lisp`, lower from the arch-neutral RVSDG cor
   GCN 5.1 / Vega GFX9 wave64 (`src/isa/rdna/model/gfx90c.lisp` `[VEGAISA]`, 2-word `'GFX9'` header,
   6-body-dword `PKT3_ACQUIRE_MEM` `[MESADEV]`, 4-VGPR / 8-SGPR `COMPUTE_PGM_RSRC1` granules, no
   `COMPUTE_PGM_RSRC3`, reusing `grvrdnapl.lisp`).
-* **`"d3dkmt_nv"` (`src/isel/grvnv.lisp`):** raw Windows NVIDIA D3DKMT compute on SM89
-  Ada SASS (`grvsm89-compile-static`).
+* **`"d3dkmt_nv"` (`src/isel/grvnv.lisp`):** raw Windows NVIDIA D3DKMT compute on
+  SM86 (GA10x) and SM89 (Ada). The bootstrap compiler uses the common instructions of the two models
+  (`grvsm89-compile-static`). The queue uses the card's SASS version in QMD 03_00. The driver query selects
+  the context and submission sizes [NV610-WDDM].
 * **`"adreno"` (`src/isel/grvadreno.lisp`):** raw Qualcomm Adreno ir3 compute, compiled via SAT-proved ir3 tiles.
 * **`"i915"` (`src/isel/grvi915.lisp`):** raw Intel Gen9 EU SIMD16 compute, compiled via SAT-proved EU tiles.
 

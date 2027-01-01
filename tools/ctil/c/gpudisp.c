@@ -2962,7 +2962,7 @@ static void amd_devs_close_locked(void) {}
 #endif
 #endif
 
-/* ---- Raw Windows NVIDIA D3DKMT compute backend (SM89 Ada NVC9C0, zero CUDA/Vulkan/DX12 deps) ---- */
+/* ---- Raw Windows NVIDIA D3DKMT compute backend (SM86/SM89 QMD 03_00, zero CUDA/Vulkan/DX12 deps) ---- */
 #if defined(_WIN32) && !defined(CTIL_NO_GPU) && !defined(__xspe_cc__)
 
 #define NV_WINAPI __stdcall
@@ -3341,8 +3341,24 @@ struct nv_kern_ent {
 	uint64_t va;
 };
 
+/* The accepted UMDRIVERPRIVATE request identifies the matching context and submission ABI.
+ * [NV610-WDDM] [NVDRIVER-WIN]. The GPU generation alone cannot select a driver layout. */
+struct nv_layout {
+	uint32_t query, version_offset, context, submit;
+};
+static const struct nv_layout nv_layouts[] = {
+	{0xCDF8u, 0xBCC0u, 0xC84u, 0x180u},
+	{0xC5A8u, 0xB470u, 0xC80u, 0x118u},
+	{0xC115u, 0u, 0xC84u, 0x180u},
+};
+#ifdef CTIL_NV_PCI_TABLE
+#include "nvpci.h"
+#endif
+
 struct nv_slot_dev {
 	int ready;
+	const struct nv_layout *layout;
+	uint32_t sass_version;
 	uint32_t h_adapter;
 	uint32_t h_device;
 	uint32_t h_paging_queue;
@@ -3364,7 +3380,8 @@ struct nv_slot_dev {
 	uint32_t nkcache;
 };
 
-static uint8_t g_nv_slot_set[CTIL_GPU_SLOTS_MAX];
+static const struct nv_layout *g_nv_layout[CTIL_GPU_SLOTS_MAX];
+static uint32_t g_nv_sm[CTIL_GPU_SLOTS_MAX];
 static uint32_t g_nv_slot_luid_lo[CTIL_GPU_SLOTS_MAX];
 static int32_t g_nv_slot_luid_hi[CTIL_GPU_SLOTS_MAX];
 static struct nv_slot_dev g_nv_devs[CTIL_GPU_SLOTS_MAX];
@@ -3675,7 +3692,7 @@ static void nv_global_shutdown_locked(void)
 	uint32_t i;
 	for (i = 0; i < CTIL_GPU_SLOTS_MAX; i++) {
 		nv_slot_dev_destroy(&g_nv_devs[i]);
-		g_nv_slot_set[i] = 0u;
+		g_nv_layout[i] = NULL;
 	}
 }
 
@@ -3688,15 +3705,15 @@ static void nv_atexit(void)
 	gpu_unlock();
 }
 
-static int nv_query_umdriver(uint32_t h_adapter, uint32_t *arch_out, uint32_t *drv_out)
+static const struct nv_layout *nv_query_umdriver(uint32_t h_adapter, uint32_t device, uint32_t *sm, uint32_t *drv)
 {
-	uint32_t sizes[2] = {UINT32_C(0xCDF8), UINT32_C(0xC115)};
-	uint32_t s;
-	uint8_t *buf = (uint8_t *)calloc(1, sizes[0]);
+	size_t s;
+	uint8_t *buf = (uint8_t *)calloc(1, nv_layouts[0].query);
 	if (!buf)
-		return 0;
-	for (s = 0; s < 2; s++) {
-		uint32_t sz = sizes[s];
+		return NULL;
+	for (s = 0; s < sizeof nv_layouts / sizeof nv_layouts[0]; s++) {
+		const struct nv_layout *layout = &nv_layouts[s];
+		uint32_t sz = layout->query;
 		struct nv_wddm_qai q;
 		memset(buf, 0, sz);
 		*(uint32_t *)(buf + 0) = UINT32_C(0x4E564441);
@@ -3709,16 +3726,22 @@ static int nv_query_umdriver(uint32_t h_adapter, uint32_t *arch_out, uint32_t *d
 		q.p_private_driver_data = (uint64_t)(uintptr_t)buf;
 		q.private_driver_data_size = sz;
 		if (g_nvk.query_adapter_info(&q) == 0) {
-			if (arch_out)
-				*arch_out = *(uint32_t *)(buf + 0x00ECu);
-			if (drv_out)
-				*drv_out = (sz >= UINT32_C(0xBCC4)) ? *(uint32_t *)(buf + 0xBCC0u) : 0u;
+			uint32_t arch = *(uint32_t *)(buf + 0x00ECu);
+			*drv = layout->version_offset ? *(uint32_t *)(buf + layout->version_offset) : 0u;
 			free(buf);
-			return 1;
+			*sm = 0;
+			if ((arch & ~15u) == 0x190u)
+				*sm = 89u;
+#ifdef CTIL_NV_PCI_TABLE
+			/* 0x170 can also mean GA100. Only take a known GA10x on this path. */
+			if ((arch & ~15u) == 0x170u && nv_pci_sm(device) == 86u)
+				*sm = 86u;
+#endif
+			return *sm ? layout : NULL;
 		}
 	}
 	free(buf);
-	return 0;
+	return NULL;
 }
 
 static uint32_t nv_query_vram_kb(uint32_t h_adapter)
@@ -3779,7 +3802,7 @@ static struct nv_slot_dev *nv_get_slot_dev_locked(uint32_t slot_index)
 	uint8_t *ctx_pdd;
 	uint8_t hq_pdd[0xB4];
 
-	if (slot_index >= CTIL_GPU_SLOTS_MAX || !g_nv_slot_set[slot_index])
+	if (slot_index >= CTIL_GPU_SLOTS_MAX || !g_nv_layout[slot_index])
 		return NULL;
 	nd = &g_nv_devs[slot_index];
 	if (nd->ready)
@@ -3790,6 +3813,8 @@ static struct nv_slot_dev *nv_get_slot_dev_locked(uint32_t slot_index)
 	if (!h_ad)
 		return NULL;
 	memset(nd, 0, sizeof *nd);
+	nd->layout = g_nv_layout[slot_index];
+	nd->sass_version = g_nv_sm[slot_index] == 86u ? 0x86u : 0x89u;
 	nd->h_adapter = h_ad;
 	memset(&cd, 0, sizeof cd);
 	cd.h_adapter = (uint64_t)h_ad;
@@ -3817,12 +3842,12 @@ static struct nv_slot_dev *nv_get_slot_dev_locked(uint32_t slot_index)
 	    !nv_bo_alloc(nd, NV_KERN_BO_BYTES, 0, &nd->kern))
 		goto fail;
 
-	ctx_pdd = (uint8_t *)calloc(1, 0x0C84u);
+	ctx_pdd = (uint8_t *)calloc(1, nd->layout->context);
 	if (!ctx_pdd)
 		goto fail;
 	*(uint32_t *)(ctx_pdd + 0x000) = UINT32_C(0x4E564441);
 	*(uint32_t *)(ctx_pdd + 0x004) = UINT32_C(0x00010000);
-	*(uint32_t *)(ctx_pdd + 0x008) = UINT32_C(0x00000C84);
+	*(uint32_t *)(ctx_pdd + 0x008) = nd->layout->context;
 	*(uint32_t *)(ctx_pdd + 0x00C) = UINT32_C(0x4E562A2A);
 	*(uint32_t *)(ctx_pdd + 0x010) = 5u;
 	*(uint32_t *)(ctx_pdd + 0x018) = 3u;
@@ -3836,7 +3861,7 @@ static struct nv_slot_dev *nv_get_slot_dev_locked(uint32_t slot_index)
 	cv.engine_affinity = 1u;
 	cv.flags = 0x04u | 0x10u; /* DISABLE_GPU_TIMEOUT | HW_QUEUE_SUPPORTED */
 	cv.p_private_driver_data = (uint64_t)(uintptr_t)ctx_pdd;
-	cv.private_driver_data_size = 0x0C84u;
+	cv.private_driver_data_size = nd->layout->context;
 	cv.client_hint = 5u; /* D3DKMT_CLIENTHINT_CUDA */
 	if (g_nvk.create_ctx_virt(&cv) != 0 || !cv.h_context) {
 		free(ctx_pdd);
@@ -3986,7 +4011,7 @@ static int nv_launch_qmd_wait(struct nv_slot_dev *nd, uint64_t prog_va, uint32_t
 	nv_bits_set(qmd, 1568u, 1584u, (prog_va >> 32) & UINT64_C(0x1FFFF));
 	nv_bits_set(qmd, 1632u, 1640u, (prog_va >> 40) & UINT64_C(0x1FF));
 	nv_bits_set(qmd, 1641u, 1649u, 4u);
-	nv_bits_set(qmd, 1656u, 1663u, 0x89u);
+	nv_bits_set(qmd, 1656u, 1663u, nd->sass_version);
 	if (cb0_bytes > 0) {
 		nv_bits_set(qmd, 640u, 640u, 1u);
 		nv_bits_set(qmd, 1024u, 1055u, cb0_va & UINT64_C(0xFFFFFFFF));
@@ -4052,17 +4077,17 @@ static int nv_launch_qmd_wait(struct nv_slot_dev *nd, uint64_t prog_va, uint32_t
 	memset(sub_pdd, 0, sizeof sub_pdd);
 	*(uint32_t *)(sub_pdd + 0x000) = UINT32_C(0x4E564441);
 	*(uint32_t *)(sub_pdd + 0x004) = UINT32_C(0x00010000);
-	*(uint32_t *)(sub_pdd + 0x00C) = UINT32_C(0x00000180);
+	*(uint32_t *)(sub_pdd + 0x00C) = nd->layout->submit;
 	*(uint32_t *)(sub_pdd + 0x010) = UINT32_C(0x00000020);
 	*(uint32_t *)(sub_pdd + 0x014) = 2u;
 	*(uint32_t *)(sub_pdd + 0x078) = put;
-	*(uint32_t *)(sub_pdd + 0x178) = UINT32_C(0x00000010);
+	*(uint32_t *)(sub_pdd + nd->layout->submit - 8u) = UINT32_C(0x00000010);
 	memset(&shw, 0, sizeof shw);
 	shw.h_hw_queue = nd->h_hw_queue;
 	shw.hw_queue_progress_fence_id = fid;
 	shw.command_buffer = pb_va;
 	shw.command_length = 1u;
-	shw.private_driver_data_size = (uint32_t)sizeof sub_pdd;
+	shw.private_driver_data_size = nd->layout->submit;
 	shw.p_private_driver_data = (uint64_t)(uintptr_t)sub_pdd;
 	st = g_nvk.submit_hwq(&shw);
 	if (st != 0)
@@ -4104,19 +4129,26 @@ static uint32_t ctil_discover_nv(struct ctil_gpu_slot *out, uint32_t base_index,
 		struct nv_wddm_closeadapter ca;
 		struct nv_wddm_phys_ids ids;
 		struct nv_wddm_qai q;
-		uint32_t arch_id = 0u, drv_ver = 0u, vram_kb = 0u;
+		const struct nv_layout *layout;
+		uint32_t sm = 0u, drv_ver = 0u, vram_kb = 0u, type = 0u;
 		if (!h)
 			continue;
 		if (count < max_slots && base_index + count < CTIL_GPU_SLOTS_MAX) {
 			memset(&ids, 0, sizeof ids);
 			memset(&q, 0, sizeof q);
 			q.h_adapter = h;
+			/* Indirect display adapters can repeat their render GPU's PCI ID [W32-D3DKMT]. */
+			q.type = 15u; /* KMTQAITYPE_ADAPTERTYPE */
+			q.p_private_driver_data = (uint64_t)(uintptr_t)&type;
+			q.private_driver_data_size = sizeof type;
+			if (g_nvk.query_adapter_info(&q) != 0)
+				type = 0u;
 			q.type = 31u; /* PHYSICALADAPTERDEVICEIDS */
 			q.p_private_driver_data = (uint64_t)(uintptr_t)&ids;
 			q.private_driver_data_size = (uint32_t)sizeof ids;
 			if (g_nvk.query_adapter_info(&q) == 0 && ids.vendor_id == UINT32_C(0x10DE) &&
 			    gpu_dev_allowed(ids.vendor_id, ids.device_id) &&
-			    nv_query_umdriver(h, &arch_id, &drv_ver) && arch_id == UINT32_C(0x0190)) {
+			    !(type & 0x40u) && (layout = nv_query_umdriver(h, ids.device_id, &sm, &drv_ver))) {
 				struct ctil_gpu_slot *sl = &out[count];
 				vram_kb = nv_query_vram_kb(h);
 				memset(sl, 0, sizeof *sl);
@@ -4137,10 +4169,11 @@ static uint32_t ctil_discover_nv(struct ctil_gpu_slot *out, uint32_t base_index,
 				sl->subgroup_size = 32u;
 				sl->wg_size = 64u;
 				sl->vram_mib = vram_kb >> 10;
-				snprintf(sl->name, sizeof sl->name, "NVIDIA SM89 raw (D3DKMT, 0x%04x)", ids.device_id);
+				snprintf(sl->name, sizeof sl->name, "NVIDIA SM%u raw (D3DKMT, 0x%04x)", sm, ids.device_id);
 				g_nv_slot_luid_lo[sl->index] = adapters[i].luid_low;
 				g_nv_slot_luid_hi[sl->index] = adapters[i].luid_high;
-				g_nv_slot_set[sl->index] = 1u;
+				g_nv_layout[sl->index] = layout;
+				g_nv_sm[sl->index] = sm;
 				count++;
 			}
 		}
@@ -4195,7 +4228,7 @@ static uint32_t ctil_probe_nv(uint32_t slot_index, struct ctil_gpu_probe *out, u
 		const uint32_t big_wgs = 1024u;
 		uint8_t used_ts = 1u;
 
-		if (!g_nv_slot_set[s])
+		if (!g_nv_layout[s])
 			continue;
 		if (slot_index != UINT32_MAX && s != slot_index)
 			continue;

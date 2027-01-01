@@ -47,20 +47,8 @@ execute_process(COMMAND ${CTIL} --gpu-cal ${OUT} --recognise --independent gpu -
 if(NOT rc EQUAL 0)
     message(FATAL_ERROR "gpucal: ctil --gpu-cal --emit failed (${rc}): ${out}${err}")
 endif()
-set(exe ${WORK}/gpukern_run)
-set(link_libs ${VKLIB} -lm)
-if(NOT WIN32)
-    list(APPEND link_libs -ldl -lpthread)
-else()
-    set(exe ${WORK}/gpukern_run.exe)
-endif()
-xspe_cc_build(${exe}
-    FLAGS -std=gnu99 -ffp-contract=off -O2 -Wall -Wextra -Werror -Wno-unused-parameter
-          -Wno-unused-variable -Wno-unused-label -Wno-unused-function -Wno-unused-but-set-variable
-          -DCTIL_HAVE_VULKAN_H=1 "-DCTIL_GPU_BACKENDS=\"${GPU_BACKENDS}\"" "-DCTIL_GPU_DEVICES=\"${GPU_DEVICES}\""
-          -I${WORK} -I${VKINC} -I${CTILC} -I${RT} -I${PLATRES} -I${VKRES}
-    SOURCES ${RUNNER} ${CTILC}/gpudisp.c
-    LINK ${link_libs})
+include(${CMAKE_CURRENT_LIST_DIR}/gpurunner.cmake)
+xspe_gpu_runner(${WORK} gpukern_run)
 execute_process(COMMAND ${exe} --calibrate ${OUT} OUTPUT_VARIABLE run_out ERROR_VARIABLE run_err RESULT_VARIABLE run_rc)
 message("${run_out}${run_err}")
 if(run_out MATCHES "SKIP: ")

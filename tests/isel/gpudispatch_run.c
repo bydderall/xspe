@@ -835,7 +835,7 @@ int main(void)
 			return 1;
 	}
 
-	/* (l) Raw Windows NVIDIA D3DKMT (d3dkmt_nv) SM89 compute backend alongside Vulkan */
+	/* (l) Raw Windows NVIDIA D3DKMT (d3dkmt_nv) SM86/SM89 compute backend alongside Vulkan */
 	{
 		struct ctil_gpu_slot nv_slots[CTIL_GPU_SLOTS_MAX];
 		uint32_t n_slots = ctil_gpu_discover(nv_slots, CTIL_GPU_SLOTS_MAX);
@@ -861,7 +861,8 @@ int main(void)
 				return 1;
 			}
 
-			/* 1. Compute parity on raw SM89 (d3dkmt_nv) via ctil_gpu_for (u32 + wide u8/u16) */
+			printf("d3dkmt_nv: testing slot %u (%s)\n", nv_slot, nv_slots[si].name);
+			/* 1. Compute parity on raw SM86/SM89 (d3dkmt_nv) via ctil_gpu_for (u32 + wide u8/u16) */
 			kit_fill_u32(100000u, UINT32_C(0x55667788));
 			for (i = 0; i < 100000u; i++)
 				kit_set_u8_in(i, (uint8_t)((i * 19u + 3u) & 0xFFu));
@@ -892,7 +893,7 @@ int main(void)
 				}
 			}
 
-			/* 2. Epoch-resident read-only pool + mutation test on raw SM89 (d3dkmt_nv) via ctil_gpu_for */
+			/* 2. Epoch-resident read-only pool + mutation test on raw SM86/SM89 (d3dkmt_nv) via ctil_gpu_for */
 			for (i = 0; i < 262144u; i++)
 				kit_set_ro_tbl(i, i * 5u + 11u);
 			ctil_gpu_reset_stats();
