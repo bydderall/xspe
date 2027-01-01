@@ -39,6 +39,19 @@
 
 (in-package :isa.spirv)
 
+;;; ---- what a module decorates NoContraction
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defparameter *spv-uncontracted-ops*
+    '("OpFAdd" "OpFSub" "OpFMul" "OpFDiv" "OpFRem" "OpFMod" "OpFmaKHR" "OpFNegate" "OpFConvert"
+      "OpConvertSToF" "OpConvertUToF" "OpConvertFToS" "OpConvertFToU")
+    "the scalar arithmetic and the conversions whose result our modules decorate NoContraction, so that a driver
+     neither fuses nor reassociates them nor drops a rounding or a flush between two ([SPIRV] \"Decoration\")"))
+
+(defmacro spv-uncontracted-op-p (opcode)
+  "is OPCODE, a variable, one of *SPV-UNCONTRACTED-OPS*?"
+  `(or ,@(mapcar (lambda (n) `(= ,opcode (spv-opcode ,n))) *spv-uncontracted-ops*)))
+
 ;;; ---- arithmetic
 
 (defspv OpFAdd (a b) "Correctly rounded." (:float (w) (fop w (a b) (fadd (ffmt w) :rne a b))))

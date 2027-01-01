@@ -197,6 +197,23 @@
                      (and daz-inputs (list :daz-inputs daz-inputs))
                      (and (= lanes 1) (list :lanes 1)))))))
 
+  (defun spv-shader-op-p (inst)
+    "may a Vulkan Shader module have INST? It declares Shader alone: no Kernel, no vendor extension"
+    (and (null (isa.spirv::spvi-exts inst))
+         (or (null (isa.spirv::spvi-caps inst)) (member "Shader" (isa.spirv::spvi-caps inst) :test #'string=))))
+
+  (defun spv-relational-ops (class n)
+    "the names of the operations that give a bool of N values of CLASS (:int :float), in the order of their opcodes:
+     those of the grammar's class Relational_and_Logical whose DEFSPV has a clause of CLASS"
+    (mapcar #'isa.spirv::spvi-name
+            (sort (remove-if-not (lambda (i)
+                                   (let ((sem (isa.spirv::spvi-sem i)))
+                                     (and sem (string= (isa.spirv::spvi-class i) "Relational_and_Logical")
+                                          (spv-shader-op-p i) (assoc class (isa.spirv::spvs-clauses sem))
+                                          (= (length (isa.spirv::spvs-params sem)) n))))
+                                 isa.spirv::*spv-inst-list*)
+                  #'< :key #'isa.spirv::spvi-opcode)))
+
   (defun spirv-int-ops (&optional (type 'isa.spirv::v4i32))
     "(name . lambda) of the SPIR-V operations with integer lane semantics on
      a uvec4 (or TYPE, the scalar uint), one type for operands and result,
@@ -204,11 +221,7 @@
     (let ((r nil))
       (dolist (i isa.spirv::*spv-inst-list*)
         (let ((sem (isa.spirv::spvi-sem i)))
-          (when (and sem (null (isa.spirv::spvi-set i))
-                     ;; Vulkan Shader modules only declare Shader (no Kernel or vendor extensions)
-                     (null (isa.spirv::spvi-exts i))
-                     (or (null (isa.spirv::spvi-caps i))
-                         (member "Shader" (isa.spirv::spvi-caps i) :test #'string=))
+          (when (and sem (null (isa.spirv::spvi-set i)) (spv-shader-op-p i)
                      (assoc :int (isa.spirv::spvs-clauses sem))
                      (null (isa.spirv::spvs-expander sem))
                      (null (isa.spirv::spvs-reference sem))
@@ -241,9 +254,7 @@
                                                      :okinds (mapcar (constantly :u32) params) :body body))))
                                (spirv-int-ops))
                        (mapcar (lambda (op) (spv-tile op :bool '(:u32 :u32)))
-                               '("OpIEqual" "OpINotEqual" "OpUGreaterThan" "OpUGreaterThanEqual"
-                                 "OpULessThan" "OpULessThanEqual" "OpSGreaterThan" "OpSGreaterThanEqual"
-                                 "OpSLessThan" "OpSLessThanEqual"))
+                               (spv-relational-ops :int 2))
                        (list (spv-tile "OpSelect" :u32 '(:bool :u32 :u32))
                              (spv-tile "OpLogicalNot" :bool '(:bool) :ops nil)
                              (spv-tile "OpLogicalAnd" :bool '(:bool :bool) :ops nil)
@@ -385,9 +396,7 @@
                                                      :lanes 1))))
                                (spirv-int-ops 'isa.spirv::i32))
                        (mapcar (lambda (op) (spv-tile op :bool '(:u32 :u32) :lanes 1))
-                               '("OpIEqual" "OpINotEqual" "OpUGreaterThan" "OpUGreaterThanEqual"
-                                 "OpULessThan" "OpULessThanEqual" "OpSGreaterThan" "OpSGreaterThanEqual"
-                                 "OpSLessThan" "OpSLessThanEqual"))
+                               (spv-relational-ops :int 2))
                        (list (spv-tile "OpSelect" :u32 '(:bool :u32 :u32) :lanes 1)
                              (spv-tile "OpLogicalNot" :bool '(:bool) :ops nil :lanes 1)
                              (spv-tile "OpLogicalAnd" :bool '(:bool :bool) :ops nil :lanes 1)
@@ -429,13 +438,9 @@
                                         (glsl "RoundEven") (glsl "Sqrt") (glsl "InverseSqrt")
                                         (glsl "Exp2") (glsl "Log2") (glsl "Sin") (glsl "Cos")))
                               (mapcar (lambda (op) (spv-tile op :bool '(:f32 :f32) :fenv fenv :lanes 1))
-                                      '("OpFOrdEqual" "OpFUnordEqual" "OpFOrdNotEqual" "OpFUnordNotEqual"
-                                        "OpFOrdLessThan" "OpFUnordLessThan"
-                                        "OpFOrdGreaterThan" "OpFUnordGreaterThan"
-                                        "OpFOrdLessThanEqual" "OpFUnordLessThanEqual"
-                                        "OpFOrdGreaterThanEqual" "OpFUnordGreaterThanEqual"))
+                                      (spv-relational-ops :float 2))
                               (mapcar (lambda (op) (spv-tile op :bool '(:f32) :fenv fenv :lanes 1))
-                                      '("OpIsNan" "OpIsInf"))
+                                      (spv-relational-ops :float 1))
                               ;; a fused host's (FENV :fma t or :f32): OpFmaKHR, one rounding ([SPVFMA])
                               (and (member (getf fenv :fma) '(t :f32))
                                    (list (spv-tile "OpFmaKHR" :f32 '(:f32 :f32 :f32) :fenv fenv :lanes 1)))
@@ -465,15 +470,11 @@
                               (mapcar (lambda (op)
                                         (let ((tl (spv-tile op :bool '(:f64 :f64) :fenv fenv :lanes 1)))
                                           (when tl (list* :op (list :f64 op) (cddr tl)))))
-                                      '("OpFOrdEqual" "OpFUnordEqual" "OpFOrdNotEqual" "OpFUnordNotEqual"
-                                        "OpFOrdLessThan" "OpFUnordLessThan"
-                                        "OpFOrdGreaterThan" "OpFUnordGreaterThan"
-                                        "OpFOrdLessThanEqual" "OpFUnordLessThanEqual"
-                                        "OpFOrdGreaterThanEqual" "OpFUnordGreaterThanEqual"))
+                                      (spv-relational-ops :float 2))
                               (mapcar (lambda (op)
                                         (let ((tl (spv-tile op :bool '(:f64) :fenv fenv :lanes 1)))
                                           (when tl (list* :op (list :f64 op) (cddr tl)))))
-                                      '("OpIsNan" "OpIsInf"))
+                                      (spv-relational-ops :float 1))
                               (and (member (getf fenv :fma) '(t :f64))
                                    (let ((tl (spv-tile "OpFmaKHR" :f64 '(:f64 :f64 :f64) :fenv fenv :lanes 1)))
                                      (and tl (list (list* :op '(:f64 "OpFmaKHR") (cddr tl))))))

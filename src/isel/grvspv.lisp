@@ -133,50 +133,50 @@
 ;;; ---- build time: the plans file's form
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun grvspv-type-kind (type)
+    "the lane kind of a scalar SPIR-V TYPE: what the emitter's OpTypes are (GRVSPV-TYPE-FORM)"
+    (let ((ty (isa.spirv::spv-type type)))
+      (cond ((equal ty '(:int 32)) :u32) ((equal ty '(:float 32)) :f32) ((equal ty '(:bool)) :bool)
+            (t (error "grvspv: no lane kind for the SPIR-V type ~S" type)))))
+
+  (defun grvspv-isa-tile (op n)
+    "what the emitter reads of the tile of plan form OP with N operands, from the operation's own description
+     (isa.spirv's SPV-DEFINSN-TYPES and DEFSPV): a build without spv.lisp has the plans, not the tiles they were
+     proved on. The half forms are an operation on a vector and a component of it, whose kinds the emitter's
+     GS-PACK-HALF and GS-UNPACK-HALF fix"
+    (cond ((equal op '(:f32-to-half)) '(:spv-rkind :u32 :spv-okinds (:f32) :approx t))
+          ((equal op '(:half-to-f32)) '(:spv-rkind :f32 :spv-okinds (:u32)))
+          (t (let* ((mulhi (and (consp op) (eq (car op) :mulhi)))
+                    (name (if (consp op) (second op) op))
+                    (desig (if mulhi name op))
+                    (inst (isa.spirv::spv-find-inst name (and (grvspv-glsl-p op) "GLSL.std.450"))))
+               (multiple-value-bind (rtype ops) (isa.spirv::spv-definsn-types inst)
+                 (unless (and rtype (= (length ops) n)) (error "grvspv: no scalar form ~S of ~D operands" op n))
+                 (let* ((rk (grvspv-type-kind (if mulhi (second rtype) rtype))) (oks (mapcar #'grvspv-type-kind ops)))
+                   (list :spv-rkind rk :spv-okinds oks
+                         :approx (and (member :f32 (cons rk oks))
+                                      (mentions-p (isa.spirv:spv-sem-lambda desig rtype :ops ops :fenv *grvspv-fenv*)
+                                                  '(isa.spirv::spv-ulp isa.spirv::spv-inexact))
+                                      t))))))))
+
   (defun grvspv-tile-of (op n)
-    "the :spv-grv tile of plan form OP with N operands (derived from OP when spv.lisp is not loaded)"
+    "the :spv-grv tile of plan form OP with N operands, or what its ISA says of it where spv.lisp is not loaded"
     (if (fboundp 'spv-scalar-int-tiles)
         (or (find-if (lambda (tl) (and (equal (getf tl :op) op) (= (length (getf tl :okinds)) n))) (grvspv-tiles))
             (error "grvspv: no tile ~S of ~D operands" op n))
-        (cond ((equal op '(:f32-to-half)) '(:spv-rkind :u32 :spv-okinds (:f32) :approx t))
-              ((equal op '(:half-to-f32)) '(:spv-rkind :f32 :spv-okinds (:u32)))
-              ((and (consp op) (eq (car op) :mulhi)) '(:spv-rkind :u32 :spv-okinds (:u32 :u32)))
-              ((grvspv-glsl-p op)
-               (if (member (second op) '("UMin" "UMax" "SMin" "SMax") :test #'string=)
-                   '(:spv-rkind :u32 :spv-okinds (:u32 :u32))
-                   (list :spv-rkind :f32 :spv-okinds (make-list n :initial-element :f32)
-                         :approx (and (member (second op) '("Sqrt" "InverseSqrt" "Exp2" "Log2" "Sin" "Cos" "Pow") :test #'string=) t))))
-              ((string= op "OpSelect") '(:spv-rkind :u32 :spv-okinds (:bool :u32 :u32)))
-              ((or (string= op "OpConvertSToF") (string= op "OpConvertUToF")) '(:spv-rkind :f32 :spv-okinds (:u32)))
-              ((or (string= op "OpConvertFToS") (string= op "OpConvertFToU")) '(:spv-rkind :u32 :spv-okinds (:f32)))
-              ((or (member op '("OpIsNan" "OpIsInf") :test #'string=) (and (>= (length op) 6) (string= (subseq op 0 6) "OpFOrd"))
-                   (and (>= (length op) 8) (string= (subseq op 0 8) "OpFUnord"))) (list :spv-rkind :bool :spv-okinds (make-list n :initial-element :f32)))
-              ((and (>= (length op) 3) (string= (subseq op 0 3) "OpF"))
-               (list :spv-rkind :f32 :spv-okinds (make-list n :initial-element :f32) :approx (string= op "OpFDiv")))
-              ((and (>= (length op) 9) (string= (subseq op 0 9) "OpLogical"))
-               (list :spv-rkind :bool :spv-okinds (make-list n :initial-element :bool)))
-              ((member op '("OpIEqual" "OpINotEqual" "OpULessThan" "OpULessThanEqual" "OpUGreaterThan"
-                            "OpUGreaterThanEqual" "OpSLessThan" "OpSLessThanEqual" "OpSGreaterThan" "OpSGreaterThanEqual")
-                       :test #'string=)
-               '(:spv-rkind :bool :spv-okinds (:u32 :u32)))
-              (t (list :spv-rkind :u32 :spv-okinds (make-list n :initial-element :u32))))))
+        (grvspv-isa-tile op n)))
 
   (defun grvspv-type-form (k)
     (ecase k (:u32 '*gs-t-u32*) (:f32 '*gs-t-f32*) (:bool '*gs-t-bool*)))
 
   (defun grvspv-const-code (k) (ecase k (:u32 0) (:bool 1) (:f32 2)))
 
-  (defparameter *grvspv-exact-ops*
-    '("OpFAdd" "OpFSub" "OpFMul" "OpFDiv" "OpFRem" "OpFMod" "OpFmaKHR" "OpFNegate" "OpFConvert"
-      "OpConvertSToF" "OpConvertUToF" "OpConvertFToS" "OpConvertFToU")
-    "the arithmetic and conversions a module decorates NoContraction (as src/isa/spirv/shade.lisp does)")
-
   (defun grvspv-call (op rk args)
     "the form writing SPIR-V form OP of result kind RK on the operand ids ARGS -> its id"
     (cond ((stringp op)
            (let ((f `(isa.spirv:spv-op *gs-m* ,(intern (string-upcase op) :isa.spirv) ,(grvspv-type-form rk) :new
                                        ,@args)))
-             (if (member op *grvspv-exact-ops* :test #'string=) `(gs-exact ,f) f)))
+             (if (member op isa.spirv::*spv-uncontracted-ops* :test #'string=) `(gs-exact ,f) f)))
           ((grvspv-glsl-p op)
            `(isa.spirv:spv-op *gs-m* isa.spirv::OpExtInst ,(grvspv-type-form rk) :new *gs-glsl*
                               ,(isa.spirv::spvi-opcode (isa.spirv::spv-find-inst (second op) "GLSL.std.450"))
