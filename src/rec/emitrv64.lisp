@@ -448,6 +448,154 @@
   (rec-rv64-add r r +rv64-ip0+)
   nil)
 
+;;; ---- what a guest with delay slots, a directly addressed stack and mapped windows asks for --------
+
+(defun rec-emit-branch-select (r off target past indirect)
+  "R = the guest's next pc after a delay slot: the state's at OFF (INDIRECT 1), or TARGET where that is not 0 and
+   PAST where it is"
+  (declare (type u8 r indirect) (type u32 off target past))
+  (rec-rv64-ctx 4 1 r off)
+  (when (= indirect 0)
+    (rec-rv64 (rv64w sltu :rd r :rs1 +rv64-zr+ :rs2 r))
+    (rec-rv64-sub r +rv64-zr+ r)
+    (rec-mov-imm +rv64-ip0+ (logxor target past))
+    (rec-rv64-and r r +rv64-ip0+)
+    (rec-mov-imm +rv64-ip0+ past)
+    (rec-rv64-xor r r +rv64-ip0+))
+  nil)
+
+(defun rec-emit-end-pc-step (r bytes mask)
+  "R = (u32)(R + BYTES), under MASK unless it is 0"
+  (declare (type u8 r bytes) (type u32 mask))
+  (rec-rv64 (rv64w addi :rd r :rs1 r :imm12 bytes))
+  (rec-emit-mask-u32 r r (if (= mask 0) #xFFFFFFFF mask))
+  nil)
+
+(defun rec-emit-stack-access (h load width r off)
+  "load (LOAD 1, zero-extended) or store WIDTH bits (8/16/32/64) of R at [H + OFF]"
+  (declare (type u8 h load width r) (type (signed-byte 32) off))
+  (if (and (>= off 0) (< off 2048))
+      (rec-rv64-base-mem (rec-slot-bytes width) load r h off)
+      (progn (rec-mov-imm +rv64-ip0+ (wrap 64 off))
+             (rec-rv64-add +rv64-ip0+ h +rv64-ip0+)
+             (rec-rv64-base-mem (rec-slot-bytes width) load r +rv64-ip0+ 0)))
+  nil)
+
+(defun rec-emit-state-branch-zero (off width nz)
+  "branch when the WIDTH-bit state slot at OFF is 0 (NZ 1: is not) -> patch pos"
+  (declare (type u32 off) (type u8 width nz))
+  (rec-rv64-ctx (rec-slot-bytes width) 1 +rv64-ip1+ off)
+  (rec-aot-emit-branch-z-skip +rv64-ip1+ nz))
+
+(defun rec-emit-sext32-guard (k0 k1)
+  "branch out unless K0 holds a sign-extended 32-bit value (K1 clobbered) -> patch pos"
+  (declare (type u8 k0 k1))
+  (rec-rv64 (rv64w addiw :rd k1 :rs1 k0 :imm12 0))
+  (rec-rv64-branch-ne k0 k1))
+
+(defun rec-emit-test-u32-z (r mask)
+  "branch out when (u32)(R & MASK) is 0 -> patch pos"
+  (declare (type u8 r) (type u32 mask))
+  (rec-emit-mask-u32 +rv64-ip0+ r mask)
+  (rec-aot-emit-branch-z-skip +rv64-ip0+ 0))
+
+(defun rec-emit-u64-nz (r)
+  "branch out when R is not 0 -> patch pos"
+  (declare (type u8 r))
+  (rec-aot-emit-branch-z-skip r 1))
+
+(defun rec-emit-add64 (dst a b) (declare (type u8 dst a b)) (rec-rv64-add dst a b) nil)
+(defun rec-emit-or64 (dst a b) (declare (type u8 dst a b)) (rec-rv64-or dst a b) nil)
+(defun rec-emit-shl64-imm (dst src n) (declare (type u8 dst src n)) (rec-rv64-slli dst src n) nil)
+(defun rec-emit-shr64-imm (dst src n) (declare (type u8 dst src n)) (rec-rv64-srli dst src n) nil)
+
+;;; BY HAND (#3674): RV64G has no byte swap; REV8 (Zbb) where the build's model has it
+(defun rec-rv64-swap-step (dst src mask n t1 t2)
+  "DST = ((SRC & MASK) << N) | ((SRC >> N) & MASK) (DST may be SRC; T1 and T2, neither of them, clobbered)"
+  (declare (type u8 dst src n t1 t2) (type u64 mask))
+  (rec-mov-imm t2 mask)
+  (rec-rv64-srli t1 src n)
+  (rec-rv64-and t1 t1 t2)
+  (rec-rv64-and dst src t2)
+  (rec-rv64-slli dst dst n)
+  (rec-rv64-or dst dst t1)
+  nil)
+
+(defun rec-rv64-bswap (width dst src t1 t2)
+  "DST = the low WIDTH bits (16/32/64) of SRC with their bytes reversed, zero-extended (REC-RV64-SWAP-STEP's registers)"
+  (declare (type u32 width) (type u8 dst src t1 t2))
+  (case width
+    (16 (rec-rv64-swap-step dst src #xFF 8 t1 t2))
+    (32 (rec-rv64-swap-step dst src #xFF00FF 8 t1 t2)
+        (rec-rv64-swap-step dst dst #xFFFF 16 t1 t2))
+    (t (rec-rv64-swap-step dst src #xFF00FF00FF00FF 8 t1 t2)
+       (rec-rv64-swap-step dst dst #xFFFF0000FFFF 16 t1 t2)
+       (rec-rv64-swap-step dst dst #xFFFFFFFF 32 t1 t2)))
+  nil)
+
+(defun rec-rv64-ram-mem (load width r addr bswap)
+  "load (LOAD 1, zero-extended) or store WIDTH bits (8/16/32/64) of R at [membase + ADDR], a big-endian guest's
+   with BSWAP 1 (ADDR is not an emitter's register then)"
+  (declare (type u8 load r addr bswap) (type u32 width))
+  (let ((swap (if (and (= bswap 1) (> width 8)) 1 0)) (val r))
+    (declare (type u8 swap val))
+    (when (and (= swap 1) (= load 0))
+      (rec-rv64-bswap width +rv64-a0+ r +rv64-ip0+ +rv64-ip1+)
+      (setq val +rv64-a0+))
+    (rec-rv64-mem load width val addr)
+    (when (and (= swap 1) (= load 1))
+      (rec-rv64-bswap width r r +rv64-ip0+ +rv64-ip1+)))
+  nil)
+
+(defun rec-emit-ram-read (width k0 k1 high bswap)
+  "K0 = the WIDTH bits of guest memory at the offset K1 (WIDTH 128: the high half to the state slot at HIGH)"
+  (declare (type u32 width high) (type u8 k0 k1 bswap))
+  (if (<= width 64)
+      (rec-rv64-ram-mem 1 width k0 k1 bswap)
+      (progn (rec-rv64-mem 1 64 k0 k1)
+             (rec-rv64 (rv64w addi :rd k1 :rs1 k1 :imm12 8))
+             (rec-rv64-mem 1 64 k1 k1)
+             (rec-state-out high 64 k1)))
+  nil)
+
+(defun rec-emit-ram-write (width v k1 high bswap)
+  "store the low WIDTH bits of V in guest memory at the offset K1 (WIDTH 128: V's 64, then the state slot's at HIGH)"
+  (declare (type u32 width high) (type u8 v k1 bswap))
+  (if (<= width 64)
+      (rec-rv64-ram-mem 0 width v k1 bswap)
+      (progn (rec-rv64-mem 0 64 v k1)
+             (rec-rv64-ctx 8 1 v high)
+             (rec-rv64 (rv64w addi :rd k1 :rs1 k1 :imm12 8))
+             (rec-rv64-mem 0 64 v k1)))
+  nil)
+
+(defun rec-emit-window-access (store width r idx base bswap)
+  "read (STORE 0) or write (STORE 1) WIDTH bits of R at [membase + (u32)(IDX + BASE)], a big-endian guest's with BSWAP 1"
+  (declare (type u8 store r idx bswap) (type u32 width) (type (signed-byte 32) base))
+  (let ((swap (if (and (= bswap 1) (> width 8)) 1 0)) (val r))
+    (declare (type u8 swap val))
+    (when (and (= swap 1) (= store 1))
+      (rec-rv64-bswap width +rv64-a0+ r +rv64-ip0+ +rv64-ip1+)
+      (setq val +rv64-a0+))
+    (rec-mov-imm +rv64-ip0+ (wrap 32 base))
+    (rec-rv64-add +rv64-ip0+ idx +rv64-ip0+)
+    (rec-mov-u32 +rv64-ip0+ +rv64-ip0+)
+    (rec-rv64-mem (- 1 store) width val +rv64-ip0+)
+    (when (and (= swap 1) (= store 0))
+      (rec-rv64-bswap width r r +rv64-ip0+ +rv64-ip1+)))
+  nil)
+
+(defun rec-emit-host-store (ptr width r bswap)
+  "store WIDTH bits (8/16/32/64) of R at the host address PTR, a big-endian guest's with BSWAP 1"
+  (declare (type u8 ptr r bswap) (type u32 width))
+  (let ((val r))
+    (declare (type u8 val))
+    (when (and (= bswap 1) (> width 8))
+      (rec-rv64-bswap width +rv64-a0+ r +rv64-ip0+ +rv64-ip1+)
+      (setq val +rv64-a0+))
+    (rec-rv64-base-mem (rec-slot-bytes width) 0 val ptr 0))
+  nil)
+
 (define-rec-guest-guards
   :ctx rec-rv64-ctx :base-mem rec-rv64-base-mem :ip0 +rv64-ip0+ :acc +rv64-t5+ :tmp +rv64-t6+ :a0 +rv64-a0+ :a1 +rv64-a1+
   :sub-imm32-in-place (unless (= base 0)
