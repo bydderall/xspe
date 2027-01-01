@@ -708,10 +708,19 @@
       (when (or sbits (/= tbits 21)) (setq keys (append keys (list (list :slot-bits tbits)))))
       keys)))
 
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun rec-unit-isa (host)
+    "the ISA of the machine's :isa unit, whose code is to be written for HOST"
+    (let* ((kind (find-symbol "UNIT-KIND" :core)) (get (find-symbol "UNIT-GET" :core))
+           (unit (and kind (find-if (lambda (u) (eq (funcall kind (car u)) :isa)) (symbol-value (find-symbol "*UNITS*" :core))))))
+      (unless unit (error "no :ISA unit is declared (DEFUNIT), and the ~(~A~)'s registers are for one" host))
+      (funcall get (first unit) :isa))))
+
 (defmacro define-auto-regmap (guest &optional (host :x86) &key key (gpr-alias :auto) (stack-host :auto) pins keys)
   "derive and install a register map for GUEST on HOST purely from core/ISA declarations. Its key is the state's name, or
-   GUEST's own where that keyword names an ISA (one of several on a state: the RSP, the R3000A, A32)"
-  (multiple-value-bind (dkey isa state) (rec-resolve-guest guest)
+   GUEST's own where that keyword names an ISA (one of several on a state: the RSP, the R3000A, A32). The GUEST :unit is the
+   ISA of the unit that the machine declares (DEFUNIT, core/unit.lisp)"
+  (multiple-value-bind (dkey isa state) (rec-resolve-guest (if (eq guest :unit) (rec-unit-isa host) guest))
     (let* ((dkey (if (and (keywordp guest) (core::same-name-p guest isa)) guest dkey))
            (hkey (rec-host-by-tag host))
            (gpr (find :gpr (find-regs state) :key #'rf-role))

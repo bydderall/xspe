@@ -11,8 +11,8 @@
 ;;;;   the state of a job     what the instructions name, and the places of DEFCONTROL (SPU-UNIT-SLOTS)
 ;;;;   where all that lies    from the size of each (SPU-UNIT-JOBS-GIVEN's section)
 ;;;;
-;;;; Which register of the SPU's holds what is spumap.lisp's. The unit has branches with one delay slot, and a code and a memory
-;;;; that the local store has whole.
+;;;; Which register of the SPU's holds what is derived (DEFINE-AUTO-REGMAP, regmap.lisp). The unit has branches with one
+;;;; delay slot, and a code and a memory that the local store has whole.
 ;;;;
 ;;;; (spu-unit-write pc to room) -> bytes, entry, words: the block of the WORDS words of the code at PC, written in guest memory
 ;;;; from TO on and at most ROOM bytes. Without a block bytes and entry are 0, and so are words when none starts there that

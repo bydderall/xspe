@@ -2,7 +2,7 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; Beside core's ABIs and not among them: each plan search has core/abi.lisp in its name, and no search reads this. Loaded by
-;;;; who derives a register map of an SPU's (src/rec/spumap.lisp).
+;;;; who derives a register map of an SPU's (src/rec/regmap.lisp, the guest :unit).
 
 (in-package :core)
 
