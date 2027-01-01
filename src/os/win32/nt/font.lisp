@@ -204,7 +204,10 @@
   "the open face's code pages (fsCsb[0]): OS/2's, or those of a font without them: the symbols', else Latin 1"
   (let ((v (if (>= (font-os2 0) 1) (ttf-u32 *font-ttf* (+ (font-table "OS/2") 78)) 0)))
     (declare (type u32 v))
-    (if (/= v 0) v (if (<= #xF000 (font-os2 64) #xF0FF) #x80000000 1))))
+    (cond
+      ((/= v 0) v)
+      ((<= #xF000 (font-os2 64) #xF0FF) #x80000000)
+      (t 1))))
 
 (defun font-italic () (logand (font-os2 62) 1))
 

@@ -1011,14 +1011,15 @@
 (defun msg-mapvk (code ty)
   "MapVirtualKeyEx(CODE, TYPE) on the US layout -> the result (0 for a type not made)"
   (declare (type u32 code ty))
-  (cond ((= ty 0) (let ((r (msg-vk-to-vsc code))) (if (>= r #x200) 0 (logand r #xFF))))
-        ((= ty 4) (let ((r (msg-vk-to-vsc code))) (if (>= r #x100) (+ r #xDF00) r)))
-        ((= ty 1) (msg-vsc-to-vk code t))
-        ((= ty 3) (msg-vsc-to-vk code nil))
-        ((= ty 2)
-         (cond ((and (>= code #x41) (<= code #x5A)) code)
-               (t (msg-char-of code 0 0 0 0))))
-        (t 0)))
+  (case ty
+    (0 (let ((r (msg-vk-to-vsc code))) (if (>= r #x200) 0 (logand r #xFF))))
+    (4 (let ((r (msg-vk-to-vsc code))) (if (>= r #x100) (+ r #xDF00) r)))
+    (1 (msg-vsc-to-vk code t))
+    (3 (msg-vsc-to-vk code nil))
+    (2
+      (cond ((and (>= code #x41) (<= code #x5A)) code)
+            (t (msg-char-of code 0 0 0 0))))
+    (t 0)))
 
 ;; [WINESRC] dlls/win32u/input.c, NtUserMapVirtualKeyEx (MAPVK_VSC_TO_VK: the E0h offset taken off; the shift keys
 ;; folded for the plain type only)
