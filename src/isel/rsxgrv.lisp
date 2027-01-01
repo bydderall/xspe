@@ -763,8 +763,9 @@
 (defun rg-src (insn k)
   (declare (type (unsigned-byte 128) insn) (type u32 k))
   (let* ((operand (fp-src-raw insn k))
-         (type (ldb (byte 2 0) operand)) (index (ldb (byte 6 2) operand)) (fp16 (ldb (byte 1 8) operand))
-         (sel (ldb (byte 8 9) operand)) (neg (ldb (byte 1 17) operand))
+         (type (isa.rsx:fp-operand-field type operand)) (index (isa.rsx:fp-operand-field index operand))
+         (fp16 (isa.rsx:fp-operand-field fp16 operand)) (sel (isa.rsx:fp-operand-field swizzle operand))
+         (neg (isa.rsx:fp-operand-field neg operand))
          (prec (fp-src-prec insn k)) (abs (fp-src-abs insn k)))
     (declare (type u32 operand type index fp16 sel neg prec abs))
     (when (and (= type 0) (= fp16 1) (= prec 1)) (setq prec 0))
@@ -1419,10 +1420,20 @@
 
 ;;; ---- VP sources, conditions, writes & dual-slot dispatch
 
+(defmacro rv-texture-unit (insn)
+  "the vertex texture unit of INSN, the bits of source 1 that VTXL's body takes it from"
+  (labels ((unit (x)
+             (cond ((atom x) nil)
+                   ((and (rsxgrv-head-p x "LDB") (symbolp (third x)) (string= (symbol-name (third x)) "SRC1")) x)
+                   (t (some #'unit x)))))
+    (let ((form (or (unit (insn-body (find-insn 'isa.rsx::rsx-vpv 'isa.rsx::vtxl)))
+                    (error "rsxgrv: VTXL reads no texture unit from SRC1"))))
+      `(ldb ,(second form) (vp-f ,insn src1)))))
+
 (defun rv-src (insn k)
   (declare (type (unsigned-byte 128) insn) (type u32 k))
   (let* ((operand (vp-src-raw insn k)) (abs (vp-src-abs insn k))
-         (neg (ldb (byte 1 16) operand)) (type (ldb (byte 2 0) operand))
+         (neg (isa.rsx:vp-operand-field neg operand)) (type (isa.rsx:vp-operand-field type operand))
          (sel (isa.rsx:vp-swizzle-sel operand)) (base +grv-none+))
     (declare (type u32 operand abs neg type sel base))
     (when (= type 3)
@@ -1437,7 +1448,7 @@
     (dotimes (c 4)
       (let ((j (ldb (byte 2 (* 2 c)) sel)) (raw 0))
         (declare (type u32 j raw))
-        (setq raw (cond ((= type 1) (aref *rv-st* (+ (* 4 (ldb (byte 6 2) operand)) j)))
+        (setq raw (cond ((= type 1) (aref *rv-st* (+ (* 4 (isa.rsx:vp-operand-field index operand)) j)))
                         ((= type 2) (grv "input" :imm (+ (* 4 (vp-f insn isrc)) j)))
                         ((and (= type 3) (/= base +grv-none+)) (grv "cbank" (grv "or" base (rsxgrv-c j)) :imm 0))
                         (t (rsxgrv-c 0))))
@@ -1504,7 +1515,7 @@
            (rv-src insn 0)
            (dotimes (k 4) (grv-stage k (aref *rv-s* k)))
            (grv-stage 4 (aref *rv-s* 3))
-           (let* ((u (ldb (byte 2 2) (vp-f insn src1)))
+           (let* ((u (rv-texture-unit insn))
                   (tkind (if (= *rv-key-mode* 1) (aref (rsk-vtex-kind *rv-key*) u) 1))
                   (flags (logior (rg-kind-flags tkind)
                                  (if (and (= *rv-key-mode* 1) (logbitp u (rsk-vtex-unnorm *rv-key*))) +shade-sample-texels+ 0)))
@@ -1534,8 +1545,9 @@
                          (grv "cbank" (rsxgrv-c (+ (* 4 +rsx-vp-params+) 1)) :imm 0)
                          (grv "param" :imm 0))))
           (declare (type u32 src2 bits))
-          (grv "band" on (grv "eq" (grv "and" (grv "shr" bits (rsxgrv-c (ldb (byte 5 2) src2))) (rsxgrv-c 1))
-                              (rsxgrv-c (ldb (byte 1 7) src2)))))
+          (grv "band" on
+               (grv "eq" (grv "and" (grv "shr" bits (rsxgrv-c (isa.rsx:vp-operand-field branch-bit src2))) (rsxgrv-c 1))
+                    (rsxgrv-c (isa.rsx:vp-operand-field branch-sense src2)))))
         (grv "band" on (grv "bor" (grv "bor" (rv-cond-lane insn 0) (rv-cond-lane insn 1))
                             (grv "bor" (rv-cond-lane insn 2) (rv-cond-lane insn 3)))))))
 
@@ -1780,7 +1792,7 @@
       (when (= (aref *rv-seen* s) 1)
         (let ((insn (isa.rsx:vp-word program s)))
           (when (= (rsxgrv-vpv-kind (isa.rsx:vp-decode-vec insn)) +rvv-txl+)
-            (setq units (logior units (ash 1 (ldb (byte 2 2) (vp-f insn src1)))))))))
+            (setq units (logior units (ash 1 (rv-texture-unit insn))))))))
     units))
 
 (defun rsxgrv-vp-stage-graph (program start limit key iface harness)

@@ -54,7 +54,8 @@
     #:+rsx-running+ #:+rsx-idle+ #:+rsx-spin+ #:+rsx-blocked+ #:+rsx-limit+ #:+rsx-error+
     ;; the vertex program (vp.lisp): two ISAs over one word, the interpreter, assembler/disassembler
     #:rsx-vpv #:rsx-vps #:vp-decode-vec #:vp-decode-sca #:vp-execute-vec #:vp-execute-sca #:vp-word
-    #:vp-step #:vp-run #:vp-swizzle-sel #:vp-target #:vp-encoding #:vp-sca-flow-of #:vp-sca-flow #:vp-mark-reachable
+    #:vp-step #:vp-run #:vp-swizzle-sel #:vp-operand-field #:fp-operand-field
+    #:vp-target #:vp-encoding #:vp-sca-flow-of #:vp-sca-flow #:vp-mark-reachable
     #:vp-src-bits #:vp-assemble #:vp-disassemble #:vp-encode-words #:vp-decode-words
     ;; the fragment program (fp.lisp)
     #:rsx-fp #:fp-decode #:fp-execute #:fp-fetch #:fp-fetch-word #:fp-opcode #:fp-has-constant #:fp-length

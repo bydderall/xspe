@@ -78,11 +78,24 @@
 
 ;;; ---- operands ------------------------------------------------------------------------------------
 
+;; the fields of a source's 17 bits (the head of this file), and of source 2's as a branch has them, for the
+;; interpreter, the disassembler and the translator
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defparameter *vp-operand-fields*
+    '((type 0 2) (index 2 6) (sww 8 2) (swz 10 2) (swy 12 2) (swx 14 2) (neg 16 1)
+      (branch-bit 2 5) (branch-sense 7 1) (target-low 8 3) (target-mid 11 6))
+    "(name lsb width)"))
+
+(defmacro vp-operand-field (name operand)
+  (destructuring-bind (lsb width) (or (rest (assoc name *vp-operand-fields* :test #'string=))
+                                      (error "an RSX-VP source has no field ~A" name))
+    `(ldb (byte ,width ,lsb) ,operand)))
+
 (defun vp-swizzle-sel (operand)
   "the core swizzle selector (component k from bits 2k) of a VP operand (x in bits 14..15)"
   (declare (type (unsigned-byte 17) operand))
-  (logior (ldb (byte 2 14) operand) (ash (ldb (byte 2 12) operand) 2)
-          (ash (ldb (byte 2 10) operand) 4) (ash (ldb (byte 2 8) operand) 6)))
+  (logior (vp-operand-field swx operand) (ash (vp-operand-field swy operand) 2)
+          (ash (vp-operand-field swz operand) 4) (ash (vp-operand-field sww operand) 6)))
 
 (defun vp-const-index (sh insn)
   "the constant a source reads: csrc, or csrc + the address register's
@@ -123,13 +136,13 @@
 (defun vp-operand (sh insn operand abs)
   "the value of a source OPERAND (17 bits) of INSN, swizzled, made absolute (ABS) and negated"
   (declare (type shade sh) (type (unsigned-byte 128) insn) (type (unsigned-byte 17) operand) (type u1 abs))
-  (let* ((type (ldb (byte 2 0) operand))
+  (let* ((type (vp-operand-field type operand))
          (raw (case type
-                (1 (shade-temp sh (ldb (byte 6 2) operand)))
+                (1 (shade-temp sh (vp-operand-field index operand)))
                 (2 (shade-in sh (ldb (byte 4 72) insn)))
                 (3 (let ((c (vp-const-index sh insn))) (if (= c 512) 0 (shade-const sh c))))
                 (otherwise 0))))
-    (vp-operand-value raw (vp-swizzle-sel operand) abs (ldb (byte 1 16) operand))))
+    (vp-operand-value raw (vp-swizzle-sel operand) abs (vp-operand-field neg operand))))
 
 ;; source k of the instruction (inside a DEFVP body: the fields are bound)
 (defmacro vp-src (k)
@@ -205,7 +218,8 @@
   "the slot a BRI/CAL/BRB/CLB names"
   (declare (type (unsigned-byte 128) insn))
   (let ((src2 (ldb (byte 17 21) insn)))
-    (logior (ash (ldb (byte 1 119) insn) 9) (ash (ldb (byte 6 11) src2) 3) (ldb (byte 3 8) src2))))
+    (logior (ash (ldb (byte 1 119) insn) 9) (ash (vp-operand-field target-mid src2) 3)
+            (vp-operand-field target-low src2))))
 
 (defun vp-dynamic-p (sh insn)
   "a branch's condition: always (lt eq gt), never (none), else any lane"
@@ -217,7 +231,7 @@
   "BRB/CLB: transform branch bit (src2 bits 2..6) equals src2 bit 7"
   (declare (type shade sh) (type (unsigned-byte 128) insn))
   (let ((src2 (ldb (byte 17 21) insn)))
-    (= (ldb (byte 1 (ldb (byte 5 2) src2)) (sh-branch-bits sh)) (ldb (byte 1 7) src2))))
+    (= (ldb (byte 1 (vp-operand-field branch-bit src2)) (sh-branch-bits sh)) (vp-operand-field branch-sense src2))))
 
 (defun vp-jump (sh target) (declare (type shade sh) (type u32 target)) (setf (sh-next sh) target) nil)
 
@@ -497,11 +511,11 @@
       (and i (insn-name i))))
 
   (defun vp-operand-text (insn operand abs)
-    (let* ((type (ldb (byte 2 0) operand))
+    (let* ((type (vp-operand-field type operand))
            (sel (vp-swizzle-sel operand))
            (swz (coerce (loop for k below 4 collect (char "xyzw" (ldb (byte 2 (* 2 k)) sel))) 'string))
            (base (case type
-                   (1 (format nil "R~D" (ldb (byte 6 2) operand)))
+                   (1 (format nil "R~D" (vp-operand-field index operand)))
                    (2 (format nil "v[~D]" (ldb (byte 4 72) insn)))
                    (3 (if (= (ldb (byte 1 1) insn) 1)
                           (format nil "c[A~D.~C+~D]" (ldb (byte 1 120) insn) (char "xyzw" (ldb (byte 2 96) insn))
@@ -510,7 +524,7 @@
                    (t "?")))
            (s (if (string= swz "xyzw") base (format nil "~A.~A" base swz)))
            (s (if (= abs 1) (format nil "|~A|" s) s)))
-      (if (logbitp 16 operand) (format nil "-~A" s) s)))
+      (if (= (vp-operand-field neg operand) 1) (format nil "-~A" s) s)))
 
   (defun vp-mask-text (m)
     (coerce (loop for k below 4 when (logbitp k m) collect (char "xyzw" k)) 'string))

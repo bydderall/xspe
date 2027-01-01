@@ -268,13 +268,23 @@
   "a source's register RAW swizzled by SEL, with its precision PREC, made absolute (ABS), negated (NEG)"
   (vmap 32 (lambda (x) (fp-operand-lane x prec abs neg)) (vec4-swizzle raw sel)))
 
+;; the fields of a source's 18 bits (the head of this file), for the interpreter, the disassembler and the translator
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defparameter *fp-operand-fields* '((type 0 2) (index 2 6) (fp16 8 1) (swizzle 9 8) (neg 17 1)) "(name lsb width)"))
+
+(defmacro fp-operand-field (name operand)
+  (destructuring-bind (lsb width) (or (rest (assoc name *fp-operand-fields* :test #'string=))
+                                      (error "an RSX-FP source has no field ~A" name))
+    `(ldb (byte ,width ,lsb) ,operand)))
+
 (defun fp-operand (sh insn k)
   "source K (0..2) of INSN: the register, swizzled, its precision modifier,
    absolute, negated"
   (declare (type shade sh) (type (unsigned-byte 128) insn) (type (unsigned-byte 2) k))
   (let* ((at (case k (0 64) (1 32) (otherwise 0)))
          (operand (ldb (byte 18 at) insn))
-         (type (ldb (byte 2 0) operand)) (index (ldb (byte 6 2) operand)) (fp16 (ldb (byte 1 8) operand))
+         (type (fp-operand-field type operand)) (index (fp-operand-field index operand))
+         (fp16 (fp-operand-field fp16 operand))
          (prec (ldb (byte 3 (case k (0 51) (1 54) (otherwise 57))) insn))
          (abs (ldb (byte 1 (case k (0 93) (1 50) (otherwise 18))) insn))
          (raw (case type
@@ -290,8 +300,8 @@
                 (2 (shade-const sh (logand (+ (sh-ip sh) 1) 511)))
                 (otherwise 0)))
          (prec (if (and (= type 0) (= fp16 1) (= prec 1)) 0 prec))
-         (neg (ldb (byte 1 17) operand)))
-    (fp-operand-value raw (ldb (byte 8 9) operand) prec abs neg)))
+         (neg (fp-operand-field neg operand)))
+    (fp-operand-value raw (fp-operand-field swizzle operand) prec abs neg)))
 
 (defmacro fp-src (k) `(fp-operand cpu insn ,k))
 (defmacro fp-srcx (k) `(vec4-swizzle (fp-operand cpu insn ,k) 0))
@@ -710,10 +720,10 @@
            (op (fp-opcode insn)))
       (flet ((src (k)
                (let* ((at (case k (0 64) (1 32) (t 0))) (o (ldb (byte 18 at) insn))
-                      (sel (ldb (byte 8 9) o))
+                      (sel (fp-operand-field swizzle o))
                       (swz (coerce (loop for c below 4 collect (char "xyzw" (ldb (byte 2 (* 2 c)) sel))) 'string))
-                      (base (case (ldb (byte 2 0) o)
-                              (0 (format nil "~:[R~;H~]~D" (logbitp 8 o) (ldb (byte 6 2) o)))
+                      (base (case (fp-operand-field type o)
+                              (0 (format nil "~:[R~;H~]~D" (= (fp-operand-field fp16 o) 1) (fp-operand-field index o)))
                               (1 (if (logbitp 30 insn)
                                      (format nil "f[TEX(aL+~D)]" (ldb (byte 11 19) insn))
                                      (format nil "f[~A]" (aref #("WPOS" "COL0" "COL1" "FOGC" "TEX0" "TEX1" "TEX2" "TEX3"
@@ -723,7 +733,7 @@
                               (t "?")))
                       (s (if (string= swz "xyzw") base (format nil "~A.~A" base swz)))
                       (s (if (logbitp (case k (0 93) (1 50) (t 18)) insn) (format nil "|~A|" s) s)))
-                 (if (logbitp 17 o) (format nil "-~A" s) s))))
+                 (if (= (fp-operand-field neg o) 1) (format nil "-~A" s) s))))
         (format nil "~:[~;END ~]~A~A~:[~;C~]~:[~;_SAT~] ~A~{, ~A~}"
                 (logbitp 96 insn) name
                 (case (ldb (byte 2 118) insn) (0 "R") (1 "H") (2 "X") (t "B"))
