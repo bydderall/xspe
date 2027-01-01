@@ -760,10 +760,16 @@
                (and m (null (getf m :slot)) (rec-wide-space-mask-bits (getf m :space)))))
         1 0))
 
-  (defun plan-temps-1 (plan kind class memo)
+  (defvar *held-temps* nil
+    "what PLAN-TEMPS counts no general register for, since its caller does: ((plan . T, it is there already, or nil, it is
+     worked out where it is met) ...)")
+
+  (defun plan-temps-1 (plan kind class memo &optional own)
     "-> the most scratch registers of CLASS PLAN (a value of KIND) holds at once,
-     and how many its result holds (0 or 1), memoized in MEMO"
+     and how many its result holds (0 or 1), memoized in MEMO (OWN: count one of *HELD-TEMPS* too)"
     (cond ((or (null plan) (eq (car plan) :call)) (values 0 0))
+          ((and (not own) (eq class :i64) (eq (kind-class kind) :i64) (assoc plan *held-temps* :test #'eq))
+           (values (if (cdr (assoc plan *held-temps* :test #'eq)) 0 (max 0 (1- (plan-temps-1 plan kind class memo t)))) 0))
           ((eq (car plan) :leaf) (if (and (eq (kind-class kind) class) (not (mem-leaf-p plan))) (values 1 1) (values 0 0)))
           (t (let* ((mine (eq (kind-class kind) class)) (tab (case class
                                                                (:i64 (first memo))
@@ -4355,40 +4361,26 @@
                                                         (eq (plan-kind (car pw) (cdr pw)) :i64)
                                                         (not (find (cdr pw) live-defs :key #'cdar :test #'eq)))))
                             (held-i64 (length live-defs))
-                            (live-in (+ prior-i64 held-i64)))
+                            (live-in (+ prior-i64 held-i64))
+                            ;; each of LIVE-DEFS, and is it computed by then whatever the writes' static choices take?
+                            (held-temps (labels ((always-in-p (root p)
+                                                   (and (consp root)
+                                                        (or (eq root p)
+                                                            (and (eq (car root) :op)
+                                                                 (some (lambda (c) (always-in-p c p)) (cddddr root)))))))
+                                          (loop for ((nil . p)) in live-defs
+                                                collect (cons p (loop for pw in order until (eq pw w)
+                                                                      thereis (always-in-p (cdr pw) p)))))))
                        (push (cons acc 'u8) vars)
                        (push (cons lmv 'u32) vars)
                        (labels ((strip-wrap32 (e)
                                   (if (and (consp e) (eq (car e) 'wrap) (= (length e) 3) (integerp (second e)) (>= (second e) 32))
                                       (strip-wrap32 (third e))
                                       e))
-                                (always-in-p (root p)
-                                  "does ROOT's code compute P whatever its static choices take?"
-                                  (and (consp root)
-                                       (or (eq root p)
-                                           (and (eq (car root) :op) (some (lambda (c) (always-in-p c p)) (cddddr root))))))
-                                (step-temps (p &optional own)
-                                  "extra :i64 scratch regs needed to evaluate P given LIVE-DEFS already pinned in regs: one that
-                                   no write before W has computed is worked out here (OWN: P is that one), beside its own"
-                                  (cond
-                                    ((null p) 0)
-                                    ((null live-defs) (plan-temps p :i64))
-                                    ((and (not own) (find p live-defs :key #'cdar :test #'eq))
-                                     (if (loop for pw in order until (eq pw w) thereis (always-in-p (cdr pw) p))
-                                         0
-                                         (max 0 (1- (step-temps p t)))))
-                                    ((eq (car p) :leaf) 1)
-                                    ((eq (car p) :static) (max (step-temps (third p)) (step-temps (fourth p))))
-                                    ((and (eq (car p) :op) (eq (third p) :i64))
-                                     (let* ((cs (sort (loop for c in (cddddr p) for k in (fourth p)
-                                                            when (eq k :i64) collect (step-temps c))
-                                                      #'>))
-                                            (su (loop for c in cs for i from 0 maximize (+ c i) into m finally (return (or m 0))))
-                                            (extra (cond ((fixed-temps (second p)) (fixed-temps (second p)))
-                                                         ((and (consp (second p)) (member (car (second p)) '(:cfout1 :ofout1))) 2)
-                                                         (t 1))))
-                                       (max su extra)))
-                                    (t (plan-temps p :i64))))
+                                (step-temps (p)
+                                  "the general scratch registers that P takes beside those of LIVE-DEFS"
+                                  (let ((*held-temps* held-temps) (*plan-temps-memo* (make-plan-temps-memo)))
+                                    (values (plan-temps p :i64))))
                                 (gen-sub (p spath)
                                   (multiple-value-bind (tf tr tv) (gen-plan p :i64 255 share spath)
                                     (let ((alist (mapcar (lambda (v) (cons (car v) (gensym (symbol-name (car v))))) tv)))
