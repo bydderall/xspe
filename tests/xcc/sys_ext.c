@@ -6,6 +6,7 @@
  *   B4: nanosleep, sigprocmask (SIG_BLOCK / SIG_UNBLOCK), sigaction (SA_SIGINFO)
  *   B5: ioctl (FIONREAD on pipe), syscall (SYS_gettid), sysconf (_SC_PAGESIZE), getuid,
  *       flock (two openers of one file), fchmod, gethostname, uname, fnmatch, glob, symlink, chdir
+ *   B6: exec of this program with more than 256 arguments, one longer than a page
  *   B8: what the raw X11 window asks for: shared memory of System V, a descriptor sent over a socket */
 #include <errno.h>
 #include <fcntl.h>
@@ -94,6 +95,9 @@ fail(int code, const char *msg)
 	return code;
 }
 
+#define MANY 1000
+static char longarg[5000];
+
 int
 main(int argc, char **argv)
 {
@@ -108,8 +112,31 @@ main(int argc, char **argv)
 	struct sigaction sa;
 	sigset_t set, oldset;
 
+	if (argc == MANY) /* the one that the exec below starts */
+		return strlen(argv[1]) == sizeof longarg - 1 && !strcmp(argv[MANY - 1], "last") && argv[MANY] == NULL ? 42 : 1;
 	if (argc != 2)
 		return fail(1, "need work dir arg");
+	{
+		static char *many[MANY + 1];
+		int st = 0;
+		pid_t pid;
+
+		memset(longarg, 'x', sizeof longarg - 1);
+		for (int i = 0; i < MANY; i++)
+			many[i] = "a";
+		many[0] = argv[0];
+		many[1] = longarg;
+		many[MANY - 1] = "last";
+		pid = fork();
+		if (pid == 0) {
+			execv(argv[0], many);
+			_exit(errno == E2BIG ? 7 : 1);
+		}
+		if (pid < 0 || waitpid(pid, &st, 0) != pid || !WIFEXITED(st))
+			return fail(89, "the program with many arguments");
+		if (WEXITSTATUS(st) != 42)
+			return fail(90, WEXITSTATUS(st) == 7 ? "exec refuses many arguments (E2BIG)" : "exec's many arguments");
+	}
 
 	/* ---- B1: filesystem & descriptor ops ---- */
 	snprintf(tmpl, sizeof tmpl, "%s/ext-XXXXXX", argv[1]);
