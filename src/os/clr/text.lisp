@@ -83,8 +83,9 @@
     n))
 
 (defun utf8-encode (at units to)
+  "the UNITS UTF-16 units at AT as UTF-8 at TO -> the bytes"
   (declare (type u32 at units to))
-  (lets ((end u32 (w+ at (* 2 units))))
+  (lets ((end u32 (w+ at (* 2 units))) (start u32 to))
     (loop while (< at end) do
       (let ((c (utf16-code at end)))
         (declare (type u32 c))
@@ -96,8 +97,8 @@
               (t (wr8 to (logior #xF0 (ash c -18))) (wr8 (+ to 1) (logior #x80 (logand (ash c -12) #x3F)))
                  (wr8 (+ to 2) (logior #x80 (logand (ash c -6) #x3F))) (wr8 (+ to 3) (logior #x80 (logand c #x3F)))
                  (inc to 4))))
-      (setq at *u16-next*)))
-  nil)
+      (setq at *u16-next*))
+    (wrap 32 (- to start))))
 
 ;;; ---- a StringBuilder (lib/types.lisp): _chars, a char[] with room, and _length ----------------------------------
 

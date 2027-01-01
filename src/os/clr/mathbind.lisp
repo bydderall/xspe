@@ -59,8 +59,15 @@
                 (t (mapcar (lambda (x) (mb-walk x own)) form))))))
 
   (defun mb-calls (form)
-    "the names of the functions that FORM calls"
-    (cond ((consp form) (append (mb-calls (car form)) (mapcan #'mb-calls (copy-list (cdr form)))))
+    "the names of the functions that FORM calls, in what math.lisp's statements (its macros) make of it as well"
+    (cond ((and (consp form) (member (car form) '(let let*)))
+           ;; a binding (k 0) is not a call of a macro K
+           (append (mapcan (lambda (b) (copy-list (when (consp b) (mb-calls (second b))))) (copy-list (second form)))
+                   (mapcan #'mb-calls (copy-list (cddr form)))))
+          ((and (consp form) (symbolp (car form)) (car form) (not (eq (car form) 'libc::ret))
+                (eq (symbol-package (car form)) (find-package :libc)) (macro-function (car form)))
+           (append (mb-calls (macroexpand-1 form)) (mapcan #'mb-calls (copy-list (cdr form)))))
+          ((consp form) (append (mb-calls (car form)) (mapcan #'mb-calls (copy-list (cdr form)))))
           ((eq form 'libc::ret-tiny) (list "__xm_tinymul"))
           ((mb-entry form) (list (first (mb-entry form))))
           (t nil)))

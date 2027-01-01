@@ -57,7 +57,7 @@
 
 ;; (say level item...): print ITEMs and a newline when *fmt-verbose* >= LEVEL.
 ;; An item is a string literal, (hex x digits), (oct x digits), (dec x), (udec x)
-;; or (text ea len), LEN guest bytes as text. (say-on level item...): the same
+;; or (text ea len), LEN guest bytes as text, or a macro that makes one of them. (say-on level item...): the same
 ;; without the newline, a part of a line another SAY ends.
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun say-item (i)
@@ -68,6 +68,8 @@
           ((string= (car i) "DEC") `(host-write-dec ,(second i)))
           ((string= (car i) "UDEC") `(host-write-udec ,(second i)))
           ((string= (car i) "TEXT") `(host-write-bytes ,(second i) ,(third i)))
+          ;; a macro of the caller's that makes one of these
+          ((macro-function (car i)) (say-item (macroexpand-1 i)))
           (t (error "bad SAY item ~S" i)))))
 
 (defmacro say-on (level &rest items)

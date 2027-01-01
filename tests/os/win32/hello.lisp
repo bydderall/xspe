@@ -16,6 +16,7 @@
 
 ;; what the area's reset (dispatch.lisp) asks of the files that are not loaded: system calls, windows, messages, Direct3D
 (defun syscall-reset () nil)
+(defun wine-ntdll-p () nil)
 (defun wnd-reset () nil)
 (defun msg-reset () nil)
 (defun disp-reset () nil)

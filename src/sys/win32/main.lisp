@@ -22,7 +22,9 @@
          "the directory of Wine's .nls files (share/wine/nls), read by NtInitializeNlsFiles and NtGetNlsSectionPtr"))
 
 ;; the machine's state, for save states
-(define-state :packages (:sys.x64 :os.win32 :os.clr :isa.cil))
+;; a mathematical function's second result (mathbind.lisp) is a thread's own, and nothing between two calls
+(define-state :packages (:sys.x64 :os.win32 :os.clr :isa.cil)
+  :except (os.clr::*mp-d0* os.clr::*mp-d1* os.clr::*mp-d2* os.clr::*mp-i0* os.clr::*mp-i1*))
 
 (defun apply-options ()
   (setq *fmt-verbose* (min *opt-log* 3)))

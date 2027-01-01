@@ -180,8 +180,8 @@
                      when (eq (first place) :stack) maximize (+ (second place) (if (w32-wide-p (second a)) 8 4)) into n
                      finally (return (or n 0)))))))
 
-  ;; BY HAND (the issue of the multi-target win32): the functions of this area read and found to touch no structure of a 64-bit layout (their own
-  ;; tables and blocks are not the program's to read). Wanted: every structure of the bodies a DEFINE-NT-STRUCT, and
+  ;; Gap: a list, not a derivation: the functions of this area read and found to touch no structure of a 64-bit layout
+  ;; (their own tables and blocks are not the program's to read). Wanted: every structure of the bodies a DEFINE-NT-STRUCT, and
   ;; this list gone
   (defparameter *w32-width-clean*
     '(w32-exit w32-get-last-error w32-set-last-error w32-get-last-status w32-set-last-status w32-set-ntstatus

@@ -352,7 +352,7 @@
                  (declare (type u64 at))
                  (if (= utf8 1)
                      (os.clr::utf8-encode from n (wrap 32 at))
-                     ;; BY HAND (#N): the ANSI code page is Latin-1 here, as kernelbase's KB-W-TO-A has it. Wanted: the
+                     ;; Gap: the ANSI code page is Latin-1 here, as kernelbase's KB-W-TO-A has it. Wanted: the
                      ;; process's code page tables
                      (dotimes (i n)
                        (let ((c (mem-read 16 (+ from (* 2 i)) :le))) (mem-write 8 (+ at i) (if (< c 256) c 63)))))
@@ -457,7 +457,7 @@
           (declare (type u32 type elem way))
           (if (= way +way-ref-bool+)
               (mem-write 8 v (if (= (mem-read 32 cell :le) 0) 0 1))
-              ;; BY HAND (#N): a pointer that the callee left as it was is taken for one it gave. Wanted: the cell's
+              ;; Gap: a pointer that the callee left as it was is taken for one it gave. Wanted: the cell's
               ;; first value kept beside it, for AddRef when they are the same
               (let ((o (mc-com-object (mem-read 64 cell :le) elem 1)))
                 (declare (type u32 o))

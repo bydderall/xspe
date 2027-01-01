@@ -7,7 +7,7 @@
 
 (in-package :os.clr)
 
-(defun lane-kind (type)
+(defun vec-lane-kind (type)
   "the element type of the lanes of a vector of TYPE, or 0 when a vector has no such lanes"
   (declare (type u32 type))
   (let ((k (prim-kind type)))
@@ -18,11 +18,11 @@
           (t 0))))
 (defhelper lanes-of ((type u32) (elem u32)) u32
   "how many lanes of ELEM the vector TYPE has"
-  (when (= (lane-kind elem) 0) (throw-new :not-supported "Specified type is not supported"))
+  (when (= (vec-lane-kind elem) 0) (throw-new :not-supported "Specified type is not supported"))
   (truncate (value-bytes type) (value-bytes elem)))
 (defhelper vec-run ((type u32) (elem u32) (op u32) (a u32) (b u32) (c u32) (floats u32)) u32
   "a new vector of TYPE: the operation OP on the boxes A, B and C, 0 for one that it does not take"
-  (let ((k (lane-kind elem)))
+  (let ((k (vec-lane-kind elem)))
     (declare (type u32 k))
     (when (or (= k 0) (and (= floats 1) (/= k +et-r4+) (/= k +et-r8+)))
       (throw-new :not-supported "Specified type is not supported"))
@@ -40,7 +40,7 @@
   (let ((o (chk (new-obj cpu type)))) (copy-bytes (+ o 8) from (value-bytes type)) o))
 (defhelper vec-sum ((elem u32) (at u32) (n u32)) u64
   "the sum of the N lanes at AT, from the first on"
-  (let ((s (chk (load-value cpu at elem))) (size (value-bytes elem)) (k (lane-kind elem)))
+  (let ((s (chk (load-value cpu at elem))) (size (value-bytes elem)) (k (vec-lane-kind elem)))
     (declare (type u64 s) (type u32 size k))
     (loop for i from 1 below n do
       (let ((x (chk (load-value cpu (w+ at (* i size)) elem))))
@@ -63,7 +63,7 @@
     (sb-string cpu sb)))
 (defhelper lanes-equal ((elem u32) (a u32) (b u32) (n u32)) u32
   "how many of the N lanes at A and B are equal, as the numbers that they are"
-  (let ((k (lane-kind elem)) (size (value-bytes elem)) (same 0))
+  (let ((k (vec-lane-kind elem)) (size (value-bytes elem)) (same 0))
     (declare (type u32 k size same))
     (dotimes (i n)
       (let ((x (chk (load-value cpu (w+ a (* i size)) elem))) (y (chk (load-value cpu (w+ b (* i size)) elem))))
@@ -77,7 +77,7 @@
   (when (or (< i 0) (>= i n)) (throw-new :range))
   (load-value cpu (w+ at (* (wrap 32 i) (value-bytes elem))) elem))
 (defhelper lane-one ((elem u32)) u64
-  (let ((k (lane-kind elem)))
+  (let ((k (vec-lane-kind elem)))
     (declare (type u32 k))
     (cond ((= k +et-r4+) (fconst :f32 1)) ((= k +et-r8+) (fconst :f64 1)) (t 1))))
 
@@ -194,7 +194,7 @@
                                     (declare (type u32 n))
                                     (if (= (chk (lanes-equal cpu (targ 0) (+ a 8) (+ b 8) n)) n) ,yes ,no))))
                (defclr-method ,struct "get_Count" () :i4 (:static) (vec-lanes))
-               (defclr-method ,struct "get_IsSupported" () :bool (:static) (if (= (lane-kind (targ 0)) 0) 0 1))
+               (defclr-method ,struct "get_IsSupported" () :bool (:static) (if (= (vec-lane-kind (targ 0)) 0) 0 1))
                (defclr-method ,struct "get_Zero" () ,own (:static) (vec-lanes) (new-obj cpu (owner)))
                (defclr-method ,struct "get_One" () ,own (:static) (vec-lanes) (vec-splat cpu (owner) (targ 0) (chk (lane-one cpu (targ 0)))))
                (defclr-method ,struct "get_AllBitsSet" () ,own (:static)

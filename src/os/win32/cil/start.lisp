@@ -253,7 +253,7 @@
       (let* ((text (mc-stack-room (* 2 (+ chars 2)))) (table (mc-stack-room (* 8 (+ argc 1)))))
         (declare (type u64 text table))
         (sh32-cmdline-parse line 1 table text)
-        ;; BY HAND (#N): the table's entries are 8 bytes, which SH32-CMDLINE-PARSE writes for every target. Wanted: the
+        ;; Gap: the table's entries are 8 bytes, which SH32-CMDLINE-PARSE writes for every target. Wanted: the
         ;; target's pointer there (dll/shell32.lisp)
         (let* ((at (mem-read 64 (+ table (* 8 i)) :le)) (k (w32-wlen at #x8000)))
           (declare (type u64 at) (type u32 k))
