@@ -20,6 +20,10 @@
 (defparameter *linux-entry* 0)
 (defparameter *linux-sp* 0)
 
+(defconstant +console-bytes+ 4096)
+(declaim (type u32 *console-buffer*))
+(defparameter *console-buffer* 0)
+
 (defmacro define-linux-process (system machine)
   (let* ((bits (os.unix::unix-word-bits system))
          (order (getf (linux-memory system) :order))
@@ -32,10 +36,15 @@
        (defmacro ph (field) (list 'lib::elf-field ,bits ,order 'phdr field 'header))
        (defun linux-load (arg)
          (declare (type u32 arg))
-         (let ((image (+ stage-base 4096)))
-           (declare (type u32 image))
-           (arg-file-load (size arg image (guest-sizeof ,eh) (- stage-size 4096) :name path :len len)
-               "linux" "ELF"
+         ;; ARG-FILE-LOAD reserves the pathname before evaluating the
+         ;; destination and bound. Only the free tail may hold the ELF.
+         (when (< (- (+ stage-base stage-size) *stage-top*) 4096)
+           (return-from linux-load fmt-e-space))
+         (arg-file-load (size arg *stage-top* (guest-sizeof ,eh) (- (+ stage-base stage-size) *stage-top*)
+                              :name path :len len)
+             "linux" "ELF"
+           (let ((image *stage-top*))
+             (declare (type u32 image))
              (unless (and (= (mem-read 32 image :be) lib::elf-magic)
                           (= (mem-read 8 (+ image 4)) ,(if (= bits 64) 2 1))
                           (= (mem-read 8 (+ image 5)) ,(if (eq order :le) 1 2))
@@ -87,10 +96,10 @@
     (declare (type u64 done))
     (host-console-error (if (= fd 2) 1 0))
     (loop while (< done count)
-          do (let ((n (min (- count done) stage-size)))
+          do (let ((n (min (- count done) +console-bytes+)))
                (declare (type u32 n))
-               (host-wmem-copy-to-flat stage-base (+ buf done) n)
-               (host-write-bytes stage-base n)
+               (host-wmem-copy-to-flat *console-buffer* (+ buf done) n)
+               (host-write-bytes *console-buffer* n)
                (incf done n)))
     (host-console-error 0)
     (the s64 done)))

@@ -29,6 +29,8 @@
 (defun machine-boot ()
   (unix-reset)
   (setq *insns* 0 *fmt-verbose* (min *opt-log* 3))
+  (setq os.linux::*console-buffer* (stage-alloc os.linux::+console-bytes+))
+  (when (= os.linux::*console-buffer* 0) (return-from machine-boot fmt-e-space))
   (host-wmem-reserve (os.linux::linux-space linux-a64))
   (let ((r (os.linux::linux-load *opt-image*)))
     (when (= r fmt-ok)
