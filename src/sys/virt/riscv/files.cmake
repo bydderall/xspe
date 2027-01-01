@@ -1,5 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # RISC-V Virt board files in load order.
+if(XSPE_MODE STREQUAL "hle")
+    list(APPEND XSPE_LISP ${PROJECT_SOURCE_DIR}/src/os/linux/process.lisp)
+    return()
+endif()
 if(NOT DEFINED XSPE_VIRT_RISCV_MODEL_FILES)
     xspe_machine_revisions(virt_riscv ${CMAKE_CURRENT_LIST_DIR} rv64virt)
 endif()

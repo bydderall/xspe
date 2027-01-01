@@ -37,6 +37,6 @@ Modes: `lle` (`-DXSPE_MODE`).
 The kit takes a static AArch64 ELF as its image and returns the guest's exit
 status. Use `--log 0 --unpaced --audio none` for just the program's output.
 The CPU starts at EL0 with the image path as argv[0] and an empty environment.
-This first configuration serves freestanding programs using write and exit_group.
+Freestanding programs can use write, exit and exit_group.
 It has no kernel, devices, dynamic loader, memory allocation calls or threads.
 The ordinary `virt/arm` build still defaults to LLE.

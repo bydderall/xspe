@@ -73,7 +73,8 @@
   "the server of the shared call NAME: a macro of the system SYSTEM and of the argument words"
   (let ((macro (intern (format nil "UNIX-SERVE-~:@(~A~)" name) :os.unix)))
     `(progn
-       (defmacro ,macro (,system ,@args) ,@body)
+       (defmacro ,macro (,system ,@args &optional memory)
+         (declare (ignorable memory)) ,@body)
        (eval-when (:compile-toplevel :load-toplevel :execute)
          (setq *unix-servers* (cons '(,name . ,macro)
                                     (remove ,name *unix-servers* :key #'car :test #'string=))))
@@ -84,24 +85,42 @@
 
 (defunix-serve "getpid" (system) 1)
 
-(defunix-serve "write" (system fd buf count &optional console)
-  `(let ((fd (wrap 32 ,fd)) (buf (wrap 32 ,buf)) (n (wrap 32 ,count)))
-     (declare (type u32 fd buf n))
-     (cond ((or (= fd 1) (= fd 2))
-            ,(if console `(,console fd ,buf ,count) '(progn (host-write-bytes buf n) n)))
-           ((and (< fd +unix-fds+) (/= (aref *unix-fd* fd) 0))
-            (let ((r (lib::host-fs-write (wrap 32 (- (aref *unix-fd* fd) 1)) buf n)))
-              (if (< r 0) (unix-host-error ,system r) r)))
-           (t (unix-neg ,system "EBADF")))))
+(defmacro unix-transfer (system memory direction fd buffer count)
+  "The resolute reads flat addresses. A machine with separate memory supplies
+   (copy-in copy-out) between its guest and a flat staging buffer."
+  (let ((out (eq direction :write)))
+    `(let ((fd (wrap 32 ,fd)) (address ,buffer) (n ,count))
+       (declare (type u32 fd) (type u64 address n))
+       (cond
+         ,@(unless out
+             `(((= fd 0) (say 0 "unix: reading the console is not described") (unix-neg ,system "ENOSYS"))))
+         ((and ,(if out '(and (/= fd 1) (/= fd 2)) t)
+               (or (>= fd +unix-fds+) (= (aref *unix-fd* fd) 0)))
+          (unix-neg ,system "EBADF"))
+         ,@(when memory
+             `(((> n stage-size) (unix-neg ,system "EINVAL"))
+               ((= (,(first memory) address n ,(if out 1 0)) 0) (unix-neg ,system "EFAULT"))))
+         (t
+          (let ((buf ,(if memory 'stage-base '(wrap 32 address)))
+                (len (wrap 32 n)))
+            (declare (type u32 buf len))
+            ,(if out
+                 `(cond ((or (= fd 1) (= fd 2))
+                         (when (= fd 2) (host-console-error 1))
+                         (host-write-bytes buf len)
+                         (when (= fd 2) (host-console-error 0))
+                         len)
+                        (t (let ((r (lib::host-fs-write (wrap 32 (- (aref *unix-fd* fd) 1)) buf len)))
+                             (if (< r 0) (unix-host-error ,system r) r))))
+                 `(let ((r (lib::host-fs-read (wrap 32 (- (aref *unix-fd* fd) 1)) buf len)))
+                    (when (> r 0) ,(when memory `(,(second memory) address r)))
+                    (if (< r 0) (unix-host-error ,system r) r)))))))))
+
+(defunix-serve "write" (system fd buf count)
+  `(unix-transfer ,system ,memory :write ,fd ,buf ,count))
 
 (defunix-serve "read" (system fd buf count)
-  `(let ((fd (wrap 32 ,fd)) (buf (wrap 32 ,buf)) (n (wrap 32 ,count)))
-     (declare (type u32 fd buf n))
-     (cond ((= fd 0) (say 0 "unix: reading the console is not described") (unix-neg ,system "ENOSYS"))
-           ((and (< fd +unix-fds+) (/= (aref *unix-fd* fd) 0))
-            (let ((r (lib::host-fs-read (wrap 32 (- (aref *unix-fd* fd) 1)) buf n)))
-              (if (< r 0) (unix-host-error ,system r) r)))
-           (t (unix-neg ,system "EBADF")))))
+  `(unix-transfer ,system ,memory :read ,fd ,buf ,count))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun unix-const-if (system group name)
@@ -111,7 +130,7 @@
         (when (and (string= (string (first e)) numbering) (eq (second e) group))
           (return (or (second (assoc name (cddr e) :test #'string=)) 0)))))))
 
-(defmacro unix-open-at (system path flags)
+(defmacro unix-open-at (system path flags memory)
   "open the guest path at PATH with SYSTEM's open flags; a flag that nothing here does is refused"
   (let* ((flag (lambda (name) (unix-const system :open name)))
          (may (lambda (name) (unix-const-if system :open name)))
@@ -120,13 +139,15 @@
                           (funcall may "O_NDELAY") (funcall may "O_LARGEFILE")))
          (known (logior nothing (funcall flag "O_ACCMODE") (funcall flag "O_CREAT") (funcall flag "O_EXCL")
                         (funcall flag "O_TRUNC") (funcall flag "O_APPEND"))))
-    `(let ((path (wrap 32 ,path)) (flags (wrap 32 ,flags)) (fd (unix-fd-free)))
+    `(let ((path ,(if memory 'stage-base `(wrap 32 ,path))) (flags (wrap 32 ,flags)) (fd (unix-fd-free)))
        (declare (type u32 path flags) (type s32 fd))
        (cond
          ((/= (logandc2 flags ,known) 0)
           (say 0 "unix: open flags " (hex (logandc2 flags ,known) 1) " are not described")
           (unix-neg ,system "EINVAL"))
          ((< fd 0) (unix-neg ,system "EMFILE"))
+         ,@(when memory
+             `(((= (,(first memory) ,path 4096 1) 0) (unix-neg ,system "EFAULT"))))
          (t (let ((h (unix-path-open
                       path (cstr-len path 4096)
                       ;; the host's 0 1 2 are the system's O_RDONLY, O_WRONLY, O_RDWR from O_RDONLY up
@@ -139,11 +160,11 @@
                     (t (setf (aref *unix-fd* fd) (wrap 32 (1+ h))) fd))))))))
 
 (defunix-serve "open" (system path flags mode)
-  `(unix-open-at ,system ,path ,flags))
+  `(unix-open-at ,system ,path ,flags ,memory))
 
 (defunix-serve "openat" (system dirfd path flags mode)
   `(if (= (wrap 32 ,dirfd) ,(wrap 32 (unix-const system :at "AT_FDCWD"))) ; 32 bits, however the header spells it
-       (unix-open-at ,system ,path ,flags)
+       (unix-open-at ,system ,path ,flags ,memory)
        (progn (say 0 "unix: openat below a directory's descriptor is not described")
               (unix-neg ,system "ENOSYS"))))
 
@@ -212,7 +233,7 @@
                      (say 0 ""))
                  -1))))))
 
-(defmacro define-unix-dispatch (function system &key console)
+(defmacro define-unix-dispatch (function system &key memory)
   (let ((declared (unix-declared system))
         (refused (unix-system-fact system :refused))
         (words '(a0 a1 a2 a3 a4 a5))
@@ -231,7 +252,7 @@
                              (if (> argc (unix-argument-words system))
                                  `(unix-refuse ,system ,number ,own "takes arguments on the stack: not described")
                                  `(,server ,system ,@(mapcar (lambda (i) (nth i words)) at)
-                                           ,@(when (and console (string= (third d) "write")) (list console))))))
+                                           ,memory))))
                           (why `(unix-refuse ,system ,number ,own ,(format nil "is refused: ~A" why)))
                           (d `(unix-refuse ,system ,number ,own "is declared but not served"))
                           (t `(unix-refuse ,system ,number ,own "is not described"))))

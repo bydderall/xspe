@@ -4,7 +4,7 @@
 ;;;; The registers, instructions and error rules are the facts of syscall(2)'s "Architecture calling conventions"
 ;;;; [MANSYSCALL]. The numbers and constants are gen/'s. Where Linux differs from the shared calls, it is declared:
 ;;;;
-;;;;   exit_group   is _exit (a process's end); Linux's "exit" ends one thread, which nothing here describes
+;;;;   exit_group   is _exit (a process's end); Linux's "exit" ends one thread (main.lisp serves the sole thread)
 ;;;;   i386 mmap    is old_mmap, which takes a pointer to its arguments: refused
 ;;;;
 ;;;; A guest's kernel is (define-unix-dispatch NAME linux-...), in the machine's package.
@@ -29,26 +29,36 @@
 
 (in-package :os.linux.x86-64)
 (os:define-svc-table)
-(define-unix-system linux-x86-64 :numbers linux-x86-64 :conv linux-x86-64 :calls (("exit_group" "_exit"))
+;; EM and user address bits: X86PSABI, x86/x86_64/mm.rst (four levels).
+(define-unix-system linux-x86-64 :numbers linux-x86-64 :conv linux-x86-64 :elf-machine 62 :va-bits 47
+  :calls (("exit_group" "_exit"))
   :structs (("stat" linux-x86-64-stat) ("timespec" linux-timespec64)))
 
 (in-package :os.linux.i386)
 (os:define-svc-table)
-(define-unix-system linux-i386 :numbers linux-i386 :conv linux-i386 :calls (("exit_group" "_exit"))
+;; EM and user address bits: ELF gABI, I386PSABI.
+(define-unix-system linux-i386 :numbers linux-i386 :conv linux-i386 :elf-machine 3 :va-bits 32
+  :calls (("exit_group" "_exit"))
   :refused (("mmap" "takes a pointer to its six arguments (old_mmap)")))
 
 (in-package :os.linux.arm)
 (os:define-svc-table)
-(define-unix-system linux-arm :numbers linux-arm :conv linux-arm :calls (("exit_group" "_exit")))
+;; EM and user address bits: AAELF32, AAPCS32.
+(define-unix-system linux-arm :numbers linux-arm :conv linux-arm :elf-machine 40 :va-bits 32
+  :calls (("exit_group" "_exit")))
 
 (in-package :os.linux.a64)
 (os:define-svc-table)
-(define-unix-system linux-a64 :arch arm64 :numbers linux-a64 :conv linux-a64 :calls (("exit_group" "_exit"))
+;; EM and user address bits: AAELF64, arm64/memory.rst (three levels).
+(define-unix-system linux-a64 :arch arm64 :numbers linux-a64 :conv linux-a64 :elf-machine 183 :va-bits 39
+  :calls (("exit_group" "_exit"))
   :structs (("stat" linux-generic-stat) ("timespec" linux-timespec64)))
 
 (in-package :os.linux.rv64)
 (os:define-svc-table)
-(define-unix-system linux-rv64 :numbers linux-rv64 :conv linux-rv64 :calls (("exit_group" "_exit"))
+;; EM and user address bits: RISC-V ELF psABI, riscv/vm-layout.rst (Sv39 lower half).
+(define-unix-system linux-rv64 :arch riscv64 :numbers linux-rv64 :conv linux-rv64 :elf-machine 243 :va-bits 38
+  :calls (("exit_group" "_exit"))
   :structs (("stat" linux-generic-stat) ("timespec" linux-timespec64)))
 
 (in-package :os.linux.ppc64)

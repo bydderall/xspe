@@ -14,6 +14,18 @@
   (setq *opened* flags)
   0)
 
+;; The guest object starts above the flat address space. The low word alone
+;; names a different object. Reject reads before touching a host handle.
+(defun copy-in (address n readp)
+  (declare (type u64 address n) (type u32 readp))
+  (cond ((or (/= address #x100001000) (> n 4096) (= readp 0)) 0)
+        (t (mem-write 8 stage-base 65) (mem-write 8 (+ stage-base 1) 0) 1)))
+
+(defun copy-out (address n)
+  (declare (type u64 address) (type u32 n) (ignore address n))
+  (say 0 "unexpected copy after a failed read"))
+
+(define-unix-dispatch staged linux-x86-64 :memory (copy-in copy-out))
 (define-unix-dispatch x64 linux-x86-64)
 (define-unix-dispatch o32 linux-o32)
 (define-unix-dispatch i386 linux-i386)
@@ -61,6 +73,14 @@
 
 (define-entry main "main" ()
   (put #x1000 104 105)
+  (unix-reset)
+  (unless (and (= (staged 2 #x100001000 0 0 0 0 0) 3)
+               (= (mem-read 8 stage-base) 65)
+               (= (staged 2 #x1000 0 0 0 0 0) -14)
+               (= (staged 257 (wrap 64 -100) #x1000 0 0 0 0) -14)
+               (= (staged 0 3 #x100001000 1 0 0 0) -14)
+               (= (staged 1 3 #x1000 1 0 0 0) -14))
+    (say 0 "Unix guest memory adapter failed"))
   (unix-reset)
   (say-on 0 "write: ")
   (show (x64 1 1 #x1000 2 0 0 0))

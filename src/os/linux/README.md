@@ -25,3 +25,28 @@ Android's own HLE (`src/os/android`) has a Linux AArch64 dispatch of its own. It
 
 Linux is GPL-2.0-only. xspe takes facts of its binary interface only (numbers, names, values, layouts) and writes
 them in its own form. Do not copy text, code or comments of the kernel into this folder.
+
+## Static user programs
+
+`-DXSPE_MACHINE=linux-arm`, `linux-arm64`, `linux-i386`, `linux-x86-64` and
+`linux-riscv64` select HLE on the corresponding Virt board. The board's ordinary
+name still defaults to LLE. Pass the static ELF as the image. Use
+`--log 0 --unpaced --audio none` to keep the program's output separate from
+the kit's diagnostics. The initial stack has argv[0], an empty environment
+and an auxiliary vector. With one guest thread, both exit and exit_group
+end the process.
+
+`program.cmake` joins each Linux system's convention to its C ABI and the
+Virt board's guest ISA. The system supplies the ELF machine and user VA
+width. The memory backend can impose a smaller bound (39 bits for the shared
+wide mapping on x86-64). `process.lisp` uses the ISA byte order and ABI word
+size for segment loading and stack construction. `main.lisp` reads the
+register file, stack pointer, PC and syscall registers from the ISA and ABI
+declarations. The board supplies its step and trap handling.
+
+The `linux_program` CTest runs the configured target. The native Linux
+`linux_programs` test builds and runs every target found by the resolver,
+using the build's xcc and its backends. Each program writes to both streams
+and exits with status 7. The tests use `--standalone -nostdlib`. Dynamic
+loading, additional arguments, memory allocation calls, TLS and threads
+are still missing.
