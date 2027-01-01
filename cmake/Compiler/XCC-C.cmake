@@ -15,6 +15,19 @@ set(CMAKE_C_COMPILE_FEATURES c_std_99 c_std_11 c_std_17 c_std_23)
 # A try_compile (the test of the compiler, check_c_compiler_flag) makes a static library, not a program: a program's
 # link needs cbcaot --exec (L1), which is not there yet. With L1, this line goes
 set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
+# CMake reads a pointer's size out of its test program's bytes, and xcc's object is bitcode: xcc says it. Without it
+# find_library does not look in lib64, and takes another CPU's library from lib
+if(NOT CMAKE_SIZEOF_VOID_P)
+    separate_arguments(_xcc_flags NATIVE_COMMAND "${CMAKE_C_FLAGS_INIT} ${CMAKE_C_FLAGS}")
+    # of any file: this one is CMake's and includes none
+    execute_process(COMMAND "${CMAKE_C_COMPILER}" ${_xcc_flags} -E -dM -x c ${CMAKE_ROOT}/Modules/CMakeCompilerABI.h
+        OUTPUT_VARIABLE _xcc_macros ERROR_VARIABLE _xcc_said)
+    if(NOT _xcc_macros MATCHES "#define __SIZEOF_POINTER__ ([0-9]+)")
+        message(FATAL_ERROR "${CMAKE_C_COMPILER} ${CMAKE_C_FLAGS} does not say a pointer's size: ${_xcc_said}")
+    endif()
+    set(CMAKE_SIZEOF_VOID_P ${CMAKE_MATCH_1})
+    set(CMAKE_C_SIZEOF_DATA_PTR ${CMAKE_MATCH_1})
+endif()
 # the dependencies of each object: gcc's form, as CMake gives GNU's ([CMAKE45])
 set(CMAKE_DEPFILE_FLAGS_C "-MD -MT <DEP_TARGET> -MF <DEP_FILE>")
 set(CMAKE_C_DEPFILE_FORMAT gcc)
@@ -38,6 +51,9 @@ string(APPEND CMAKE_EXE_LINKER_FLAGS_INIT " -static")
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     string(APPEND CMAKE_EXE_LINKER_FLAGS_INIT " --own-libc")
 endif()
+# its C library has the threads of <pthread.h>: FindThreads asks no -lpthread for them. CMake's own check calls
+# pthread_cancel, which xcc's library does not have, and its next ones make an archive, in which every -l is there
+set(CMAKE_HAVE_LIBC_PTHREAD TRUE)
 # the preprocessor alone, for a target's .i (cmake --build ... -t file.i)
 set(CMAKE_C_CREATE_PREPROCESSED_SOURCE "<CMAKE_C_COMPILER> <DEFINES> <INCLUDES> <FLAGS> -E <SOURCE> -o <PREPROCESSED_SOURCE>")
 # static libraries through xcc's own archiver (A1): works with no system ar or ranlib on PATH
