@@ -3,6 +3,7 @@
 # 64-bit unpacked register bytecode description (models otp24, otp27), guest and host roles.
 
 include(${CMAKE_CURRENT_LIST_DIR}/../../core/isaframe.cmake)
+set(XSPE_ISEL_HOST_beam insn)
 xspe_isa_models(beam ${CMAKE_CURRENT_LIST_DIR} otp27)
 
 function(xspe_beam_files var models)

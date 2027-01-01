@@ -1,7 +1,7 @@
 ;;;; m68k_recomp.lisp - Automatic m68k -> Toshiba MeP instruction selection, SAT proof, and execution parity.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; Demonstrates Toshiba MeP in its host role (src/isel/mep.lisp):
+;;;; Demonstrates Toshiba MeP in its host role (host.lisp, DEFINE-INSN-HOST):
 ;;;;   1. Auto-extracts MeP host tiles directly from DEFMEP semantics (zero hand-written rules).
 ;;;;   2. Extracts Motorola 68000 (isa.m68k::m68000) 32-bit longword semantics via GUEST-WRITES,
 ;;;;      tiles automatically onto MeP host tiles via COVER / EG-TILE, and SAT-proves each

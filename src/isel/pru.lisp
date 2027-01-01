@@ -13,21 +13,9 @@
 
 (in-package :isel)
 
+(define-insn-host pru)
+
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (export '(pru-insn-result pru-tiles pru-host))
-
-  (defun pru-insn-result (insn) (host-insn-result insn))
-  (defun pru-tiles () (insn-tiles 'isa.pru::pru))
-
-  (defun pru-host ()
-    "Host table (tile.lisp) for TI PRU."
-    (insn-host 'isa.pru::pru
-               :cost (lambda (op kind) (declare (ignore kind)) (isa.pru:pru-insn-cost-units op))))
-
-  (register-host-bytes :pru 'isa.pru::pru)
-  (loop with host = (pru-host) for (k) on host by #'cddr do (define-isel-host-entry :pru k (getf host k)))
-  (define-isel-host :pru)
-
   ;; Unary negation as 0 - x (covered directly by RSBI rd, rs1, 0)
   (defrewrite wrap-neg-is-zero-sub (w x)
     (wrap w (- x))

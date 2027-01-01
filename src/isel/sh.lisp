@@ -22,14 +22,5 @@
 
 (in-package :isel)
 
-(eval-when (:compile-toplevel :load-toplevel :execute)
-  (export '(sh-gpr-width sh-insn-result sh-host sh-tiles sh-tile-of))
-
-  (defun sh-gpr-width (isa) (host-gpr-width isa))
-  (defun sh-insn-result (insn) (host-insn-result insn))
-  (defun sh-tiles (isa) (insn-tiles isa))
-  (defun sh-tile-of (isa op) (insn-tile-of isa op))
-
-  (defun sh-host (isa)
-    "the host table (tile.lisp) of SuperH model ISA, its prices the model's cycles (src/isa/sh/cost.lisp)"
-    (insn-host isa :cost (insn-unit-cost isa #'isa.sh:sh-insn-cost-units))))
+;; a model's prices are its cycles (src/isa/sh/cost.lisp)
+(define-insn-host sh :units #'isa.sh:sh-insn-cost-units)

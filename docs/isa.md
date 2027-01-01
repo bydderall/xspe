@@ -648,7 +648,9 @@ A **tile** is a plist that the generic matcher covers guest expressions with
   `insn-tiles` (`src/isel/host.lisp`) makes MIPS's and RV64's tiles. Where
   its instructions write condition codes beside their result, its `defregs`
   names them (`:codes`, [norm.md](norm.md)), as the 680x0's does: their
-  writes fall away and the tile clobbers their register.
+  writes fall away and the tile clobbers their register. The whole layer
+  is then `(define-insn-host <host>)`, which `src/isel/files.cmake` writes
+  itself for an ISA whose `files.cmake` sets `XSPE_ISEL_HOST_<isa>` to `insn`.
   `x86-tile-variant` (`src/isel/x86.lisp`) adds operand widths, the
   zero extension of 32-bit writes, and memory operands.
 * A host whose instructions name their registers themselves (an

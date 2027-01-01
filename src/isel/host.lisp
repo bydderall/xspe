@@ -1410,4 +1410,31 @@
                     :bind-target (width-bind-target w s)
                     :unify-hook (insn-unify-hook w)
                     :alternatives (insn-alternatives w)
-                    :operand #'insn-operand-value)))))
+                    :operand #'insn-operand-value))))
+
+  (defmacro define-insn-host (prefix &rest entries)
+    "the host layer of a DEFINSN ISA whose operands are fields of its instructions, all of it from its description:
+     defines and exports <PREFIX>-INSN-RESULT, -TILES, -TILE-OF, -GPR-WIDTH and -HOST (INSN-HOST's table), each but
+     the first of an ISA. Package ISA.<PREFIX>'s ISA of the same name, when there is one, is what a call without an
+     ISA means: the host is then registered too, as :<PREFIX>, its prices those of its package's
+     <PREFIX>-INSN-COST-UNITS (DEF-ISA-COST-ACCESSORS). ENTRIES, which may read ISA, are INSN-HOST's, and :units F, a
+     family's prices, a function of the model and the name (INSN-UNIT-COST). files.cmake writes the call itself for
+     an ISA that says no more (XSPE_ISEL_HOST_<isa> insn, in its own files.cmake)"
+    (let* ((name (symbol-name prefix))
+           (pkg (find-package (concatenate 'string "ISA." name)))
+           (one (let ((s (and pkg (find-symbol name pkg)))) (and s (gethash s core::*isas*) s)))
+           (one-units (and one (find-symbol (concatenate 'string name "-INSN-COST-UNITS") pkg)))
+           (units (getf entries :units))
+           (isa (if one `(&optional (isa ',one)) '(isa)))
+           (host-entries (append (cond (units `(:cost (insn-unit-cost isa ,units)))
+                                       (one-units `(:cost (lambda (op kind) (declare (ignore kind)) (,one-units op)))))
+                                 (loop for (k v) on entries by #'cddr unless (eq k :units) append (list k v)))))
+      (flet ((sym (suffix) (intern (concatenate 'string name suffix) :isel)))
+        `(eval-when (:compile-toplevel :load-toplevel :execute)
+           (export '(,(sym "-INSN-RESULT") ,(sym "-TILES") ,(sym "-TILE-OF") ,(sym "-GPR-WIDTH") ,(sym "-HOST")))
+           (defun ,(sym "-INSN-RESULT") (insn) (host-insn-result insn))
+           (defun ,(sym "-TILES") ,isa (insn-tiles isa))
+           (defun ,(sym "-TILE-OF") (isa op) (insn-tile-of isa op))
+           (defun ,(sym "-GPR-WIDTH") ,isa (host-gpr-width isa))
+           (defun ,(sym "-HOST") ,isa (insn-host isa ,@host-entries))
+           ,@(when one `((register-isel-host ,(intern name :keyword) (,(sym "-HOST"))))))))))

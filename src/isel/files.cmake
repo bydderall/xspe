@@ -14,6 +14,8 @@
 # unless its files.cmake sets XSPE_ISEL_FAMILY_<isa>: IA-32's is x86; it may
 # name several, the last one loaded first: CDC 160's are cdc and acc, the
 # hosts with fixed registers).
+# A host that has nothing to say beside its description (MeP's, the BEAM's) has no file: its files.cmake sets
+# XSPE_ISEL_HOST_<isa> to insn, and its layer is the one call (define-insn-host <host>) (host.lisp), written here.
 # A host whose vector lanes are in another layer's file names it: XSPE_ISEL_VEC_<isa> (PowerPC's VMX: cellvec).
 #
 # A guest of a family (XSPE_ISEL_GUEST_FAMILY_<isa>: GCN's and RDNA's is
@@ -219,9 +221,16 @@ foreach(host ${xspe_isel_hosts})
     if(DEFINED XSPE_PAIR_NAME_${host})
         set(h ${XSPE_PAIR_NAME_${host}})
     endif()
+    set(host_file)
     if("${h}.lisp" IN_LIST xspe_isel_all_lisp)
+        set(host_file ${CMAKE_CURRENT_LIST_DIR}/${h}.lisp)
+    elseif("${XSPE_ISEL_HOST_${host}}" STREQUAL "insn")
+        set(host_file ${xspe_isel_gen_dir}/${h}.lisp)
+        xspe_auto_pair_write_if_changed(${host_file} "(in-package :isel)\n(define-insn-host ${h})\n")
+    endif()
+    if(host_file)
         string(TOUPPER ${h} name)
-        set(XSPE_ISEL_${name} ${CMAKE_CURRENT_LIST_DIR}/${h}.lisp)
+        set(XSPE_ISEL_${name} ${host_file})
         set(families ${h})
         if(DEFINED XSPE_ISEL_FAMILY_${host})
             set(families ${XSPE_ISEL_FAMILY_${host}})

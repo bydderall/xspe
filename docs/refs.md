@@ -107,7 +107,7 @@
   * [Broadcom VideoCore IV (src/isa/videocore)](#broadcom-videocore-iv-srcisavideocore)
   * [Vivante GCxxx Shader ISA (src/isa/vivante)](#vivante-gcxxx-shader-isa-srcisavivante)
   * [Intel IXP Network Processor (src/isa/ixp)](#intel-ixp-network-processor-srcisaixp)
-  * [Erlang BEAM VM (src/isa/beam, src/isel/beam.lisp)](#erlang-beam-vm-srcisabeam-srciselbeamlisp)
+  * [Erlang BEAM VM (src/isa/beam)](#erlang-beam-vm-srcisabeam)
   * [PowerVR Rogue USC (src/isa/rogue)](#powervr-rogue-usc-srcisarogue)
   * [.NET CIL (src/isa/cil, src/isel/cil.lisp)](#net-cil-srcisacil-srciselcillisp)
   * [Adapteva Epiphany (src/isa/epiphany, tools/isagen/epiphany.lisp)](#adapteva-epiphany-srcisaepiphany-toolsisagenepiphanylisp)
@@ -7154,13 +7154,13 @@ documents, read for facts.
   programming model (`alu`, `alu_shf`, `immed`, `immed_w0`/`_w1`, `ld_field`, `br`,
   `br_bset`/`br_bclr`, `ctx_arb`).
 
-### Erlang BEAM VM (src/isa/beam, src/isel/beam.lisp)
+### Erlang BEAM VM (src/isa/beam)
 
 - **[ERLANG-OTP]** Ericsson AB. *Erlang/OTP* (`https://github.com/erlang/otp`, commit
   `ea8a153`, Apache-2.0): `lib/compiler/src/genop.tab` (`BEAM_FORMAT_NUMBER=0`, 193 generic
   BEAM opcodes), 256 `X` registers, `Y` stack frames (`allocate`/`deallocate`/`trim`), ERTS
   64-bit tagged term representation, arithmetic/bitwise ops, IEEE 754 `f*` ops, type/value
-  guard branches, cons/tuple heap ops (`src/isa/beam`, host tiles in `src/isel/beam.lisp`).
+  guard branches, cons/tuple heap ops (`src/isa/beam`, host tiles from `define-insn-host`, `src/isel/host.lisp`).
 
 ### PowerVR Rogue USC (src/isa/rogue)
 

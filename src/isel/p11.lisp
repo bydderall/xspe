@@ -28,17 +28,8 @@
 
 (in-package :isel)
 
-(eval-when (:compile-toplevel :load-toplevel :execute)
-  (export '(p11-insn-result p11-host p11-tiles p11-tile-of p11-gpr-width))
-
-  (defun p11-gpr-width (isa) (host-gpr-width isa))
-  (defun p11-insn-result (insn) (host-insn-result insn))
-  (defun p11-tiles (isa) (insn-tiles isa))
-  (defun p11-tile-of (isa op) (insn-tile-of isa op))
-
-  (defun p11-host (isa)
-    "the host table (tile.lisp) of PDP-11 model ISA, its prices the model's times (src/isa/pdp11/cost.lisp), a
-     register operand read as its 16 bits"
-    (insn-host isa :cost (insn-unit-cost isa #'isa.pdp11:pdp11-insn-cost-units)
-               :operand (lambda (kind x)
-                          (if (eq kind :i64) `(wrap ,(host-gpr-width isa) ,x) (insn-operand-value kind x))))))
+;; a model's prices are its times (src/isa/pdp11/cost.lisp); a register operand is read as its 16 bits
+(define-insn-host p11
+  :units #'isa.pdp11:pdp11-insn-cost-units
+  :operand (lambda (kind x)
+             (if (eq kind :i64) `(wrap ,(host-gpr-width isa) ,x) (insn-operand-value kind x))))

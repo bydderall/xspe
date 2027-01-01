@@ -12,8 +12,7 @@
   :cost (lambda (model op) (declare (ignore model)) (isa.ip2k:ip2k-insn-cost-units op)))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (loop with host = (ip2k-host) for (k) on host by #'cddr do (define-isel-host-entry :ip2k k (getf host k)))
-  (define-isel-host :ip2k)
+  (register-isel-host :ip2k (ip2k-host))
 
   (defrewrite wrap-neg-is-zero-sub (w x)
     (wrap w (- x))

@@ -545,6 +545,14 @@
                                   (remove ',name *isel-hosts* :key #'car))))
        ',name))
 
+  (defun register-isel-host (name table)
+    "declare host NAME by TABLE, a table already made (INSN-HOST's): DEFINE-ISEL-HOST of its entries"
+    (loop for (k) on table by #'cddr do (define-isel-host-entry name k (getf table k)))
+    (let ((tbl (merge-host-entries name nil)))
+      (register-host-memory-ops tbl)
+      (setq *isel-hosts* (cons (cons name tbl) (remove name *isel-hosts* :key #'car))))
+    name)
+
   (defun isel-host (name)
     "the table of host NAME (DEFINE-ISEL-HOST)"
     (or (cdr (assoc name *isel-hosts*))

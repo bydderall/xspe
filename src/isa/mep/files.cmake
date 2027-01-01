@@ -3,6 +3,7 @@
 # 16/32-bit little-endian guest and host roles (exec, asm, enc, cost).
 
 include(${CMAKE_CURRENT_LIST_DIR}/../../core/isaframe.cmake)
+set(XSPE_ISEL_HOST_mep insn)
 file(GLOB xspe_mep_models RELATIVE ${CMAKE_CURRENT_LIST_DIR}/model ${CMAKE_CURRENT_LIST_DIR}/model/*.lisp)
 list(TRANSFORM xspe_mep_models REPLACE "\\.lisp$" "")
 set(XSPE_MEP_MODEL mepc4 CACHE STRING "Toshiba MeP model: src/isa/mep/model/<model>.lisp")

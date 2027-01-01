@@ -18,7 +18,7 @@ Single-source description of the **Erlang/OTP BEAM register virtual machine** (`
 | `term.lisp` | Heap cons cells (`put_list`, `get_list`, `get_hd`, `get_tl`) and tuples (`put_tuple2`, `get_tuple_element`, `set_tuple_element`) |
 | `exec.lisp` | Per-model decoder, executor, `beam-step`, `beam-run` |
 | `asm.lisp` | Lisp-form BEAM assembler with label/tagged-term resolution and `beam-seed-code` |
-| `src/isel/beam.lisp` | Single-ISA register host layer extracting `:i64` (`X`) and `:fpr` (`F`) tiles from `defbeam` semantics |
+| `files.cmake` | The model list, and the host layer: `define-insn-host` (`src/isel/host.lisp`), extracting `:i64` (`X`) and `:fpr` (`F`) tiles from `defbeam` semantics |
 
 ## Choices & Refused
 

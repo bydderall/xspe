@@ -706,7 +706,7 @@ src/isa/ixp       Intel IXP2400/IXP2800 Microengine v2 40-bit big-endian network
 src/isa/beam      Erlang/OTP BEAM register virtual machine (otp24, otp27): 64-bit loaded
                   register bytecode matching genop.tab opcodes, 256 X / 32 F registers,
                   stack frames, tagged terms (small int, atom, cons, tuple), guard
-                  branches, and single-ISA host register layer (src/isel/beam.lisp; [ERLANG-OTP])
+                  branches, and single-ISA host register layer (define-insn-host; [ERLANG-OTP])
 src/isa/rogue     Imagination PowerVR Rogue USC shader ISA (rogue, Mesa PCO): 8 register banks
                   (temp/vtxin/coeff/shared/pixout/idx/special), p0/pe predicate stack, Main/
                   Bitwise/Backend/Control groups ([MESA-PCO])
@@ -771,7 +771,7 @@ src/isa/v810      NEC V810 / VUE 32-bit little-endian RISC (v810vue, v810): all 
 src/isa/mep       Toshiba MeP 32-bit little-endian RISC (mepc4, PS Vita F00D): 16/32-bit
                   encodings, ALU/shift/mul/div/DSP, indirect/SP/TP/disp16/abs24 memory,
                   bit-memory, branches, hardware repeat/erepeat, control registers/bus,
-                  and auto-extracted single-ISA host tiles (src/isel/mep.lisp)
+                  and auto-extracted single-ISA host tiles (define-insn-host)
 src/isa/pru       TI PRU-ICSS Rev 3 32-bit fixed-width little-endian RISC (pruv3):
                   32x32-bit GPRs with .b0..b3/.w0..w2 slices, carry, constant table
                   (LBCO/SBCO), LBBO/SBBO bursts, XFR scratchpad/MAC, MVI, quick

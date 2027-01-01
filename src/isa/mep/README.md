@@ -49,6 +49,6 @@ bit 15 (DM), and `dbreak` sets its bit 0 (DPB).
 
 ## Host role
 
-`src/isel/mep.lisp` automatically extracts MeP host tiles directly from `defmep`
-semantics via `insn-host` / `insn-tiles` (no per-pair hand-written rules) and
+`define-insn-host` (`src/isel/host.lisp`; `XSPE_ISEL_HOST_mep` in `files.cmake`)
+extracts MeP host tiles directly from `defmep` semantics via `insn-host` / `insn-tiles` (no per-pair hand-written rules) and
 prices them through `mep-insn-cost-units` (`core:cost`).

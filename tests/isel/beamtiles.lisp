@@ -1,4 +1,4 @@
-;;;; BEAM host tiles derived from src/isa/beam DEFBEAMs (src/isel/beam.lisp):
+;;;; BEAM host tiles derived from src/isa/beam DEFBEAMs (host.lisp, DEFINE-INSN-HOST):
 ;;;; checks semantic soundness (:body == :raw on pure non-trapping samples) and encoding round-trip.
 (in-package :isel)
 

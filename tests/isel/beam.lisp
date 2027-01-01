@@ -1,4 +1,4 @@
-;;;; BEAM -> BEAM: otp27 as its own host and as otp24's (src/isel/beam.lisp, pair.lisp).
+;;;; BEAM -> BEAM: otp27 as its own host and as otp24's (host.lisp, pair.lisp).
 (in-package :isel)
 (flet ((run-pair (guest host)
          (let* ((h (beam-host host))

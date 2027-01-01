@@ -1396,7 +1396,7 @@ xspe_eval_test(wasm_bidir_from_ppc ${wasm_bidir} ${CMAKE_CURRENT_LIST_DIR}/ppcwa
 xspe_eval_test(isel_everyform ${wasm_bidir} ${PROJECT_SOURCE_DIR}/tests/core/nisa.lisp
     ${CMAKE_CURRENT_LIST_DIR}/everyform.lisp)
 xspe_eval_test(isel_lostcover ${wasm_bidir} ${CMAKE_CURRENT_LIST_DIR}/lostcover.lisp)
-# Erlang BEAM -> BEAM: otp27 as its own host and as otp24's (src/isel/beam.lisp, pair.lisp)
+# Erlang BEAM -> BEAM: otp27 as its own host and as otp24's (src/isel/host.lisp, pair.lisp)
 xspe_beam_files(isel_beam_l "otp24;otp27")
 xspe_eval_test(isel_beamtiles ${XSPE_CORE} ${isel_beam_l} ${XSPE_ISEL_CORE} ${XSPE_ISEL_BEAM}
     ${CMAKE_CURRENT_LIST_DIR}/beamtiles.lisp)
