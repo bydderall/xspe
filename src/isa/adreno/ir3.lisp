@@ -100,6 +100,10 @@
   (let* ((f (ir3-class-field class field)) (low (second f)) (mask (ash (1- (ash 1 (1+ (- (third f) low)))) low)))
     `(logior (logand ,word ,(logxor #xFFFFFFFFFFFFFFFF mask)) (ir3-place ,class ,field ,value))))
 
+(defmacro ir3-word-in-p (class word)
+  "whether the instruction WORD is of CLASS, by the bits its leaves all fix"
+  (multiple-value-bind (mask match) (ir3-class-bits class) `(= (logand ,word ,mask) ,match)))
+
 (defmacro ir3-field (name field word)
   "field FIELD of instruction NAME's WORD"
   (let ((f (ir3-field-of (ir3-leaf name) field)))

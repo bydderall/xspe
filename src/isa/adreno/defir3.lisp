@@ -155,6 +155,19 @@
         (unless (and (= (second f) (second (first fs))) (= (third f) (third (first fs))))
           (error "the ir3 type ~A has field ~A in two places" class field)))))
 
+  (defun ir3-class-bits (class)
+    "the bits that every leaf of CLASS fixes at one value, and that value; an error when a leaf outside CLASS fixes
+     them so too, or leaves one open"
+    (let* ((leaves (ir3-type-leaves class)) (first (ir3-leaf-prop (first leaves) :match))
+           (mask (reduce #'logand (mapcar (lambda (l)
+                                            (logandc2 (ir3-leaf-prop l :fixed) (logxor first (ir3-leaf-prop l :match))))
+                                          leaves))))
+      (dolist (l (ir3-type-leaves "#instruction"))
+        (unless (or (member l leaves)
+                    (/= 0 (logand mask (ir3-leaf-prop l :fixed) (logxor first (ir3-leaf-prop l :match)))))
+          (error "the ir3 leaf ~A is not told from the type ~A by its bits" (first l) class)))
+      (values mask (logand mask first))))
+
   (defun ir3-assert-bits (leaf)
     "the bits LEAF's asserts set: its :asserts at their values"
     (let ((w 0))
