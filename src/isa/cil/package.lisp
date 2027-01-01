@@ -13,10 +13,30 @@
     #:+exc-overflow+ #:+exc-unresolved+ #:+exc-refused+
     #:+frame-link-words+ #:+frame-pc+ #:+frame-ap+ #:+frame-lp+ #:+frame-sp+
     #:+frame-fp+ #:+frame-cb+ #:+frame-mth+
-    #:+mth-code+ #:+mth-nlocals+ #:+mth-nargs+ #:+mth-max-stack+ #:+mth-ret-kind+
-    #:+ret-void+ #:+ret-val+
+    #:+mth-code+ #:+mth-nlocals+ #:+mth-nargs+ #:+mth-max-stack+ #:+mth-ret-kind+ #:+mth-flags+
+    #:+mth-owner+ #:+mth-vslot+ #:+mth-eh+ #:+mth-n-eh+ #:+mth-sig+ #:+mth-native+ #:+mth-token+
+    #:+mth-module+ #:+mth-inst+ #:+mth-locals-sig+ #:+mth-size+ #:+vslot-none+ #:+ret-void+
+    #:+ret-val+ #:+mthf-static+ #:+mthf-virtual+ #:+mthf-pinvoke+ #:+mthf-internal+
+    #:+mthf-synchronized+ #:+mthf-no-body+ #:+mthf-init-locals+ #:+mthf-unmanaged+ #:+typ-size+
+    #:+typ-flags+ #:+typ-kind+ #:+typ-parent+ #:+typ-vtable+ #:+typ-n-vtable+ #:+typ-ifaces+
+    #:+typ-n-ifaces+ #:+typ-elem+ #:+typ-elem-size+ #:+typ-refmap+ #:+typ-statics+ #:+typ-cctor+
+    #:+typ-cctor-state+ #:+typ-token+ #:+typ-module+ #:+typ-inst+ #:+typ-name+ #:+typ-namespace+
+    #:+typ-fields+ #:+typ-n-fields+ #:+typ-methods+ #:+typ-n-methods+ #:+typ-align+
+    #:+typ-record-size+ #:+typf-value+ #:+typf-interface+ #:+typf-abstract+ #:+typf-sealed+
+    #:+typf-array+ #:+typf-enum+ #:+typf-delegate+ #:+typf-finalizer+ #:+typf-byref-like+ #:+et-end+
+    #:+et-void+ #:+et-boolean+ #:+et-char+ #:+et-i1+ #:+et-u1+ #:+et-i2+ #:+et-u2+ #:+et-i4+
+    #:+et-u4+ #:+et-i8+ #:+et-u8+ #:+et-r4+ #:+et-r8+ #:+et-string+ #:+et-ptr+ #:+et-byref+
+    #:+et-valuetype+ #:+et-class+ #:+et-var+ #:+et-array+ #:+et-genericinst+ #:+et-typedbyref+
+    #:+et-i+ #:+et-u+ #:+et-fnptr+ #:+et-object+ #:+et-szarray+ #:+et-mvar+ #:+ehc-flags+
+    #:+ehc-try+ #:+ehc-try-len+ #:+ehc-handler+ #:+ehc-handler-len+ #:+ehc-class+ #:+ehc-size+
+    #:+eh-catch+ #:+eh-filter+ #:+eh-finally+ #:+eh-fault+ #:+fld-off+ #:+fld-kind+ #:+fld-type+
+    #:+fld-flags+ #:+fld-token+ #:+fld-owner+ #:+fld-size+ #:+fldf-static+ #:+fldf-literal+
+    #:+fldf-thread+
     #:+obj-type+ #:+obj-len+ #:+obj-header+
-    #:+fld-off+ #:+fld-kind+
+    ;; what the loader and the class library define again (hooks.lisp)
+    #:cil-resolve-token #:cil-slot-type #:cil-array-type #:cil-native-call #:cil-internal-call
+    #:cil-load-string #:cil-alloc-object #:cil-run-cctor #:cil-cast-p #:cil-find-virtual #:cil-throw-kind
+    #:cil-unhandled
     #:cil-models #:cil-model-isa #:cil-model-prop #:cil-model-has #:with-cil-model
     #:cil-optab #:cil-op #:cil-op-opcode #:cil-op-prefix #:cil-op-mnemonic
     #:cil-op-name #:cil-op-operands #:cil-op-pops #:cil-op-pushes #:cil-op-length

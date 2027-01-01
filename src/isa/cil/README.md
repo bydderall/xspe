@@ -17,6 +17,7 @@ Single-source description of the **.NET Common Intermediate Language (CIL, ECMA-
 | `model.lisp`, `model/*.lisp` | `define-model-family cil`, `defcilmodel` (`:width 48 :endian :little :state cil`) |
 | `optab.lisp` | 147 core ECMA-335 1-byte and `0xFE`-prefixed 2-byte opcodes with operands and stack effects |
 | `state.lisp` | 64-bit evaluation stack/local/arg slot file (`65536` slots, `:role :gpr`), `ap`/`lp`/`sp`/`fp`, little-endian memory, exceptions |
+| `hooks.lisp` | The `notinline` functions that the loader (`src/os/win32/cil`) and the class library (`src/os/clr`) define again: token resolution, native and internal calls, strings, allocation, casts, virtual calls, class constructors, unhandled exceptions |
 | `defcil.lisp` | `defcil` / `defcil-n` macros generating per-model `definsn` rows from `optab.lisp` |
 | `stack.lisp` | Constants (`ldc.i4*`, `ldc.i8`, `ldc.r4`, `ldc.r8`, `ldnull`), locals/args (`ldarg*`, `starg*`, `ldloc*`, `stloc*`), `dup`, `pop`, `nop`, `break` |
 | `arith.lisp` | Integer arithmetic, `.ovf`/`.ovf.un`, bitwise, shifts, conversions (`conv.*`), comparisons (`ceq`, `cgt*`, `clt*`) |
@@ -30,5 +31,6 @@ Single-source description of the **.NET Common Intermediate Language (CIL, ECMA-
 
 - Every evaluation stack slot is `64` bits (`u64`) so `int32`, `int64`, `native int`, `float32`, `float64`, and references each occupy 1 slot as ECMA-335 specifies.
 - Branch offsets (`ShortInlineBrTarget`, `InlineBrTarget`, `switch`) count from the next instruction (`:rel-base :npc`).
-- No garbage collector or PE/CLI metadata loader: `tok` operands in `call`, `newobj`, `ldfld`, `stfld`, `ldsfld`, `stsfld`, and `newarr` point directly to guest records (`+mth-*`, `+fld-*`).
+- Methods, types and fields are records in low guest memory (`+mth-*+`, `+typ-*+`, `+fld-*+`, `+ehc-*+` in `state.lisp`), written by the loader. `cil-resolve-token` turns a metadata token into a record's address; its default takes the token as the address itself, which the tests use.
+- `+mth-locals-sig+` is not the signature's blob but a table of 32-bit type records, one a slot: the locals, the arguments (the receiver first), the result. An entry of 0, or no table, leaves a slot with what the program puts in it. `cil-slot-type` reads it and may be defined again.
 - Floating-point arithmetic beyond `ldc.r4`/`ldc.r8`/`ldind.r4`/`ldind.r8`/`stind.r4`/`stind.r8`, boxing/unboxing, generics, and structured SEH catch/finally dispatch are omitted.

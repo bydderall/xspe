@@ -29,23 +29,138 @@
 (defconstant +frame-cb+         5)
 (defconstant +frame-mth+        6)
 
-;;; Method header offsets (bytes; 32-bit fields)
-(defconstant +mth-code+      0)
-(defconstant +mth-nlocals+   4)
-(defconstant +mth-nargs+     8)
-(defconstant +mth-max-stack+ 12)
-(defconstant +mth-ret-kind+  16)
-(defconstant +ret-void+      0)
-(defconstant +ret-val+       1)
+;;; Records (low guest memory, 32-bit little-endian fields). A metadata token names one through
+;;; CIL-RESOLVE-TOKEN (hooks.lisp); the loader writes them from the tables of ECMA-335 II.22.
+
+;;; Method record
+(defconstant +mth-code+       0)  ; address of the first instruction
+(defconstant +mth-nlocals+    4)
+(defconstant +mth-nargs+      8)  ; the receiver counted
+(defconstant +mth-max-stack+  12)
+(defconstant +mth-ret-kind+   16)  ; +ret-void+ or +ret-val+
+(defconstant +mth-flags+      20)  ; +mthf-*+
+(defconstant +mth-owner+      24)  ; type record, 0: none
+(defconstant +mth-vslot+      28)  ; index in the vtable, +vslot-none+: none
+(defconstant +mth-eh+         32)  ; table of +mth-n-eh+ clauses (+ehc-*+), 0: none
+(defconstant +mth-n-eh+       36)
+(defconstant +mth-sig+        40)  ; signature blob (II.23.2.1)
+(defconstant +mth-native+     44)  ; thunk, or number of the internal call
+(defconstant +mth-token+      48)
+(defconstant +mth-module+     52)
+(defconstant +mth-inst+       56)  ; table of the instantiation's type records, 0: none
+(defconstant +mth-locals-sig+ 60)  ; table of slot types, 0: none (CIL-SLOT-TYPE)
+(defconstant +mth-size+       64)  ; bytes of the record
+(defconstant +vslot-none+ #xFFFFFFFF)
+(defconstant +ret-void+ 0)
+(defconstant +ret-val+  1)
+
+(defconstant +mthf-static+       1)
+(defconstant +mthf-virtual+      2)
+(defconstant +mthf-pinvoke+      4)  ; body behind CIL-NATIVE-CALL
+(defconstant +mthf-internal+     8)  ; body behind CIL-INTERNAL-CALL
+(defconstant +mthf-synchronized+ 16)
+(defconstant +mthf-no-body+      32)  ; abstract
+(defconstant +mthf-init-locals+  64)  ; II.25.4.4 CorILMethod_InitLocals
+(defconstant +mthf-unmanaged+    128)  ; UnmanagedCallersOnly
+
+;;; Type record
+(defconstant +typ-size+        0)  ; instance bytes, the header in
+(defconstant +typ-flags+       4)  ; +typf-*+
+(defconstant +typ-kind+        8)  ; element type (+et-*+, II.23.1.16)
+(defconstant +typ-parent+      12)
+(defconstant +typ-vtable+      16)  ; array of method records
+(defconstant +typ-n-vtable+    20)
+(defconstant +typ-ifaces+      24)  ; pairs: interface type, its first slot's table
+(defconstant +typ-n-ifaces+    28)
+(defconstant +typ-elem+        32)  ; an array's element type; an enum's underlying type
+(defconstant +typ-elem-size+   36)  ; bytes of an element in an array
+(defconstant +typ-refmap+      40)  ; a bit for each pointer-sized word, 0: no references
+(defconstant +typ-statics+     44)  ; storage of the static fields
+(defconstant +typ-cctor+       48)  ; method record, 0: none
+(defconstant +typ-cctor-state+ 52)  ; 0: not run
+(defconstant +typ-token+       56)
+(defconstant +typ-module+      60)
+(defconstant +typ-inst+        64)
+(defconstant +typ-name+        68)  ; UTF-8, NUL-ended
+(defconstant +typ-namespace+   72)
+(defconstant +typ-fields+      76)
+(defconstant +typ-n-fields+    80)
+(defconstant +typ-methods+     84)
+(defconstant +typ-n-methods+   88)
+(defconstant +typ-align+       92)
+(defconstant +typ-record-size+ 96)  ; bytes of the record
+
+(defconstant +typf-value+      1)
+(defconstant +typf-interface+  2)
+(defconstant +typf-abstract+   4)
+(defconstant +typf-sealed+     8)
+(defconstant +typf-array+      16)
+(defconstant +typf-enum+       32)
+(defconstant +typf-delegate+   64)
+(defconstant +typf-finalizer+  128)
+(defconstant +typf-byref-like+ 256)
+
+;;; Element types [ECMA-335 II.23.1.16]
+(defconstant +et-end+         #x00)
+(defconstant +et-void+        #x01)
+(defconstant +et-boolean+     #x02)
+(defconstant +et-char+        #x03)
+(defconstant +et-i1+          #x04)
+(defconstant +et-u1+          #x05)
+(defconstant +et-i2+          #x06)
+(defconstant +et-u2+          #x07)
+(defconstant +et-i4+          #x08)
+(defconstant +et-u4+          #x09)
+(defconstant +et-i8+          #x0A)
+(defconstant +et-u8+          #x0B)
+(defconstant +et-r4+          #x0C)
+(defconstant +et-r8+          #x0D)
+(defconstant +et-string+      #x0E)
+(defconstant +et-ptr+         #x0F)
+(defconstant +et-byref+       #x10)
+(defconstant +et-valuetype+   #x11)
+(defconstant +et-class+       #x12)
+(defconstant +et-var+         #x13)
+(defconstant +et-array+       #x14)
+(defconstant +et-genericinst+ #x15)
+(defconstant +et-typedbyref+  #x16)
+(defconstant +et-i+           #x18)
+(defconstant +et-u+           #x19)
+(defconstant +et-fnptr+       #x1B)
+(defconstant +et-object+      #x1C)
+(defconstant +et-szarray+     #x1D)
+(defconstant +et-mvar+        #x1E)
+
+;;; Exception clause: the fat form of II.25.4.6, 24 bytes, whatever form the image has. Offsets are bytes
+;;; from the method's first instruction.
+(defconstant +ehc-flags+       0)  ; +eh-*+
+(defconstant +ehc-try+         4)
+(defconstant +ehc-try-len+     8)
+(defconstant +ehc-handler+     12)
+(defconstant +ehc-handler-len+ 16)
+(defconstant +ehc-class+       20)  ; class token, or the offset of the filter
+(defconstant +ehc-size+        24)
+(defconstant +eh-catch+   0)
+(defconstant +eh-filter+  1)
+(defconstant +eh-finally+ 2)
+(defconstant +eh-fault+   4)
 
 ;;; Object / array header layout (bytes; 32-bit fields)
 (defconstant +obj-type+   0)
 (defconstant +obj-len+    4)
 (defconstant +obj-header+ 8)
 
-;;; Field descriptor offsets (bytes; 32-bit fields)
-(defconstant +fld-off+  0)
-(defconstant +fld-kind+ 4)
+;;; Field record
+(defconstant +fld-off+   0)  ; from the object's address, or from the owner's statics
+(defconstant +fld-kind+  4)  ; 1, 2, 4 or 8 signed bytes, where the type is 0
+(defconstant +fld-type+  8)  ; type record, 0: +fld-kind+ says it
+(defconstant +fld-flags+ 12)  ; +fldf-*+
+(defconstant +fld-token+ 16)
+(defconstant +fld-owner+ 20)
+(defconstant +fld-size+  24)  ; bytes of the record
+(defconstant +fldf-static+  1)
+(defconstant +fldf-literal+ 2)
+(defconstant +fldf-thread+  4)  ; thread static
 
 (defstruct (cil (:conc-name cil-) (:predicate cil-state-p))
   (slots (make-array 65536 :element-type '(unsigned-byte 64) :initial-element 0)

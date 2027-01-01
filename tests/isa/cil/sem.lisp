@@ -39,6 +39,19 @@
     (run-asm :net8 '((ldc.i4.s -5) (ldc.i4 #x12345678) (pop) (dup) (add) (stloc 0) (ldloc 0) (ret)))
   (chk "consts-dup-stloc-wide" (list (cil-halt c) (cil-exc c) r) (list +halt-return+ 0 (wrap 64 -10))))
 
+;; 1b. The default hooks: a token is its record's address, a slot's type is in the method's table
+(let ((cpu (make-cil)))
+  (cil-reset cpu)
+  (with-isa (cil)
+    (set-mem 32 (+ #x0800 +mth-locals-sig+) 0)
+    (chk "slot-type-none" (cil-slot-type cpu #x0800 1) 0)
+    (set-mem 32 (+ #x0800 +mth-locals-sig+) #x0D00)
+    (set-mem 32 #x0D04 #x0C00)
+    (chk "slot-type-table" (cil-slot-type cpu #x0800 1) #x0C00)
+    (set-mem 32 (+ #x0800 +mth-locals-sig+) 0))
+  (chk "resolve-direct" (list (cil-resolve-token cpu 0 #x0C00) (cil-exc cpu)) (list #x0C00 0))
+  (chk "resolve-nil" (list (cil-resolve-token cpu 0 0) (cil-exc cpu)) (list 0 +exc-unresolved+)))
+
 ;; 2. Bitwise, shifts, 64-bit ldc.i8
 (multiple-value-bind (c r)
     (run-asm :net8 '((ldc.i8 #x1122334455667788) (ldc.i4 32) (shr.un) (ldc.i4.s 1) (shl) (ret)))
