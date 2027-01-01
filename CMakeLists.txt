@@ -172,6 +172,8 @@ if(XSPE_BUILD_XCC)
     add_subdirectory(tools/xcc)
     # a C bitcode program ahead of time (tools/cbcaot), with xcc's images
     add_subdirectory(tools/cbcaot)
+    # standalone PPC64 BE static linker for PS3 LV2 images (tools/lv2/lv2elf.lisp)
+    add_subdirectory(tools/lv2)
 endif()
 # the devicetree tools (tools/fdt): xdtc, xfdtdump, xfdtget and xfdtput, from src/lib/fdt: not built by default
 # (src/lib/fdt itself is there for the machines either way)

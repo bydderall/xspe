@@ -1532,6 +1532,20 @@ void *lv2_alloc(uint32_t bytes, int64_t *error)
 	return memset((void *)(uintptr_t)at, 0, bytes);
 }
 
+void *CTIL_N(valloc)(size_t bytes)
+{
+	int64_t err = 0;
+	void *p;
+	if (bytes == 0)
+		bytes = 1;
+	if (bytes > UINT32_MAX - 0xFFFFu)
+		lv2_fatal("valloc size past 32-bit LV2 address space", "valloc");
+	p = lv2_alloc((uint32_t)bytes, &err);
+	if (!p)
+		lv2_fatal("LV2 gave no memory for valloc", "valloc");
+	return p;
+}
+
 static const struct mem_part {
 	uint32_t at, mib;
 } mem_parts[] = { CTIL_LV2_PARTS };

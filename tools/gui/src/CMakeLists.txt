@@ -93,7 +93,7 @@ if(target_kind STREQUAL "lv2")
             -DSRC=${PROJECT_SOURCE_DIR} -DOUT=${launch} -P ${PROJECT_SOURCE_DIR}/tools/lv2/launch.cmake
         DEPENDS ctil ${xspe_ctil_rsp} ${launch_in} ${launch_imp} ${PROJECT_SOURCE_DIR}/tools/lv2/launch.c
             ${PROJECT_SOURCE_DIR}/tools/lv2/launch.cmake ${PROJECT_SOURCE_DIR}/tools/lv2/lv2prog.cmake
-            ${rt}/lv2/start.c ${rt}/lv2/lv2.ld
+            ${rt}/lv2/start.c ${PROJECT_SOURCE_DIR}/tools/lv2/lv2layout.lisp ${PROJECT_SOURCE_DIR}/tools/lv2/lv2ld.lisp
         COMMENT "tools/lv2: the program that starts the menu"
         VERBATIM)
     add_custom_target(xspe_ps3_launch DEPENDS ${launch})

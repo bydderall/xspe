@@ -93,7 +93,7 @@ def program(elf, max_mem=MAX_MEM):
     for t, what in ((PT_PROC_PARAM, 'process parameters (.sys_proc_param)'),
                     (PT_PRX_PARAM, 'module parameters (.sys_proc_prx_param)')):
         if t not in [h[0] for h in heads]:
-            raise Refused(f'no {what}: it is not linked with tools/ctil/resolute/lv2/lv2.ld')
+            raise Refused(f'no {what}: it is not linked with the tools/lv2/lv2layout.lisp layout')
     for t, _, off, vaddr, _, filesz, memsz, _ in heads:
         if off + filesz > len(elf) or vaddr + memsz > 1 << 32:
             raise Refused(f'a segment of type {t:#x} past the end of the file or of 4 GiB')

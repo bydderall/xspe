@@ -91,7 +91,16 @@ function(lv2_kit_target kit_c kit_host_h)
         DEPENDS ctil ${xspe_ctil_rsp} ${imp_in} ${callers} ${PROJECT_SOURCE_DIR}/tools/isagen/buildgen.cmake
         COMMENT "tools/lv2: the firmware functions the kit imports"
         VERBATIM)
-    set_property(GLOBAL PROPERTY XSPE_LV2_HOST_SRCS ${nums} ${srcs} ${imp})
+    set(lv2_ld ${XSPE_GEN_DIR}/lv2.ld)
+    xspe_lv2_ld(ld_in ${PROJECT_SOURCE_DIR})
+    list(JOIN ld_in "|" ld_arg)
+    add_custom_command(OUTPUT ${lv2_ld}
+        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_rsp} "-DINPUT=${ld_arg}"
+            -DOUT=${lv2_ld} -P ${PROJECT_SOURCE_DIR}/tools/isagen/buildgen.cmake
+        DEPENDS ctil ${xspe_ctil_rsp} ${ld_in} ${PROJECT_SOURCE_DIR}/tools/isagen/buildgen.cmake
+        COMMENT "tools/lv2: LV2's linker script from tools/lv2/lv2layout.lisp"
+        VERBATIM)
+    set_property(GLOBAL PROPERTY XSPE_LV2_HOST_SRCS ${nums} ${lv2_ld} ${srcs} ${imp})
     lv2_program_target(${XSPE_PREFIX} ${XSPE_PREFIX} ${XSPE_KIT_NAME} "${kit_c}" ${XSPE_LV2_LISP_HOST})
     # the recompiler's code region is the kit's alone: memory that no other program of the build needs
     if(NOT XSPE_MACHINE_INTERP)
@@ -163,13 +172,14 @@ function(lv2_program_target t prefix name kit_c lisp_host)
     xspe_window_target(${t} ${rt} ${rt} OFF)
     target_include_directories(${t} PRIVATE ${ARGN} ${rt}/lv2 ${rt}/console ${rt}/common ${rt}/unix ${rt}/screen ${rt}/rsx ${XSPE_GEN_DIR})
     # clang passes the link on: ld.lld's own flags behind -Wl
-    xspe_lv2_ldflags(ld ${rt}/lv2/lv2.ld)
+    set(lv2_ld ${XSPE_GEN_DIR}/lv2.ld)
+    xspe_lv2_ldflags(ld ${lv2_ld})
     list(JOIN ld "," ld)
     # (for a target with no system clang has the building system's gcc link, so the link is Linux's, of which nothing
     # else is taken)
     target_link_options(${t} PRIVATE --target=powerpc64-unknown-linux-gnu -mabi=elfv2 -nostdlib -static
         --ld-path=${XSPE_LLD} "-Wl,${ld}")
-    set_property(TARGET ${t} APPEND PROPERTY LINK_DEPENDS ${rt}/lv2/lv2.ld)
+    set_property(TARGET ${t} APPEND PROPERTY LINK_DEPENDS ${lv2_ld})
     # whether a console takes the program: the packer's question, asked of each link
     find_program(XSPE_PYTHON3 python3)
     if(XSPE_PYTHON3)

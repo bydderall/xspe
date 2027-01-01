@@ -28,6 +28,27 @@ if(CMAKE_C_COMPILER_ID STREQUAL "Clang")
         -P ${CMAKE_CURRENT_LIST_DIR}/count.cmake)
 endif()
 
+# lv2_layout_ssot: verify tools/lv2/lv2ld.lisp generates the complete LV2 layout from tools/lv2/lv2layout.lisp
+add_test(NAME lv2_layout_ssot COMMAND ${CMAKE_COMMAND} ${lv2_ctil} -DCTIL_OPTS=@${xspe_ctil_optdir}/lv2_layout_ssot.rsp
+    -DSRC=${PROJECT_SOURCE_DIR} -P ${CMAKE_CURRENT_LIST_DIR}/layout_ssot.cmake)
+
+# lv2_elf_link: end-to-end streaming PPC64 BE linking, @RSPFILE, lv2pack check, hard memory ceiling, run.self boot, and refusals
+if(TARGET lv2elf AND CMAKE_C_COMPILER_ID STREQUAL "Clang")
+    set(lv2elf_extra_args)
+    if(XSPE_MACHINE STREQUAL "ps3" AND NOT XSPE_MODE STREQUAL "lle" AND TARGET ${XSPE_PREFIX})
+        list(APPEND lv2elf_extra_args -DKIT=$<TARGET_FILE:${XSPE_PREFIX}>)
+    endif()
+    find_program(XSPE_LV2ELF_LLD NAMES ld.lld ld.lld-23)
+    if(XSPE_LV2ELF_LLD)
+        list(APPEND lv2elf_extra_args -DLLD=${XSPE_LV2ELF_LLD})
+    endif()
+    add_test(NAME lv2_elf_link COMMAND ${CMAKE_COMMAND} ${lv2_ctil} -DCTIL_OPTS=@${xspe_ctil_optdir}/lv2_elf_link.rsp
+        -DCC=${CMAKE_C_COMPILER} -DLV2ELF=$<TARGET_FILE:lv2elf> -DSRC=${PROJECT_SOURCE_DIR}
+        -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lv2_elf_link ${lv2elf_extra_args}
+        -P ${CMAKE_CURRENT_LIST_DIR}/lv2elf.cmake)
+    set_tests_properties(lv2_elf_link PROPERTIES TIMEOUT 120)
+endif()
+
 # lv2_concode_mt: multi-threaded console code cache (concode.h) on this host: two threads committing, linking, running, resetting
 if(UNIX)
     find_package(Threads REQUIRED)

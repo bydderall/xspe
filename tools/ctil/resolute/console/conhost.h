@@ -902,6 +902,45 @@ int32_t CTIL_N(host_file_close)(uint32_t h)
 	return 0;
 }
 
+int32_t CTIL_N(host_file_create)(uint32_t path, uint32_t len)
+{
+	char name[CON_PATH_BYTES], full[CON_PATH_BYTES];
+	const char *p = name;
+	uint32_t h;
+	int64_t fd;
+	if (guest_string(path, len, name))
+		return -1;
+	if (name[0] != '/') {
+		if (path_join(full, con_dir(), name))
+			return -1;
+		p = full;
+	}
+	for (h = 0; h < HOST_FILE_MAX && host_fd[h]; h++)
+		;
+	if (h == HOST_FILE_MAX)
+		return -6;
+	fd = gfs_open(p, CON_O_WRONLY | CON_O_CREATE | CON_O_EMPTY);
+	if (fd < 0)
+		return -1;
+	host_fd[h] = (int32_t)fd + 1;
+	return (int32_t)h;
+}
+
+int64_t CTIL_N(host_file_write)(uint32_t h, uint64_t off, uint32_t ea, uint32_t n)
+{
+	int32_t fd = host_file_fd(h);
+	uint64_t room = CTIL_N(mem_room)(ea);
+	int64_t r;
+	if (fd < 0)
+		return -4;
+	if (n > room)
+		n = (uint32_t)room;
+	r = gfs_seek(fd, (int64_t)off, 0);
+	if (r >= 0)
+		r = gfs_write(fd, CTIL_MEM_PTR(ea), n);
+	return r < 0 ? -5 : r;
+}
+
 uint32_t CTIL_N(host_file_confined_p)(uint32_t root, uint32_t rlen, uint32_t path, uint32_t plen)
 {
 	char r[CON_PATH_BYTES], p[CON_PATH_BYTES];
