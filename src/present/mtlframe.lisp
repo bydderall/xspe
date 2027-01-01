@@ -116,9 +116,10 @@
     (if (/= c 0)
         c
         (let ((d (mtl-format-of code :depth)))
-          (if (/= d 0)
-              d
-              (if (= (present-mtl-host-surface-p code) 1) code 0))))))
+          (cond
+            ((/= d 0) d)
+            ((= (present-mtl-host-surface-p code) 1) code)
+            (t 0))))))
 
 ;;; ---- opening, closing, and polling ---------------------------------------------------------------
 
@@ -1297,6 +1298,8 @@
 
 ;;; ---- compute ------------------------------------------------------------------------------------
 
+(define-storage-input :upload)
+
 (defun present-dispatch-address (p pipeline table addr tex0 tex1 buffer-slot gx gy gz)
   "PIPELINE over the grid GX x GY x GZ threadgroups, whose buffer at device address ADDR is bound at
    BUFFER-SLOT and the texture handles TEX0 and TEX1 when they are not 0 -> nil"
@@ -1318,7 +1321,7 @@
    rasteriser's and a guest kernel's compute run, as the resolute's compute encoder takes it -> nil"
   (declare (type present p) (type u64 pipeline table tex0 tex1)
            (type u32 at buffer-slot gx gy gz))
-  (let ((addr (+ (present-upload-buffer-of p at) (present-upload-local p at))))
+  (let ((addr (+ (present-storage-input-buffer p at) (present-storage-input-local p at))))
     (declare (type u64 addr))
     (present-dispatch-address p pipeline table addr tex0 tex1 buffer-slot gx gy gz))
   nil)
@@ -1330,7 +1333,7 @@
     (return-from present-compute-dispatch 0))
   (present-frame p)
   (present-end-pass p)
-  (let ((addr (+ (present-upload-buffer-of p data-at) (present-upload-local p data-at))))
+  (let ((addr (+ (present-storage-input-buffer p data-at) (present-storage-input-local p data-at))))
     (declare (type u64 addr))
     (host-mtlp-compute-begin pipeline table)
     (host-mtlp-compute-address table 0 addr)
@@ -1413,7 +1416,10 @@
     (return-from present-draw-indirect 0))
   (when (= draw-count 0)
     (return-from present-draw-indirect 1))
-  (let ((step (if (> stride 0) stride (if (= indexed 0) 16 20))))
+  (let ((step (cond
+                ((> stride 0) stride)
+                ((= indexed 0) 16)
+                (t 20))))
     (declare (type u32 step))
     (when (or (< step (if (= indexed 0) 16 20)) (/= (logand step 3) 0))
       (return-from present-draw-indirect 0))

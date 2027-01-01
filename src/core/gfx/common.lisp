@@ -276,6 +276,24 @@
   (declare (type present p) (type u32 at))
   (mod at (max 1 (pr-upload-chunk p))))
 
+(defmacro define-storage-input (kind &optional getter)
+  "Declare how the presenter exposes storage to a draw. A buffer object
+   takes a separate offset. An address already includes it. Chunked storage
+   uses the same allocation and local offset as the dispatch."
+  `(progn
+     (defun present-storage-input-buffer (p offset)
+       (declare (type present p) (type u32 offset) (ignorable p offset))
+       ,(ecase kind
+          (:object `(,getter))
+          (:address `(,getter offset))
+          (:upload '(present-upload-buffer-of p offset))))
+     (defun present-storage-input-local (p offset)
+       (declare (type present p) (type u32 offset) (ignorable p offset))
+       ,(ecase kind
+          (:object 'offset)
+          (:address 0)
+          (:upload '(present-upload-local p offset))))))
+
 (defun present-fit-rect (sw sh aw ah)
   "the place of a picture of aspect AW:AH in a shown image SW x SH: the largest of that shape, centred, as x |
    y << 16 | w << 32 | h << 48; 0 (all of it) when AW or AH is 0"
@@ -1898,20 +1916,20 @@ or clock (bit 63 = 0) when HW-watched across signals."
                            (< (aref (pbc-offset bc) s) cur-up))
                   (let ((ew (aref (pbc-wseen bc) s)))
                     (declare (type u64 ew))
-                    (if (or (/= (present-wpg-written-since-p address (the u64 (aref (pbc-bytes bc) s)) ew) 0)
-                            (/= (gfx-win-wb-overlaps-p address (aref (pbc-bytes bc) s)) 0))
-                        (progn
-                          (setf (aref (pbc-valid bc) s) 0
-                                (pbc-active bc) (- (pbc-active bc) 1)
-                                (pbc-invalidated bc) (+ (pbc-invalidated bc) 1))
-                          (when (= free #xFFFFFFFF) (setq free s)))
-                        (if (>= (aref (pbc-bytes bc) s) bytes)
-                            (progn
-                              (setf (pbc-hits bc) (+ (pbc-hits bc) 1)
-                                    *present-input-hits* (+ *present-input-hits* 1))
-                              (return-from present-bufcache-lookup (values (aref (pbc-offset bc) s) s)))
-                            (when (= grow #xFFFFFFFF)
-                              (setq grow s))))))
+                    (cond
+                      ((or (/= (present-wpg-written-since-p address (the u64 (aref (pbc-bytes bc) s)) ew) 0)
+                           (/= (gfx-win-wb-overlaps-p address (aref (pbc-bytes bc) s)) 0))
+                        (setf (aref (pbc-valid bc) s) 0
+                              (pbc-active bc) (- (pbc-active bc) 1)
+                              (pbc-invalidated bc) (+ (pbc-invalidated bc) 1))
+                        (when (= free #xFFFFFFFF) (setq free s)))
+                      ((>= (aref (pbc-bytes bc) s) bytes)
+                        (setf (pbc-hits bc) (+ (pbc-hits bc) 1)
+                              *present-input-hits* (+ *present-input-hits* 1))
+                        (return-from present-bufcache-lookup (values (aref (pbc-offset bc) s) s)))
+                      (t
+                        (when (= grow #xFFFFFFFF)
+                          (setq grow s))))))
                 (when (= free #xFFFFFFFF)
                   (setq free s))))))
       (setf (pbc-misses bc) (+ (pbc-misses bc) 1))
@@ -2034,19 +2052,19 @@ or clock (bit 63 = 0) when HW-watched across signals."
                                    (the u64 cur-up))))
                   (let ((ew (aref (pros-wseen c) s)))
                     (declare (type u64 ew))
-                    (if (or (/= (present-wpg-written-since-p address (the u64 (aref (pros-bytes c) s)) ew) 0)
-                            (/= (gfx-win-wb-overlaps-p address (aref (pros-bytes c) s)) 0))
-                        (progn
-                          (setf (aref (pros-valid c) s) 0
-                                (pros-active c) (- (pros-active c) 1)
-                                (pros-invalidated c) (+ (pros-invalidated c) 1))
-                          (when (= free #xFFFFFFFF) (setq free s)))
-                        (if (>= (aref (pros-bytes c) s) bytes)
-                            (progn
-                              (setf (pros-hits c) (+ (pros-hits c) 1))
-                              (return-from present-ro-ssbo-lookup (values (aref (pros-offset c) s) s)))
-                            (when (= grow #xFFFFFFFF)
-                              (setq grow s))))))
+                    (cond
+                      ((or (/= (present-wpg-written-since-p address (the u64 (aref (pros-bytes c) s)) ew) 0)
+                           (/= (gfx-win-wb-overlaps-p address (aref (pros-bytes c) s)) 0))
+                        (setf (aref (pros-valid c) s) 0
+                              (pros-active c) (- (pros-active c) 1)
+                              (pros-invalidated c) (+ (pros-invalidated c) 1))
+                        (when (= free #xFFFFFFFF) (setq free s)))
+                      ((>= (aref (pros-bytes c) s) bytes)
+                        (setf (pros-hits c) (+ (pros-hits c) 1))
+                        (return-from present-ro-ssbo-lookup (values (aref (pros-offset c) s) s)))
+                      (t
+                        (when (= grow #xFFFFFFFF)
+                          (setq grow s))))))
                 (when (= free #xFFFFFFFF)
                   (setq free s))))))
       (setf (pros-misses c) (+ (pros-misses c) 1))
@@ -2203,18 +2221,18 @@ or clock (bit 63 = 0) when HW-watched across signals."
                                (< (aref (pvr-offset vr) s) cur-up)))
                   (let ((ew (aref (pvr-wseen vr) s)))
                     (declare (type u64 ew))
-                    (if (or (/= (present-wpg-written-since-p gbase (the u64 (aref (pvr-gbytes vr) s)) ew) 0)
-                            (/= (gfx-win-wb-overlaps-p gbase (aref (pvr-gbytes vr) s)) 0))
-                        (progn
-                          (setf (aref (pvr-valid vr) s) 0
-                                (pvr-active vr) (- (pvr-active vr) 1))
-                          (when (= free #xFFFFFFFF) (setq free s)))
-                        (if (>= (aref (pvr-elems vr) s) elems)
-                            (progn
-                              (setf (pvr-hits vr) (+ (pvr-hits vr) 1))
-                              (return-from present-vrepack-lookup (values (aref (pvr-offset vr) s) s)))
-                            (when (= same #xFFFFFFFF)
-                              (setq same s))))))
+                    (cond
+                      ((or (/= (present-wpg-written-since-p gbase (the u64 (aref (pvr-gbytes vr) s)) ew) 0)
+                           (/= (gfx-win-wb-overlaps-p gbase (aref (pvr-gbytes vr) s)) 0))
+                        (setf (aref (pvr-valid vr) s) 0
+                              (pvr-active vr) (- (pvr-active vr) 1))
+                        (when (= free #xFFFFFFFF) (setq free s)))
+                      ((>= (aref (pvr-elems vr) s) elems)
+                        (setf (pvr-hits vr) (+ (pvr-hits vr) 1))
+                        (return-from present-vrepack-lookup (values (aref (pvr-offset vr) s) s)))
+                      (t
+                        (when (= same #xFFFFFFFF)
+                          (setq same s))))))
                 (when (= free #xFFFFFFFF)
                   (setq free s))))))
       (setf (pvr-misses vr) (+ (pvr-misses vr) 1))

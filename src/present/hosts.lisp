@@ -613,6 +613,8 @@
   (present-ref-trace "draw-indexed-indirect-count" (wrap 32 offset) (wrap 32 count-offset) max-draw-count stride)
   nil)
 
+(defhost host-vkp-upload-matches-guest ((ea u32) (offset u32) (bytes u32)) u32 0)
+
 ;; BYTES of the upload buffer at OFFSET into guest memory at EA (after host-vkp-wait: what a
 ;; compute program stored there)
 (defhost host-vkp-upload-to-guest ((ea u32) (offset u32) (bytes u32)) nil

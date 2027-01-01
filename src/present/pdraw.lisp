@@ -179,21 +179,29 @@
 (defun present-draw-put-quad (at v0 v1 v2 v3 strip last)
   "emit 6 u32 triangle-list indices at AT for quad (v0..v3) matching [SCARLETNX] quad_indices.h"
   (declare (type u32 at v0 v1 v2 v3) (type u8 strip last))
-  (if (= strip 0)
+  (cond
+    ((= strip 0)
       (if (= last 0)
           (progn
             (host-vkp-put32 at v0) (host-vkp-put32 (+ at 4) v1) (host-vkp-put32 (+ at 8) v2)
             (host-vkp-put32 (+ at 12) v0) (host-vkp-put32 (+ at 16) v2) (host-vkp-put32 (+ at 20) v3))
           (progn
             (host-vkp-put32 at v0) (host-vkp-put32 (+ at 4) v1) (host-vkp-put32 (+ at 8) v3)
-            (host-vkp-put32 (+ at 12) v1) (host-vkp-put32 (+ at 16) v2) (host-vkp-put32 (+ at 20) v3)))
-      (if (= last 0)
-          (progn
-            (host-vkp-put32 at v0) (host-vkp-put32 (+ at 4) v1) (host-vkp-put32 (+ at 8) v3)
-            (host-vkp-put32 (+ at 12) v0) (host-vkp-put32 (+ at 16) v3) (host-vkp-put32 (+ at 20) v2))
-          (progn
-            (host-vkp-put32 at v2) (host-vkp-put32 (+ at 4) v0) (host-vkp-put32 (+ at 8) v3)
-            (host-vkp-put32 (+ at 12) v0) (host-vkp-put32 (+ at 16) v1) (host-vkp-put32 (+ at 20) v3))))
+            (host-vkp-put32 (+ at 12) v1) (host-vkp-put32 (+ at 16) v2) (host-vkp-put32 (+ at 20) v3))))
+    ((= last 0)
+      (host-vkp-put32 at v0)
+      (host-vkp-put32 (+ at 4) v1)
+      (host-vkp-put32 (+ at 8) v3)
+      (host-vkp-put32 (+ at 12) v0)
+      (host-vkp-put32 (+ at 16) v3)
+      (host-vkp-put32 (+ at 20) v2))
+    (t
+      (host-vkp-put32 at v2)
+      (host-vkp-put32 (+ at 4) v0)
+      (host-vkp-put32 (+ at 8) v3)
+      (host-vkp-put32 (+ at 12) v0)
+      (host-vkp-put32 (+ at 16) v1)
+      (host-vkp-put32 (+ at 20) v3)))
   nil)
 
 (defun present-draw-expand-quads (p gfx strip indexed isz count first)
@@ -468,7 +476,8 @@
            (declare (type u8 strip last restart) (type u32 nq))
            (when (= nq 0)
              (return-from present-draw-indices #xFFFFFFFE))
-           (if (and (= line-poly 0) (= restart 0) (= indexed 1))
+           (cond
+             ((and (= line-poly 0) (= restart 0) (= indexed 1))
                (let* ((gaddr (+ addr from))
                       (q-code (present-idxrepack-cache-key +idxrepack-quads+ topo type 0 last 0)))
                  (declare (type u64 gaddr) (type u32 q-code))
@@ -490,41 +499,42 @@
                              (declare (type u32 flags))
                              (setq at (present-gpu-idxrepack p +idxrepack-quads+ nq (* 24 nq)
                                                              gaddr (wrap 32 in-bytes) flags 0 count))))
-                         (if (/= at #xFFFFFFFF)
-                             (progn
-                               (setq *present-draw-idx-count* (* 6 nq)
-                                     *present-draw-idx-type* (gfx-code index-type uint32)
-                                     *present-draw-idx-used* 1)
-                               (present-vrepack-store p gaddr (wrap 32 in-bytes) 0 q-code nq at vr-slot wseen))
-                             (if (or (= (pr-cb p) 0)
-                                     (> in-bytes +present-input-most+)
-                                     (= (present-guest-get gaddr (wrap 32 in-bytes)) 0))
-                                 #xFFFFFFFF
-                                 (let ((cat (present-draw-expand-quads p gfx strip 1 isz count first)))
-                                   (declare (type u32 cat))
-                                   (when (and (/= cat #xFFFFFFFF) (/= cat #xFFFFFFFE))
-                                     (present-vrepack-store p gaddr (wrap 32 in-bytes) 0 q-code nq cat vr-slot wseen))
-                                   cat)))))))
-               (if (and (= line-poly 0) (= indexed 0)
-                        (<= nq (floor +detile-window+ 24))
-                        (present-idxrepack-use-gpu-p p 0 (* 24 nq)))
-                   (let* ((flags (logior last (ash strip 1)))
-                          (at (present-gpu-idxrepack p +idxrepack-quads+ nq (* 24 nq) 0 0 flags first count)))
-                     (declare (type u32 flags at))
-                     (if (/= at #xFFFFFFFF)
-                         (progn
-                           (setq *present-draw-idx-count* (* 6 nq)
-                                 *present-draw-idx-type* (gfx-code index-type uint32)
-                                 *present-draw-idx-used* 1)
-                           at)
-                         (present-draw-expand-quads p gfx strip 0 isz count first)))
-                   (progn
-                     (when (and (= indexed 1) (or (> in-bytes +present-input-most+)
-                                                  (= (present-guest-get (+ addr from) (wrap 32 in-bytes)) 0)))
-                       (return-from present-draw-indices #xFFFFFFFF))
-                     (if (= line-poly 1)
-                         (present-draw-expand-quad-lines p gfx strip indexed isz count first)
-                         (present-draw-expand-quads p gfx strip indexed isz count first)))))))
+                         (cond
+                           ((/= at #xFFFFFFFF)
+                             (setq *present-draw-idx-count* (* 6 nq)
+                                   *present-draw-idx-type* (gfx-code index-type uint32)
+                                   *present-draw-idx-used* 1)
+                             (present-vrepack-store p gaddr (wrap 32 in-bytes) 0 q-code nq at vr-slot wseen))
+                           ((or (= (pr-cb p) 0)
+                                (> in-bytes +present-input-most+)
+                                (= (present-guest-get gaddr (wrap 32 in-bytes)) 0))
+                             #xFFFFFFFF)
+                           (t
+                             (let ((cat (present-draw-expand-quads p gfx strip 1 isz count first)))
+                               (declare (type u32 cat))
+                               (when (and (/= cat #xFFFFFFFF) (/= cat #xFFFFFFFE))
+                                 (present-vrepack-store p gaddr (wrap 32 in-bytes) 0 q-code nq cat vr-slot wseen))
+                               cat))))))))
+             ((and (= line-poly 0) (= indexed 0)
+                   (<= nq (floor +detile-window+ 24))
+                   (present-idxrepack-use-gpu-p p 0 (* 24 nq)))
+               (let* ((flags (logior last (ash strip 1)))
+                      (at (present-gpu-idxrepack p +idxrepack-quads+ nq (* 24 nq) 0 0 flags first count)))
+                 (declare (type u32 flags at))
+                 (if (/= at #xFFFFFFFF)
+                     (progn
+                       (setq *present-draw-idx-count* (* 6 nq)
+                             *present-draw-idx-type* (gfx-code index-type uint32)
+                             *present-draw-idx-used* 1)
+                       at)
+                     (present-draw-expand-quads p gfx strip 0 isz count first))))
+             (t
+               (when (and (= indexed 1) (or (> in-bytes +present-input-most+)
+                                            (= (present-guest-get (+ addr from) (wrap 32 in-bytes)) 0)))
+                 (return-from present-draw-indices #xFFFFFFFF))
+               (if (= line-poly 1)
+                   (present-draw-expand-quad-lines p gfx strip indexed isz count first)
+                   (present-draw-expand-quads p gfx strip indexed isz count first))))))
         ((or (= topo (gfx-code topology line-loop))
              (and (= topo (gfx-code topology polygon)) (= line-poly 1)))
          (when (and (= indexed 1) (or (> in-bytes +present-input-most+)
@@ -557,19 +567,20 @@
                       (when use-gpu
                         (setq at (present-gpu-idxrepack p +idxrepack-widen8+ (ash (1+ count) -1) (* 2 count)
                                                         gaddr count restart r8 count)))
-                      (if (/= at #xFFFFFFFF)
-                          (progn
-                            (setq *present-draw-idx-count* count
-                                  *present-draw-idx-type* (gfx-code index-type uint16)
-                                  *present-draw-idx-used* 1)
-                            (present-vrepack-store p gaddr count r8 u8-code count at vr-slot wseen))
-                          (if (or (= (pr-cb p) 0) (> count +present-input-most+) (= (present-guest-get gaddr count) 0))
-                              #xFFFFFFFF
-                              (let ((cat (present-draw-widen-u8 p gfx count)))
-                                (declare (type u32 cat))
-                                (when (/= cat #xFFFFFFFF)
-                                  (present-vrepack-store p gaddr count r8 u8-code count cat vr-slot wseen))
-                                cat))))))))
+                      (cond
+                        ((/= at #xFFFFFFFF)
+                          (setq *present-draw-idx-count* count
+                                *present-draw-idx-type* (gfx-code index-type uint16)
+                                *present-draw-idx-used* 1)
+                          (present-vrepack-store p gaddr count r8 u8-code count at vr-slot wseen))
+                        ((or (= (pr-cb p) 0) (> count +present-input-most+) (= (present-guest-get gaddr count) 0))
+                          #xFFFFFFFF)
+                        (t
+                          (let ((cat (present-draw-widen-u8 p gfx count)))
+                            (declare (type u32 cat))
+                            (when (/= cat #xFFFFFFFF)
+                              (present-vrepack-store p gaddr count r8 u8-code count cat vr-slot wseen))
+                            cat))))))))
            ((and (= type (gfx-code index-type uint16))
                  (= (gfx-ref gfx primitive restart) 1)
                  (/= (logand (gfx-ref gfx primitive restart-index) #xFFFF) #xFFFF))
@@ -594,19 +605,20 @@
                       (when use-gpu
                         (setq at (present-gpu-idxrepack p +idxrepack-restart16+ count (* 4 count)
                                                         gaddr (wrap 32 in-bytes) 1 r16 count)))
-                      (if (/= at #xFFFFFFFF)
-                          (progn
-                            (setq *present-draw-idx-count* count
-                                  *present-draw-idx-type* (gfx-code index-type uint32)
-                                  *present-draw-idx-used* 1)
-                            (present-vrepack-store p gaddr (wrap 32 in-bytes) r16 r16-code count at vr-slot wseen))
-                          (if (or (= (pr-cb p) 0) (> in-bytes +present-input-most+) (= (present-guest-get gaddr (wrap 32 in-bytes)) 0))
-                              #xFFFFFFFF
-                              (let ((cat (present-draw-remap-restart-u16 p gfx count)))
-                                (declare (type u32 cat))
-                                (when (/= cat #xFFFFFFFF)
-                                  (present-vrepack-store p gaddr (wrap 32 in-bytes) r16 r16-code count cat vr-slot wseen))
-                                cat))))))))
+                      (cond
+                        ((/= at #xFFFFFFFF)
+                          (setq *present-draw-idx-count* count
+                                *present-draw-idx-type* (gfx-code index-type uint32)
+                                *present-draw-idx-used* 1)
+                          (present-vrepack-store p gaddr (wrap 32 in-bytes) r16 r16-code count at vr-slot wseen))
+                        ((or (= (pr-cb p) 0) (> in-bytes +present-input-most+) (= (present-guest-get gaddr (wrap 32 in-bytes)) 0))
+                          #xFFFFFFFF)
+                        (t
+                          (let ((cat (present-draw-remap-restart-u16 p gfx count)))
+                            (declare (type u32 cat))
+                            (when (/= cat #xFFFFFFFF)
+                              (present-vrepack-store p gaddr (wrap 32 in-bytes) r16 r16-code count cat vr-slot wseen))
+                            cat))))))))
            ((and (= type (gfx-code index-type uint32))
                  (= (gfx-ref gfx primitive restart) 1)
                  (/= (gfx-ref gfx primitive restart-index) #xFFFFFFFF))
@@ -631,19 +643,20 @@
                       (when use-gpu
                         (setq at (present-gpu-idxrepack p +idxrepack-restart32+ count (* 4 count)
                                                         gaddr (wrap 32 in-bytes) 1 r32 count)))
-                      (if (/= at #xFFFFFFFF)
-                          (progn
-                            (setq *present-draw-idx-count* count
-                                  *present-draw-idx-type* (gfx-code index-type uint32)
-                                  *present-draw-idx-used* 1)
-                            (present-vrepack-store p gaddr (wrap 32 in-bytes) r32 r32-code count at vr-slot wseen))
-                          (if (or (= (pr-cb p) 0) (> in-bytes +present-input-most+) (= (present-guest-get gaddr (wrap 32 in-bytes)) 0))
-                              #xFFFFFFFF
-                              (let ((cat (present-draw-remap-restart-u32 p gfx count)))
-                                (declare (type u32 cat))
-                                (when (/= cat #xFFFFFFFF)
-                                  (present-vrepack-store p gaddr (wrap 32 in-bytes) r32 r32-code count cat vr-slot wseen))
-                                cat))))))))
+                      (cond
+                        ((/= at #xFFFFFFFF)
+                          (setq *present-draw-idx-count* count
+                                *present-draw-idx-type* (gfx-code index-type uint32)
+                                *present-draw-idx-used* 1)
+                          (present-vrepack-store p gaddr (wrap 32 in-bytes) r32 r32-code count at vr-slot wseen))
+                        ((or (= (pr-cb p) 0) (> in-bytes +present-input-most+) (= (present-guest-get gaddr (wrap 32 in-bytes)) 0))
+                          #xFFFFFFFF)
+                        (t
+                          (let ((cat (present-draw-remap-restart-u32 p gfx count)))
+                            (declare (type u32 cat))
+                            (when (/= cat #xFFFFFFFF)
+                              (present-vrepack-store p gaddr (wrap 32 in-bytes) r32 r32-code count cat vr-slot wseen))
+                            cat))))))))
            (t
             (let* ((gaddr (+ addr from))
                    (ibytes (wrap 32 in-bytes))
@@ -682,9 +695,10 @@
 (defun present-vk-divisor-hw-p (div)
   "1 when Vulkan VK_EXT_vertex_attribute_divisor natively handles per-instance DIV, else 0."
   (declare (type u32 div))
-  (cond ((= div 1) 1)
-        ((= div 0) (if (/= (host-vkp-has-vertex-attrib-zero-divisor) 0) 1 0))
-        (t (if (<= div (host-vkp-max-vertex-attrib-divisor)) 1 0))))
+  (case div
+    (1 1)
+    (0 (if (/= (host-vkp-has-vertex-attrib-zero-divisor) 0) 1 0))
+    (t (if (<= div (host-vkp-max-vertex-attrib-divisor)) 1 0))))
 
 (defun present-draw-state (p pg gfx vs fs &optional (tcs 0) (tes 0) (gs 0))
   "the pipeline's state PG from GFX with the modules VS, FS, and optional TCS/TES/GS -> 0, or the reason the draw is refused"
@@ -1056,11 +1070,10 @@
                           (setq *present-draw-mutated-vfmt* 1)
                           (when (>= dst-b (gfx-ref gfx vertex-binding count))
                             (setf (gfx-ref gfx vertex-binding count) (1+ dst-b)))))
-                      (let* ((elem-cnt (if (< vsize (+ (the u64 src-off) sbytes))
-                                           0
-                                           (if (= src-stride 0)
-                                               1
-                                               (+ 1 (floor (- vsize (+ (the u64 src-off) sbytes)) src-stride)))))
+                      (let* ((elem-cnt (cond
+                                         ((< vsize (+ (the u64 src-off) sbytes)) 0)
+                                         ((= src-stride 0) 1)
+                                         (t (+ 1 (floor (- vsize (+ (the u64 src-off) sbytes)) src-stride)))))
                              (capped (min elem-cnt (max 1 (floor #x100000 (max 1 hbytes)))))
                              (dst-bytes (* capped hbytes)))
                         (declare (type u32 elem-cnt capped dst-bytes))
@@ -1324,29 +1337,29 @@
               (let* ((ibytes (wrap 32 isize))
                      (goff (gfx-win-wb-locate iaddr ibytes))
                      (direct (and (/= goff #xFFFFFFFF) (= (mod goff isz) 0)
-                                  (or (not (logbitp 31 goff)) (/= (present-storage-input-buffer) 0))))
+                                  (or (not (logbitp 31 goff)) (/= (present-storage-input-buffer p (logand goff #x7FFFFFFF)) 0))))
                      (ibuf 0)
                      (ioff 0))
                 (declare (type u32 ibytes goff) (type u64 ibuf ioff))
-                (if direct
-                    (progn
-                      (setq at goff)
-                      (gfx-win-wb-note-direct-bind ibytes))
-                    (if (= (present-kept-end) 0)
-                        (multiple-value-bind (ph po) (present-pbufcache-lookup-or-patch p iaddr ibytes 0)
-                          (declare (type u64 ph po))
-                          (if (/= ph 0)
-                              (setq at 0 ibuf ph ioff po)
-                              (progn
-                                (setq at (present-stage p iaddr ibytes isz 1))
-                                (when (and (/= at #xFFFFFFFF)
-                                           (/= *present-last-stage-wseen* 0)
-                                           (= (logand *present-last-stage-wseen* (+present-wseen-intrajob+)) 0))
-                                  (let ((ph2 (present-pbufcache-promote p iaddr ibytes at *present-last-stage-wseen* 0 ibytes)))
-                                    (declare (type u64 ph2))
-                                    (when (/= ph2 0)
-                                      (setq ibuf ph2 ioff 0)))))))
-                        (setq at (present-stage p iaddr ibytes isz 1))))
+                (cond
+                  (direct
+                    (setq at goff)
+                    (gfx-win-wb-note-direct-bind ibytes))
+                  ((= (present-kept-end) 0)
+                    (multiple-value-bind (ph po) (present-pbufcache-lookup-or-patch p iaddr ibytes 0)
+                      (declare (type u64 ph po))
+                      (if (/= ph 0)
+                          (setq at 0 ibuf ph ioff po)
+                          (progn
+                            (setq at (present-stage p iaddr ibytes isz 1))
+                            (when (and (/= at #xFFFFFFFF)
+                                       (/= *present-last-stage-wseen* 0)
+                                       (= (logand *present-last-stage-wseen* (+present-wseen-intrajob+)) 0))
+                              (let ((ph2 (present-pbufcache-promote p iaddr ibytes at *present-last-stage-wseen* 0 ibytes)))
+                                (declare (type u64 ph2))
+                                (when (/= ph2 0)
+                                  (setq ibuf ph2 ioff 0))))))))
+                  (t (setq at (present-stage p iaddr ibytes isz 1))))
                 (when (= at #xFFFFFFFF) (return-from present-draw (present-draw-skip p 2)))
                 (setq *present-draw-idx-type* itype
                       *present-draw-idx-count* (wrap 32 (floor isize isz))

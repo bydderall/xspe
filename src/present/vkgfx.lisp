@@ -15,6 +15,12 @@
   (why 0 :type u32)
   (why-count (make-array 9 :element-type 'u32 :initial-element 0) :type (simple-array u32 (9)))
   (failed-op 0 :type u32)
+  ;; The most recent completed dispatch. One range per compute descriptor,
+  ;; in the same order as PC-CS-BUF-OFF. Its table can be replaced only once.
+  (cs-base 0 :type u32) (cs-end 0 :type u32) (cs-epoch 0 :type u32)
+  (cs-count 0 :type u32) (cs-table-free 0 :type u8)
+  (cs-address (make-array 32 :element-type 'u64 :initial-element 0) :type (simple-array u64 (32)))
+  (cs-size (make-array 32 :element-type 'u32 :initial-element 0) :type (simple-array u32 (32)))
   (dispatches 0 :type u32)
   (dispatch-skips 0 :type u32)
   (dispatch-why 0 :type u32)
@@ -54,7 +60,8 @@
   (replay-reset c device)
   (progs-async-reset)
   (progs-cbfold-reset)
-  (setf (vgx-vs-slot c) 0 (vgx-pending c) 0 (vgx-wb-said c) 0 (vgx-tex-dispatches c) 0 (vgx-tex-yuv c) 0
+  (setf (vgx-cs-count c) 0 (vgx-cs-table-free c) 0
+        (vgx-vs-slot c) 0 (vgx-pending c) 0 (vgx-wb-said c) 0 (vgx-tex-dispatches c) 0 (vgx-tex-yuv c) 0
         (vgx-efb-dirty c) 0 (vgx-efb-cpu-newer c) 1 (vgx-efb-zdirty c) 0 (vgx-efb-zcpu-newer c) 1 (vgx-batch-count c) 0)
   (dotimes (i 32) (setf (aref (vgx-kept-used c) i) 0))
   nil)
@@ -548,12 +555,108 @@
                ,tex-image-form))
            (setq ,mask (logior ,mask (ash 1 ,u-var))))))))
 
+(defun present-completed-input (c p address bytes align)
+  "Absolute upload offset of an unchanged, covered compute result, or all ones."
+  (declare (type vkgfx c) (type present p) (type u64 address) (type u32 bytes align))
+  (when (and (> bytes 0) (<= address #xFFFFFFFF) (<= (+ address bytes) #x100000000)
+             (= (vgx-cs-epoch c) *present-vk-slot-epoch*) (<= (vgx-cs-end c) (pr-upload p)))
+    (dotimes (i (vgx-cs-count c))
+      (let ((lo (aref (vgx-cs-address c) i)) (n (aref (vgx-cs-size c) i)))
+        (declare (type u64 lo) (type u32 n))
+        (when (and (<= lo address) (<= (+ address bytes) (+ lo n)))
+          (let ((at (+ (vgx-cs-base c) (aref (pc-cs-buf-off (vgx-pc c)) i) (- address lo))))
+            (declare (type u64 at))
+            (when (and (<= (+ at bytes) (vgx-cs-end c))
+                       (= (logand at (- align 1)) 0)
+                       (= (host-vkp-upload-matches-guest (wrap 32 address) (wrap 32 at) bytes) 1))
+              (return-from present-completed-input (wrap 32 at))))))))
+  #xFFFFFFFF)
+
+(defun present-completed-indices (c g p a cb count instances)
+  "Bind native indices only. Rewritten topologies use the ordinary expansion."
+  (declare (type vkgfx c) (type gfx g) (type present p) (type vk-arena a)
+           (type u64 cb) (type u32 count instances))
+  (let* ((ty (gfx-ref g index type))
+         (elem (cond ((= ty (gfx-code index-type uint16)) 2)
+                     ((= ty (gfx-code index-type uint32)) 4) (t 0)))
+         (bytes (* (the u64 count) elem))
+         (addr (+ (gfx-ref g index address) (* (the u64 (gfx-ref g draw first)) elem))))
+    (declare (type u64 addr bytes) (type u32 elem))
+    (when (and (/= elem 0) (<= (gfx-ref g index address) #xFFFFFFFF) (<= bytes #xFFFFFFFF))
+      (let ((at (present-completed-input c p addr (wrap 32 bytes) elem)))
+        (declare (type u32 at))
+        (unless (= at #xFFFFFFFF)
+          (vk-emit-index-buffer a cb (present-upload-buffer-of p at) (present-upload-local p at) ty)
+          (vk-emit-draw-indexed a cb count instances 0 0 0)
+          (gfx-win-wb-note-direct-bind (wrap 32 bytes))
+          (return-from present-completed-indices 1)))))
+  0)
+
+(defmacro present-reuse-draw-data
+    (c p base-words table-dwords w0 w1 nbuf-fn addr-fn bytes-fn slot-fn table-fn tn-fn)
+  "Binding 2 indexes from its table. After compute has finished, reuse
+   that table once and leave the result bytes in place. Append unrelated
+   inputs past the cursor. On a miss the normal packer rewrites all slots."
+  `(block reuse-draw
+     (when (or (= (vgx-cs-table-free ,c) 0)
+               (/= (vgx-cs-epoch ,c) *present-vk-slot-epoch*)
+               (> (vgx-cs-end ,c) (pr-upload ,p))
+               (< (aref (pc-cs-buf-off (vgx-pc ,c)) 0) (* 4 ,base-words)))
+       (return-from reuse-draw 0))
+     (let* ((base (vgx-cs-base ,c))
+            (tail (logand (+ (pr-upload ,p) 15) (lognot 15)))
+            (next (- tail base))
+            (cap (min (present-gcn-data-bytes) (- (pr-upload-size ,p) base)))
+            (direct 0))
+       (declare (type u32 base tail next cap direct))
+       ;; Plan before touching the upload space. A different chunk, a
+       ;; partial overlap or an intervening store must not alias stale data.
+       (when (or (> next cap) (/= (present-upload-buffer-of ,p base) (pr-upload-buffer ,p)))
+         (return-from reuse-draw 0))
+       (dotimes (stage 2)
+         (let ((walk (if (= stage 0) ,w0 ,w1)))
+           (when (> (,tn-fn walk) ,table-dwords) (return-from reuse-draw 0))
+           (dotimes (b (,nbuf-fn walk))
+             (let* ((bytes (logand (+ (aref (,bytes-fn walk) b) 3) (lognot 3)))
+                    (at (present-completed-input ,c ,p (aref (,addr-fn walk) b) bytes 4))
+                    (slot (aref (,slot-fn walk) b)))
+               (declare (type u32 bytes at))
+               (if (= at #xFFFFFFFF)
+                   (progn
+                     (when (> bytes (- cap next)) (return-from reuse-draw 0))
+                     (setf (aref (,table-fn walk) slot) next)
+                     (setq next (logand (+ next bytes 15) (lognot 15)))
+                     (when (> next cap) (return-from reuse-draw 0)))
+                   (progn
+                     (setf (aref (,table-fn walk) slot) (- at base))
+                     (setq direct (+ direct bytes))))))))
+       (when (= direct 0) (return-from reuse-draw 0))
+       (setf (vgx-cs-table-free ,c) 0)
+       (dotimes (stage 2)
+         (let ((walk (if (= stage 0) ,w0 ,w1)))
+           (dotimes (b (,nbuf-fn walk))
+             (let ((at (+ base (aref (,table-fn walk) (aref (,slot-fn walk) b)))))
+               (declare (type u32 at))
+               (when (>= at tail)
+                 (host-vkp-put-guest at (wrap 32 (aref (,addr-fn walk) b))
+                                     (logand (+ (aref (,bytes-fn walk) b) 3) (lognot 3)) 0))))))
+       (pair-write-draw-tables base ,table-dwords ,w0 ,w1 ,table-fn ,tn-fn)
+       (setf (pr-upload ,p) (+ base next))
+       (host-vkp-bind-gcn base)
+       (gfx-win-wb-note-direct-bind direct)
+       1)))
+
 (defmacro present-vkgfx-stage-draw-data
     ((p base-words table-dwords w0 w1 nbuf-fn addr-fn bytes-fn slot-fn table-fn tn-fn
       &key rect-p indexed-p count rect-slot index-var index-form))
   "Stage two draw stages' tables and buffers into P's upload buffer (with optional rect-list u32 index staging) -> 1 or 0."
   (let ((at (gensym "AT")) (next (gensym "NEXT")) (cnt (gensym "CNT")))
-    (if rect-slot
+    `(if (and ,(if rect-slot `(not ,rect-p) t)
+              ,@(when rect-slot `((progn (setf (aref (,table-fn ,w0) ,rect-slot) 0) t)))
+              (= (present-reuse-draw-data *vkgfx* ,p ,base-words ,table-dwords ,w0 ,w1
+                                          ,nbuf-fn ,addr-fn ,bytes-fn ,slot-fn ,table-fn ,tn-fn) 1))
+         1
+         ,(if rect-slot
         `(pair-stage-draw-data
            (,p ,base-words ,table-dwords ,w0 ,w1 ,nbuf-fn ,addr-fn ,bytes-fn ,slot-fn ,table-fn ,tn-fn ,at ,next)
            (setf (aref (,table-fn ,w0) ,rect-slot) 0)
@@ -568,7 +671,7 @@
            (when (> (+ ,at ,next) (pr-upload-size ,p)) (return-from pair-stage-draw 0))
            (host-vkp-put32 (+ ,at (* 4 ,rect-slot)) (aref (,table-fn ,w0) ,rect-slot)))
         `(pair-stage-draw-data
-           (,p ,base-words ,table-dwords ,w0 ,w1 ,nbuf-fn ,addr-fn ,bytes-fn ,slot-fn ,table-fn ,tn-fn ,at ,next)))))
+           (,p ,base-words ,table-dwords ,w0 ,w1 ,nbuf-fn ,addr-fn ,bytes-fn ,slot-fn ,table-fn ,tn-fn ,at ,next))))))
 
 (defmacro present-vkgfx-draw
     ((ctx g count indexed-p p-var pg-var
@@ -659,7 +762,7 @@
                        (vk-emit-draw ,a ,cb (* 6 (floor ,cnt 3)) ,instv 0 0)
                        (present-emit-rewritten-draw
                         (,p-var ,a ,cb (gfx-ref ,gv primitive topology) ,cnt ,indexed-p ,index-var
-                         ,(funcall skip 6) ,(funcall skip 3) :bulk-index-fn ,bulk-index-fn :instances ,instv)
+                         ,(funcall skip 6) ,(funcall skip 3) :bulk-index-fn ,(or bulk-index-fn `(present-completed-indices ,cv ,gv)) :instances ,instv)
                         ,index-form)))
                  (vka-reset ,a)
                  (when (and (= (gfx-ref ,pg-var raster discard) 0)
@@ -690,6 +793,8 @@
                               ,@(when on-skip `((list ',on-skip ,why)))
                               nil)))
              (when (= ,walk-form 0) (return-from vkgfx-cs (cs-skip 1)))
+             ;; Staging the next dispatch overwrites PC-CS-BUF-OFF even on failure.
+             (setf (vgx-cs-count ,cv) 0 (vgx-cs-table-free ,cv) 0)
              (let ((,data (pair-run-compute-dispatch
                             (,pc ,p-var ,nunits ,nsto ,sto-fmt ,base-hash ,rsrc2 ,tx ,ty ,tz ,lds ,gxv ,gyv ,gzv ,extra-var)
                             :prepare-storage ,prepare-storage
@@ -705,6 +810,18 @@
                  (present-readback-compute-buffers
                   (,p-var ,nbuf ,buf-wr ,buf-addr ,buf-bytes (pc-cs-buf-off ,pc) (- ,data 1) ,addr-var)
                   ,on-writeback)
+                 ;; PRESENT-READBACK-COMPUTE-BUFFERS waited iff a buffer was
+                 ;; written. Only then may a draw replace the dispatch table.
+                 (let ((nr ,nbuf))
+                   (declare (type u32 nr))
+                   (when (<= nr (length (vgx-cs-size ,cv)))
+                     (dotimes (i nr)
+                       (setf (aref (vgx-cs-address ,cv) i) (aref ,buf-addr i)
+                             (aref (vgx-cs-size ,cv) i) (if (= (aref ,buf-wr i) 0) 0 (aref ,buf-bytes i)))
+                       (when (> (aref (vgx-cs-size ,cv) i) 0)
+                         (setf (vgx-cs-count ,cv) nr (vgx-cs-table-free ,cv) 1
+                               (vgx-cs-base ,cv) (- ,data 1) (vgx-cs-end ,cv) (pr-upload ,p-var)
+                               (vgx-cs-epoch ,cv) *present-vk-slot-epoch*)))))
                  ,@(when on-dispatched `(,on-dispatched)))))))
        nil)))
 
@@ -1201,7 +1318,10 @@
   (declare (type present p) (type vkgfx ctx) (type u64 pipe)
            (type u32 base pal-addr entries pcols prows mode pitch w h image level layer min-log2))
   (let* ((p4 (= entries 16))
-         (src-bytes (if (= mode 2) (* pitch h) (if p4 (floor (+ (* pcols prows) 1) 2) (* pcols prows))))
+         (src-bytes (cond
+                      ((= mode 2) (* pitch h))
+                      (p4 (floor (+ (* pcols prows) 1) 2))
+                      (t (* pcols prows))))
          (src 16) (pal (+ src (* 4 (floor (+ src-bytes 15) 16)))) (dst (+ pal entries)) (end (+ dst (* w h)))
          (at (detile-place p (* 4 end))))
     (declare (type u32 at src-bytes src pal dst end))

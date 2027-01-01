@@ -10151,6 +10151,17 @@ void CTIL_N(host_vk_cmd_draw_indexed_indirect_count)(uint64_t command_buffer, ui
 }
 
 
+/* A completed compute result can be read again by a draw. The guest may
+   have changed its copy since writeback, including through an alias. */
+uint32_t CTIL_N(host_vkp_upload_matches_guest)(uint32_t ea, uint32_t offset, uint32_t bytes)
+{
+	if (!P.open || P.up_local || !bytes || (uint64_t)ea + bytes > 0x100000000ull)
+		return 0;
+	const uint8_t *up = up_at(offset, bytes);
+	const uint8_t *guest = CTIL_N(mem_span)(ea, bytes);
+	return up && guest && !memcmp(up, guest, bytes);
+}
+
 /* BYTES of the upload buffer at OFFSET into guest memory at EA (after host_vkp_wait); nothing when it is device memory
    the host only writes (host_vkp_open's mode 16) */
 void CTIL_N(host_vkp_upload_to_guest)(uint32_t ea, uint32_t offset, uint32_t bytes)

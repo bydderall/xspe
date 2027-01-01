@@ -207,6 +207,7 @@
           (gs program (gfx-code shade-stage fragment) identity) (ash (logior (pm4-reg lvp +spi-shader-pgm-lo-ps+)
                                              (ash (ldb (byte 8 0) (pm4-reg lvp (+ +spi-shader-pgm-lo-ps+ 1))) 32))
                                      8)
+          (gs draw first) (lvp-draw-first lvp)
           (gs index address) (lvp-index-base lvp)
           (gs index type) (if (= (lvp-index-type lvp) 1) (gfx-code index-type uint32) (gfx-code index-type uint16))))
   nil)
@@ -303,7 +304,9 @@
   ;; BORDER_COLOR_TYPE: transparent black, opaque black, white (custom: from a table, TODO: black)
   (let ((b (ldb (byte 2 30) s3)))
     (setf (gs sampler u border-r) (if (= b 2) 1.0 0.0) (gs sampler u border-g) (if (= b 2) 1.0 0.0)
-          (gs sampler u border-b) (if (= b 2) 1.0 0.0) (gs sampler u border-a) (if (or (= b 1) (= b 2)) 1.0 0.0)))
+          (gs sampler u border-b) (if (= b 2) 1.0 0.0) (gs sampler u border-a) (case b
+                                                                                 ((1 2) 1.0)
+                                                                                 (t 0.0))))
   nil)
 
 (defun gcn-derive-image (gfx u img base shadow)
@@ -331,7 +334,9 @@
                                     (gfx-code texture-layout amd-tiled))
           (gs texture u tile-mode) tile
           (gs texture u width) (+ 1 (ldb (byte 14 0) t2))
-          (gs texture u height) (if (or (= ty 8) (= ty 12)) 1 (+ 1 (ldb (byte 14 14) t2)))
+          (gs texture u height) (case ty
+                                  ((8 12) 1)
+                                  (t (+ 1 (ldb (byte 14 14) t2))))
           (gs texture u depth) (if (= ty 10) (+ 1 (ldb (byte 13 0) t4)) 1)
           (gs texture u pitch) (+ 1 (ldb (byte 14 13) t4))
           (gs texture u levels) 1

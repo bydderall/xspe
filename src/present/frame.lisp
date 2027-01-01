@@ -2296,7 +2296,7 @@
        (if (or ,iv (= (gfx-rewrite-indexed ,tv) 1))
            (let ((,bk ,(if bulk-index-fn
                            `(if (and ,iv (= (gfx-rewrite-indexed ,tv) 0))
-                                (,bulk-index-fn ,pv ,av ,cbv ,cv ,inv)
+                                (,@(if (consp bulk-index-fn) bulk-index-fn (list bulk-index-fn)) ,pv ,av ,cbv ,cv ,inv)
                                 0)
                            0)))
              (declare (type u32 ,bk))

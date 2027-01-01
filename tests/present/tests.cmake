@@ -200,6 +200,7 @@ xspe_eval_test(present_vk_evict_writeback ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_VK} 
 # Vk selective writeback persists unselected upload-ring windows to P.ssbo_buf before slot flip
 xspe_eval_test(present_vk_marked_wb_persist ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${present_t}/vk_marked_wb_persist.lisp)
 # Active command buffer capture after present-pass and descriptor-bind skip guard in vkgfx.lisp
+xspe_eval_test(present_storage_input ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${present_t}/storage_input.lisp)
 xspe_eval_test(present_vkgfx_cb ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${present_t}/vkgfx_cb.lisp)
 # Vk same-address RT in-place replacement and crop-cache invalidation on RT free
 xspe_eval_test(present_vk_rt_replace_crop ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${present_t}/vk_rt_replace_crop.lisp)

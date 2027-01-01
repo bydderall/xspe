@@ -406,12 +406,27 @@
          (setf (pr-upload ,pv) (+ ,at ,next))
          (+ ,at 1)))))
 
+(defmacro pair-write-draw-tables (at-var table-dwords w0 w1 table-fn tn-fn)
+  (let ((s (gensym "STAGE")) (w (gensym "W")) (b (gensym "WORDS")) (i (gensym "I")))
+    `(dotimes (,s 2)
+           (let* ((,w (if (= ,s 0) ,w0 ,w1))
+                  (,b (,tn-fn ,w)))
+             (declare (type u32 ,b))
+             (do ((,i 0 (+ ,i 2)))
+                 ((>= (+ ,i 1) ,b)
+                  (when (< ,i ,b)
+                    (host-vkp-put32 (+ ,at-var (* 4 (+ ,i (* ,s ,table-dwords)))) (aref (,table-fn ,w) ,i))))
+               (declare (type u32 ,i))
+               (host-vkp-put32x2 (+ ,at-var (* 4 (+ ,i (* ,s ,table-dwords))))
+                                 (aref (,table-fn ,w) ,i)
+                                 (aref (,table-fn ,w) (+ ,i 1))))))))
+
 (defmacro pair-stage-draw-data
     ((p base-words table-dwords w0 w1 nbuf-fn addr-fn bytes-fn slot-fn table-fn tn-fn at-var next-var)
      &body extra-body)
   "Stage two draw stages' tables and guest buffers into P's upload buffer (256-byte aligned, starting after
    BASE-WORDS dwords), running EXTRA-BODY before writing both tables, then bind via HOST-VKP-BIND-GCN -> 1 or 0."
-  (let ((pv (gensym "P")) (s (gensym "S")) (w (gensym "W")) (b (gensym "B")) (bytes (gensym "BYTES")) (i (gensym "I")))
+  (let ((pv (gensym "P")) (s (gensym "S")) (w (gensym "W")) (b (gensym "B")) (bytes (gensym "BYTES")))
     `(block pair-stage-draw
        (let* ((,pv ,p) (,at-var (logand (+ (pr-upload ,pv) 255) (lognot 255))) (,next-var (* 4 ,base-words)))
          (declare (type present ,pv) (type u32 ,at-var ,next-var))
@@ -427,18 +442,7 @@
                  (setq ,next-var (logand (+ ,next-var ,bytes 15) (lognot 15)))))))
          ,@extra-body
          (when (> (+ ,at-var ,next-var) (pr-upload-size ,pv)) (return-from pair-stage-draw 0))
-         (dotimes (,s 2)
-           (let* ((,w (if (= ,s 0) ,w0 ,w1))
-                  (,b (,tn-fn ,w)))
-             (declare (type u32 ,b))
-             (do ((,i 0 (+ ,i 2)))
-                 ((>= (+ ,i 1) ,b)
-                  (when (< ,i ,b)
-                    (host-vkp-put32 (+ ,at-var (* 4 (+ ,i (* ,s ,table-dwords)))) (aref (,table-fn ,w) ,i))))
-               (declare (type u32 ,i))
-               (host-vkp-put32x2 (+ ,at-var (* 4 (+ ,i (* ,s ,table-dwords))))
-                                 (aref (,table-fn ,w) ,i)
-                                 (aref (,table-fn ,w) (+ ,i 1))))))
+         (pair-write-draw-tables ,at-var ,table-dwords ,w0 ,w1 ,table-fn ,tn-fn)
          (setf (pr-upload ,pv) (+ ,at-var ,next-var))
          (host-vkp-bind-gcn ,at-var)
          1))))

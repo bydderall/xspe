@@ -69,17 +69,23 @@
   0)
 
 (declaim (notinline present-storage-input-buffer))
-(defun present-storage-input-buffer ()
+(defun present-storage-input-buffer (p offset)
   "Resident storage usable as draw input, or zero if this presenter needs a staged copy."
+  (declare (type present p) (type u32 offset) (ignore p offset))
   0)
+
+(declaim (notinline present-storage-input-local))
+(defun present-storage-input-local (p offset)
+  (declare (type present p) (type u32 offset) (ignore p))
+  offset)
 
 (defun present-input-buffer-of (p at)
   (declare (type present p) (type u32 at))
-  (if (logbitp 31 at) (present-storage-input-buffer) (present-upload-buffer-of p at)))
+  (if (logbitp 31 at) (present-storage-input-buffer p (logand at #x7FFFFFFF)) (present-upload-buffer-of p at)))
 
 (defun present-input-local (p at)
   (declare (type present p) (type u32 at))
-  (if (logbitp 31 at) (logand at #x7FFFFFFF) (present-upload-local p at)))
+  (if (logbitp 31 at) (present-storage-input-local p (logand at #x7FFFFFFF)) (present-upload-local p at)))
 
 (defun present-stage (p address bytes &optional (align 1) (draw-input 0))
   "Stage BYTES at guest ADDRESS -> offset or #xFFFFFFFF on failure. Only DRAW-INPUT callers
@@ -93,8 +99,8 @@
     (declare (type u32 goff))
     (when (and (/= goff #xFFFFFFFF)
                (or (not (logbitp 31 goff))
-                   (and (= draw-input 1) (/= (present-storage-input-buffer) 0)))
-               (or (<= align 1) (= (logand goff (1- align)) 0)))
+                   (and (= draw-input 1) (/= (present-storage-input-buffer p (logand goff #x7FFFFFFF)) 0)))
+               (or (<= align 1) (= (logand goff (- align 1)) 0)))
       (gfx-win-wb-note-direct-bind bytes)
       (return-from present-stage goff)))
   (when (= (gfx-win-wb-overlaps-p address bytes) 1)
@@ -193,9 +199,10 @@
   (let* ((chunk (pr-upload-chunk p))
          (lim (pr-upload-limit p))
          (half (if (> chunk 0) (ash chunk -1) +present-vb-most+))
-         (cap (if (>= chunk (* 2 +present-vb-most+))
-                  (max +present-vb-most+ half)
-                  (if (> half 0) half +present-vb-most+))))
+         (cap (cond
+                ((>= chunk (* 2 +present-vb-most+)) (max +present-vb-most+ half))
+                ((> half 0) half)
+                (t +present-vb-most+))))
     (declare (type u32 chunk lim half cap))
     (if (> lim 0) (min cap lim) cap)))
 
@@ -231,9 +238,10 @@
                          (let ((done 0)
                                (max-chunk (floor 65536 elem))
                                (wseen (if (= restart 0) (present-wpg-arm-or-intrajob base in-bytes) 0))
-                               (rval (cond ((= elem 1) (logand ridx #xFF))
-                                           ((= elem 2) (logand ridx #xFFFF))
-                                           (t ridx))))
+                               (rval (case elem
+                                       (1 (logand ridx #xFF))
+                                       (2 (logand ridx #xFFFF))
+                                       (t ridx))))
                            (declare (type u32 done max-chunk rval) (type u64 wseen))
                            (loop while (< done icnt)
                                  do (let* ((chunk (min (- icnt done) max-chunk))
@@ -244,11 +252,13 @@
                                         (return-from present-draw-max-vertex 0))
                                       (dotimes (k chunk)
                                         (let* ((o (* k elem))
-                                               (idx (cond ((= elem 1) (aref s o))
-                                                          ((= elem 2) (logior (aref s o) (ash (aref s (1+ o)) 8)))
-                                                          (t (logior (aref s o) (ash (aref s (1+ o)) 8)
-                                                                     (ash (aref s (+ o 2)) 16)
-                                                                     (ash (aref s (+ o 3)) 24))))))
+                                               (idx (case elem
+                                                      (1 (aref s o))
+                                                      (2 (logior (aref s o) (ash (aref s (+ o 1)) 8)))
+                                                      (t
+                                                        (logior (aref s o) (ash (aref s (+ o 1)) 8)
+                                                                (ash (aref s (+ o 2)) 16)
+                                                                (ash (aref s (+ o 3)) 24))))))
                                           (declare (type u32 o idx))
                                           (when (and (or (= restart 0) (/= idx rval)) (> idx mx))
                                             (setq mx idx))))
@@ -283,7 +293,7 @@
                      (declare (type u64 end))
                      (when (> end max-end) (setq max-end end)))))
                (let* ((attr-need (if (> max-end 0)
-                                     (+ (* (the u64 (if (> elem-cnt 0) (1- elem-cnt) 0)) (the u64 stride)) max-end)
+                                     (+ (* (the u64 (if (> elem-cnt 0) (- elem-cnt 1) 0)) (the u64 stride)) max-end)
                                      0))
                       (need (max (the u64 (gfx-vertex-buffer-bytes gfx b max-v cap))
                                  base-need attr-need)))
@@ -321,7 +331,7 @@
                   (setq new-buf (aref *gfx-so-host-buf* so)
                         new-off off
                         new-bytes (min #xFFFFFFFF (min size rem))
-                        n (1+ n)))
+                        n (+ n 1)))
                 (progn
                   (when (and (> size (min +present-vb-most+ vb-cap)) (= have-max-v 0))
                     (setq max-v (present-draw-max-vertex p gfx)
@@ -351,7 +361,7 @@
                       (setq new-buf (if (= buf 0) (present-input-buffer-of p at) buf)
                             new-off (if (= buf 0) (present-input-local p at) poff)
                             new-bytes bytes
-                            n (1+ n))))))))
+                            n (+ n 1))))))))
         (setf (gfx-ref gfx vertex-buffer b buffer) new-buf
               (gfx-ref gfx vertex-buffer b offset) new-off
               (aref *present-vb-staged-bytes* b) new-bytes)))
@@ -374,5 +384,5 @@
             (unless (= at #xFFFFFFFF)
               (setf (gfx-ref gfx constant-buffer i buffer) (present-upload-buffer-of p at)
                     (gfx-ref gfx constant-buffer i offset) (present-upload-local p at))
-              (setq n (1+ n)))))))
+              (setq n (+ n 1)))))))
     n))

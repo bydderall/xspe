@@ -891,7 +891,9 @@
                       (3 (vk-value VK_IMAGE_VIEW_TYPE_CUBE_ARRAY))
                       (4 (vk-value VK_IMAGE_VIEW_TYPE_3D))
                       (otherwise (vk-value VK_IMAGE_VIEW_TYPE_2D))))
-             (layers (if (or (= vidx 0) (= vidx 4)) 1 6))
+             (layers (case vidx
+                       ((0 4) 1)
+                       (t 6)))
              (v (vk-emit-image-view *present-arena* (pr-device p) (host-vkp-image-handle img)
                                     vkf vtype #x06050403 aspect 1 layers)))
         (declare (type (unsigned-byte 32) vkf aspect vtype layers) (type (unsigned-byte 64) v))
@@ -943,8 +945,14 @@
     (declare (type (unsigned-byte 8) vidx))
     (when (or (= vidx 255) (and (/= shadow 0) (= vidx 4)))
       (return-from present-vk-null-unit 7))
-    (let* ((kind (if (/= shadow 0) 3 (if (or (= num-kind 1) (= num-kind 2)) num-kind 0)))
-           (mode (if (/= shadow 0) 2 (if (/= kind 0) 1 0))))
+    (let* ((kind (cond
+                   ((/= shadow 0) 3)
+                   ((or (= num-kind 1) (= num-kind 2)) num-kind)
+                   (t 0)))
+           (mode (cond
+                   ((/= shadow 0) 2)
+                   ((/= kind 0) 1)
+                   (t 0))))
       (declare (type (unsigned-byte 8) kind mode))
       (multiple-value-bind (v img) (present-vk-null-view p vidx kind)
         (declare (type (unsigned-byte 64) v) (type (unsigned-byte 32) img))
@@ -1306,8 +1314,7 @@
                        (= (host-vkp-copy-ssbo d-off src-off ov-sz) 0))
               (return-from present-vk-merge-wb-overlaps 0))))))))
 
-(defun present-storage-input-buffer ()
-  (host-vkp-ssbo-buffer))
+(define-storage-input :object host-vkp-ssbo-buffer)
 
 (defun present-stage-merge-wb (p dst-off address bytes)
   "Vulkan GPU-to-GPU merge of overlapping compute writeback windows into staged upload block DST-OFF -> 1/0."
@@ -1505,22 +1512,21 @@
                                     (when (= (aref (pcb-tcb-addr cc) ts) address)
                                       (let ((tw (aref (pcb-tcb-wseen cc) ts)))
                                         (declare (type u64 tw))
-                                        (if (and wpg-on
-                                                 (/= (present-wpg-written-since-p address (the u64 (aref (pcb-tcb-size cc) ts)) tw)
-                                                     0))
-                                            (progn
-                                              (setf (aref (pcb-tcb-valid cc) ts) 0
-                                                    (pcb-tcb-active cc) (- (pcb-tcb-active cc) 1)
-                                                    (pcb-tcb-invalidated cc) (+ (pcb-tcb-invalidated cc) 1))
-                                              (when (= tfree #xFFFFFFFF) (setq tfree ts)))
-                                            (if (>= (aref (pcb-tcb-size cc) ts) sz32)
-                                                (progn
-                                                  (setq toff (aref (pcb-tcb-off cc) ts))
-                                                  (cond ((= tw 0) (setq arm-ok 0))
-                                                        ((present-wseen-intrajob-p tw) (setq stage-intrajob 1)))
-                                                  (setf (pcb-tcb-hits cc) (+ (pcb-tcb-hits cc) 1))
-                                                  (return))
-                                                (when (= tsame #xFFFFFFFF) (setq tsame ts))))))
+                                        (cond
+                                          ((and wpg-on
+                                                (/= (present-wpg-written-since-p address (the u64 (aref (pcb-tcb-size cc) ts)) tw)
+                                                    0))
+                                            (setf (aref (pcb-tcb-valid cc) ts) 0
+                                                  (pcb-tcb-active cc) (- (pcb-tcb-active cc) 1)
+                                                  (pcb-tcb-invalidated cc) (+ (pcb-tcb-invalidated cc) 1))
+                                            (when (= tfree #xFFFFFFFF) (setq tfree ts)))
+                                          ((>= (aref (pcb-tcb-size cc) ts) sz32)
+                                            (setq toff (aref (pcb-tcb-off cc) ts))
+                                            (cond ((= tw 0) (setq arm-ok 0))
+                                                  ((present-wseen-intrajob-p tw) (setq stage-intrajob 1)))
+                                            (setf (pcb-tcb-hits cc) (+ (pcb-tcb-hits cc) 1))
+                                            (return))
+                                          (t (when (= tsame #xFFFFFFFF) (setq tsame ts))))))
                                     (when (= tfree #xFFFFFFFF) (setq tfree ts))))))
                           (when (= toff #xFFFFFFFF)
                             (setf (pcb-tcb-misses cc) (+ (pcb-tcb-misses cc) 1))
