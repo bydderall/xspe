@@ -1089,17 +1089,17 @@ line, after the number of flips at which it applies; `#` starts a comment.
 
 ```
 900  press cross       # buttons: cross circle square triangle l1 r1 l2 r2 l3 r3
-905  release cross     #          start select up down left right
+905  release cross     #          start select up down left right home misc1
 1500 stick L 0 -1      # a stick: L or R, x and y from -1 to 1 (y down positive)
 1550 touch front .5 .5 # a touch panel: front or rear, x and y from 0 to 1 (top left 0 0)
 1555 untouch front
 1600 neutral           # nothing pressed, sticks centred, nothing touched
 ```
 
-The buttons are the host pad's: a machine with other names takes each by its place on the pad (the DS's A is
-`circle`, B `cross`, X `triangle`, Y `square`). A touch is a place in the machine's picture, however the windows
-show it: the DS's lower screen is `y` from 0.5 to 1, with `--screens row` too. The mouse is not a script: it
-touches the screen it is on.
+The buttons are the host pad's: a machine with other names takes each by its place on the pad (the DS's A is `circle`,
+B `cross`, X `triangle`, Y `square`; the Switch's Capture is `misc1`). A touch is a place in the machine's picture,
+however the windows show it: the DS's lower screen is `y` from 0.5 to 1, with `--screens row` too. The mouse is not a
+script: it touches the screen it is on.
 
 **Key commands**, in a pad script and in the control mode, type on a
 machine's keyboard (above, "Window, pad and audio"); a machine with none

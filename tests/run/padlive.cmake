@@ -29,7 +29,7 @@ xspe_cc_build(${OUT}/padlive
 file(WRITE ${OUT}/script.pad "5 press cross\n15 release cross\n25 stick L 1 0\n30 neutral\n32 touch front .5 .25\n36 untouch front\n")
 # the hand: a press of its own, one of the button the script let go, a stick over the script's, a touch over the script's and
 # one alone
-file(WRITE ${OUT}/live.pad "10 press circle\n12 release circle\n20 press cross\n22 release cross\n26 stick L -1 0\n28 stick L 0 0\n31 touch rear 1 0\n33 touch front 0 1\n34 untouch front\n35 untouch rear\n37 touch front .2 .8\n38 untouch front\n")
+file(WRITE ${OUT}/live.pad "10 press circle\n12 release circle\n13 press home\n14 release home\n20 press cross\n22 release cross\n26 stick L -1 0\n28 stick L 0 0\n31 touch rear 1 0\n33 touch front 0 1\n34 untouch front\n35 untouch rear\n37 touch front .2 .8\n38 untouch front\n")
 file(REMOVE ${OUT}/route.pad)
 execute_process(COMMAND ${OUT}/padlive --no-gpu --deterministic --frames 40 --pad-script ${OUT}/script.pad
         --pad-live ${OUT}/live.pad --pad-route ${OUT}/route.pad image
@@ -38,15 +38,15 @@ message("merged run: exit ${rc}\n${out}${err}")
 if(NOT rc EQUAL 0)
     message(FATAL_ERROR "the merged run ended with status ${rc}")
 endif()
-foreach(line "pad: live press circle at frame 10" "pad: live press cross at frame 20"
+foreach(line "pad: live press circle at frame 10" "pad: live press home at frame 13" "pad: live press cross at frame 20"
         "pad: live touch rear at frame 31" "pad: live touch front at frame 33" "pad: live touch front at frame 37")
     string(FIND "${err}" "${line}" at)
     if(at EQUAL -1)
         message(FATAL_ERROR "no \"${line}\" on the error stream")
     endif()
 endforeach()
-if(NOT out MATCHES "run: touched by hand: 5 presses")
-    message(FATAL_ERROR "no \"run: touched by hand: 5 presses\" in the output")
+if(NOT out MATCHES "run: touched by hand: 6 presses")
+    message(FATAL_ERROR "no \"run: touched by hand: 6 presses\" in the output")
 endif()
 # what the guest got: the script's cross, the hand's circle beside it, the hand's cross after the script's, the
 # hand's stick over the script's, then the script's again
@@ -84,6 +84,8 @@ file(READ ${OUT}/route.pad route)
 set(want_route "5 press cross
 10 press circle
 12 release circle
+13 press home
+14 release home
 15 release cross
 20 press cross
 22 release cross
@@ -137,7 +139,7 @@ execute_process(COMMAND ${OUT}/padlive --no-gpu --headless --deterministic --fra
         --pad-live ${OUT}/live.pad --pad-route ${OUT}/route-live.pad image
     OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc)
 message("live alone run: exit ${rc}\n${out}${err}")
-if(NOT rc EQUAL 0 OR NOT out MATCHES "run: touched by hand: 5 presses" OR NOT EXISTS ${OUT}/route-live.pad)
+if(NOT rc EQUAL 0 OR NOT out MATCHES "run: touched by hand: 6 presses" OR NOT EXISTS ${OUT}/route-live.pad)
     message(FATAL_ERROR "--pad-live alone (exit ${rc}) did not drive the guest or write the route:\n${out}${err}")
 endif()
 string(REGEX MATCHALL "pad: frame [^\n]*" got_live "${out}")

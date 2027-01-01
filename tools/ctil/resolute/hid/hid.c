@@ -150,6 +150,7 @@ static const struct {
 	{"select", 0x01}, {"l3", 0x02}, {"r3", 0x04}, {"start", 0x08}, {"up", 0x10}, {"right", 0x20},
 	{"down", 0x40}, {"left", 0x80}, {"l2", 0x100}, {"r2", 0x200}, {"l1", 0x400}, {"r1", 0x800},
 	{"triangle", 0x1000}, {"circle", 0x2000}, {"cross", 0x4000}, {"square", 0x8000},
+	{"home", CTIL_HID_HOME}, {"misc1", CTIL_HID_MISC1},
 };
 
 static int pad_scripted;                /* a script or the control mode drives pad 0 */
