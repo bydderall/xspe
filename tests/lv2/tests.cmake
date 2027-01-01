@@ -256,8 +256,14 @@ if(XSPE_MACHINE STREQUAL "ps3" AND NOT XSPE_MODE STREQUAL "lle" AND TARGET ${XSP
             COMMAND ${CMAKE_COMMAND} ${lv2_core_args} -DCTIL_OPTS=@${xspe_ctil_optdir}/lv2_image.rsp
                 -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lv2_image -P ${xspe_tests}/lv2/image.cmake)
         set_tests_properties(lv2_image PROPERTIES TIMEOUT 200)
-        # lv2_spawn: two programs that start each other (spawn.cmake); hle's sysPrxForUser says which is to start
+        # hle's sysPrxForUser says which program is to start
         if(XSPE_MODE STREQUAL "hle")
+            # lv2_make: make.self goes through recipes of steps, and what it does when one fails or has no room
+            add_test(NAME lv2_make
+                COMMAND ${CMAKE_COMMAND} ${lv2_core_args} -DCTIL_OPTS=@${xspe_ctil_optdir}/lv2_make.rsp
+                    -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lv2_make -P ${xspe_tests}/lv2/make.cmake)
+            set_tests_properties(lv2_make PROPERTIES TIMEOUT 400)
+            # lv2_spawn: two programs that start each other (spawn.cmake)
             add_test(NAME lv2_spawn
                 COMMAND ${CMAKE_COMMAND} ${lv2_core_args} -DCTIL_OPTS=@${xspe_ctil_optdir}/lv2_spawn.rsp
                     -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lv2_spawn -P ${xspe_tests}/lv2/spawn.cmake)

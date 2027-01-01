@@ -454,7 +454,7 @@ int32_t CTIL_N(host_stop_requested)(void) { return lv2_stop; }
 LV2_PRX(void, sys_game_process_exitspawn2, uint32_t path, uint32_t argv, uint32_t envp, uint32_t data, uint32_t size, int32_t priority, uint64_t flags);
 enum { START_PRIORITY = 1001, START_STACK_1M = 0x70, LEAVE_US = 5000000 };
 
-static const char menu_name[] = "bar.self";
+static const char menu_name[] = "bar.self", *back_name = menu_name; /* --back: args_back */
 
 static void (*closers[8])(void);
 static uint32_t closers_n;
@@ -612,7 +612,7 @@ static int menu_again(char *buf)
 {
 	int is_dir = 0;
 	uint64_t size = 0;
-	return lv2_second && lv2_stop != LV2_STOP_SYSTEM && path_join(buf, self_dir, menu_name) == 0 &&
+	return lv2_second && lv2_stop != LV2_STOP_SYSTEM && path_join(buf, self_dir, back_name) == 0 &&
 	       gfs_stat(buf, &is_dir, &size, CON_FS_ENOENT) == 0;
 }
 
@@ -2231,6 +2231,20 @@ static void args_interpret(void)
 	arg_add("--interp");
 }
 
+/* --back NAME, which the program doesn't see: at its end NAME is started, not the menu. The steps of something that is made
+ * here have it (tools/lv2/make.c) */
+static void args_back(void)
+{
+	uint32_t i;
+	for (i = 0; i + 1 < args_n && strcmp(args[i], "--back"); i++)
+		;
+	if (i + 1 >= args_n)
+		return;
+	back_name = args[i + 1];
+	for (args_n -= 2; i < args_n; i++)
+		args[i] = args[i + 2];
+}
+
 static int self_unknown;
 static void self_find(int argc, char **argv)
 {
@@ -2412,6 +2426,7 @@ int main(int argc, char **argv, char **envp)
 	args_file();
 	for (i = 1; i < argc; i++)
 		arg_add(argv[i]);
+	args_back();
 	args_watch();
 	start_step("code permissions\n");
 	args_interpret();
@@ -2432,6 +2447,8 @@ int main(int argc, char **argv, char **envp)
 		lv2_puts(CTIL_NAME ": the run is over, status ");
 		CTIL_N(host_write_host_string)(CTIL_DEC(exit_status));
 		lv2_putc('\n');
+		if (back_name != menu_name)
+			say_free(); /* what a step took: nothing is given back before the end */
 		start_other(menu, 0); /* back here, the end is the system's menu */
 	}
 	last_start();
