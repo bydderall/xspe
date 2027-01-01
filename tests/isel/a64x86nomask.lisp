@@ -27,7 +27,9 @@
                 (loop for n below 64 count (eq (first (prove-same (simp (subst n 'n e)) (simp (subst n 'n as)))) :proved))))))
   (let ((names '(isa.a64::fcvtms-advsimd isa.a64::fcvtps-advsimd-bulk-simd isa.a64::fcvtmu-advsimd isa.a64::fcvtpu-advsimd-bulk-simd
                  isa.a64::fcvtas-float-64 isa.a64::fcvtzu-float-int-32
-                 isa.a64::sshr-advsimd isa.a64::ssra-advsimd isa.a64::srshr-advsimd isa.a64::srsra-advsimd)))
+                 isa.a64::sshr-advsimd isa.a64::ssra-advsimd isa.a64::srshr-advsimd isa.a64::srsra-advsimd
+                 ;; its flag is the 65th bit of a lane's sum, which no lane holds (FACTOR-PACKED-LANE-ADD)
+                 isa.a64::uqadd-advsimd)))
     (multiple-value-bind (plans refusals) (guest-plans 'isa.a64::a64 (isel-host :x86) :names names)
       (print-auto-pair "a64 conversions and 64-bit shifts -> x86-64 without AVX-512" 'isa.a64::a64 plans refusals)
       (dolist (name names)

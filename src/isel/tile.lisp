@@ -2837,12 +2837,12 @@
              x))))
 
   (defun find-lane-add-pair (x w k)
-    "Find (values rest-terms base-a base-b) for any (+ ... a_k b_k) node in X."
+    "Find (values rest-terms base-a base-b) for any (+ ... a_k b_k) node in X of which no more than W bits are read."
     (labels ((scan (node)
                (when (consp node)
                  (let* ((u (if (and (eq (car node) 'wrap) (eql (second node) w) (= (length node) 3))
                                (third node) node)))
-                   (when (and (consp u) (eq (car u) '+))
+                   (when (and (consp u) (eq (car u) '+) (or (not (eq u node)) (low-bits-only-p x u w)))
                      (let ((terms (collect-add-terms u)))
                        (loop for (ta . rest-a) on terms do
                          (let ((ba (lane-vector-base ta w k)))
@@ -2895,7 +2895,8 @@
                                                         (eql (second lane) w) (= (length lane) 3))
                                                    (third lane) nil)))
                                 (push (cons lane rewritten) prev-substs)
-                                (when unwrapped (push (cons unwrapped rewritten) prev-substs)))
+                                (when (and unwrapped (every (lambda (l) (low-bits-only-p l unwrapped w)) lanes))
+                                  (push (cons unwrapped rewritten) prev-substs)))
                            collect rewritten)))
               (list (pack-dpb-lanes w new-lanes)
                     (cons 'logior (loop for l in new-lanes for k from 0

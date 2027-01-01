@@ -1579,12 +1579,13 @@
                  (and (= u w) (consp x) (eq (car x) 'ash) (> (or (funcall uwidth-fn (second x)) 0) 64))))))
 
   (defun low-bits-only-p (x p w &optional (low t))
-    "does the integer form X, of which its low W bits count (LOW) or its whole value, read no more of the variable P than
-     P's low W bits? Sums, products and the bitwise words keep to them, and so does a shift up; a WRAP, a SEXT or a mask
-     of at most W bits asks no more of what is in it; a comparison, a shift down or a division reads P whole"
+    "does the integer form X, of which its low W bits count (LOW) or its whole value, read no more of P, a variable or a
+     form in it, than P's low W bits? Sums, products and the bitwise words keep to them, and so does a shift up; a WRAP,
+     a SEXT or a mask of at most W bits asks no more of what is in it; a comparison, a shift down or a division reads P
+     whole"
     (flet ((all (xs low) (every (lambda (y) (low-bits-only-p y p w low)) xs)))
-      (cond ((atom x) (or low (not (eq x p))))
-            ((eq (car x) 'quote) t)
+      (cond ((equal x p) low)
+            ((or (atom x) (eq (car x) 'quote)) t)
             ((and (member (car x) '(wrap sext)) (integerp (second x))) (all (cddr x) (or low (<= (second x) w))))
             ((and (eq (car x) 'logand) (some (lambda (m) (and (integerp m) (<= 0 m (1- (ash 1 w))))) (cdr x))) (all (cdr x) t))
             ((not low) (all (cdr x) nil))
