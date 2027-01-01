@@ -95,17 +95,7 @@
 (defparameter *opt-astc-bc7* 0)
 (defparameter *opt-video-aspect* 0)    ; the index of --video-aspect's word, in the machine's words (its first: the default)
 (declaim (type u64 *opt-interp* *opt-kept*))
-(eval-when (:compile-toplevel :load-toplevel :execute)
-  (defparameter *kept-checked* '(:nx :ps1 :ps2 :ctr)
-    "the machines whose blocks are kept on disk unless told otherwise: a whole run of each with --kept-translations 2,
-     over the records of another run, showed no difference, on the hosts of *KEPT-CHECKED-HOSTS*")
-  (defparameter *kept-checked-hosts* '(:x86-64) "the recompiler's hosts that check ran on")
-  (defun kept-checked-p ()
-    (let ((host (and (find-package :rec) (find-symbol "REC-HOST-KEY" :rec))))
-      (and (member (getf (find-model 'core::build nil) :machine) *kept-checked*)
-           host (fboundp host) (member (funcall host) *kept-checked-hosts*)))))
-(defmacro kept-default () (if (kept-checked-p) 1 0))
-(defparameter *opt-kept* (kept-default))
+(defparameter *opt-kept* 1)
 (defparameter *opt-exact* 0)           ; --exact NAME: 1 + the weakening's place in EXACT-NAMES, 0 none
 (defparameter *opt-interp* 0)          ; --interp: the CPU interpreted in a build with its recompiler (CPU-RECOMPILED-P)
 (declaim (type u32 *opt-explore*))
@@ -121,7 +111,7 @@
       (:number "--insns" *opt-insns* "N" "stop after N guest instructions (default 0: no limit)")
       (:setting "--dump-frames" "PRESENT_DUMP" "DIR" "headless: write each frame shown as DIR/frame-NNNNN.ppm (default: none written)")
       (:flag "--interp" *opt-interp* "interpret every guest instruction (default: recompiled where the machine has a recompiler onto this host, as a run's first line says)")
-      (:number "--kept-translations" *opt-kept* "N" "the recompiler's blocks, kept from one run to the next in the shader cache's folder: 0 no (default on most machines), 1 yes (default on the Switch, the PS1, the PS2 and the 3DS, on x86-64), 2 a check: each block is made afresh and compared" :range (0 2))
+      (:number "--kept-translations" *opt-kept* "N" "the recompiler's blocks, kept from one run to the next in the shader cache's folder: 0 no, 1 yes (default), 2 a check: each block is made afresh and compared" :range (0 2))
       (:flag "--deterministic" *opt-deterministic* "time deterministic: the virtual clock alone, as fast as the host goes, the same run every time with the same input (default: time paced)")
       (:flag "--unpaced" *opt-unpaced* "time unpaced: keep host threads, no real-time pacing (as fast as the host goes)")
       (:number "--log" *opt-log* "N" "0 quiet, 1 boot and summary (default), more: the machine's")
@@ -405,6 +395,17 @@
        ,@(let ((rsp (find-symbol "*RSP-REC-ENABLED*" :rec)))
            (when (and rsp (boundp rsp))
              `((setq ,rsp (if (= *opt-interp* 1) 0 1))))))))
+
+(defmacro rec-kept-end ()
+  "the run is over: the translations that are kept (src/rec/kept.lisp) and not on the disk yet go there, and their counts
+   are said, whatever the machine's own summary says of its recompiler"
+  (when (cpu-recompiled-p)
+    (flet ((s (n) (find-symbol n :rec)))
+      (let ((on (s "*REC-KEPT-ON*")) (save (s "REC-KEPT-SAVE")))
+        (when (and on (boundp on) save (fboundp save))
+          `(when (and (/= ,on 0) (= *opt-interp* 0))
+             (,save)
+             (when (>= *fmt-verbose* 1) (,(s "REC-KEPT-SAY")))))))))
 
 (defmacro build-words ()
   "\"machine M, mode MODE\" of this build, and the plan set its kit has (cmake/planset.cmake), at build time (a binary with
@@ -1467,6 +1468,7 @@ counter for both status and summary. FRAME takes DEFINE-MACHINE-FRAME arguments.
     ;; what follows reads what they work on, and closes the presenter
     (machine-units-rest)
     (machine-summary real)
+    (rec-kept-end)
     (counter-say-summary)
     (counter-say-table)
     ;; the host's network: its calls, on `lan' and `host' (none on `loop' and `off': tests/run, net_quiet)
@@ -1566,12 +1568,6 @@ counter for both status and summary. FRAME takes DEFINE-MACHINE-FRAME arguments.
              (say 1 "run: blocks " (udec ,(s "*REC-BLOCKS*")) ", entered " (udec (,(s "REC-ENTERED")))
                   ", native " (udec ,(s "*REC-NATIVE*")) ", interpreted " (udec ,(s "*REC-FALLBACK*")))
              (say 1 "run: instructions in blocks " (udec (,(s "REC-RAN"))) ", native " (udec (,(s "REC-RAN-NATIVE"))))
-             ;; a guest whose translations are kept on disk (src/rec/kept.lisp): what is not there yet goes there now
-             ,@(let ((take (s "REC-KEPT-TAKE")))
-                 (when (and take (fboundp take) (fboundp (s "REC-KEPT-SAY")))
-                   `((when (/= ,(s "*REC-KEPT-ON*") 0)
-                       (,(s "REC-KEPT-SAVE"))
-                       (when (>= *fmt-verbose* 1) (,(s "REC-KEPT-SAY")))))))
              ,@(when (and top (fboundp top))
                  `((when (>= *fmt-verbose* 1) (,top))))))))))
 

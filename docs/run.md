@@ -370,6 +370,7 @@ machine's own are in its page ("Each machine's page").
 | `--insns N` | 0: no limit | stop after N guest instructions |
 | `--dump-frames DIR` | none written | headless: write each frame shown as `DIR/frame-NNNNN.ppm`; refused with `--no-gpu` |
 | `--interp` | off: recompiled where the machine has a recompiler onto the host | interpret every guest instruction: the CPU part of the run's first line says which runs ("Mode, time and guest threads") |
+| `--kept-translations N` | 1 | the recompiler's blocks, kept from one run to the next in the shader cache's folder: 0 no, 1 yes, 2 a check, each block made afresh and compared with the kept one ([rec.md](rec.md)) |
 | `--exact NAME` | none | keep exact what the build weakens under NAME ([relaxations.md](relaxations.md)): `vu-status` on the PS2; refused in a kit that weakens nothing a run could keep exact |
 | `--deterministic` | off: time paced | time deterministic: the virtual clock alone, as fast as the host goes, the same run every time with the same input; the guest threads on the deterministic scheduler. The host's keyboard and pads are read: `--input-dev none` for two runs to compare ("Time") |
 | `--unpaced` | off: time paced | time unpaced: keep host threads, disable real-time frame pacing (run as fast as the host goes) |

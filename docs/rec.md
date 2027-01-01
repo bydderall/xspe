@@ -605,9 +605,10 @@ tells every word that it reads (`rec-kept-word`).
 - **The check.** With `*rec-kept-on*` 2 nothing is taken: each block is translated and compared with its record, every
   byte. A difference is something that the key forgot. Run it on a guest's whole boot before giving the guest `:kept`.
 
-`--kept-translations` turns it on and off on every machine with a recompiler. It is on by default on the machines of
-`*kept-checked*` (`src/run/machine.lisp`), whose check over a whole run showed no difference, and only on the hosts it
-ran on, x86-64 so far.
+`--kept-translations` turns it on and off; it is on for every guest whose blocks go through `block.lisp`'s hooks, on every
+host. A new guest or host is checked first: the same program four times, off, filling, taking and with the check, each in a
+folder of its own that gets only the shader cache of the run before. The program must say the same in all four, and the check
+0 differ. The kit's addresses must move between the runs, as a system that loads it anywhere does.
 
 ### Code in a guest's own memory
 
