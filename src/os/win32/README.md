@@ -11,6 +11,9 @@ the virtual shared libraries a Windows x64 program imports (`kernel32.dll`, `ntd
 | File | What it holds |
 | --- | --- |
 | `package.lisp` | the `OS.WIN32` package |
+| `target.lisp`, `target.cmake` | what an NT target is (`define-nt-target`), the process's structures in both widths; the build's target (`XSPE_NT_MODELS`) |
+| `model/<target>.lisp` | the targets: `x64`, `x86`, `arm64`, `ia64`, `mips`, `powerpc` |
+| `abi.lisp` | the calling conventions no ISA's file has (fastcall, thiscall, MIPS, PowerPC) |
 | `win32.lisp` | the forms: `defwin32-dll`, a function by its convention (`defwin32-stdcall`, `-cdecl`, `-thiscall`, `-fastcall`, `-stub`), data (`-extern`, `-variable`, `-equate`), `defwin32-apiset`; the tables they fill |
 | `dll/<name>.lisp` | one file a DLL, and only one: its `defwin32-dll`, the forms written by hand, then its stubs |
 | `types.lisp` | the Windows types the prototypes name, what each one is (tools/winspec; `defwin32-type`) |
@@ -19,6 +22,27 @@ the virtual shared libraries a Windows x64 program imports (`kernel32.dll`, `ntd
 | `nt/dlls.lisp` | the DLL manager: `define-win32-dispatch`, `HLE-RESOLVE`, `HLE-CALL`, the API-set map (`DLL-HASH`, `DLL-FILE-NAME`) |
 | `nt/process.lisp` | PE32+ DLL loading (`LOAD-DLL`, `LOAD-DEPS-OF`, `EXPORT-FORWARD`), PEB, process parameters, TEB, start and exit |
 | `nt/dispatch.lisp` | the dispatch, made last; `THUNK-CALL` |
+
+## The NT targets
+
+A build has one target, `-DXSPE_NT_MODELS=x64` (the default). `model/<target>.lisp` says what its CPU decides, once:
+the pointer's width, the PE machine values, magic and base relocations, where the TEB is, the calling convention of
+each of `win32.lisp`'s forms, the CONTEXT's layout, a thread's first CONTEXT, the stack an exception is given, the
+system call stub, the `.pdata` entry. `target.lisp` gives the code `nt-fact`, `nt-case`, `nt-at` (a TEB, PEB or
+parameter block's field at the target's width) and `nt-ptr`.
+
+| Target | CPU | State |
+| --- | --- | --- |
+| `x64` | `src/isa/x86` | as before |
+| `x86` | `src/isa/x86/ia32` | declared; 32-bit, no WoW64 |
+| `arm64` | `src/isa/arm/a64` | declared; no ARM64EC |
+| `ia64` | none | declared; refused: no file puts `src/isa/ia64` under the process |
+| `mips` | none | declared; refused: no little-endian R4000 in `src/isa/mips` |
+| `powerpc` | none | declared; refused: no 32-bit little-endian model in `src/isa/ppc` |
+
+Not sourced, so refused by name and not guessed: the system call traps of Windows NT on MIPS, PowerPC and Itanium, and
+the `.pdata` entry of Windows NT on PowerPC ([PECOFF] gives Windows CE's). The test `win32_targets` checks every
+declaration.
 
 ## The stubs and tools/winspec
 

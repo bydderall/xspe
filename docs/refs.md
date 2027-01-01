@@ -6123,6 +6123,26 @@ and 10 to 13 (1.0 to 1.3). Read for facts, nothing copied.
   (https://gitlab.winehq.org/wine/wine.git), commit 6a4bd25bb98dd0a840bef4a5ee8e8f4e07f3a987,
   LGPL-2.1-or-later: the system calls' arguments where they differ from [WINESRC]'s, for the DLLs a
   run loads from a Wine 11.23 install (`--dll-dir`); behaviour read, no code taken (src/os/win32).
+- **[WINE16]** The Wine project. *Wine* source tree, tag wine-1.6, LGPL-2.1-or-later: `include/winnt.h`'s
+  CONTEXT structures and flags of MIPS, PowerPC and IA-64, which later trees no longer have; facts only, no
+  code taken (src/os/win32/model).
+- **[RCHEN-TEB]** R. Chen. *Why load fs:[0x18] into a register and then dereference that, instead of just going
+  for fs:[n] directly?*, The Old New Thing, Microsoft, 19 September 2022
+  (<https://devblogs.microsoft.com/oldnewthing/20220919-00/?p=107195>): where each CPU's Windows keeps the TEB's address.
+- **[RCHEN-MIPS]** R. Chen. *The MIPS R4000*, parts 1 (*Introduction*, 2 April 2018, <https://devblogs.microsoft.com/oldnewthing/20180402-00/?p=98415>)
+  and 12 (*Calling convention*, 17 April 2018, <https://devblogs.microsoft.com/oldnewthing/20180417-00/?p=98525>), The Old New Thing, Microsoft:
+  Windows NT's registers and convention.
+- **[RCHEN-PPC]** R. Chen. *The PowerPC 600 series*, parts 1 (*Introduction*, 6 August 2018,
+  <https://devblogs.microsoft.com/oldnewthing/20180806-00/?p=99425>), 9 (*The table of contents*, 16 August 2018, <https://devblogs.microsoft.com/oldnewthing/20180816-00/?p=99505>) and
+  10 (*Passing parameters, function prologues and epilogues*, 17 August 2018, <https://devblogs.microsoft.com/oldnewthing/20180817-00/?p=99515>),
+  The Old New Thing, Microsoft.
+- **[RCHEN-IA64]** R. Chen. *The Itanium processor*, parts 1 (*Warming up*, 27 July 2015,
+  <https://devblogs.microsoft.com/oldnewthing/20150727-00/?p=90821>), 3 (*The Windows calling convention, how parameters are passed*, 29 July 2015,
+  <https://devblogs.microsoft.com/oldnewthing/20150729-00/?p=90801>) and 5 (*The GP register, calling functions, and function pointers*,
+  31 July 2015, <https://devblogs.microsoft.com/oldnewthing/20150731-00/?p=90771>), The Old New Thing, Microsoft.
+- **[WACK0-PEB]** Wack0. A program that reads the TEB of Windows NT on each CPU, a GitHub gist
+  (<https://gist.github.com/Wack0/849348f9d4f3a73dac864a556e9372a5>), a secondary source: the Teb field's
+  offset (30h) in MIPS's processor control region at 7FFFF000h, and nothing else.
 - **[SB16HW]** Creative Technology Ltd. *Sound Blaster Series Hardware
   Programming Guide*, document no. 4105-00, 1996 (the SB16's DSP commands
   41h set output rate, B6h 16-bit and C6h 8-bit auto-initialised output, the
