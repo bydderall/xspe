@@ -174,9 +174,10 @@
 
   (defun rdna-grv-tile (spec)
     "build one tile from SPEC in *RDNA-GRV-TILE-SPECS*, reading its lane semantics from ISA.RDNA"
-    (destructuring-bind (op sym cls rkind okinds &key (cost 1) float approx) spec
-      (declare (ignore cost float))
-      (let* ((n (length okinds))
+    (multiple-value-bind (sym cls rkind okinds) (rdna-grv-form (if (consp spec) (car spec) spec))
+      (let* ((op (if (consp spec) (car spec) spec))
+             (approx (getf (rdna-grv-spec op) :approx))
+             (n (length okinds))
              (params (subseq '(s0 s1 s2) 0 n))
              (body
               (cond
@@ -184,8 +185,7 @@
                  (sublis (mapcar #'cons (grv-kind-prop approx :params) params)
                          (grv-kind-prop approx :body)))
                 (t
-                 (let* ((sem (or (isa.rdna:find-rdna-sem sym)
-                                 (error "rdna.lisp: no semantics for ~A" sym)))
+                 (let* ((sem (rdna-grv-form-sem op))
                         (raw (isa.rdna:rdnas-body sem))
                         ;; (a mask's operation writes SCC too, which no lane reads)
                         (val (if (and (or (= (length raw) 1) (eq cls :salu-bool)) (consp (first raw))
@@ -212,7 +212,7 @@
 
   (defun rdna-grv-tile-cost (op kind)
     (declare (ignore kind))
-    (or (getf (nthcdr 5 (assoc op *rdna-grv-tile-specs* :test #'string=)) :cost) 1))
+    (getf (rdna-grv-spec op) :cost 1))
 
   (defun rdna-grv-operand-value (kind x)
     (if (eq kind :u32) `(wrap 32 ,x) x))
