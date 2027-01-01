@@ -133,7 +133,8 @@
             *rec-tr-pc* *rec-tr-word* *rec-tr-kind* *rec-tr-uses-snap* *rec-tr-first-snap*
             *rec-blk-cfg-dep-pg* *rec-blk-cfg-epoch0* *rec-cfg-root-pc*)
 
-(defparameter *rec-code* (make-array 131072 :element-type '(unsigned-byte 8) :initial-element 0)
+(defconstant +rec-code-max+ 131072 "*rec-code*'s bytes: what a branch in a block may have to reach over")
+(defparameter *rec-code* (make-array +rec-code-max+ :element-type '(unsigned-byte 8) :initial-element 0)
   "the block being written (+CODE-BLOCK-MAX+ bytes)")
 (declaim (type u32 *rec-code-limit*))
 (defparameter *rec-code-limit* 65536
@@ -4024,7 +4025,22 @@
      (defun rec-aot-emit-jr-check (fn-lo fn-size far)
        (declare (type u64 fn-lo fn-size) (type u8 far) (ignore fn-lo fn-size far)) nil)))
 
-(defmacro define-rec-reloc-patcher (host-key isa-sym &key (roles '(:jump :cond-branch :far-hi :far-lo :literal)) entries on-overflow)
+(defun rec-branch-overflow (p target w)
+  "say that the branch or address W at P does not reach TARGET and stop the run (an index past *rec-code*'s end: lowered code has
+   no other error), rather than write what is no branch"
+  (declare (type u32 p target) (type u64 w))
+  (host-write-string "rec: host branch (word ")
+  (host-write-hex w 8)
+  (host-write-string ") at ")
+  (host-write-hex p 8)
+  (host-write-string " to ")
+  (host-write-hex target 8)
+  (host-write-string " is out of range")
+  (host-newline)
+  (setf (aref *rec-code* (+ (length *rec-code*) 1)) 0)
+  nil)
+
+(defmacro define-rec-reloc-patcher (host-key isa-sym &key (roles '(:jump :cond-branch :far-hi :far-lo :literal)) entries)
   "derive REC-AOT-PATCH-BRANCH and REC-PATCH-REL32 from DEFABI-RELOCS (or auto-derived ENTRIES) and
    ISA-SYM's DEFINSN encodings (opcode masks, field positions, bit slices, signed reach, alignment, width and byte order)"
   (let* ((isa-sym (if (consp isa-sym) (eval isa-sym) isa-sym))
@@ -4062,14 +4078,12 @@
                 (w ,load-word)
                 (nw (rec-aot-patch-branch w p target)))
            (declare (type u32 p target) (type u64 w nw))
-           ,(if on-overflow
-                `(if (/= (ash nw -32) 0)
-                     ,on-overflow
-                     ,store-word)
-                store-word))
+           (if (/= (ash nw -32) 0)
+               (rec-branch-overflow p target w)
+               ,store-word))
          nil))))
 
-(defmacro rec-patch-code-reloc (host-key isa-sym reloc-name at-expr target-expr &key on-overflow)
+(defmacro rec-patch-code-reloc (host-key isa-sym reloc-name at-expr target-expr)
   "patch the single 32-bit word at AT-EXPR in *rec-code* to TARGET-EXPR using named relocation RELOC-NAME
    derived from DEFABI-RELOCS and ISA-SYM's DEFINSN"
   (let* ((isa-sym (if (consp isa-sym) (eval isa-sym) isa-sym))
@@ -4101,13 +4115,11 @@
     `(let* ((,p-var ,at-expr)
             (,t-var ,target-expr)
             (,w-var ,load-word)
-            (,nw-var ,(reloc-patch-word-form resolved w-var p-var t-var :check-range (not (null on-overflow)))))
+            (,nw-var ,(reloc-patch-word-form resolved w-var p-var t-var)))
        (declare (type u32 ,p-var ,t-var) (type u64 ,w-var ,nw-var))
-       ,(if on-overflow
-            `(if (/= (ash ,nw-var -32) 0)
-                 ,on-overflow
-                 ,store-word)
-            store-word)
+       (if (/= (ash ,nw-var -32) 0)
+           (rec-branch-overflow ,p-var ,t-var ,w-var)
+           ,store-word)
        nil)))
 
 (defmacro define-rec-interp-counts (prefix entries &key also)

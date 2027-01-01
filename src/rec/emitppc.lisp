@@ -408,24 +408,8 @@
   (declare (type u32 target))
   (rec-ppc-b (wrap 64 (- target *rec-pos*)) 0))
 
-(defun rec-ppc-branch-overflow (p target opc)
-  "say that a PPC64 branch displacement in REC-PATCH-REL32 is out of range (or not B/BC) and stop
-   the run (an index past *rec-code*'s end: lowered code has no other error)"
-  (declare (type u32 p target) (type u8 opc))
-  (host-write-string "rec: PPC64 branch (opc ")
-  (host-write-udec opc)
-  (host-write-string ") at ")
-  (host-write-hex p 8)
-  (host-write-string " to ")
-  (host-write-hex target 8)
-  (host-write-string " is out of range")
-  (host-newline)
-  (setf (aref *rec-code* (+ (length *rec-code*) opc)) 0)
-  nil)
-
 (define-rec-reloc-patcher :ppc (isa.ppc:ppu-host-isa)
-  :roles (:jump :cond-branch)
-  :on-overflow (rec-ppc-branch-overflow p target (ldb (byte 6 26) w)))
+  :roles (:jump :cond-branch))
 
 (defun rec-ppc-branch-ok-p (opc p target)
   "1 when PPC64 B (opc 18) or BC (opc 16) at P reaches TARGET (derived from DEFABI-RELOCS + DEFINSN), else 0"
@@ -1836,8 +1820,6 @@
   "patch the ADDIS/ADDI pair at AT and AT+4 to point to literal pool entry TARGET relative to AT-4
    via DEFABI-RELOCS :pool-ha / :pool-lo + DEFINSN"
   (declare (type u32 at target ib) (ignore ib))
-  (rec-patch-code-reloc :ppc (isa.ppc:ppu-host-isa) :pool-ha at target
-                        :on-overflow (rec-ppc-branch-overflow at target 15))
-  (rec-patch-code-reloc :ppc (isa.ppc:ppu-host-isa) :pool-lo (+ at 4) target
-                        :on-overflow (rec-ppc-branch-overflow at target 15))
+  (rec-patch-code-reloc :ppc (isa.ppc:ppu-host-isa) :pool-ha at target)
+  (rec-patch-code-reloc :ppc (isa.ppc:ppu-host-isa) :pool-lo (+ at 4) target)
   nil)

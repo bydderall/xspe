@@ -179,6 +179,31 @@
             (is "host store" (+ m #x300)))))))
   (format t "delay slots, stack, windows: ~D cases executed bit-exact~%" *rv64emit-cases*))
 
+;; 2d. A branch to the end of a long block: past the 4 KiB that a conditional branch of RV64 reaches
+(let ((n 0))
+  (dolist (far '(16 5000 70000))
+    (dolist (k '((0 0) (0 1) (1 0) (#x8000000000000000 1)))
+      (destructuring-bind (x y) k
+        (loop for (what taken emit)
+                in (list (list "eq" (= x y) (lambda () (rec-rv64-branch-eq 11 12)))
+                         (list "ne" (/= x y) (lambda () (rec-rv64-branch-ne 11 12)))
+                         (list "geu" (>= x y) (lambda () (rec-rv64-branch-geu 11 12)))
+                         (list "ltu" (< x y) (lambda () (rec-rv64-branch-ltu 11 12)))
+                         (list "zero" (= x 0) (lambda () (rec-aot-emit-branch-z-skip 11 0)))
+                         (list "not zero" (/= x 0) (lambda () (rec-aot-emit-branch-z-skip 11 1))))
+              do (rv64emit-case (format nil "branch ~A over ~D bytes, ~X and ~X" what far x y)
+                     (list (cons 11 x) (cons 12 y) '(13 . 0)) (list (cons 13 (if taken 0 7)))
+                   (let ((b (funcall emit)) (end 0))
+                     (rec-mov-imm 13 7)
+                     (setq end (rec-rv64-jump-raw 0))
+                     (fill *rec-code* 0 :start *rec-pos* :end (+ *rec-pos* far))
+                     (setq *rec-pos* (+ *rec-pos* far))
+                     (rec-patch-rel32 b)
+                     (rec-patch-rel32 end)
+                     (rec-rv64 (rv64w addi :rd 0 :rs1 0 :imm12 0))))
+                 (setq n (+ n 1))))))
+  (format t "branches in a block, near and far: ~D executed bit-exact~%" n))
+
 ;; 3. Verify gen-plan on automatic DEFINSN tiles from src/isel/rv64.lisp by executing on isa.rv64!
 (defmacro rv64emit-run-plan (plan reg-init)
   (multiple-value-bind (forms result vars) (gen-plan plan :i64 11)

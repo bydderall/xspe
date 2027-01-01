@@ -390,25 +390,10 @@
 
 ;;; ---- branches and DEFABI-RELOCS derived patcher -----------------------------------------------------
 
-(defun rec-isa-branch-overflow (p target w)
-  "refuse an out-of-range intra-block branch instead of silently writing 0"
-  (declare (type u32 p target) (type u64 w))
-  (host-write-string "rec: host branch (word ")
-  (host-write-hex w 8)
-  (host-write-string ") at ")
-  (host-write-hex p 8)
-  (host-write-string " to ")
-  (host-write-hex target 8)
-  (host-write-string " is out of range")
-  (host-newline)
-  (setf (aref *rec-code* (+ (length *rec-code*) 1)) 0)
-  nil)
-
 (defmacro define-isa-branches ()
   `(progn
      (define-rec-reloc-patcher ,(rec-host-key) ,(rec-host-isa-sym)
-       :entries ,(or (core:abi-relocs (host-abi)) (isa-solved :entries))
-       :on-overflow (rec-isa-branch-overflow p target w))
+       :entries ,(or (core:abi-relocs (host-abi)) (isa-solved :entries)))
 
      (defun rec-isa-emit-jump-raw (d)
        "emit unconditional PC-relative jump by signed byte offset D -> patch end pos"

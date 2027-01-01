@@ -1821,8 +1821,8 @@
                 (dolist (fb flag-brs)
                   (destructuring-bind (binsn bfx bc pcrel delay-p) fb
                     (let ((composed (solv-subst-flags isa bc fw)))
-                      (dolist (pred '(:eq :ne :geu))
-                        (when (null (ecase pred (:eq br-eq) (:ne br-ne) (:geu br-geu)))
+                      (dolist (pred '(:eq :ne :geu :ltu))
+                        (when (null (ecase pred (:eq br-eq) (:ne br-ne) (:geu br-geu) (:ltu br-ltu)))
                           (dolist (swap '(nil t))
                             (let ((pa (if swap r2 r1)) (pb (if swap r1 r2)))
                               (when (match-pred pred composed pa pb)
@@ -1830,7 +1830,9 @@
                                                ,(solv-pack-step (insn-name binsn) bfx (list (cons (getf pcrel :field) 0)))
                                                (:mark mark)
                                                ,@(when delay-p '((:delay))))))
-                                  (ecase pred (:eq (setq br-eq steps)) (:ne (setq br-ne steps)) (:geu (setq br-geu steps)))
+                                  (ecase pred
+                                    (:eq (setq br-eq steps)) (:ne (setq br-ne steps))
+                                    (:geu (setq br-geu steps)) (:ltu (setq br-ltu steps)))
                                   (note-br binsn pcrel :cond-branch)
                                   (return)))))))))))))
           ;; 3. If :geu still missing (e.g. MIPS R3000A), synthesize from sltu tile (<u a b) + beq/bne zero
@@ -2082,7 +2084,37 @@
                      (append (getf imm-info :lit-pool)
                              (list :bra-insn (insn-name (first uncond-jump))
                                    :bra-field (rec-field-key (getf (fourth uncond-jump) :field)))))))
-            (labels ((count-steps-bytes (steps ib)
+            (labels ((branch-past (step bytes)
+                       "the conditional branch STEP with its target BYTES past itself, and its reach; nil when it is none"
+                       (if (and (consp step) (eq (car step) 'if))
+                           (multiple-value-bind (x rx) (branch-past (third step) bytes)
+                             (multiple-value-bind (y ry) (branch-past (fourth step) bytes)
+                               (and x y (values `(if ,(second step) ,x ,y) (min rx ry)))))
+                           (let* ((db (and (consp step)
+                                           (or (find (car step) direct-brs :key (lambda (d) (insn-name (first d))))
+                                               (find (car step) flag-brs :key (lambda (d) (insn-name (first d)))))))
+                                  (pcrel (and db (nth (- (length db) 2) db))))
+                             (when pcrel
+                               (let ((d (- bytes (getf pcrel :pc-delta))) (key (rec-field-key (or (getf pcrel :field) :none))))
+                                 (values (if (getf pcrel :reloc)
+                                             `(:reloc-word ,(getf pcrel :reloc) ,step ,d)
+                                             `(,(car step)
+                                               ,@(loop for (k v) on (cdr step) by #'cddr
+                                                       append (list k (if (eq k key)
+                                                                          (ldb (byte (getf pcrel :width) (getf pcrel :shift)) d)
+                                                                          v)))))
+                                         (getf pcrel :reach)))))))
+                     (far-branch (steps inverse)
+                       "STEPS; or, when their branch may not reach over a whole block and the plain jump does, INVERSE's past
+                        that jump, and the jump's place is the one left to patch"
+                       (let* ((n (position '(:mark mark) inverse :test #'equal))
+                              (delay (and n (find '(:delay) inverse :test #'equal)))
+                              (past (* insn-bytes (+ 2 (if delay 1 0) (if (and uncond-jump (third uncond-jump)) 1 0)))))
+                         (multiple-value-bind (branch reach) (and n (branch-past (nth (1- n) inverse) past))
+                           (if (and branch (< reach +rec-code-max+ jump-reach))
+                               `(,@(subseq inverse 0 (1- n)) ,branch ,@(nthcdr (1+ n) inverse) ,@(subst 0 'd jump-steps))
+                               steps))))
+                     (count-steps-bytes (steps ib)
                        "exact static emitted byte count of STEPS, or 0 if dynamic/variable-length"
                        (let ((total 0))
                          (dolist (st steps total)
@@ -2116,11 +2148,14 @@
                     :ret ret-steps
                     :call-aot call-steps
                     :call-reg call-reg-steps
-                    :branch-eq br-eq
-                    :branch-ne br-ne
-                    :branch-geu br-geu
-                    :branch-ltu br-ltu
-                    :branch-z br-z-eq
+                    :branch-eq (far-branch br-eq br-ne)
+                    :branch-ne (far-branch br-ne br-eq)
+                    :branch-geu (far-branch br-geu br-ltu)
+                    :branch-ltu (far-branch br-ltu br-geu)
+                    :branch-z (far-branch br-z-eq
+                                          (mapcar (lambda (st)
+                                                    (if (eq (car st) 'if) (list 'if (second st) (fourth st) (third st)) st))
+                                                  br-z-eq))
                     :lit-pool lit-pool-full
                     :save-link (when read-link
                                  `(,(solv-pack-step (insn-name (first read-link)) (second read-link)
