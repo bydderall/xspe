@@ -6538,8 +6538,28 @@ static uint32_t code_resets; /* the resets so far: a cache of code in the region
  * rather than running the blocks written over it next */
 static inline void host_icache_flush(void *lo, void *hi)
 {
-#if defined(__APPLE__)
+#if defined(CTIL_CODE_EMULATED)
+	/* For a run under qemu-user alone. It takes no flush for a sign of changed code, only a write to the page that it
+	 * translated, and blocks are written through another mapping: one written over an older one ran as the older one.
+	 * The write right given and taken back makes it drop what it has; no thread loses the right to run it. */
+	const uintptr_t page = (uintptr_t)sysconf(_SC_PAGESIZE) - 1;
+	const uintptr_t from = (uintptr_t)lo & ~page, to = ((uintptr_t)hi + page) & ~page;
+	if (from != to && (mprotect((void *)from, to - from, PROT_READ | PROT_WRITE | PROT_EXEC) != 0 ||
+			   mprotect((void *)from, to - from, PROT_READ | PROT_EXEC) != 0))
+		CTIL_TRAP_HOST("mprotect of the code cache failed", "host_icache_flush");
+#elif defined(__APPLE__)
 	sys_icache_invalidate(lo, (size_t)((const char *)hi - (const char *)lo));
+#elif defined(__powerpc__)
+	/* The compiler's builtin calls libgcc's __clear_cache, which is a bare return on PowerPC. No machine that runs this
+	 * has lines shorter than 32 bytes. */
+	const uintptr_t from = (uintptr_t)lo & ~(uintptr_t)31, to = (uintptr_t)hi;
+	uintptr_t p;
+	for (p = from; p < to; p += 32)
+		__asm__ __volatile__("dcbst 0,%0" : : "r"(p) : "memory");
+	__asm__ __volatile__("sync" : : : "memory");
+	for (p = from; p < to; p += 32)
+		__asm__ __volatile__("icbi 0,%0" : : "r"(p) : "memory");
+	__asm__ __volatile__("sync\n\tisync" : : : "memory");
 #else
 	__builtin___clear_cache((char *)lo, (char *)hi);
 #endif
