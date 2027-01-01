@@ -20,4 +20,42 @@ macho a64: ok=T magic=0xFEEDFACF cpu=0x100000C ncmds=2 nsyms=4 text-rel=5 data-r
   text-rel[3]: off=4 sym/add=0x2 pcrel=0 len=2 ext=1 type=4
   text-rel[4]: off=8 sym/add=0x0 pcrel=1 len=2 ext=1 type=2
   data-rel[0]: off=0 sym/add=0x1 pcrel=0 len=3 ext=1 type=0
+coff init x86-64: ok=T nsec=4 .CRT$XCU size=8 rel=1 off=0 shortfn type=1 flags=0x40400040
+coff init a64: ok=T nsec=4 .CRT$XCU size=8 rel=1 off=0 shortfn type=14 flags=0x40400040
+macho tls x86-64: ok=T nsect=7 nsyms=9
+  __TEXT,__text addr=0 size=16 align=4 flags=0x80000400
+  __DATA,__data addr=16 size=16 align=3 flags=0x0
+  __DATA,__mod_init_func addr=32 size=8 align=3 flags=0x9
+    0: _shortfn len=3 ext=1 type=0
+  __DATA,__thread_vars addr=40 size=48 align=3 flags=0x13
+    0: __tlv_bootstrap len=3 ext=1 type=0
+    16: _set$tlv$init len=3 ext=1 type=0
+    24: __tlv_bootstrap len=3 ext=1 type=0
+    40: _zero$tlv$init len=3 ext=1 type=0
+  __DATA,__thread_data addr=128 size=8 align=6 flags=0x11
+  __DATA,__thread_bss addr=192 size=16 align=6 flags=0x12
+  __DATA,__bss addr=208 size=64 align=4 flags=0x1
+  sym _set: type=0xF sect=4 value=40
+  sym _zero: type=0xE sect=4 value=64
+  sym _set$tlv$init: type=0xE sect=5 value=128
+  sym _zero$tlv$init: type=0xE sect=6 value=200
+  sym __tlv_bootstrap: type=0x1 sect=0 value=0
+macho tls a64: ok=T nsect=7 nsyms=9
+  __TEXT,__text addr=0 size=16 align=4 flags=0x80000400
+  __DATA,__data addr=16 size=16 align=3 flags=0x0
+  __DATA,__mod_init_func addr=32 size=8 align=3 flags=0x9
+    0: _shortfn len=3 ext=1 type=0
+  __DATA,__thread_vars addr=40 size=48 align=3 flags=0x13
+    0: __tlv_bootstrap len=3 ext=1 type=0
+    16: _set$tlv$init len=3 ext=1 type=0
+    24: __tlv_bootstrap len=3 ext=1 type=0
+    40: _zero$tlv$init len=3 ext=1 type=0
+  __DATA,__thread_data addr=128 size=8 align=6 flags=0x11
+  __DATA,__thread_bss addr=192 size=16 align=6 flags=0x12
+  __DATA,__bss addr=208 size=64 align=4 flags=0x1
+  sym _set: type=0xF sect=4 value=40
+  sym _zero: type=0xE sect=4 value=64
+  sym _set$tlv$init: type=0xE sect=5 value=128
+  sym _zero$tlv$init: type=0xE sect=6 value=200
+  sym __tlv_bootstrap: type=0x1 sect=0 value=0
 [exit 0]

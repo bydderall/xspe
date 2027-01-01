@@ -1978,12 +1978,6 @@ static Cmk *configure(const BuildOpts *o, char **ccp, int allow_rebuild_xcc)
 	if (kit_cc) /* the system's compiler, asked for, makes the build's tools too; a -D of them below counts over it */
 		cmk_cache(m, "XSPE_TOOLS_CC", "cc");
 	cmk_cache(m, "XSPE_WITH_EXPLORE", "ON"); /* the Explore tab runs KIT --explore; a -D below can turn it off */
-#ifdef __APPLE__
-	/* xcc, the kit's compiler by default, has its programs' image in the first 4 GiB, which macOS gives no program: the
-	   configure stops (cmake/kitcc.cmake). Here nobody writes the option it asks for, so it is written here (#6851) */
-	cmk_cache(m, "XSPE_KIT_CC", "cc");
-	printf("-- XSPE_KIT_CC=cc: on macOS the kit's C is the system compiler's, not xcc's yet; -D XSPE_KIT_CC=... is taken over it\n");
-#endif
 	for (const char **d = o->defs; d && *d; d++) {
 		char *k = xstrdup(*d), *eq = strchr(k, '=');
 		if (eq) {

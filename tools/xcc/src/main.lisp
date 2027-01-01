@@ -18,6 +18,8 @@
   "1 where xcc runs on Apple (macOS/iOS): the build's --set xcc-host-apple=1")
 (defconstant +host-win32+ (cap "host-win32" 0)
   "1 where xcc runs on Windows: the build's --set xcc-host-win32=1")
+(defconstant +host-freebsd+ (cap "host-freebsd" 0)
+  "1 where xcc runs on FreeBSD: the build's --set xcc-host-freebsd=1")
 ;; +host-target+ is defined in target.lisp so every front end (xcc, cxxparse, cxxcheck) shares it.
 
 (defconstant +shared-cap+ 128)
@@ -589,6 +591,9 @@
   (defparameter *os-texts*
     (list (list "machine" #'os-machine)
           (list "link" (lambda (o) (or (os.cc:cc-os-field o :link) "")))
+          (list "errno" (lambda (o)
+                          (let ((f (os.cc:cc-os-field o :errno)))
+                            (if f (format nil "#define __xspe_cc_errno__ ~A~%" f) ""))))
           (list "macros" (lambda (o) (os.cc:cc-os-macros o :macros)))
           (list "macros-64" (lambda (o) (os.cc:cc-os-macros o :macros-64)))
           (list "macros-c++" (lambda (o) (os.cc:cc-os-macros o :macros-c++)))))
@@ -1678,7 +1683,9 @@
 ")
     (os-macro-text os (os-text os "macros-c++"))
     (cd-lit "#endif
-")))
+"))
+  ;; an object for the system's linker has the errno of the system's C library
+  (when (= (mn tu-obj) 1) (os-macro-text os (os-text os "errno"))))
 
 (defun sdk-dir (path)
   "Return a nonempty directory beside xcc. Opening a directory as a file fails on Windows."
@@ -1785,7 +1792,7 @@
 (defun pe-out-p (a64)
   "1 when the link of this target writes a PE executable"
   (declare (type (unsigned-byte 32) a64))
-  (if (or (= (mn tg) +tg-x86-64-win64+) (and (= a64 1) (os-is "windows") (not (tg-darwin-p (mn tg))))) 1 0))
+  (if (or (= (mn tg) +tg-x86-64-win64+) (= (mn tg) +tg-aarch64-win64+) (and (= a64 1) (os-is "windows") (not (tg-darwin-p (mn tg))))) 1 0))
 
 (defun st-hex64 (v)
   "format unsigned 64-bit V as 0x... string handle"
@@ -1814,6 +1821,11 @@
     (declare (type (unsigned-byte 32) cb darwin pe-out shared-rt rt))
     (when (and (= (mn aot-shared) 1) (or (= a64 0) (= darwin 1) (= pe-out 1) (= (mn standalone) 1)))
       (say "xcc: --aot-shared requires an AArch64 ELF link with the shared runtime")
+      (return-from cc-link-exec 0))
+    ;; the translator writes for its own CPU whatever the image was made for
+    (unless (or (= obj-only 0) (link-target-p (mn tg)) (= (mn tg) +tg-aarch64-win64+) (= (mn tg) +host-target+))
+      (say "xcc: an object of native code is for x86-64, AArch64 or this machine's own target, "
+           (:tg +host-target+) ", and the target is " (:tg (mn tg)))
       (return-from cc-link-exec 0))
     (when (= (st-length cb) 0)
       (let ((d (st-build-path (if (= a64 1) 2 1))))
@@ -1860,6 +1872,8 @@
         (setq pos (exec-arg-push pos (st-lit "--format=coff"))))
       (when (= darwin 1)
         (setq pos (exec-arg-push pos (st-lit "--format=macho"))))
+      (when (and (= a64 1) (= (cpu native) 1))
+        (setq pos (exec-arg-push pos (st-lit "--march=native"))))
       (when (= a64 0)
         (let ((b (st-begin)))
           (declare (type (unsigned-byte 32) b))
@@ -3395,7 +3409,8 @@ Target: ")
   (setf (mn tg) +host-target+ (mn base) #x10000 (mn min-base) 0 (cw on) +cw-default+ (cw err) 0 (cw noerr) 0 (cw werror) 0
         (cw inhibit) 0 (mn self-dir) (self-dir-read)
         (mn host-os) (cond ((= +host-linux+ 1) (os-index "linux")) ((= +host-apple+ 1) (os-index "darwin"))
-                           ((= +host-win32+ 1) (os-index "windows")) (t 0))
+                           ((= +host-win32+ 1) (os-index "windows")) ((= +host-freebsd+ 1) (os-index "freebsd"))
+                           (t 0))
         (mn os-version) 0 (mn syslib) 0
         (mn os-given) 0 (mn target-given) 0 (mn lang-cxx) 0 (mn tu-obj) 0
         (mn want-m) 0 (mn want-mp) 0 (mn no-opt) 0)

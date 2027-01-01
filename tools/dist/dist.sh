@@ -279,9 +279,6 @@ if [ "$os" = ps3 ]; then
 	exit 0
 fi
 cmake_args=''
-# on a Mac the kit's compiler is named: xcc, the default, cannot write for macOS yet, and the configure stops (cmake/kitcc.cmake, #6851)
-kit_cc=''
-[ "$host_os" != Darwin ] || kit_cc=-DXSPE_KIT_CC=cc
 sdl_extra=''
 linux_cross=0
 exe=''
@@ -705,7 +702,7 @@ elif [ "$target" = macos-x86_64 ] || [ "$target" = macos-arm64 ]; then
 	# shellcheck disable=SC2086
 	cmake -S "$tree" -B "$cbw" $gen -DXSPE_PLAN_SET=OFF -DCMAKE_BUILD_TYPE=Release -DXSPE_MACHINE=a2600 \
 		-DXSPE_BUILD_XCC=ON -DXSPE_ENABLE_TESTING=OFF -DXSPE_GPU_MODEL=dynamic \
-		-DXSPE_WINDOW_MODEL=dynamic $kit_cc $cmake_args $cb_extra >"$work/cbcaot-macos.log" 2>&1 || {
+		-DXSPE_WINDOW_MODEL=dynamic $cmake_args $cb_extra >"$work/cbcaot-macos.log" 2>&1 || {
 		tail -n 20 "$work/cbcaot-macos.log"
 		die "$cb_tgt: the configure failed"
 	}
@@ -887,7 +884,7 @@ macos)
 	# shellcheck disable=SC2086
 	cmake -S "$tree" -B "$xmbm" $gen -DXSPE_PLAN_SET=OFF -DCMAKE_C_COMPILER="$hostcc" \
 		-DCMAKE_BUILD_TYPE=Release -DXSPE_MACHINE=cbc -DXSPE_ENABLE_TESTING=OFF \
-		$kit_cc -DXSPE_XMB_RELEASE=macos >"$work/xmb-macos.log" 2>&1 || {
+		-DXSPE_XMB_RELEASE=macos >"$work/xmb-macos.log" 2>&1 || {
 		tail -n 20 "$work/xmb-macos.log" >&2
 		die "xspe_xmb_release (macos): the configure failed"
 	}

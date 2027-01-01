@@ -45,7 +45,8 @@
   (defun abi-reloc-elf (abi key)
     "the ELF fact KEY of ABI (:machine :flags :rel-kind :abs64 :abs-ptr :call-reloc :call-addend
      :addr-reloc :addr-off :addr-addend :addr-lo-reloc :addr-lo-off :addr-lo-addend
-     :addr-lo-pcrel :pad-byte :nop-bytes)"
+     :addr-lo-pcrel :tls-reloc :tls-addend :tls-lo-reloc :pad-byte :nop-bytes). The :tls- ones are of an
+     Initial-Exec address, the word of the GOT that holds a thread-local object's place from the thread pointer"
     (let ((elf (getf (abi-relocs-row abi) :elf)))
       (unless elf (error "ABI ~S has no :elf relocation facts" abi))
       (getf elf key)))

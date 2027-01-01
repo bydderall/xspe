@@ -2,5 +2,5 @@ plan-abi-bridge: 6 ABI pairs + PPC64 F1..F9 + i386 double + float cycle verified
 plan-thunk-frame (:save-base :abi): 6 host ABIs exact (a64=128 rv64=128 x64=120 win64=152 ppcv1=224 ppcv2=144)
 A64 rec-aot-emit-thunk: 60B/2 relocs, 6 int + 8 fp slots + dual X0/D0 return bit-exact
 A64 hcall FP arg/ret + 6 narrow extend-ret + cyclic aot-emit-abi-bridge: bit-exact
-AOT guards (A64 use-va refusal, .tbss bias+0B, COFF/Mach-O TLS refusal, variadic refusal, dynamic arena): ok
+AOT guards (A64 arguments by r9, .tbss bias+0B, COFF TLS refusal, variadic refusal, dynamic arena): ok
 [exit 0]

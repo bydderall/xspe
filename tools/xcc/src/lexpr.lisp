@@ -88,7 +88,9 @@
             (cond ((= (sy tls s) 1)
                    (if (and (= (lw emit-rel) 1) (= (lw host) 1))
                        (progn (ir-keep-across d (keep n +ir-save+))
-                              (ir-call-host (ir-host-tls (sy name s)))
+                              (ir-call-host
+                               (ir-host-tls (sy name s) (if (and (= (lw def s) 0) (= (lw symoff s) +nooff+)) 0
+                                                            (+ (tls-off s) 1))))
                               (ir-bring-back d (keep n +ir-restore+)))
                        (let ((toff (tls-off s)))
                          (declare (type (unsigned-byte 32) toff))
@@ -425,6 +427,12 @@
     (ir-sys-values n d k (- na 1))
     1))
 
+(defun jmp-name-p (nm)
+  "true for the names that JMP-CALL lowers"
+  (declare (type (unsigned-byte 32) nm))
+  (or (name-is nm "setjmp") (name-is nm "_setjmp") (name-is nm "sigsetjmp")
+      (name-is nm "longjmp") (name-is nm "_longjmp") (name-is nm "siglongjmp")))
+
 (defun jmp-call (n d)
   "setjmp and longjmp ([C23] 7.13), which no file defines: lowered in place. setjmp(b) keeps in b the stack
    pointer and the address of the code after it, with the values below its depth kept in frame places of its
@@ -439,6 +447,10 @@
     (declare (type (unsigned-byte 32) nm na arg) (type (signed-byte 32) pw))
     (when (= nm 0) (return-from jmp-call 0))
     (setq nm (- nm 1))
+    (when (and (= (lw emit-rel) 1) (jmp-name-p nm))
+      ;; the host's frames between the two are to go as well, and the place to come back to is none of the bitcode's
+      (lrefuse (:name nm) " in an object of --tu-obj is not written yet")
+      (return-from jmp-call 1))
     (cond
       ((or (name-is nm "setjmp") (name-is nm "_setjmp") (name-is nm "sigsetjmp"))
        (let ((want (if (name-is nm "sigsetjmp") 2 1)) (kept 0) (back 0))
@@ -1145,14 +1157,14 @@
 ;;; ---- calls ----------------------------------------------------------------------------------------------
 
 ;; An integer or a pointer goes to a variable argument as to a named one in every ABI here but Apple's AArch64, which has
-;; the variable ones on its stack
+;; the variable ones on its stack [APPLE-ARM64-ABI]: there the signature says where they start (variadic 3, COUNT named)
 (defun host-vararg-type (n ft)
   "the type FT of the host function that the call N calls, which takes variable arguments, with this call's as named ones.
-   FT itself, which the host table refuses, when one of them is neither an integer nor a pointer"
+   FT itself, which the host table refuses, when one of them is a struct"
   (declare (type (unsigned-byte 32) n ft))
   (let ((na (ca c n)) (nf (ct nf ft)) (ty 0))
     (declare (type (unsigned-byte 32) na nf ty))
-    (when (or (< na nf) (= (lw tg) +tg-aarch64-darwin+)) (return-from host-vararg-type ft))
+    (when (< na nf) (return-from host-vararg-type ft))
     (loop for i from nf below na
           do (let ((u (ca ty (ca lst (+ (ca b n) i)))))
                (declare (type (unsigned-byte 32) u))
@@ -1162,6 +1174,7 @@
     (dotimes (i na)
       (ct-field 0 (if (< i nf) (ct fty (+ (ct fst ft) i)) (argpromote (ca ty (ca lst (+ (ca b n) i))))) 0))
     (setf (ct nf ty) na)
+    (when (and (= (lw tg) +tg-aarch64-darwin+) (> na nf)) (setf (ct variadic ty) 3 (ct count ty) nf))
     ty))
 
 (defun call (n d)

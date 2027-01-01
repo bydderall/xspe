@@ -34,12 +34,12 @@ foreach(o KIT TOOLS)
         COMMAND ${kitcc_run} "-DARGS=-DXSPE_${o}_CC=xcc|-DXSPE_BUILD_XCC=ON|-DPROCESSOR=AMD64|-DXSPE_PLATFORM=win32|-DWIN32=1|-DCOMPILER=clang" ${kitcc_check})
     add_test(NAME ${n}_taken_win_arm64
         COMMAND ${kitcc_run} "-DARGS=-DXSPE_${o}_CC=xcc|-DXSPE_BUILD_XCC=ON|-DPROCESSOR=ARM64|-DXSPE_PLATFORM=win32|-DWIN32=1|-DCOMPILER=clang" ${kitcc_check})
-    add_test(NAME ${n}_macos
-        COMMAND ${kitcc_run} "-DARGS=-DXSPE_${o}_CC=xcc|-DXSPE_BUILD_XCC=ON|-DPROCESSOR=arm64|-DXSPE_PLATFORM=unix|-DFOR_MACOS=1|-DCOMPILER=/usr/bin/cc"
-            "-DEXPECT=XSPE_${o}_CC=xcc: macOS gives a program none of its first 4 GiB|-DXSPE_${o}_CC=cc takes" ${kitcc_check})
 endforeach()
-add_test(NAME kit_cc_macos_by_cc # as the menu (tools/gui/build.c) and the release (tools/dist/dist.sh) give it there
-    COMMAND ${kitcc_run} "-DARGS=-DXSPE_KIT_CC=cc|-DXSPE_BUILD_XCC=ON|-DPROCESSOR=arm64|-DXSPE_PLATFORM=unix|-DFOR_MACOS=1|-DCOMPILER=/usr/bin/cc" ${kitcc_check})
+add_test(NAME tools_cc_macos
+    COMMAND ${kitcc_run} "-DARGS=-DXSPE_TOOLS_CC=xcc|-DXSPE_BUILD_XCC=ON|-DPROCESSOR=arm64|-DXSPE_PLATFORM=unix|-DFOR_MACOS=1|-DCOMPILER=/usr/bin/cc"
+        "-DEXPECT=XSPE_TOOLS_CC=xcc: macOS gives a program none of its first 4 GiB|-DXSPE_TOOLS_CC=cc takes" ${kitcc_check})
+add_test(NAME kit_cc_taken_macos
+    COMMAND ${kitcc_run} "-DARGS=-DXSPE_KIT_CC=xcc|-DXSPE_BUILD_XCC=ON|-DPROCESSOR=arm64|-DXSPE_PLATFORM=unix|-DFOR_MACOS=1|-DCOMPILER=/usr/bin/cc" ${kitcc_check})
 add_test(NAME kit_cc_format_elf
     COMMAND ${CMAKE_COMMAND} -DXSPE_PLATFORM=unix -DFOR_MACOS=0 -DWIN32=0 -DCHECK_OBJ_FORMAT=elf -P ${PROJECT_SOURCE_DIR}/cmake/kitcc.cmake)
 add_test(NAME kit_cc_format_coff

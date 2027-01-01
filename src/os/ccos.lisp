@@ -13,6 +13,8 @@
 ;;;;   :macros-64, :macros-c++   the same, for a target with pointers of 64 bits, and in C++
 ;;;;   :elf t    only for a target whose objects are ELF
 ;;;;   :wchar n  the bytes of wchar_t, where the system does not take the ABI's; it is unsigned then
+;;;;   :errno NAME the function of its C library that gives errno's address, in an object that the system's own linker
+;;;;               links (-c --tu-obj)
 ;;;;   :link TEXT  why xcc links no program for it (it compiles)
 ;;;;   :libc     the C files of libc/ beside cc.lisp that go into a program with the system's functions
 ;;;;   :libc-c   those of them that C's own functions need: every program has them

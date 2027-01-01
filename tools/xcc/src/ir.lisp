@@ -104,11 +104,12 @@
           (t :no)))
 
   (defun ir-class-ok (class v)
-    (cond ((eq class :w) (and (integerp v) (<= 0 v 3)))
-          ((eq class :fw) (and (integerp v) (<= 2 v 3)))
-          ((eq class :fence) (and (integerp v) (<= 0 v 3)))
-          ((eq class :flag) (or (eq v t) (eq v nil)))
-          (t t)))
+    (case class
+      (:w (and (integerp v) (<= 0 v 3)))
+      (:fw (and (integerp v) (<= 2 v 3)))
+      (:fence (and (integerp v) (<= 0 v 3)))
+      (:flag (or (eq v t) (eq v nil)))
+      (t t)))
 
   (defun ir-check (name params args)
     "refuse a constant operand of NAME outside its class"
@@ -155,6 +156,8 @@
   (imm32 +o-lih+ d v))
 (defir ir-addr (d v) ("li") "D = the address V, of a length that both passes share"
   (address d v))
+(defir ir-label-addr (d v) ("li") "D = the number of the label at V, which IR's computed jump takes: as ir-addr, but never moved with the image"
+  (address d v 0))
 (defir ir-move (d a) ("zext") "D = A"
   (move d a))
 

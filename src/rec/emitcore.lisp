@@ -278,8 +278,14 @@
                ,ret-insn))
        nil)
 
+     (defun rec-emit-frame-in ()
+       "the frame of every block alone, which REC-EMIT-POPS undoes"
+       ,save-frame
+       nil)
+
      (defun rec-emit-prologue ()
-       "-> the entry offset. Exit epilogue is placed at offset 0 so early exits jump to *rec-exit*."
+       "-> the entry offset. Exit epilogue is placed at offset 0 so early exits jump to *rec-exit*.
+        An object's blocks (*rec-aot-object*) run in the frame that its entry for the host made."
        ,@(when pre-prologue (list pre-prologue))
        (setq *rec-npool* 0 *rec-nfix* 0)
        (when (= *rec-aot-internal* 1)
@@ -289,13 +295,14 @@
            (return-from rec-emit-prologue entry)))
        (let ((entry (rec-prologue-begin)))
          (declare (type u32 entry))
-         ,(if alt-prologue
-              alt-prologue
-              `(progn
-                 ,save-frame
-                 (rec-mov (rec-reg :context) ,a0)
-                 (when (or (= *rec-chain* 1) (= *rec-mem-flat* 0))
-                   (rec-mov (rec-reg :membase) ,a1))))
+         (when (= *rec-aot-object* 0)
+           ,(if alt-prologue
+                alt-prologue
+                `(progn
+                   ,save-frame
+                   (rec-mov (rec-reg :context) ,a0)
+                   (when (or (= *rec-chain* 1) (= *rec-mem-flat* 0))
+                     (rec-mov (rec-reg :membase) ,a1)))))
          (when (= *rec-aot* 1)
            (setq *rec-aot-save-k* (- *rec-pos* entry)))
          ,@(when after-save-k (list after-save-k))
@@ -1343,4 +1350,179 @@
                          (rec-load-gpr dh (+ rd *rec-gpr-count*))
                          (setq *rec-dirty* (logior *rec-dirty* (ash 1 (rec-alias-slot dh))))))))
                  (rec-temp-free addr-r +no-reg+)))
+         nil))))
+
+;;; ---- shared RAM/window/host-store accessors, AOT branch/ret ops, and direct-entry helpers ----------
+
+(defmacro define-rec-ram-mem (&key (read-64-p nil) read-small read-64 read-128
+                                   write-pre write-small write-64 write-128
+                                   window-body host-store-body)
+  "define REC-EMIT-RAM-READ, REC-EMIT-RAM-WRITE, REC-EMIT-WINDOW-ACCESS, and REC-EMIT-HOST-STORE"
+  `(progn
+     (defun rec-emit-ram-read (width k0 k1 high bswap)
+       "read WIDTH bits from guest RAM offset K1 into K0 (and HIGH state slot for 128-bit), optional BSWAP"
+       (declare (type u32 width high) (type u8 k0 k1 bswap) (ignorable high))
+       ,(if read-64-p
+            `(cond ((<= width 32) ,@read-small)
+                   ((= width 64) ,@read-64)
+                   (t ,@read-128))
+            `(if (<= width 64)
+                 (progn ,@read-small)
+                 (progn ,@read-128)))
+       nil)
+
+     (defun rec-emit-ram-write (width v k1 high bswap)
+       "write WIDTH bits of V (and HIGH state slot for 128-bit) to guest RAM offset K1, optional BSWAP"
+       (declare (type u32 width high) (type u8 v k1 bswap) (ignorable high bswap))
+       ,@(when write-pre (list write-pre))
+       ,(if read-64-p
+            `(cond ((<= width 32) ,@write-small)
+                   ((= width 64) ,@write-64)
+                   (t ,@write-128))
+            `(if (<= width 64)
+                 (progn ,@write-small)
+                 (progn ,@write-128)))
+       nil)
+
+     (defun rec-emit-window-access (store width r idx base bswap)
+       "read (STORE 0) or write (STORE 1) WIDTH bits of R at [membase + IDX + BASE], optional BSWAP"
+       (declare (type u8 store r idx bswap) (type u32 width) (type (signed-byte 32) base))
+       ,window-body
+       nil)
+
+     (defun rec-emit-host-store (ptr width r bswap)
+       "store WIDTH bits (8/16/32/64) of R at host pointer [PTR], optional BSWAP"
+       (declare (type u8 ptr r bswap) (type u32 width))
+       ,host-store-body
+       nil)))
+
+(defmacro define-rec-aot-branch-ops (&key jump cmp-npc-jne branch-z-skip branch-z extend-ret)
+  "define REC-AOT-EMIT-JUMP, REC-AOT-CMP-NPC-JNE, REC-AOT-EMIT-BRANCH-Z-SKIP, REC-AOT-EMIT-BRANCH-Z,
+   and REC-AOT-EXTEND-RET from host single-instruction primitives"
+  `(progn
+     ,@(when jump
+         `((defun rec-aot-emit-jump (pc kind)
+             "emit an unconditional ahead-of-time jump to PC noted as KIND"
+             (declare (type u64 pc) (type u8 kind))
+             ,jump
+             (rec-aot-note pc kind)
+             nil)))
+     ,@(when cmp-npc-jne
+         `((defun rec-aot-cmp-npc-jne (pc)
+             "compare stored next pc with PC and emit a skip branch if not equal -> patch pos"
+             (declare (type u64 pc))
+             ,cmp-npc-jne)))
+     ,@(when branch-z-skip
+         `((defun rec-aot-emit-branch-z-skip (reg nz)
+             "emit a skip branch when REG /= 0 (NZ = 1) or REG = 0 (NZ = 0) -> patch pos"
+             (declare (type u8 reg nz))
+             ,branch-z-skip)))
+     ,@(when branch-z
+         `((defun rec-aot-emit-branch-z (reg nz target kind)
+             "branch directly to TARGET (noted as KIND) when REG /= 0 (NZ = 1) or REG = 0 (NZ = 0)"
+             (declare (type u8 reg nz kind) (type u64 target))
+             ,branch-z
+             nil)))
+     ,@(when extend-ret
+         `((defun rec-aot-extend-ret (kind)
+             "extend narrow integer return to 64 bits: KIND 0=s8 1=u8 2=s16 3=u16 4=s32 5=u32"
+             (declare (type u8 kind) (ignorable kind))
+             ,extend-ret
+             nil)))))
+
+(defmacro define-rec-aot-direct-helpers (&optional host-key
+                                         &key abi (supported-p t) (wrap 'progn)
+                                              lea-ctx-reg lea-ctx-form
+                                              ctx-load64 ctx-store64 stack-tmp stack-off-fn
+                                              ret-load
+                                              fp-double-store fp-single-store
+                                              va-gpr-load va-fp-load)
+  "define shared direct host-ABI entry thunk, incoming FP arg, and indirect-callr vararg helpers
+   derived from DEFABI :args :float for hosts that implement direct AOT entry thunks"
+  (let* ((a (cond (abi (if (consp abi) (eval abi) abi))
+                  (host-key (abi-of-host host-key))
+                  (t (host-abi))))
+         (fregs (mapcar #'abi-float-reg-number (abi-args a :float))))
+    `(progn
+       (defun rec-aot-direct-thunk-supported-p ()
+         "true when direct host-ABI entry thunks are implemented on this host"
+         ,supported-p)
+
+       (defun rec-aot-direct-lea-ctx (g off)
+         "store (ctx + OFF) into guest register G"
+         (declare (type u16 g) (type u32 off) (ignorable g off))
+         (,wrap ,lea-ctx-form (rec-store-gpr g ,lea-ctx-reg))
+         nil)
+
+       (defun rec-aot-direct-store-ctx-off (off reg)
+         "store 64-bit host GPR REG into [ctx + OFF]"
+         (declare (type u32 off) (type u8 reg) (ignorable off reg))
+         (,wrap ,(subst 'reg :reg (subst 'off :off ctx-store64)))
+         nil)
+
+       (defun rec-aot-direct-load-stack-to-ctx (ctx-off slot-idx total-bytes)
+         "load 64-bit incoming stack arg SLOT-IDX into [ctx + CTX-OFF]"
+         (declare (type u32 ctx-off slot-idx total-bytes) (ignorable ctx-off slot-idx total-bytes))
+         (,wrap ,(subst stack-tmp :reg (subst `(,stack-off-fn slot-idx total-bytes) :off ctx-load64))
+                ,(subst stack-tmp :reg (subst 'ctx-off :off ctx-store64)))
+         nil)
+
+       (defun rec-aot-direct-lea-stack (g slot-idx total-bytes)
+         "store address of incoming stack arg SLOT-IDX into guest GPR G"
+         (declare (type u16 g) (type u32 slot-idx total-bytes) (ignorable g slot-idx total-bytes))
+         (,wrap (rec-aot-direct-lea-ctx g (,stack-off-fn slot-idx total-bytes)))
+         nil)
+
+       (defun rec-aot-direct-lea-ctx-to-off (dst-off off)
+         "store (ctx + OFF) into [ctx + DST-OFF]"
+         (declare (type u32 dst-off off) (ignorable dst-off off))
+         (,wrap ,lea-ctx-form ,(subst lea-ctx-reg :reg (subst 'dst-off :off ctx-store64)))
+         nil)
+
+       (defun rec-aot-direct-lea-stack-to-off (dst-off slot-idx total-bytes)
+         "store address of incoming stack arg SLOT-IDX into [ctx + DST-OFF]"
+         (declare (type u32 dst-off slot-idx total-bytes) (ignorable dst-off slot-idx total-bytes))
+         (,wrap (rec-aot-direct-lea-ctx-to-off dst-off (,stack-off-fn slot-idx total-bytes)))
+         nil)
+
+       (defun rec-aot-direct-load-ctx-ret (off bytes)
+         "load BYTES (1/2/4/8/16) aggregate return value from [ctx + OFF] into host return register(s)"
+         (declare (type u32 off) (type u8 bytes) (ignorable off bytes))
+         (,wrap ,ret-load)
+         nil)
+
+       ,(if (null fregs)
+            '(progn
+               (defun rec-aot-thunk-fp-arg (double v g)
+                 (declare (type u8 double v) (type u16 g) (ignore double v g))
+                 nil)
+               (defun rec-aot-thunk-fp-arg-off (double v off)
+                 (declare (type u8 double v) (type u32 off) (ignore double v off))
+                 nil))
+            `(progn
+               (defun rec-aot-thunk-fp-arg-off (double v off)
+                 "store incoming host FP arg V (float DOUBLE=0, double DOUBLE=1) into [ctx + OFF], zero-extending float to 64 bits (DEFABI)"
+                 (declare (type u8 double v) (type u32 off))
+                 (let ((hw (case v
+                             ,@(loop for r in (butlast fregs) for i from 0 collect `(,i ,r))
+                             (t ,(car (last fregs))))))
+                   (declare (type u8 hw))
+                   (if (= double 1) ,fp-double-store ,fp-single-store))
+                 nil)
+               (defun rec-aot-thunk-fp-arg (double v g)
+                 "store incoming host FP arg V (float DOUBLE=0, double DOUBLE=1) into guest register G (DEFABI)"
+                 (declare (type u8 double v) (type u16 g))
+                 (rec-aot-thunk-fp-arg-off double v (rec-gpr-off g))
+                 nil)))
+
+       (defun rec-aot-hcall-va-gpr (dst g)
+         "load guest arg G >= 8 from [state.r[stack-args] + 8*(G-8)] into host GPR DST"
+         (declare (type u8 dst) (type u16 g) (ignorable dst g))
+         (,wrap ,va-gpr-load)
+         nil)
+
+       (defun rec-aot-hcall-va-fp (double v g)
+         "load float (DOUBLE 0) or double (DOUBLE 1) guest arg G >= 8 from [state.r[stack-args] + 8*(G-8)] into host FP reg V"
+         (declare (type u8 double v) (type u16 g) (ignorable double v g))
+         (,wrap ,va-fp-load)
          nil))))

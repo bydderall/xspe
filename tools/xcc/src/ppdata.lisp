@@ -202,6 +202,9 @@ struct lconv { char *decimal_point, *thousands_sep, *grouping, *int_curr_symbol,
          "#ifdef __xspe_cc_native__
 int *__xcc_errno(void);
 #define errno (*__xcc_errno())
+#elif defined(__xspe_cc_errno__)
+int *__xspe_cc_errno__(void);
+#define errno (*__xspe_cc_errno__())
 #else
 extern int errno;
 #endif

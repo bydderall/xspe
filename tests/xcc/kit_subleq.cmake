@@ -4,7 +4,7 @@
 # 2. Emit subleq's kit.c and generated headers/plans with ${CTIL}.
 # 3. Compile kit.c + unix.c + media.c + screen.c and link standalone kit.subleq with PATH=/nonexistent ${XCC}.
 # 4. Run kit.subleq on cat.num, mul.num, and an address-fault program and check exact outputs.
-# 5. Also verify XSPE_KIT_CC=xcc's AOT object path (cmake/kitcc-aot.cmake: kit.c -> kit.img -> kit.aot.o).
+# 5. Also verify XSPE_KIT_CC=xcc's AOT object path (cmake/kitcc-aot.cmake: kit.c -> kit.aot.o).
 # cmake -DXCC=... -DCBCAOT=... -DCTIL=... -DRUN_CACHE=... [-DRUN_CACHE_MAX=...] -DSRC=... -DOUT=... -P kit_subleq.cmake
 # The inner tree keeps ctil's runs where the outer one does (tests/caches.cmake): OUT is removed at each start, so a
 # cache of its own would always be empty.
@@ -163,7 +163,7 @@ string(JOIN "|" aot_incs
     ${OUT}/cfg/gen)
 execute_process(COMMAND ${CMAKE_COMMAND}
     -DXCC=${XCC} -DCBCAOT=${CBCAOT} -DKITC=${OUT}/cfg/kit.c
-    -DIMAGE=${OUT}/kit.img -DOUT=${OUT}/kit.aot.o
+    -DOUT=${OUT}/kit.aot.o
     "-DDEFS=${aot_defs}" "-DINCS=${aot_incs}"
     -P ${SRC}/cmake/kitcc-aot.cmake
     OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc TIMEOUT 180)

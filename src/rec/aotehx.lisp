@@ -17,7 +17,13 @@
     (dotimes (i *rec-npush*)
       (let* ((r (aref *rec-push* i))
              ;; the DWARF number of x86 register R [X86PSABI]
-             (d (cond ((= r 1) 2) ((= r 2) 1) ((= r 5) 6) ((= r 6) 4) ((= r 7) 5) (t r))))
+             (d (case r
+                  (1 2)
+                  (2 1)
+                  (5 6)
+                  (6 4)
+                  (7 5)
+                  (t r))))
         (declare (type u8 r d))
         (eh-byte (logior #x80 d))
         ;; pushed i-th, below the return address: CFA - 16 - 8i
@@ -53,10 +59,37 @@
     (eh-byte #x0E) (eh-uleb cfa)                ; DW_CFA_def_cfa_offset
     (dotimes (i n)
       (let* ((r (aref *rec-saved* i))
-             (d (cond ((= r 1) 2) ((= r 2) 1) ((= r 5) 6) ((= r 6) 4) ((= r 7) 5) (t r))))
+             (d (case r
+                  (1 2)
+                  (2 1)
+                  (5 6)
+                  (6 4)
+                  (7 5)
+                  (t r))))
         (declare (type u8 r d))
         (eh-byte (logior #x80 d))
         (eh-uleb (+ 2 i))))
+    (eh-advance *rec-aot-thunk-sub* *rec-aot-thunk-add*)
+    (eh-byte #x0E) (eh-uleb 8)
+    (eh-close fde))
+  nil)
+
+(defun aot-eh-fresh (at len bytes)
+  "the FDE of a fresh entry (aot-fresh-entry) of LEN bytes at .text's AT: r255's register pushed, then BYTES of stack"
+  (declare (type u32 at len bytes))
+  (let* ((fde (eh-fde-begin at len 0)) (r (rec-aot-sp-reg)))
+    (declare (type u32 fde) (type u8 r))
+    (eh-ra-saved)
+    (eh-advance 0 *rec-aot-thunk-sub*)
+    (eh-byte #x0E) (eh-uleb (+ 16 bytes))       ; DW_CFA_def_cfa_offset
+    (eh-byte (logior #x80 (case r
+                            (1 2)
+                            (2 1)
+                            (5 6)
+                            (6 4)
+                            (7 5)
+                            (t r))))
+    (eh-uleb 2)
     (eh-advance *rec-aot-thunk-sub* *rec-aot-thunk-add*)
     (eh-byte #x0E) (eh-uleb 8)
     (eh-close fde))

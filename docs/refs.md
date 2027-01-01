@@ -10954,6 +10954,9 @@ code is never translated or copied. Cite the file and the commit.
   `sched_yield` 124, `uname` 160, `getpid` 172, `getppid` 173, `getuid`–`getegid` 174–177,
   `gettid` 178, `brk` 214, `munmap` 215, `mmap` 222, `mprotect` 226, `getrandom` 278)
   (`src/os/android/svc.lisp`, `src/sys/android/arm64/abi.lisp`).
+- **[APPLE-ARM64-ABI]** Apple Inc. *Writing ARM64 code for Apple platforms* (Apple Developer Documentation): variable
+  arguments of a function are all on the stack, each in its own 8-byte slot; named arguments past the registers are
+  packed by their size (`src/rec/aot.lisp`, `tools/xcc/src/lexpr.lisp`) *(unverified: from memory)*.
 - **[AAELF64]** (above) and **[AAPCS64]** (above): AArch64 ELF64 `ET_EXEC` / `ET_DYN` dynamic
   relocation types (`R_AARCH64_ABS64` 257, `R_AARCH64_GLOB_DAT` 1025, `R_AARCH64_JUMP_SLOT`
   1026, `R_AARCH64_RELATIVE` 1027) and LP64 procedure call standard (`src/os/android/loader.lisp`,

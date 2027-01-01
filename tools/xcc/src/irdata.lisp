@@ -15,9 +15,31 @@
   (declare (type (unsigned-byte 64) v) (type (unsigned-byte 32) al))
   (* (floor (+ v al -1) al) al))
 
+(defun ir-drel-at (at to-tls)
+  "the bit of DREL for the byte at AT of the data, or of the thread copies when TO-TLS is 1"
+  (declare (type (unsigned-byte 32) at to-tls))
+  (if (= to-tls 1) (+ +data-cap+ at) at))
+
+(defun ir-drel-p (bit)
+  (declare (type (unsigned-byte 32) bit))
+  (and (< (ash bit -5) +drel-cap+) (logbitp (logand bit 31) (lw drel (ash bit -5)))))
+
+(defun ir-drel-clear (at n to-tls)
+  "N bytes at AT are written: an address that one of them was a byte of is none any more"
+  (declare (type (unsigned-byte 32) at n to-tls))
+  (when (/= (lw ndrel) 0)
+    (loop for p of-type (unsigned-byte 32) from (if (< at 7) 0 (- at 7)) below (+ at n)
+          do (let ((bit (ir-drel-at p to-tls)))
+               (declare (type (unsigned-byte 32) bit))
+               (when (ir-drel-p bit)
+                 (setf (lw drel (ash bit -5)) (logxor (lw drel (ash bit -5)) (ash 1 (logand bit 31)))
+                       (lw ndrel) (- (lw ndrel) 1))))))
+  0)
+
 (defun ir-data-put (v n at to-tls)
   "the N low bytes of V, in the target's byte order, at AT in the data, or in the thread copies when TO-TLS is 1"
   (declare (type (unsigned-byte 64) v) (type (unsigned-byte 32) n at to-tls))
+  (ir-drel-clear at n to-tls)
   (dotimes (i n)
     (let ((b (logand (ash v (- (* 8 i))) 255))
           (p (+ at (if (= (tg-big-endian (lw tg)) 1) (- n 1 i) i))))
@@ -31,6 +53,7 @@
    other bits of those bytes stay. A big-endian target counts bits from a byte's most significant one, and V's
    most significant bit comes first"
   (declare (type (unsigned-byte 64) v) (type (unsigned-byte 32) w at shift to-tls))
+  (ir-drel-clear at (ceiling (+ shift w) 8) to-tls)
   (dotimes (i w)
     (let* ((be (tg-big-endian (lw tg)))
            (bit (+ shift (if (= be 1) (- w 1 i) i))) (p (+ at (ash bit -3)))
@@ -90,6 +113,18 @@
     (declare (type (unsigned-byte 32) at))
     (when (lw-ok) (dotimes (i len) (setf (lw data (+ at i)) (tx scr (+ from i)))))
     at))
+
+(defun ir-data-put-address (v n at to-tls)
+  "as ir-data-put, V the address of something in the image: where the image is not at its base, whoever places it
+   adds the difference to these N bytes (CBCDREL1)"
+  (declare (type (unsigned-byte 64) v) (type (unsigned-byte 32) n at to-tls))
+  (ir-data-put v n at to-tls)
+  (let ((bit (ir-drel-at at to-tls)))
+    (declare (type (unsigned-byte 32) bit))
+    (when (and (= (lw pass) 2) (= (lw emit-rel) 1) (< (ash bit -5) +drel-cap+) (lw-ok))
+      (setf (lw drel (ash bit -5)) (logior (lw drel (ash bit -5)) (ash 1 (logand bit 31)))
+            (lw ndrel) (+ (lw ndrel) 1))))
+  0)
 
 ;;; ---- addresses ------------------------------------------------------------------------------------------
 
@@ -186,16 +221,18 @@
 (defun ir-ctor-entry (i value)
   "the entry I of __xcc_ctors, where it has a place"
   (declare (type (unsigned-byte 32) i) (type (unsigned-byte 64) value))
-  (let ((ps (tg-size-ptr (lw tg))))
-    (declare (type (unsigned-byte 32) ps))
-    (ir-data-put value ps (+ (- (lw ctoroff) 1) (* i ps)) 0))
+  (let* ((ps (tg-size-ptr (lw tg))) (at (+ (- (lw ctoroff) 1) (* i ps))))
+    (declare (type (unsigned-byte 32) ps at))
+    (if (= value 0) (ir-data-put 0 ps at 0) (ir-data-put-address value ps at 0)))
   0)
 
 (defmacro ir-ctors-fill ((fn) address)
   "__xcc_ctors' entries, once the code's labels are known: ADDRESS is the code address of the constructor whose
    handle is FN"
   `(progn
-     (when (and (or (/= (lw nctor) 0) (/= (lw ctors-used) 0)) (= (lw big-new) 0)) (ir-ctors-off))
+     ;; a relocatable object's constructors are its linker's (isy-add-ctors): the array is there for who names it
+     (when (and (or (and (/= (lw nctor) 0) (= (lw emit-rel) 0)) (/= (lw ctors-used) 0)) (= (lw big-new) 0))
+       (ir-ctors-off))
      (when (/= (lw ctoroff) 0)
        (dotimes (i (lw nctor))
          (let ((,fn (lw ctor-fn i)))
@@ -237,6 +274,7 @@
     (2 (setf (lw sigs (lw nsigs)) 38 (lw sigs (+ (lw nsigs) 1)) 0))
     (3 (setf (lw sigs (lw nsigs)) 84 (lw sigs (+ (lw nsigs) 1)) 0)))
   (setf (lw hostname (lw nhost)) name (lw hostsig (lw nhost)) (lw nsigs)
+        (lw hostval (lw nhost)) 0
         (lw nsigs) (+ (lw nsigs) (ir-sig-len (lw nsigs)) 1))
   (setf (lw nhost) (+ (lw nhost) 1))
   (- (lw nhost) 1))
@@ -283,7 +321,7 @@
         (declare (type (unsigned-byte 32) e a b))
         (ir-data-put (+ at a) 8 e 0)
         (ir-data-put (+ at b) 8 (+ e 8) 0)
-        (ir-data-put 0 8 (+ e 16) 0)))))
+        (ir-data-put (lw hostval i) 8 (+ e 16) 0)))))
 
 (defun ir-host-function (name at variadic)
   "the host table's entry of the function NAME with the signature at (LW SIGS AT), made at its first call. A
@@ -325,16 +363,21 @@
     (return-from ir-host-func-addr 0))
   (ir-host-add name 2))
 
-(defun ir-host-tls (name)
-  "the host table's entry of external thread_local variable NAME (signature \"T\"): called via hcall to load its address"
-  (declare (type (unsigned-byte 32) name))
+(defun ir-host-tls (name at)
+  "the host table's entry of thread_local variable NAME (signature \"T\"): called via hcall to load its address. AT, the
+   entry's third word, is 0 for one of another file, else 1 + its place in the thread's block: two functions of a file
+   may each have a static one of the same name"
+  (declare (type (unsigned-byte 32) name at))
   (dotimes (i (lw nhost))
-    (when (and (= (lw hostname i) name) (= (lw sigs (lw hostsig i)) 84) (= (lw sigs (+ (lw hostsig i) 1)) 0))
+    (when (and (= (lw hostname i) name) (= (lw hostval i) at) (= (lw sigs (lw hostsig i)) 84) (= (lw sigs (+ (lw hostsig i) 1)) 0))
       (return-from ir-host-tls i)))
   (when (/= (lw hostoff) +nooff+)
     (lrefuse "the host thread_local variable " (:name name) ", first used in the second pass")
     (return-from ir-host-tls 0))
-  (ir-host-add name 3))
+  (let ((k (ir-host-add name 3)))
+    (declare (type (unsigned-byte 32) k))
+    (setf (lw hostval k) at)
+    k))
 
 (defun ir-host-object (name)
   "the host table's entry of the object NAME, made at its first use: its signature \"*\", its third word the
@@ -359,6 +402,9 @@
 (defun ir-image-reset ()
   "no data, thread block, constructor or host entry"
   (ir-unwind-reset)
+  (when (/= (lw ndrel) 0)                 ; the last file's, where one run compiles several
+    (dotimes (i +drel-cap+) (setf (lw drel i) 0))
+    (setf (lw ndrel) 0))
   (setf (lw hostoff) +nooff+ (lw nhost) 0 (lw nsigs) 0 (lw codewords) 0 (lw ndata) 0 (lw ndata-fixed) 0
         (lw dataalign) 1 (lw nbss) 0 (lw bssalign) 64
         (lw ntinit) 0 (lw ntls) 0 (lw tlsalign) 1 (lw in-tls) 0 (lw nctor) 0
@@ -383,6 +429,9 @@
      (ir-ctors-fill (,fn) ,address)
      (ir-host-end-pass)
      (ir-unwind-end-pass)
+     ;; the address one past the last object of the data stays the data's: in an object the zeroed bytes are
+     ;; another section, and their first address would be a place somewhere else. The second pass has the first's data
+     (when (and (= (lw emit-rel) 1) (= (lw pass) 1)) (ir-data-room 1 1))
      (when (lw-ok) (ir-next-pass))))
 
 (defun ir-code-sized ()

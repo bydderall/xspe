@@ -1152,7 +1152,10 @@
                       (let* ((bmask (and (= kb 1) (or (= ub #xFF) (= ub #xFFFF) (= ub #xFFFFFFFF))))
                              (src (if bmask a b))
                              (msk (if bmask ub ua))
-                             (zw (cond ((= msk #xFF) 0) ((= msk #xFFFF) 1) (t 2))))
+                             (zw (case msk
+                                   (#xFF 0)
+                                   (#xFFFF 1)
+                                   (t 2))))
                         (declare (type (unsigned-byte 32) src zw) (type (unsigned-byte 64) msk))
                         (when (< zw w)
                           (if (<= (opt rzero-w src) zw)
@@ -1432,9 +1435,10 @@
             ((or (= op +o-bnz+) (= op +o-bz+))
              (cond
                ((= (opt rkonst-ok d) 1)
-                (let ((taken (if (= op +o-bnz+)
-                                 (if (/= (opt rkonst-v d) 0) 1 0)
-                                 (if (= (opt rkonst-v d) 0) 1 0))))
+                (let ((taken (cond
+                               ((= op +o-bnz+) (if (/= (opt rkonst-v d) 0) 1 0))
+                               ((= (opt rkonst-v d) 0) 1)
+                               (t 0))))
                   (declare (type (unsigned-byte 32) taken))
                   (if (= taken 1)
                       (setf (lw w idx) (opt-pack +o-br+ 0 0 a b))
@@ -2061,14 +2065,15 @@
   (declare (type (unsigned-byte 32) op w a b))
   (let ((ahi (rng hi a)) (bhi (rng hi b)) (d (- (rng off a) (rng off b))))
     (declare (type (unsigned-byte 32) ahi bhi) (type (signed-byte 64) d))
-    (if (or (/= (rng base a) (rng base b)) (< op +o-eq+) (> op +o-les+)
-            (= (if (opt-rng-signed-p op) (opt-rng-nonneg ahi w) (opt-rng-fits ahi w)) 0)
-            (= (if (opt-rng-signed-p op) (opt-rng-nonneg bhi w) (opt-rng-fits bhi w)) 0))
-        2
-        (cond ((= op +o-eq+) (if (= d 0) 1 0))
-              ((= op +o-ne+) (if (= d 0) 0 1))
-              ((or (= op +o-ltu+) (= op +o-lts+)) (if (< d 0) 1 0))
-              (t (if (<= d 0) 1 0))))))
+    (cond
+      ((or (/= (rng base a) (rng base b)) (< op +o-eq+) (> op +o-les+)
+           (= (if (opt-rng-signed-p op) (opt-rng-nonneg ahi w) (opt-rng-fits ahi w)) 0)
+           (= (if (opt-rng-signed-p op) (opt-rng-nonneg bhi w) (opt-rng-fits bhi w)) 0))
+        2)
+      ((= op +o-eq+) (if (= d 0) 1 0))
+      ((= op +o-ne+) (if (= d 0) 0 1))
+      ((or (= op +o-ltu+) (= op +o-lts+)) (if (< d 0) 1 0))
+      (t (if (<= d 0) 1 0)))))
 
 (defun opt-rng-forget ()
   (dotimes (i (rng nr)) (opt-rng-new (rng regs i) 0 +rng-top+))
@@ -3044,47 +3049,47 @@
                           (s0 (opt b-s0 bi))
                           (s1 (opt b-s1 bi)))
                      (declare (type (unsigned-byte 32) usp bi st s0 s1))
-                     (cond
-                       ((= st 0)
-                        (setq next-vn (opt-dom-scan-block bi next-vn))
-                        (let ((c0 (if (and (> s0 0) (<= s0 nb)
-                                           (= (opt dom-pred-cnt (- s0 1)) 1)
-                                           (= (opt dom-vis (- s0 1)) 0))
-                                      (- s0 1) +opt-no-blk+))
-                              (c1 (if (and (> s1 0) (<= s1 nb)
-                                           (= (opt dom-pred-cnt (- s1 1)) 1)
-                                           (= (opt dom-vis (- s1 1)) 0))
-                                      (- s1 1) +opt-no-blk+)))
-                          (declare (type (unsigned-byte 32) c0 c1))
-                          (cond
-                            ((and (/= c0 +opt-no-blk+) (< (+ usp 1) +opt-dom-depth+))
-                             (when (/= c1 +opt-no-blk+) (opt-dom-save usp next-vn))
-                             (setf (opt dom-stk-st usp) 1
-                                   (opt dom-vis c0) 1
-                                   (opt dom-stk-b (+ usp 1)) c0
-                                   (opt dom-stk-st (+ usp 1)) 0)
-                             (setq sp (+ sp 1)))
-                            ((and (/= c1 +opt-no-blk+) (< (+ usp 1) +opt-dom-depth+))
-                             (setf (opt dom-stk-st usp) 2
-                                   (opt dom-vis c1) 1
-                                   (opt dom-stk-b (+ usp 1)) c1
-                                   (opt dom-stk-st (+ usp 1)) 0)
-                             (setq sp (+ sp 1)))
-                            (t (setq sp (- sp 1))))))
-                       ((= st 1)
-                        (if (and (> s1 0) (<= s1 nb)
-                                 (= (opt dom-pred-cnt (- s1 1)) 1)
-                                 (= (opt dom-vis (- s1 1)) 0)
-                                 (< (+ usp 1) +opt-dom-depth+))
-                            (let ((c1 (- s1 1)))
-                              (declare (type (unsigned-byte 32) c1))
-                              (setq next-vn (opt-dom-load usp))
+                     (case st
+                       (0
+                         (setq next-vn (opt-dom-scan-block bi next-vn))
+                         (let ((c0 (if (and (> s0 0) (<= s0 nb)
+                                            (= (opt dom-pred-cnt (- s0 1)) 1)
+                                            (= (opt dom-vis (- s0 1)) 0))
+                                       (- s0 1) +opt-no-blk+))
+                               (c1 (if (and (> s1 0) (<= s1 nb)
+                                            (= (opt dom-pred-cnt (- s1 1)) 1)
+                                            (= (opt dom-vis (- s1 1)) 0))
+                                       (- s1 1) +opt-no-blk+)))
+                           (declare (type (unsigned-byte 32) c0 c1))
+                           (cond
+                             ((and (/= c0 +opt-no-blk+) (< (+ usp 1) +opt-dom-depth+))
+                              (when (/= c1 +opt-no-blk+) (opt-dom-save usp next-vn))
+                              (setf (opt dom-stk-st usp) 1
+                                    (opt dom-vis c0) 1
+                                    (opt dom-stk-b (+ usp 1)) c0
+                                    (opt dom-stk-st (+ usp 1)) 0)
+                              (setq sp (+ sp 1)))
+                             ((and (/= c1 +opt-no-blk+) (< (+ usp 1) +opt-dom-depth+))
                               (setf (opt dom-stk-st usp) 2
                                     (opt dom-vis c1) 1
                                     (opt dom-stk-b (+ usp 1)) c1
                                     (opt dom-stk-st (+ usp 1)) 0)
                               (setq sp (+ sp 1)))
-                            (setq sp (- sp 1))))
+                             (t (setq sp (- sp 1))))))
+                       (1
+                         (if (and (> s1 0) (<= s1 nb)
+                                  (= (opt dom-pred-cnt (- s1 1)) 1)
+                                  (= (opt dom-vis (- s1 1)) 0)
+                                  (< (+ usp 1) +opt-dom-depth+))
+                             (let ((c1 (- s1 1)))
+                               (declare (type (unsigned-byte 32) c1))
+                               (setq next-vn (opt-dom-load usp))
+                               (setf (opt dom-stk-st usp) 2
+                                     (opt dom-vis c1) 1
+                                     (opt dom-stk-b (+ usp 1)) c1
+                                     (opt dom-stk-st (+ usp 1)) 0)
+                               (setq sp (+ sp 1)))
+                             (setq sp (- sp 1))))
                        (t (setq sp (- sp 1)))))))))
     (opt dom-changed)))
 
@@ -3619,7 +3624,10 @@
         (dotimes (i nloc)
           (let* ((u (opt loc-ord i))
                  (r (+ u +r-obj+))
-                 (ucls (if (= (logand (opt loc-seen u) 6) 2) 1 (if (/= (logand (opt loc-seen u) 4) 0) 2 0)))
+                 (ucls (cond
+                         ((= (logand (opt loc-seen u) 6) 2) 1)
+                         ((/= (logand (opt loc-seen u) 4) 0) 2)
+                         (t 0)))
                  (ab (* 3 u))
                  (a0 (opt loc-adj ab))
                  (a1 (opt loc-adj (+ ab 1)))
@@ -5271,16 +5279,19 @@
                                                                                         (if (= is32 1)
                                                                                             (setq pbuf (opt-emit-pre-word pbuf (opt-pack +o-sext+ 2 rt1 ivr 0) 0 0))
                                                                                             (setq pbuf (opt-emit-pre-word pbuf (opt-pack +o-zext+ 3 rt1 ivr 0) 0 0)))
-                                                                                        (cond
-                                                                                          ((= sc 1) 0)
-                                                                                          ((or (= sc 2) (= sc 4) (= sc 8))
-                                                                                           (let ((sh (cond ((= sc 2) 1) ((= sc 4) 2) (t 3))))
-                                                                                             (declare (type (unsigned-byte 32) sh))
-                                                                                             (setq pbuf (opt-emit-pre-word pbuf (opt-pack-imm32 +o-li+ rt2 sh) 0 0))
-                                                                                             (setq pbuf (opt-emit-pre-word pbuf (opt-pack +o-shl+ 3 rt1 rt1 rt2) 0 0))))
+                                                                                        (case sc
+                                                                                          (1 0)
+                                                                                          ((2 4 8)
+                                                                                            (let ((sh (case sc
+                                                                                                        (2 1)
+                                                                                                        (4 2)
+                                                                                                        (t 3))))
+                                                                                              (declare (type (unsigned-byte 32) sh))
+                                                                                              (setq pbuf (opt-emit-pre-word pbuf (opt-pack-imm32 +o-li+ rt2 sh) 0 0))
+                                                                                              (setq pbuf (opt-emit-pre-word pbuf (opt-pack +o-shl+ 3 rt1 rt1 rt2) 0 0))))
                                                                                           (t
-                                                                                           (setq pbuf (opt-emit-pre-word pbuf (opt-pack-imm32 +o-li+ rt2 sc) 0 0))
-                                                                                           (setq pbuf (opt-emit-pre-word pbuf (opt-pack +o-mul+ 3 rt1 rt1 rt2) 0 0))))
+                                                                                            (setq pbuf (opt-emit-pre-word pbuf (opt-pack-imm32 +o-li+ rt2 sc) 0 0))
+                                                                                            (setq pbuf (opt-emit-pre-word pbuf (opt-pack +o-mul+ 3 rt1 rt1 rt2) 0 0))))
                                                                                         (setq pbuf (opt-emit-pre-word pbuf (opt-pack +o-add+ 3 rp rp rt1) 0 0)))))
                                                                                    ;; If variable step (sieve j += i), precompute r_pstep = sext32(step_r) * sc!
                                                                                    (let ((pstep-r 0)
@@ -5422,13 +5433,15 @@
                                                                        (setq lim-is-c 0 lim-r cb)))
                                                                     (when (and (or (and (= lim-is-c 1) (> lim-v 0) (<= lim-v #x3FFFFFFF))
                                                                                    (/= lim-r 0))
-                                                                               (if (= cop +o-lts+)
-                                                                                   (or (= has-hdr 1) (= lim-is-c 1))
-                                                                                   (if (= cw 2)
-                                                                                       (and (= lim-is-c 1)
-                                                                                            (or (= has-hdr 1) (and (= pa-i 0) (= piv0-zero 1))))
-                                                                                       (or (= has-hdr 1)
-                                                                                           (and (= pa-i 0) (= piv0-zero 1) (= lim-is-c 1))))))
+                                                                               (cond
+                                                                                 ((= cop +o-lts+)
+                                                                                   (or (= has-hdr 1) (= lim-is-c 1)))
+                                                                                 ((= cw 2)
+                                                                                   (and (= lim-is-c 1)
+                                                                                        (or (= has-hdr 1) (and (= pa-i 0) (= piv0-zero 1)))))
+                                                                                 (t
+                                                                                   (or (= has-hdr 1)
+                                                                                       (and (= pa-i 0) (= piv0-zero 1) (= lim-is-c 1))))))
                                                                       ;; Emit r_pend = base + lim * sc in preheader!
                                                                       (let ((rpend (opt-alloc-obj))
                                                                             (rt1 pre-t1)
@@ -5482,16 +5495,19 @@
                                                                                     (if (= cw 2)
                                                                                         (setq ebuf (opt-emit-pre-word ebuf (opt-pack (if (= cop +o-ltu+) +o-zext+ +o-sext+) 2 rt1 lim-r 0) 0 0))
                                                                                         (setq ebuf (opt-emit-pre-word ebuf (opt-pack +o-zext+ 3 rt1 lim-r 0) 0 0)))
-                                                                                    (cond
-                                                                                      ((= sc 1) 0)
-                                                                                      ((or (= sc 2) (= sc 4) (= sc 8))
-                                                                                       (let ((sh (cond ((= sc 2) 1) ((= sc 4) 2) (t 3))))
-                                                                                         (declare (type (unsigned-byte 32) sh))
-                                                                                         (setq ebuf (opt-emit-pre-word ebuf (opt-pack-imm32 +o-li+ rt2 sh) 0 0))
-                                                                                         (setq ebuf (opt-emit-pre-word ebuf (opt-pack +o-shl+ 3 rt1 rt1 rt2) 0 0))))
+                                                                                    (case sc
+                                                                                      (1 0)
+                                                                                      ((2 4 8)
+                                                                                        (let ((sh (case sc
+                                                                                                    (2 1)
+                                                                                                    (4 2)
+                                                                                                    (t 3))))
+                                                                                          (declare (type (unsigned-byte 32) sh))
+                                                                                          (setq ebuf (opt-emit-pre-word ebuf (opt-pack-imm32 +o-li+ rt2 sh) 0 0))
+                                                                                          (setq ebuf (opt-emit-pre-word ebuf (opt-pack +o-shl+ 3 rt1 rt1 rt2) 0 0))))
                                                                                       (t
-                                                                                       (setq ebuf (opt-emit-pre-word ebuf (opt-pack-imm32 +o-li+ rt2 sc) 0 0))
-                                                                                       (setq ebuf (opt-emit-pre-word ebuf (opt-pack +o-mul+ 3 rt1 rt1 rt2) 0 0))))
+                                                                                        (setq ebuf (opt-emit-pre-word ebuf (opt-pack-imm32 +o-li+ rt2 sc) 0 0))
+                                                                                        (setq ebuf (opt-emit-pre-word ebuf (opt-pack +o-mul+ 3 rt1 rt1 rt2) 0 0))))
                                                                                     (setq ebuf (opt-emit-pre-word ebuf (opt-pack +o-add+ 3 rpend rpend rt1) 0 0))))
                                                                             (when (= base-ok 1)
                                                                               (let ((nn (opt-insert-gap lkb ebuf n dbg0)))
@@ -5957,10 +5973,12 @@
                                                                  (declare (type (unsigned-byte 32) rpend rt-end))
                                                                  (when (= pstep-ok 1)
                                                                    (setq rpend (opt-alloc-obj))
-                                                                   (setq rt-end (if (and (/= pre-t1 0) (/= pre-t1 ubase) (/= pre-t1 ca) (/= pre-t1 rpend))
-                                                                                    pre-t1
-                                                                                    (if (and (/= pre-t2 0) (/= pre-t2 ubase) (/= pre-t2 ca) (/= pre-t2 rpend))
-                                                                                        pre-t2 0)))
+                                                                   (setq rt-end (cond
+                                                                                  ((and (/= pre-t1 0) (/= pre-t1 ubase) (/= pre-t1 ca) (/= pre-t1 rpend))
+                                                                                    pre-t1)
+                                                                                  ((and (/= pre-t2 0) (/= pre-t2 ubase) (/= pre-t2 ca) (/= pre-t2 rpend))
+                                                                                    pre-t2)
+                                                                                  (t 0)))
                                                                    (when (or (= rpend 0) (= rt-end 0))
                                                                      (setq pstep-ok 0)))
                                                                  (when (= pstep-ok 1)
@@ -5998,7 +6016,10 @@
                                                                            (setf (lw w (+ fs kcmp)) (opt-pack +o-ltu+ 3 cd ca rpend)))
                                                                          (setq pstep-ok 0))))
                                                                  ;; Fit unrolled body + loop tail inside a single 64-word AOT block (no mid-loop split!)
-                                                                 (let* ((uf (if (<= (* 8 blen) 60) 8 (if (<= (* 4 blen) 68) 4 0)))
+                                                                 (let* ((uf (cond
+                                                                              ((<= (* 8 blen) 60) 8)
+                                                                              ((<= (* 4 blen) 68) 4)
+                                                                              (t 0)))
                                                                         (bi0 0)
                                                                         (addw (if (> uf 0) (* (- uf 1) blen) 0)))
                                                                    (declare (type (unsigned-byte 32) uf bi0 addw))
@@ -6118,10 +6139,11 @@
                                                        (loop for j from lkb below lkback
                                                              do (when (= (logand (opt wflag j) +of-dead+) 0)
                                                                   (when (/= (logand (opt wflag j) +of-vol+) 0) (setq has-vol 1))
-                                                                  (cond ((= nw-live 0) (setq w0 (lw w (+ fs j))))
-                                                                        ((= nw-live 1) (setq w1 (lw w (+ fs j))))
-                                                                        ((= nw-live 2) (setq w2 (lw w (+ fs j))))
-                                                                        ((= nw-live 3) (setq w3 (lw w (+ fs j)))))
+                                                                  (case nw-live
+                                                                    (0 (setq w0 (lw w (+ fs j))))
+                                                                    (1 (setq w1 (lw w (+ fs j))))
+                                                                    (2 (setq w2 (lw w (+ fs j))))
+                                                                    (3 (setq w3 (lw w (+ fs j)))))
                                                                   (setq nw-live (+ nw-live 1))))
                                                        (let* ((is3 (and (= has-vol 0) (= nw-live 3)
                                                                         (= (ldb (byte 8 56) w0) +o-st+) (= (ldb (byte 4 52) w0) 0) (= (ldb (byte 16 32) w0) 0)
@@ -6927,8 +6949,12 @@
         (dotimes (k new-n)
           (when (/= (logand (opt wflag k) +of-vol+) 0)
             (lw-vol-add (+ fs k)))
-          (when (/= (logand (opt wflag k) +of-rel+) 0)
-            (lw-rel-add (+ fs k)))
+          (if (/= (logand (opt wflag k) +of-rel+) 0)
+              (lw-rel-add (+ fs k))
+              ;; the address of a named thing that a pass moved without its mark would stay a number in the object
+              (when (and (= (lw emit-rel) 1) (/= (opt addr-id k) 0) (= (ldb (byte 8 56) (lw w (+ fs k))) +o-li+)
+                         (lw-ok))
+                (lrefuse "an address of the image lost its mark in the optimizer (word " (:udec (+ fs k)) ")")))
           (let ((bl (opt br-lab k)))
             (declare (type (unsigned-byte 32) bl))
             (when (/= bl 0)

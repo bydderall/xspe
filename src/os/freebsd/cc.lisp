@@ -7,5 +7,5 @@
 (in-package :os.cc)
 
 (defcc-os freebsd (unix)
-  :names ("freebsd") :triples ("freebsd") :machine "freebsd" :elf t :version 15 :libc ("progname.c")
+  :names ("freebsd") :triples ("freebsd") :machine "freebsd" :elf t :version 15 :errno "__error" :libc ("progname.c")
   :macros (("__FreeBSD__" (:version)) ("__FreeBSD_cc_version" (:version "00001")) ("__ELF__" "1")))

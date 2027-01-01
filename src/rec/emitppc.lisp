@@ -1132,55 +1132,33 @@
   (declare (type u8 load width r addr bswap))
   (if (= bswap 1) (rec-ppc-mem load width r addr) (rec-ppc-mem-le load width r addr)))
 
-(defun rec-emit-ram-read (width k0 k1 high bswap)
-  "K0 = the WIDTH bits of guest memory at the offset K1, zero-extended (WIDTH 128: the high half to the state slot at
-   HIGH): a little-endian guest's, which this host reads byte-reversed, or (BSWAP 1) a big-endian one's"
-  (declare (type u32 width high) (type u8 k0 k1 bswap))
-  (if (= width 128)
-      (progn (rec-ppc-ram-mem 1 64 k0 k1 bswap)
+(define-rec-ram-mem
+  :read-small ((rec-ppc-ram-mem 1 width k0 k1 bswap))
+  :read-128 ((rec-ppc-ram-mem 1 64 k0 k1 bswap)
              (rec-ppc (ppcw addi :rt k1 :ra k1 :si 8))
              (rec-ppc-ram-mem 1 64 k1 k1 bswap)
              (rec-state-out high 64 k1))
-      (rec-ppc-ram-mem 1 width k0 k1 bswap))
-  nil)
-
-(defun rec-emit-ram-write (width v k1 high bswap)
-  "store the low WIDTH bits of V in guest memory at the offset K1 (WIDTH 128: V's 64, then the state slot's at HIGH):
-   as a little-endian guest has them, byte-reversed here, or (BSWAP 1) as a big-endian one"
-  (declare (type u32 width high) (type u8 v k1 bswap))
-  (if (= width 128)
-      (progn (rec-ppc-ram-mem 0 64 v k1 bswap)
-             (rec-ppc-ctx 8 1 v high)
-             (rec-ppc (ppcw addi :rt k1 :ra k1 :si 8))
-             (rec-ppc-ram-mem 0 64 v k1 bswap))
-      (rec-ppc-ram-mem 0 width v k1 bswap))
-  nil)
-
-(defun rec-emit-window-access (store width r idx base bswap)
-  "read (STORE 0) or write (STORE 1) WIDTH bits of R at [membase + (u32)(IDX + BASE)];
-   BSWAP 1 = big-endian guest (native BE on PPC64), BSWAP 0 = little-endian guest (byte-reversed)"
-  (declare (type u8 store r idx bswap) (type u32 width) (type (signed-byte 32) base))
-  (let ((b (wrap 32 base)))
-    (declare (type u32 b))
-    (if (= b 0)
-        (rec-mov-u32 +ppc-ip0+ idx)
-        (progn (rec-mov-imm +ppc-ip0+ b)
-               (rec-ppc (ppcw add :rt +ppc-ip0+ :ra idx :rb +ppc-ip0+))
-               (rec-mov-u32 +ppc-ip0+ +ppc-ip0+))))
-  (rec-ppc-ram-mem (- 1 store) width r +ppc-ip0+ bswap)
-  nil)
-
-(defun rec-emit-host-store (ptr width r bswap)
-  "store WIDTH bits (8/16/32/64) of R at host pointer [PTR]; BSWAP 1 = big-endian (native BE on PPC64)"
-  (declare (type u8 ptr r bswap) (type u32 width))
-  (if (= bswap 1)
-      (case width
-        (8 (rec-ppc (ppcw stb :rs r :ra ptr :d 0)))
-        (16 (rec-ppc (ppcw sth :rs r :ra ptr :d 0)))
-        (32 (rec-ppc (ppcw stw :rs r :ra ptr :d 0)))
-        (t (rec-ppc (ppcw std :rs r :ra ptr :ds 0))))
-      (rec-emit-stack-access ptr 0 width r 0))
-  nil)
+  :write-small ((rec-ppc-ram-mem 0 width v k1 bswap))
+  :write-128 ((rec-ppc-ram-mem 0 64 v k1 bswap)
+              (rec-ppc-ctx 8 1 v high)
+              (rec-ppc (ppcw addi :rt k1 :ra k1 :si 8))
+              (rec-ppc-ram-mem 0 64 v k1 bswap))
+  :window-body (progn
+                 (let ((b (wrap 32 base)))
+                   (declare (type u32 b))
+                   (if (= b 0)
+                       (rec-mov-u32 +ppc-ip0+ idx)
+                       (progn (rec-mov-imm +ppc-ip0+ b)
+                              (rec-ppc (ppcw add :rt +ppc-ip0+ :ra idx :rb +ppc-ip0+))
+                              (rec-mov-u32 +ppc-ip0+ +ppc-ip0+))))
+                 (rec-ppc-ram-mem (- 1 store) width r +ppc-ip0+ bswap))
+  :host-store-body (if (= bswap 1)
+                       (case width
+                         (8 (rec-ppc (ppcw stb :rs r :ra ptr :d 0)))
+                         (16 (rec-ppc (ppcw sth :rs r :ra ptr :d 0)))
+                         (32 (rec-ppc (ppcw stw :rs r :ra ptr :d 0)))
+                         (t (rec-ppc (ppcw std :rs r :ra ptr :ds 0))))
+                       (rec-emit-stack-access ptr 0 width r 0)))
 
 ;;; ---- state fields and calls ----------------------------------------------------------------------------
 
@@ -1305,37 +1283,26 @@
 
 ;; rec-aot-patch-branch is derived above by DEFINE-REC-RELOC-PATCHER from DEFABI-RELOCS + DEFINSN.
 
-(defun rec-aot-emit-jump (pc kind)
-  "emit an unconditional B (+/-32 MiB) jump to PC noted as KIND"
-  (declare (type u64 pc) (type u8 kind))
-  (rec-ppc-b 0 0)
-  (rec-aot-note pc kind)
-  nil)
-
-(defun rec-aot-cmp-npc-jne (pc)
-  "compare stored next pc (+ppc-ip1+) with PC; branch if not equal -> patch pos"
-  (declare (type u64 pc))
-  (rec-mov-imm +ppc-ip0+ pc)
-  (rec-ppc (ppcw cmp :bf 0 :l 1 :ra +ppc-ip1+ :rb +ppc-ip0+))
-  (rec-ppc-bc +ppc-bo-false+ +ppc-bi-eq+ 0)
-  *rec-pos*)
-
-(defun rec-aot-emit-branch-z (reg nz target kind)
-  "branch directly to TARGET (noted as KIND) when REG /= 0 (NZ = 1) or REG = 0 (NZ = 0), using
-   branch-around-B (+/-32 MiB reach)"
-  (declare (type u8 reg nz kind) (type u64 target))
-  (rec-ppc (ppcw cmpi :bf 0 :l 1 :ra reg :si 0))
-  (rec-ppc-bc (if (= nz 1) +ppc-bo-true+ +ppc-bo-false+) +ppc-bi-eq+ 8)
-  (rec-ppc-b 0 0)
-  (rec-aot-note target kind)
-  nil)
-
-(defun rec-aot-emit-branch-z-skip (reg nz)
-  "emit a skip branch when REG /= 0 (NZ = 1) or REG = 0 (NZ = 0) -> patch pos"
-  (declare (type u8 reg nz))
-  (rec-ppc (ppcw cmpi :bf 0 :l 1 :ra reg :si 0))
-  (rec-ppc-bc (if (= nz 1) +ppc-bo-false+ +ppc-bo-true+) +ppc-bi-eq+ 0)
-  *rec-pos*)
+(define-rec-aot-branch-ops
+  :jump (rec-ppc-b 0 0)
+  :cmp-npc-jne (progn (rec-mov-imm +ppc-ip0+ pc)
+                      (rec-ppc (ppcw cmp :bf 0 :l 1 :ra +ppc-ip1+ :rb +ppc-ip0+))
+                      (rec-ppc-bc +ppc-bo-false+ +ppc-bi-eq+ 0)
+                      *rec-pos*)
+  :branch-z (progn (rec-ppc (ppcw cmpi :bf 0 :l 1 :ra reg :si 0))
+                   (rec-ppc-bc (if (= nz 1) +ppc-bo-true+ +ppc-bo-false+) +ppc-bi-eq+ 8)
+                   (rec-ppc-b 0 0)
+                   (rec-aot-note target kind))
+  :branch-z-skip (progn (rec-ppc (ppcw cmpi :bf 0 :l 1 :ra reg :si 0))
+                        (rec-ppc-bc (if (= nz 1) +ppc-bo-false+ +ppc-bo-true+) +ppc-bi-eq+ 0)
+                        *rec-pos*)
+  :extend-ret (case kind
+                (0 (rec-ppc (ppcw extsb :rs +ppc-ret0+ :ra +ppc-ret0+)))
+                (1 (rec-ppc-clrldi +ppc-ret0+ +ppc-ret0+ 56))
+                (2 (rec-ppc (ppcw extsh :rs +ppc-ret0+ :ra +ppc-ret0+)))
+                (3 (rec-ppc-clrldi +ppc-ret0+ +ppc-ret0+ 48))
+                (4 (rec-ppc (ppcw extsw :rs +ppc-ret0+ :ra +ppc-ret0+)))
+                (5 (rec-ppc-clrldi +ppc-ret0+ +ppc-ret0+ 32))))
 
 (defun rec-ppc-aot-addr (r sym)
   "materialize the PC-relative address of AOT symbol SYM into register R via bcl; mflr; addis; addi (clobbers LR)"
@@ -1581,18 +1548,6 @@
   :fp-ret-single-form (progn (rec-ppc (ppcw stfs :frt :rf :ra +ppc-sp+ :d +ppc-vscratch-slot+))
                              (rec-ppc (ppcw lwz :rt :ri :ra +ppc-sp+ :d +ppc-vscratch-slot+))
                              (rec-store-gpr g :ri)))
-
-(defun rec-aot-extend-ret (kind)
-  "extend narrow integer return in r3 (+ppc-ret0+) to 64 bits: KIND 0=s8 1=u8 2=s16 3=u16 4=s32 5=u32"
-  (declare (type u8 kind))
-  (case kind
-    (0 (rec-ppc (ppcw extsb :rs +ppc-ret0+ :ra +ppc-ret0+)))
-    (1 (rec-ppc-clrldi +ppc-ret0+ +ppc-ret0+ 56))
-    (2 (rec-ppc (ppcw extsh :rs +ppc-ret0+ :ra +ppc-ret0+)))
-    (3 (rec-ppc-clrldi +ppc-ret0+ +ppc-ret0+ 48))
-    (4 (rec-ppc (ppcw extsw :rs +ppc-ret0+ :ra +ppc-ret0+)))
-    (5 (rec-ppc-clrldi +ppc-ret0+ +ppc-ret0+ 32)))
-  nil)
 
 (define-rec-aot-thunk :ppc
   :save-base :call-area

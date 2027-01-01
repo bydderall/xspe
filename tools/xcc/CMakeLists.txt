@@ -73,6 +73,8 @@ elseif(APPLE)
     list(APPEND xcc_set --set xcc-host-apple=1)
 elseif(WIN32 OR XSPE_PLATFORM STREQUAL "win32")
     list(APPEND xcc_set --set xcc-host-win32=1)
+elseif(CMAKE_SYSTEM_NAME STREQUAL "FreeBSD")
+    list(APPEND xcc_set --set xcc-host-freebsd=1)
 endif()
 
 # with XSPE_TOOLS_CC=xcc, ctil is made by xcc through cbcaot: ctil2 lowers xcc (as tools/cbcaot does)

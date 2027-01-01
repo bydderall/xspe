@@ -292,9 +292,10 @@
     (declare (type (unsigned-byte 32) u))
     (cond
       ((isflt u)
-       (if (> (ct size u) 8)
-           16
-           (if (< base-off 8) 2 8)))
+       (cond
+         ((> (ct size u) 8) 16)
+         ((< base-off 8) 2)
+         (t 8)))
       ((or (= (ct kind u) +ct-ptr+) (ct-is-int u))
        (let ((sz (ct size u)))
          (declare (type (unsigned-byte 32) sz))
@@ -398,6 +399,9 @@
     (dotimes (i (ct nf ft))
       (setq c (host-class (ct fty (+ (ct fst ft) i)) 0 win64-agg))
       (when (= c 0) (return-from fn-sig (+ 4 i)))
+      (when (and (= (ct variadic ft) 3) (= i (ct count ft)))
+        (setf (lw sigs (+ at 2 sret-arg i)) 46) ; '.': the host has this call's arguments from here on its stack
+        (setq at (+ at 1)))
       (setf (lw sigs (+ at 2 sret-arg i)) c))
     (let ((end (+ at 2 sret-arg (ct nf ft))))
       (declare (type (unsigned-byte 32) end))
@@ -471,9 +475,7 @@
              (dot (if (= variadic 1) 1 0))
              (c 0))
         (declare (type (unsigned-byte 32) na at win64-agg rc dot c))
-        (when (or (< na nf) (> na 24) (= rc 0)
-                  (and (= variadic 1) (> na nf) (= (lw tg) +tg-aarch64-darwin+)))
-          (return-from host-sig-index 0))
+        (when (or (< na nf) (> na 24) (= rc 0)) (return-from host-sig-index 0))
         (when (> (+ at 5 +host-va-maxarg+) +sigs-cap+) (lw-full) (return-from host-sig-index 0))
         (setf (lw sigs at) rc
               (lw sigs (+ at 1)) (if (and (= (lw tg) +tg-x86-64-win64+) (= (ct abi ft) 1)) 59 58))
@@ -530,6 +532,8 @@
 
 (defvar *av* 0 "the address lvalue-addr or const-addr found")
 (declaim (type (unsigned-byte 64) *av*))
+(defvar *av-image* 0 "1 when *AV* is the address of something in the image, 0 when it is a number (a cast, an absent weak function, a label)")
+(declaim (type (unsigned-byte 32) *av-image*))
 (defvar *hi-slot* #xFFFFFFFF "host table slot when lvalue-addr/const-addr resolved an external host symbol, else #xFFFFFFFF")
 (declaim (type (unsigned-byte 32) *hi-slot*))
 (defvar *fv* 0d0 "the value const-flt found")
@@ -576,7 +580,7 @@
                 1)
                ((= (sy kind s) +cs-func+)
                 (cond ((and (= (lw fnlab s) 0) (/= (logand (sy attr s) +cs-attr-weak+) 0))
-                       (setq *av* 0))
+                       (setq *av* 0 *av-image* 0))
                       ((and (= (lw fnlab s) 0) (= (lw host) 1) (= (lw in-tls) 0))
                        (setq *hi-slot* (ir-host-func-addr (sy name s)) *av* 0))
                       (t
@@ -623,7 +627,9 @@
        (let ((l (goto-label (ca iv n))))
          (declare (type (unsigned-byte 32) l))
          (if (lw-ok)
-             (progn (ir-pin-label l) (setq *av* (ir-code-address l)) 1)
+             ;; a number, and not an address of the image: only the bitcode's own jr takes it, which wants the
+             ;; image's number wherever the image is
+             (progn (ir-pin-label l) (setq *av* (ir-code-address l) *av-image* 0) 1)
              0)))
       ((= k +ca-addr+) (lvalue-addr (ca a n)))
       ((= k +ca-cast+)
@@ -633,7 +639,7 @@
          (cond ((and (isptr (ca ty a)) (/= (ct kind (ct-unqual (ca ty a))) +ct-ptr+)) (lvalue-addr a))
                ((and (not (isptr (ca ty n))) (/= (tw (ca ty n)) (ptrw))) 0)
                ((= (const-addr a) 1) 1)
-               ((and (isptr (ca ty n)) (= (const-int a) 1)) (setq *av* (u64 *cv*)) 1)
+               ((and (isptr (ca ty n)) (= (const-int a) 1)) (setq *av* (u64 *cv*) *av-image* 0) 1)
                (t 0))))
       ((= k +ca-bin+)
        (let ((op (ca iv n)) (a (ca a n)) (b (ca b n)))
@@ -714,9 +720,11 @@
            ;; an integer converted once, not through a double
            (let ((sg (ct-is-signed (ct-unqual (ca ty a)))) (kv *cv*))
              (declare (type (signed-byte 64) kv))
-             (setq x (if (= (ct kind t1) +ct-float+)
-                         (if sg (float (float kv 1f0) 1d0) (float (float (u64 kv) 1f0) 1d0))
-                         (if sg (float kv 1d0) (float (u64 kv) 1d0)))))
+             (setq x (cond
+                       ((= (ct kind t1) +ct-float+)
+                         (if sg (float (float kv 1f0) 1d0) (float (float (u64 kv) 1f0) 1d0)))
+                       (sg (float kv 1d0))
+                       (t (float (u64 kv) 1d0)))))
            (progn (when (= (const-flt a) 0) (return-from const-flt 0))
                   (setq x *fv*))))
       ((= k +ca-neg+)
@@ -880,8 +888,8 @@
 (defun init-data (t0 n off)
   "an initialiser of an object with static storage: constants, by position"
   (declare (type (unsigned-byte 32) t0 n off))
-  (let ((t1 (ct-unqual t0)) (v 0))
-    (declare (type (unsigned-byte 32) t1) (type (unsigned-byte 64) v))
+  (let ((t1 (ct-unqual t0)) (v 0) (image 0))
+    (declare (type (unsigned-byte 32) t1 image) (type (unsigned-byte 64) v))
     (unless (lw-ok) (return-from init-data 0))
     (let ((bs (braced-string-node t1 n)))
       (declare (type (unsigned-byte 32) bs))
@@ -942,7 +950,7 @@
                        (u64 (int-norm (ct-scalar t1) (values (truncate *fv*)))))))
           (t
            (setf (lw tls-const) 0 (lw host-const) 0)
-           (setq *hi-slot* #xFFFFFFFF)
+           (setq *hi-slot* #xFFFFFFFF *av-image* 1)
            (when (or (and (not (isptr t1)) (/= (tw t1) (ptrw))) (= (const-addr n) 0))
              (cond ((/= (lw host-const) 0)
                     (lrefuse "an initialiser of a static object with the address of the host object "
@@ -957,7 +965,9 @@
            (if (/= *hi-slot* #xFFFFFFFF)
                (progn (host-init-add off *hi-slot* (s64 *av*))
                       (setq v 0))
-               (setq v *av*))))
+               (setq v *av* image *av-image*))))
     (unless (lw-ok) (return-from init-data 0))
-    (ir-data-put v (ct size t1) off (lw in-tls))
+    (if (= image 1)
+        (ir-data-put-address v (ct size t1) off (lw in-tls))
+        (ir-data-put v (ct size t1) off (lw in-tls)))
     0))

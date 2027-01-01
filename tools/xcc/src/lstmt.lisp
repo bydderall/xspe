@@ -610,7 +610,7 @@
   (let ((l (goto-label name)))
     (declare (type (unsigned-byte 32) l))
     (unless (lw-ok) (return-from label-address 0))
-    (ir-addr (rr d) (ir-code-address l))
+    (ir-label-addr (rr d) (ir-code-address l))
     (ir-pin-label l))
   0)
 
@@ -1442,6 +1442,34 @@
               (lw isy-addr i) addr (lw nisy) (+ i 1))))
   0)
 
+(defun isy-add-func (k s local)
+  "the entry of the function S of the unit K, with its signature where a host can call it"
+  (declare (type (unsigned-byte 32) k s local))
+  (let ((sig +nooff+))
+    (declare (type (unsigned-byte 32) sig))
+    (enter k)
+    (when (= (fn-sig (ct-unqual (sy ty s))) 0)
+      (setq sig (lw nsigs))
+      (setf (lw nsigs) (+ (lw nsigs) (ir-sig-len sig) 1)))
+    (isy-add (sy name s) sig local 1 (ir-code-address (lw fnlab s)))))
+
+(defun init-array-p (s)
+  "true when the system that loads the object runs the function S before main: a constructor of a relocatable object,
+   unless a unit calls them by __xcc_ctors"
+  (declare (type (unsigned-byte 32) s))
+  (and (= (lw emit-rel) 1) (= (lw ctors-used) 0) (/= s +nooff+) (/= (sy ctor s) 0) (/= (lw fnlab s) 0)))
+
+(defun isy-add-ctors ()
+  "the constructors of a relocatable object, local or not, in the order they run: the link keeps it (bit 1 of LOCAL)"
+  (dotimes (i (lw nctor))
+    (let ((s (lw ctor-fn i)))
+      (declare (type (unsigned-byte 32) s))
+      (when (init-array-p s)
+        (dotimes (k (un n))
+          (when (and (<= (un sym0 k) s) (< s (un nsym k)))
+            (isy-add-func k s (if (= (sy stclass s) +st-static+) 3 2)))))))
+  0)
+
 (defun emit-c-host-init ()
   "emit .init_array helper populating static host-pointer initialisers recorded in (LW HI-*)"
   (when (> (lw nhi) 0)
@@ -1590,14 +1618,8 @@
                              (and (not local) (/= (sy stclass i) +st-static+)
                                   (or (= dk 0) (/= (lw def-unit dk) k) (/= (lw def-sym dk) i))))
                    (cond ((= (sy kind i) +cs-func+)
-                          (when (/= (lw fnlab i) 0)
-                            (let ((sig +nooff+))
-                              (declare (type (unsigned-byte 32) sig))
-                              (enter k)
-                              (when (= (fn-sig (ct-unqual (sy ty i))) 0)
-                                (setq sig (lw nsigs))
-                                (setf (lw nsigs) (+ (lw nsigs) (ir-sig-len sig) 1)))
-                              (isy-add (sy name i) sig (if local 1 0) 1 (ir-code-address (lw fnlab i))))))
+                          (when (and (/= (lw fnlab i) 0) (not (init-array-p i)))
+                            (isy-add-func k i (if local 1 0))))
                          ((and (= (sy tls i) 1) (= (lw emit-rel) 1) (/= (lw symoff i) +nooff+))
                           (isy-add (sy name i) +nooff+ (if (= (sy stclass i) +st-static+) 9 8) 0 (lw symoff i)))
                          ((/= (lw symoff i) +nooff+)
@@ -1612,6 +1634,7 @@
         (when (< (+ at 3) +sigs-cap+)
           (setf (lw sigs at) 118 (lw sigs (+ at 1)) 58 (lw sigs (+ at 2)) 0 (lw nsigs) (+ at 3))
           (isy-add (lit-sym "__xcc_c_host_init") at 3 1 (ir-code-address (lw hi-lab))))))
+    (isy-add-ctors)
     (cx-export-syms)
     (opt-inl-emit-clone-syms)
     (when (/= (ir-ctors-address) 0)

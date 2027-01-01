@@ -6,6 +6,6 @@
 (in-package :os.cc)
 
 (defcc-os windows ()
-  :names ("windows" "win32") :triples ("windows" "mingw") :machine "windows" :layers (unix windows)
+  :names ("windows" "win32") :triples ("windows" "mingw") :machine "windows" :errno "_errno" :layers (unix windows)
   :macros (("_WIN32" "1") ("__GNUC__" "13") ("__GNUC_MINOR__" "0") ("__USE_MINGW_ANSI_STDIO" "0"))
   :macros-64 (("_WIN64" "1")))

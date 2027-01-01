@@ -1526,6 +1526,13 @@ endif()
 if(TARGET xcc)
     include(${CMAKE_CURRENT_LIST_DIR}/mop/tests.cmake)
 endif()
+# an object for the machine that builds, linked by its own C compiler (not on Windows yet: no thread-local objects there)
+if(TARGET "${xspe_cbcaot_host_target}" AND NOT CMAKE_CROSSCOMPILING AND NOT WIN32)
+    add_test(NAME xcc_datarel
+        COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DCBCAOT=$<TARGET_FILE:${xspe_cbcaot_host_target}> -DCC=${CMAKE_C_COMPILER}
+            -DSRC=${CMAKE_CURRENT_LIST_DIR}/datarel.c -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_datarel
+            -P ${CMAKE_CURRENT_LIST_DIR}/datarel.cmake)
+endif()
 # .rs programs built by xcc -o and run (rust/toir.lisp): their output and status, and what is refused
 if(TARGET cbcaot AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_test(NAME xcc_rust_run

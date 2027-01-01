@@ -20,6 +20,7 @@
 (defconstant +rv64-zr+   (rv64-abi-val :reserved :zero) "zero register (DEFABI :reserved :zero)")
 (defconstant +rv64-ra+   (rv64-abi-val :reg :link) "link register (DEFABI :link)")
 (defconstant +rv64-sp+   (rv64-abi-val :reg :sp) "stack pointer (DEFABI :sp)")
+(defconstant +rv64-tp+   (rv64-abi-val :reserved :tls) "thread pointer (DEFABI :reserved :tls)")
 (defconstant +rv64-ip0+  (rv64-abi-val :own 0) "emitter scratch 0 (host-layer :rv64 :own)")
 (defconstant +rv64-ip1+  (rv64-abi-val :own 1) "emitter scratch 1 (host-layer :rv64 :own)")
 (defconstant +rv64-a0+   (rv64-abi-val :arg 0) "first integer argument register (DEFABI :args)")
@@ -200,6 +201,16 @@
 
      (defun rec-aot-jump-len () ,(or (isa-solved :jump-len) 8))))
 (define-rv64-derived-primitives)
+
+(defun rec-aot-emit-tls-ie (sym)
+  "the address of an object file's thread-local SYM: tp + the word of the GOT that the AUIPC (kind 15) and the LD reach"
+  (declare (type u32 sym))
+  (rec-rv64 (rv64w auipc :rd +rv64-ip0+ :imm20 0))
+  (rec-aot-note sym 15)
+  (rec-rv64 (rv64w ld :rd +rv64-ip0+ :rs1 +rv64-ip0+ :imm12 0))
+  (rec-rv64 (rv64w add :rd +rv64-ip0+ :rs1 +rv64-ip0+ :rs2 +rv64-tp+))
+  (rec-store-gpr 0 +rv64-ip0+)
+  1)
 
 ;;; ---- state, guest memory, and intra-block branch patching ------------------------------------------
 
@@ -410,9 +421,10 @@
   "compare 32-bit R against unsigned LIMIT and branch: MODE 0: <, 1: >=, 2: > -> patch pos"
   (declare (type u8 r mode) (type u32 limit))
   (rec-mov-imm +rv64-ip0+ limit)
-  (cond ((= mode 0) (rec-rv64-branch-ltu r +rv64-ip0+))
-        ((= mode 1) (rec-rv64-branch-geu r +rv64-ip0+))
-        (t (rec-rv64-branch-ltu +rv64-ip0+ r))))
+  (case mode
+    (0 (rec-rv64-branch-ltu r +rv64-ip0+))
+    (1 (rec-rv64-branch-geu r +rv64-ip0+))
+    (t (rec-rv64-branch-ltu +rv64-ip0+ r))))
 
 (defun rec-emit-test-u32-nz (r mask)
   "branch out when ((u32)(R & MASK)) != 0 -> patch pos"
@@ -497,21 +509,20 @@
 
 ;;; ---- ahead-of-time host hooks (aot.lisp) ------------------------------------------------------------
 
-(defun rec-aot-cmp-npc-jne (pc)
-  "compare stored next pc (t1 = +rv64-ip1+) with PC; branch if not equal -> patch pos"
-  (declare (type u64 pc))
-  (rec-mov-imm +rv64-ip0+ pc)
-  (rec-rv64-branch-ne +rv64-ip1+ +rv64-ip0+))
-
-(defun rec-aot-emit-branch-z (reg nz target kind)
-  "branch directly to TARGET (noted as KIND) when REG /= 0 (NZ = 1) or REG = 0 (NZ = 0)"
-  (declare (type u8 reg nz kind) (type u64 target))
-  (let ((over (rec-aot-emit-branch-z-skip reg (- 1 nz))))
-    (declare (type u32 over))
-    (rec-rv64-jump-raw 0)
-    (rec-aot-note target kind)
-    (rec-patch-rel32 over))
-  nil)
+(define-rec-aot-branch-ops
+  :cmp-npc-jne (progn (rec-mov-imm +rv64-ip0+ pc) (rec-rv64-branch-ne +rv64-ip1+ +rv64-ip0+))
+  :branch-z (let ((over (rec-aot-emit-branch-z-skip reg (- 1 nz))))
+              (declare (type u32 over))
+              (rec-rv64-jump-raw 0)
+              (rec-aot-note target kind)
+              (rec-patch-rel32 over))
+  :extend-ret (case kind
+                (0 (rec-rv64-slli +rv64-ret0+ +rv64-ret0+ 56) (rec-rv64-srai +rv64-ret0+ +rv64-ret0+ 56))
+                (1 (rec-rv64 (rv64w andi :rd +rv64-ret0+ :rs1 +rv64-ret0+ :imm12 #xFF)))
+                (2 (rec-rv64-slli +rv64-ret0+ +rv64-ret0+ 48) (rec-rv64-srai +rv64-ret0+ +rv64-ret0+ 48))
+                (3 (rv64-narrow +rv64-ret0+ +rv64-ret0+ 16))
+                (4 (rec-rv64 (rv64w addiw :rd +rv64-ret0+ :rs1 +rv64-ret0+ :imm12 0)))
+                (5 (rv64-narrow +rv64-ret0+ +rv64-ret0+ 32))))
 
 (defun rec-aot-jump-notes () 2)
 
@@ -602,22 +613,21 @@
           (progn
             ;; aux = old lane bits (shifted); +rv64-ip1+ = new 32-bit word
             (rec-rv64-and aux +rv64-ip1+ smask)
-            (cond ((= op #x29)
-                   (rec-rv64-xor +rv64-ip1+ +rv64-ip1+ aux)
-                   (rec-rv64-or +rv64-ip1+ +rv64-ip1+ val))
-                  ((= op #x25)
-                   (rec-rv64-add +rv64-a0+ aux val)
-                   (rec-rv64-and +rv64-a0+ +rv64-a0+ smask)
-                   (rec-rv64-xor +rv64-ip1+ +rv64-ip1+ aux)
-                   (rec-rv64-or +rv64-ip1+ +rv64-ip1+ +rv64-a0+))
-                  ((= op #x26)
-                   (rec-rv64-and +rv64-a0+ aux val)
-                   (rec-rv64-xor +rv64-ip1+ +rv64-ip1+ aux)
-                   (rec-rv64-or +rv64-ip1+ +rv64-ip1+ +rv64-a0+))
-                  ((= op #x27)
-                   (rec-rv64-or +rv64-ip1+ +rv64-ip1+ val))
-                  (t
-                   (rec-rv64-xor +rv64-ip1+ +rv64-ip1+ val)))
+            (case op
+              (#x29
+                (rec-rv64-xor +rv64-ip1+ +rv64-ip1+ aux)
+                (rec-rv64-or +rv64-ip1+ +rv64-ip1+ val))
+              (#x25
+                (rec-rv64-add +rv64-a0+ aux val)
+                (rec-rv64-and +rv64-a0+ +rv64-a0+ smask)
+                (rec-rv64-xor +rv64-ip1+ +rv64-ip1+ aux)
+                (rec-rv64-or +rv64-ip1+ +rv64-ip1+ +rv64-a0+))
+              (#x26
+                (rec-rv64-and +rv64-a0+ aux val)
+                (rec-rv64-xor +rv64-ip1+ +rv64-ip1+ aux)
+                (rec-rv64-or +rv64-ip1+ +rv64-ip1+ +rv64-a0+))
+              (#x27 (rec-rv64-or +rv64-ip1+ +rv64-ip1+ val))
+              (t (rec-rv64-xor +rv64-ip1+ +rv64-ip1+ val)))
             (rv64-atomic-sc 8 +rv64-a0+ +rv64-ip1+ +rv64-ip0+)
             (rec-rv64 (rv64-branch bne +rv64-a0+ +rv64-zr+ (wrap 64 (- again *rec-pos*))))
             (rec-rv64 (rv64w srl :rd +rv64-ip1+ :rs1 aux :rs2 sh)))))
@@ -700,18 +710,6 @@
   :fp-ret-single-form (progn (rec-rv64 (rv64w fmv.x.w :rd :ri :fs1 :rf))
                              (rv64-narrow :ri :ri 32)
                              (rec-store-gpr g :ri)))
-
-(defun rec-aot-extend-ret (kind)
-  "extend narrow integer return in +rv64-ret0+ to 64 bits: KIND 0=s8 1=u8 2=s16 3=u16 4=s32 5=u32"
-  (declare (type u8 kind))
-  (case kind
-    (0 (rec-rv64-slli +rv64-ret0+ +rv64-ret0+ 56) (rec-rv64-srai +rv64-ret0+ +rv64-ret0+ 56))
-    (1 (rec-rv64 (rv64w andi :rd +rv64-ret0+ :rs1 +rv64-ret0+ :imm12 #xFF)))
-    (2 (rec-rv64-slli +rv64-ret0+ +rv64-ret0+ 48) (rec-rv64-srai +rv64-ret0+ +rv64-ret0+ 48))
-    (3 (rv64-narrow +rv64-ret0+ +rv64-ret0+ 16))
-    (4 (rec-rv64 (rv64w addiw :rd +rv64-ret0+ :rs1 +rv64-ret0+ :imm12 0)))
-    (5 (rv64-narrow +rv64-ret0+ +rv64-ret0+ 32)))
-  nil)
 
 (define-rec-aot-thunk :rv64
   :save-base 16

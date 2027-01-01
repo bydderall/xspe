@@ -467,6 +467,9 @@
       (msg-lit ": for ") (msg-target-name tg)
       (msg-lit ", xcc takes native and armv8-a (cbcaot_a64 lowers for ARMv8.0)")
       (return-from resolve 0))
+    (when (and (= (tg-x86 tg) 0) (= tg +host-target+) (st-is march "native"))
+      (setf (cpu native) 1 (cpu name) march)   ; the translator for this machine knows what its CPU has
+      (return-from resolve 1))
     (when (= (tg-x86 tg) 0)
       (msg-lit "-march=") (msg-st march) (msg-lit ": xcc knows the CPUs of the x86 and AArch64 targets only, and the target is ")
       (msg-target-name tg)

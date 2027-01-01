@@ -223,7 +223,9 @@ A function with `__attribute__((constructor))` or `constructor(N)` is a
 constructor. xcc defines `__xcc_ctors`, an array of their addresses in the
 order a program's start calls them (a lower N first, those without one
 last, then in the order of the files and of their definitions), ended by a
-null pointer. An attribute that changes nothing a correct program computes
+null pointer. A relocatable object (`-c`) gives them to the linker in that
+order instead, and the system that loads the program calls them; one that
+names `__xcc_ctors` calls them itself. An attribute that changes nothing a correct program computes
 (`always_inline`, `unused`, `noreturn`, `noipa` ...; `*attr-kept*` in
 `parse.lisp`) is accepted; any other is refused with its name.
 
@@ -370,10 +372,12 @@ convention from it. A function called with two signatures is refused by name,
 with both; one with variable arguments has an entry a signature, all of them
 the one host symbol. A call of a host function that takes a `va_list`
 (`vprintf`, `vsnprintf` and the others) is refused by name: xcc's `va_list`
-is not the host's. Host calls accept up to 12 scalar arguments on x86-64 SysV
-and 8 on other targets. On AArch64, ahead of time, the words past the eighth
-(integers and pointers) go on the stack too; floats and aggregates there, and
-Mach-O, are refused. The x86-64 SysV caller uses CBC registers r0
+is not the host's. A caller has up to 12 scalar arguments of a host call in
+registers on x86-64, and 8 on other targets; the others are in the area that
+`r9` points to. Ahead of time, x86-64 and AArch64 read that area; the other
+hosts refuse such a call by name. AArch64 puts the words past the host's
+registers (integers and pointers) on the stack; floats and aggregates there,
+and a named argument there in Mach-O, are refused. The x86-64 SysV caller uses CBC registers r0
 through r11 and places excess integer or floating arguments on the native
 stack. A call with variable arguments has its own arguments' classes, when
 those are integers and pointers (`syscall`); with a floating one it is
@@ -496,13 +500,18 @@ is). `ir.md`, "Native images", says what it refuses and what it does not do. `xc
 ## A kit built by xcc
 
 `-DXSPE_KIT_CC=xcc` (with `-DXSPE_BUILD_XCC=ON`, docs/run.md "The kit's
-compiler") builds the emulator binary this way: `cmake/kitcc-aot.cmake`
-runs `xcc --native --exe` on the tree's kit.c, with the definitions and
-include directories the C compiler would have given it, then `cbcaot` on
-the image; the object links in kit.c's place with `cbcaot_lib` and the
-resolutes. The resolute's `main` calls the image's `kit_main` through its
-thunk, as `xcc_aotlib` does. `xcc_kitc` checks that a tree's kit.c lowers
-both ways, the plain one and `--native`.
+compiler") builds the emulator binary: `cmake/kitcc-aot.cmake` runs
+`xcc -c --tu-obj` on the tree's kit.c, with the definitions and include
+directories the C compiler would have given it. The object links in kit.c's
+place with the resolutes, and nothing of the bitcode is in the program. Its
+code calls the host's functions directly, and its data and its thread-local
+objects are in the sections where the system's linker looks for them. So the
+system chooses the program's place, and xcc writes no address of it.
+Each address in code or static data is a relocation (`xcc_datarel`).
+On Windows the kit is still an image by `xcc --native --exe` and `cbcaot`,
+linked with `cbcaot_lib`: an object there has no thread-local objects yet.
+`xcc_kitc` checks that a tree's kit.c lowers both ways, the plain one and
+`--native`.
 
 ## The kit compile report
 
@@ -1093,9 +1102,8 @@ The aim: a dist (`tools/dist/dist.sh`) makes a kit where no `cc`, `gcc` or
   macros of the target's system, which `src/os/<os>/cc.lisp` describes
   ([src/os/README.md](../../src/os/README.md), "A system to a C compiler"):
   `--os=NAME` or the triple of `--target=` names it. With neither it is the
-  host's where xcc runs on Linux, macOS or Windows (`XCC_HOST_*` in
-  `CMakeLists.txt` and `dist.sh`), and none elsewhere: an xcc on FreeBSD
-  defines no `__unix__` and no `__FreeBSD__` unless asked to.
+  host's where xcc runs on Linux, macOS, Windows or FreeBSD (`XCC_HOST_*` in
+  `CMakeLists.txt` and `dist.sh`), and none elsewhere.
   - `linux`: `__linux__`, `__linux`, `__unix__`, `__unix` and `__ELF__`, on
     ELF targets (not `__gnu_linux__`, as the library is not glibc).
   - `macos`: `__APPLE__`, `__MACH__`, `__unix__`, `__unix`.
@@ -1306,9 +1314,11 @@ Clang ([options.md](options.md)):
   register as an operand.
 - Inline assembly, which the bitcode will carry with its operands, and
   `tools/as`.
-- A program of `--native` on macOS. The address of an object is one `li`, so an
-  image ends below 2^31, and macOS gives a program none of its first 4 GiB.
-  There `XSPE_TOOLS_CC=xcc` and `XSPE_KIT_CC=xcc` stop the configure.
+- A program of `--native --exe` on macOS. The address of an object is one `li`, so
+  an image ends below 2^31, and macOS gives a program none of its first 4 GiB.
+  There `XSPE_TOOLS_CC=xcc` stops the configure. An object by `-c --tu-obj`, as
+  the kit's is, has no such limit.
+- Thread-local objects in an object for Windows (`-c --tu-obj`): refused by name.
 - The layout of bit-fields is the System V x86-64 one for all targets.
 - The built-in headers other than the three above still have LP64 types
   (`time_t`, `off_t`).

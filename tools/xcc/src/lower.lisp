@@ -70,6 +70,8 @@
 (defconstant +dbg-cap+ (cap "dbg" 262144) "source line entries for -g DWARF emission (C4)")
 (defconstant +vol-cap+ (cap "vol" 262144) "volatile load/store code-word indices for native AOT (CBCVOL01)")
 (defconstant +rel-cap+ (cap "rel" 262144) "relocatable address code-word indices for native AOT (CBCREL01)")
+(defconstant +drel-cap+ (ash (+ +data-cap+ +tls-cap+) -5)
+  "words of DREL: a bit for each byte of the data, then of the thread copies, where an image address starts (CBCDREL1)")
 (defconstant +hi-cap+ 4096 "static data host-pointer initialisers lowered into .init_array")
 (defconstant +dbgf-ht-cap+ (pow2-above (* 2 +files-cap+)) "open-addressing hash table for -g DWARF file interning")
 (defconstant +ctab-cap+ 64 "maximum elements of a static const array lowered to a bit-hack")
@@ -98,7 +100,7 @@
   ;; -k: the refusals, the names no unit defines
   (nrefused) (nrefused-fn) (nundef) (undef +undef-cap+)
   ;; the host table: each name, its signature's place in SIGS (a 0 after it); its place in the data
-  (nhost) (hostoff) (hostname +hosts-cap+) (hostsig +hosts-cap+) (nsigs) (sigs +sigs-cap+ (unsigned-byte 8))
+  (nhost) (hostoff) (hostname +hosts-cap+) (hostsig +hosts-cap+) (hostval +hosts-cap+) (nsigs) (sigs +sigs-cap+ (unsigned-byte 8))
   ;; the data, the zeroed data after the image, the thread blocks
   (ndata) (ndata-fixed) (dataalign) (nbss) (bssalign) (data +data-cap+ (unsigned-byte 8))
   (ntinit) (ntls) (tlsalign) (in-tls) (tls +tls-cap+ (unsigned-byte 8))
@@ -149,6 +151,8 @@
   (nvol) (vol-word +vol-cap+)
   ;; relocatable image address code-word indices (pass 2, sorted ascending, for CBCREL01)
   (nrel) (rel-word +rel-cap+)
+  ;; the image addresses that static data holds (pass 2, for CBCDREL1): their number, and a bit where each starts
+  (ndrel) (drel +drel-cap+)
   ;; static data host-pointer initialisers populated at startup via __xcc_c_host_init (.init_array)
   (nhi) (hi-lab) (hi-off +hi-cap+) (hi-slot +hi-cap+) (hi-add +hi-cap+ (signed-byte 64)))
 (defaccess lw *lw*)
@@ -273,15 +277,16 @@
   (when (/= (sext32 v) v)
     (imm32 +o-lih+ r (s64 (ash v -32)))))
 
-(defun address (r v)
-  "an address: always one li, so that both passes have the same length"
-  (declare (type (unsigned-byte 32) r) (type (unsigned-byte 64) v))
+(defun address (r v &optional (image 1))
+  "an address: always one li, so that both passes have the same length. With IMAGE 0 its number is what is wanted,
+   wherever the image is (a label's, which the bitcode's own jr takes)"
+  (declare (type (unsigned-byte 32) r image) (type (unsigned-byte 64) v))
   (if (and (= (lw pass) 2) (> v #x7FFFFFFF))
       (lrefuse "an address above 2^31")
       (progn (imm32 +o-li+ r (s64 v))
              (if (and (= (opt active) 1) (= (opt ovf) 0))
-                 (opt-mark-last (logior +of-addr+ +of-rel+))
-                 (when (> (lw nw) 0) (lw-rel-add (- (lw nw) 1)))))))
+                 (opt-mark-last (if (= image 1) (logior +of-addr+ +of-rel+) +of-addr+))
+                 (when (and (> (lw nw) 0) (= image 1)) (lw-rel-add (- (lw nw) 1)))))))
 
 (defun move (d a)
   (declare (type (unsigned-byte 32) d a))

@@ -1,10 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # XSPE_KIT_CC: the compiler of the kit's C (kit.c), docs/run.md "The kit's compiler". xcc is the default, on every system: where it
 # cannot write the program yet the configure stops and says so, and takes no other compiler by itself. cc is the build's own
-# C compiler (CMAKE_C_COMPILER). xcc is tools/xcc --native --exe, the kit's C to an image of the C bitcode, then
-# tools/cbcaot, the image to an ELF object of its blocks, which links in kit.c's place with the runtime's
-# library (cbcaot_lib) and the resolutes, which the build's C compiler still compiles (cmake/kitcc-aot.cmake).
-# The binary keeps its name, so every test of the tree runs on it.
+# C compiler (CMAKE_C_COMPILER). xcc is tools/xcc -c --tu-obj through tools/cbcaot, the kit's C to an object as any other
+# compiler's, which links in kit.c's place with the resolutes, which the build's C compiler still compiles
+# (cmake/kitcc-aot.cmake). The binary keeps its name, so every test of the tree runs on it.
 # XSPE_TOOLS_CC: the compiler of the build's own tools, xcc and ctil, docs/run.md "The tools' compiler", with the
 # same two values: xcc makes them as XSPE_KIT_CC=xcc makes the kit (cmake/toolscc.cmake), and every step after
 # runs those. tools/ctil and tools/xcc read it before this file says what it takes.
@@ -74,9 +73,9 @@ function(xspe_cc_check option cc build_xcc processor platform win32 compiler)
         message(FATAL_ERROR "${option}=xcc needs tools/cbcaot, which builds on x86-64, AArch64, or RISC-V 64 with the unix resolute or x86-64/AArch64 on Windows; "
             "this build is ${processor}, XSPE_PLATFORM=${platform}${on}. -D${option}=cc takes the build's C compiler, ${compiler}")
     endif()
-    if(ARGV8)
+    if(ARGV8 AND option STREQUAL "XSPE_TOOLS_CC")
         # Mach-O's __PAGEZERO. xcc puts an object's address in one li, which has 31 bits of it, so no image goes higher
-        message(FATAL_ERROR "${option}=xcc: macOS gives a program none of its first 4 GiB, and that is where xcc's programs "
+        message(FATAL_ERROR "${option}=xcc: macOS gives a program none of its first 4 GiB, and that is where the programs of xcc --exe "
             "have their image (tools/xcc/README.md, \"Not done\"). -D${option}=cc takes the build's C compiler, ${compiler}")
     endif()
     set(host "${ARGV7}")
@@ -221,8 +220,14 @@ if(XSPE_TOOLS_CC STREQUAL "xcc")
 endif()
 xspe_kit_cc_aot(xspe_kit_cc_aot_here "${CMAKE_SYSTEM_PROCESSOR}" "${XSPE_PLATFORM}" "${WIN32}")
 xspe_default_host(xspe_kit_cc_writes "${CMAKE_SYSTEM_PROCESSOR}")
-if(APPLE OR NOT XSPE_HOST STREQUAL xspe_kit_cc_writes)
-    set(xspe_kit_cc_aot_here OFF)  # macOS, or a kit for another CPU: no twin of it by cbcaot either
+if(NOT XSPE_HOST STREQUAL xspe_kit_cc_writes)
+    set(xspe_kit_cc_aot_here OFF)  # a kit for another CPU: no twin of it by cbcaot either
+endif()
+# on Windows the kit is still an image of the C bitcode, which cbcaot_lib maps: an object of xcc's has no thread-local
+# objects in COFF yet
+set(xspe_kit_cc_image OFF)
+if(WIN32 OR XSPE_PLATFORM STREQUAL "win32")
+    set(xspe_kit_cc_image ON)
 endif()
 xspe_kit_cc_cbcaot_target(xspe_cbcaot_host_target "${CMAKE_SYSTEM_PROCESSOR}")
 xspe_kit_cc_obj_format(xspe_cbcaot_obj_format "${XSPE_PLATFORM}" "${APPLE}" "${WIN32}")

@@ -742,23 +742,31 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
         set(kit_twin ON)
     endif()
     if(XSPE_KIT_CC STREQUAL "xcc" OR kit_twin)
-        # kit.c by xcc and cbcaot (cmake/kitcc-aot.cmake): the object of its image's blocks in its place, made
-        # with the definitions and include directories the C compiler would have given it
+        # kit.c by xcc and cbcaot (cmake/kitcc-aot.cmake): an object in its place, made with the definitions and include
+        # directories the C compiler would have given it
         set(kit_aot ${CMAKE_BINARY_DIR}/${XSPE_PREFIX}.aot.o)
         file(GLOB kit_rt_headers ${xspe_rt}/*/*.h)
+        set(kit_aot_args)
+        set(kit_aot_srcs ${kit_aot})
+        set(kit_aot_libs)
+        if(xspe_kit_cc_image)
+            set(kit_aot_args -DIMAGE=${CMAKE_BINARY_DIR}/${XSPE_PREFIX}.img -DFMT=${xspe_cbcaot_obj_format})
+            list(APPEND kit_aot_srcs ${xspe_rt}/common/hosttls.c)
+            set(kit_aot_libs cbcaot_lib)
+        endif()
         add_custom_command(OUTPUT ${kit_aot}
             COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DCBCAOT=$<TARGET_FILE:${xspe_cbcaot_host_target}> -DKITC=${kit_c}
-                -DIMAGE=${CMAKE_BINARY_DIR}/${XSPE_PREFIX}.img -DOUT=${kit_aot}
+                -DOUT=${kit_aot} ${kit_aot_args}
                 "-DDEFS=$<JOIN:$<TARGET_PROPERTY:${XSPE_PREFIX},COMPILE_DEFINITIONS>,|>"
-                "-DINCS=$<JOIN:$<TARGET_PROPERTY:${XSPE_PREFIX},INCLUDE_DIRECTORIES>,|>" -DFMT=${xspe_cbcaot_obj_format}
+                "-DINCS=$<JOIN:$<TARGET_PROPERTY:${XSPE_PREFIX},INCLUDE_DIRECTORIES>,|>"
                 -P ${PROJECT_SOURCE_DIR}/cmake/kitcc-aot.cmake
             DEPENDS xcc ${xspe_cbcaot_host_target} ${kit_c} ${kit_host_h} ${kit_rt_headers} ${PROJECT_SOURCE_DIR}/cmake/kitcc-aot.cmake
             COMMENT "xcc and ${xspe_cbcaot_host_target}: the ${XSPE_MACHINE} machine's C to an object"
             VERBATIM)
     endif()
     if(XSPE_KIT_CC STREQUAL "xcc")
-        add_executable(${XSPE_PREFIX} ${kit_aot} ${xspe_os_rt} ${xspe_gpu_rt} ${xspe_rt}/common/hosttls.c)
-        target_link_libraries(${XSPE_PREFIX} PRIVATE cbcaot_lib)
+        add_executable(${XSPE_PREFIX} ${kit_aot_srcs} ${xspe_os_rt} ${xspe_gpu_rt})
+        target_link_libraries(${XSPE_PREFIX} PRIVATE ${kit_aot_libs})
     elseif(XSPE_PLATFORM STREQUAL "android" AND NOT XSPE_ANDROID_ROOTED)
         # an app: the kit is the activity's library (cmake/android.cmake), lib<name>.so in the APK
         add_library(${XSPE_PREFIX} SHARED ${kit_c_srcs} ${xspe_os_rt} ${xspe_gpu_rt})
@@ -1245,21 +1253,21 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
         get_target_property(kit_srcs ${XSPE_PREFIX} SOURCES)
         if(XSPE_KIT_CC STREQUAL "xcc")
             set(kit_twin_by cc)
-            list(REMOVE_ITEM kit_srcs ${kit_aot} ${xspe_rt}/common/hosttls.c)
+            list(REMOVE_ITEM kit_srcs ${kit_aot_srcs})
             add_executable(${XSPE_PREFIX}_twin EXCLUDE_FROM_ALL ${kit_c} ${kit_srcs})
         else()
             set(kit_twin_by xcc)
             foreach(_kp IN LISTS kit_c_srcs)
                 list(REMOVE_ITEM kit_srcs ${_kp})
             endforeach()
-            add_executable(${XSPE_PREFIX}_twin EXCLUDE_FROM_ALL ${kit_aot} ${kit_srcs} ${xspe_rt}/common/hosttls.c)
+            add_executable(${XSPE_PREFIX}_twin EXCLUDE_FROM_ALL ${kit_aot_srcs} ${kit_srcs})
         endif()
         set_target_properties(${XSPE_PREFIX}_twin PROPERTIES OUTPUT_NAME ${XSPE_KIT_NAME}.${kit_twin_by})
         foreach(p COMPILE_DEFINITIONS COMPILE_OPTIONS INCLUDE_DIRECTORIES LINK_OPTIONS LINK_LIBRARIES
                 MANUALLY_ADDED_DEPENDENCIES)
             get_target_property(v ${XSPE_PREFIX} ${p})
-            if(v AND p STREQUAL "LINK_LIBRARIES" AND kit_twin_by STREQUAL "cc")
-                list(REMOVE_ITEM v cbcaot_lib)
+            if(v AND p STREQUAL "LINK_LIBRARIES" AND kit_twin_by STREQUAL "cc" AND kit_aot_libs)
+                list(REMOVE_ITEM v ${kit_aot_libs})
             endif()
             if(NOT v)
                 continue()
@@ -1270,7 +1278,7 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
             endif()
         endforeach()
         if(kit_twin_by STREQUAL "xcc")
-            target_link_libraries(${XSPE_PREFIX}_twin PRIVATE cbcaot_lib)
+            target_link_libraries(${XSPE_PREFIX}_twin PRIVATE ${kit_aot_libs})
         endif()
     endif()
     if(kit_thinlto)

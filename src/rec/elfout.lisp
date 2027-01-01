@@ -50,7 +50,7 @@
 (defpackage :elfout
   (:use :cl :core)
   (:export #:elf-eh-byte #:elf-lsda-byte #:elf-eh-put4 #:+elf-eh+ #:+elf-lsda+ #:*elf-neh* #:*elf-nlsda*
-           #:elf-reset #:elf-set-tables #:elf-set-format #:elf-set-tls #:elf-text-byte #:elf-data-byte #:elf-bss #:elf-symbol #:elf-sym-define #:elf-find-defined-sym #:elf-sym-sec #:elf-sym-val #:elf-reloc #:elf-init-add #:elf-write #:elf-exec-write
+           #:elf-reset #:elf-set-tables #:elf-set-format #:elf-set-tls #:elf-text-byte #:elf-data-byte #:elf-bss #:elf-symbol #:elf-sym-define #:elf-find-defined-sym #:elf-find-at #:elf-sym-sec #:elf-sym-val #:elf-reloc #:elf-init-add #:elf-write #:elf-exec-write
            #:coff-write #:pe-exec-write #:pe-import-lib-add #:macho-write #:elf-arch-fact
            #:+elf-text+ #:+elf-data+ #:+elf-bss+ #:+elf-tdata+ #:+elf-tbss+ #:+elf-undef+ #:+elf-func+ #:+elf-object+ #:+elf-tls+
            #:+elf-eh-ea+ #:+elf-lsda-ea+ #:*elf-eh-ea* #:*elf-lsda-ea*
@@ -65,6 +65,7 @@
            #:*elf-st-off-sh* #:*elf-st-total* #:*elf-st-symsize* #:*elf-st-relsize* #:*elf-st-cur*
            #:+r-x86-64-64+ #:+r-x86-64-pc32+ #:+r-x86-64-plt32+ #:+r-x86-64-gottpoff+ #:+r-aarch64-abs64+ #:+r-aarch64-call26+
            #:+r-aarch64-jump26+ #:+r-aarch64-adr-prel-pg-hi21+ #:+r-aarch64-add-abs-lo12-nc+
+           #:+r-aarch64-tlsie-adr-gottprel-page21+ #:+r-aarch64-tlsie-ld64-gottprel-lo12-nc+
            #:+r-riscv-64+ #:+r-riscv-call-plt+ #:+r-riscv-pcrel-hi20+ #:+r-riscv-pcrel-lo12-i+
            #:+r-ppc64-addr64+ #:+r-ppc64-rel24+ #:+r-ppc64-rel16-lo+ #:+r-ppc64-rel16-ha+
            #:+em-386+ #:+em-m68k+ #:+em-mips+ #:+em-ppc+ #:+em-ppc64+ #:+em-arm+ #:+em-sh+
@@ -95,6 +96,8 @@
 (defconstant +r-aarch64-add-abs-lo12-nc+ 277)
 (defconstant +r-aarch64-jump26+ 282)
 (defconstant +r-aarch64-call26+ 283)
+(defconstant +r-aarch64-tlsie-adr-gottprel-page21+ 541)
+(defconstant +r-aarch64-tlsie-ld64-gottprel-lo12-nc+ 542)
 (defconstant +r-riscv-64+ 2)
 (defconstant +r-riscv-call-plt+ 19)
 (defconstant +r-riscv-pcrel-hi20+ 23)
@@ -341,20 +344,31 @@
   (elf-sym-value-at k))
 
 (defun elf-find-defined-sym (name len)
-  "find an already-defined symbol in the ELF symbol table matching LEN bytes at guest address NAME -> sym index, or 0"
+  "find an already-defined symbol in the ELF symbol table matching LEN bytes at guest address NAME -> sym index, or 0;
+   not a thread-local one, which may be a static of one function and has the name of something else in another"
   (declare (type u64 name) (type u32 len))
   (loop for k from 1 below *elf-nsyms*
-        do (when (/= (elf-sym-sec-at k) +elf-undef+)
-             (let ((off (elf-sym-name-at k)))
-               (declare (type u32 off))
-               (when (and (< (+ off len) *elf-nstrtab*)
-                          (= (mem-read 8 (+ *elf-strtab* off len)) 0))
-                 (let ((eq t))
-                   (dotimes (j len)
-                     (when (/= (mem-read 8 (+ *elf-strtab* off j)) (mem-read 8 (+ name j)))
-                       (setq eq nil)
-                       (return)))
-                   (when eq (return-from elf-find-defined-sym k)))))))
+        do (let ((sec (elf-sym-sec-at k)))
+             (declare (type u8 sec))
+             (when (and (/= sec +elf-undef+) (/= sec +elf-tdata+) (/= sec +elf-tbss+))
+               (let ((off (elf-sym-name-at k)))
+                 (declare (type u32 off))
+                 (when (and (< (+ off len) *elf-nstrtab*)
+                            (= (mem-read 8 (+ *elf-strtab* off len)) 0))
+                   (let ((eq t))
+                     (dotimes (j len)
+                       (when (/= (mem-read 8 (+ *elf-strtab* off j)) (mem-read 8 (+ name j)))
+                         (setq eq nil)
+                         (return)))
+                     (when eq (return-from elf-find-defined-sym k))))))))
+  0)
+
+(defun elf-find-at (section value)
+  "the first symbol at VALUE of SECTION -> sym index, or 0"
+  (declare (type u8 section) (type u64 value))
+  (loop for k from 1 below *elf-nsyms*
+        do (when (and (= (elf-sym-sec-at k) section) (= (elf-sym-value-at k) value))
+             (return-from elf-find-at k)))
   0)
 
 (defun elf-sym-define (k section value size kind global)

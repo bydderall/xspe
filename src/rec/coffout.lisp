@@ -137,6 +137,7 @@
       (elf-full "the string table's bytes" *elf-nstrtab* *elf-strtab-room*)
       (elf-full "the symbols" *elf-nsyms* *elf-max-syms*)
       (elf-full "the relocations" *elf-nrel* *elf-max-relocs*)
+      (elf-full "the constructors" *elf-ninit* +elf-max-init+)
       (return-from coff-write 0))
     (let ((nreltext 0) (nreldata 0) (str-size 4) (bad-rel 0))
       (declare (type u64 nreltext nreldata str-size) (type u8 bad-rel))
@@ -155,24 +156,29 @@
       (let* ((ntext *elf-ntext*) (ndata *elf-ndata*) (nsyms (if (> *elf-nsyms* 0) (- *elf-nsyms* 1) 0))
              (rt-slots (if (>= nreltext #xFFFF) (+ nreltext 1) nreltext))
              (rd-slots (if (>= nreldata #xFFFF) (+ nreldata 1) nreldata))
-             (off-text 144)                                           ; 20 header + 3*40 shdrs, 16-aligned
+             (ninit *elf-ninit*)
+             (nsec (if (> ninit 0) 4 3))
+             (off-text (elf-align (+ 20 (* 40 nsec)) 16))             ; after the header and the section headers
              (off-data (elf-align (+ off-text ntext) 8))
-             (off-rt (elf-align (+ off-data ndata) 4))
+             (off-init (if (> ninit 0) (elf-align (+ off-data ndata) 8) (+ off-data ndata)))
+             (off-rt (elf-align (+ off-init (* 8 ninit)) 4))
              (off-rd (+ off-rt (* 10 rt-slots)))
-             (off-sym (elf-align (+ off-rd (* 10 rd-slots)) 4))
+             (off-ri (+ off-rd (* 10 rd-slots)))
+             (off-sym (elf-align (+ off-ri (* 10 ninit)) 4))
              (off-str (+ off-sym (* 18 nsyms)))
              (total (+ off-str str-size)))
-        (declare (type u64 ntext ndata nsyms rt-slots rd-slots off-text off-data off-rt off-rd off-sym off-str total))
+        (declare (type u64 ntext ndata nsyms rt-slots rd-slots ninit nsec off-text off-data off-init off-rt off-rd off-ri
+                       off-sym off-str total))
         (when (> total room)
           (elf-full "the COFF object's bytes" total room)
           (return-from coff-write 0))
         (dotimes (i total) (mem-write 8 (+ ea i) 0))
         ;; IMAGE_FILE_HEADER (20 bytes)
         (elf-put 2 ea mach)
-        (elf-put 2 (+ ea 2) 3)
+        (elf-put 2 (+ ea 2) nsec)
         (elf-put 4 (+ ea 8) off-sym)
         (elf-put 4 (+ ea 12) nsyms)
-        ;; 3 section headers: .text, .data, .bss
+        ;; the section headers: .text, .data, .bss
         (coff-shdr (+ ea 20) 46 116 101 120 116 ntext (if (> ntext 0) off-text 0)
                    (if (> nreltext 0) off-rt 0) (wrap 32 nreltext)
                    (logior +coff-scn-cnt-code+ +coff-scn-mem-exec+ +coff-scn-mem-read+ (coff-align-flag 16)))
@@ -182,6 +188,19 @@
         (coff-shdr (+ ea 100) 46 98 115 115 0 *elf-nbss* 0 0 0
                    (logior +coff-scn-cnt-uninit+ +coff-scn-mem-read+ +coff-scn-mem-write+
                            (coff-align-flag *elf-bss-align*)))
+        ;; the constructors: pointers that the C runtime calls before main, between its own .CRT$XCA and .CRT$XCZ
+        (when (> ninit 0)
+          (let ((sh (+ ea 140)))
+            (declare (type u64 sh))
+            (coff-shdr sh 46 67 82 84 36 (* 8 ninit) off-init off-ri (wrap 32 ninit)
+                       (logior +coff-scn-cnt-init+ +coff-scn-mem-read+ (coff-align-flag 8)))
+            (mem-write 8 (+ sh 5) 88) (mem-write 8 (+ sh 6) 67) (mem-write 8 (+ sh 7) 85))
+          (dotimes (i ninit)
+            (let ((at (+ ea off-ri (* 10 i))))
+              (declare (type u64 at))
+              (elf-put 4 at (* 8 i))
+              (elf-put 4 (+ at 4) (- (aref *elf-init-sym* i) 1))
+              (elf-put 2 (+ at 8) (coff-reloc-type (aref *elf-init-type* i))))))
         ;; Raw section bytes
         (dotimes (i ntext) (mem-write 8 (+ ea off-text i) (mem-read 8 (+ *elf-text* i))))
         (dotimes (i ndata) (mem-write 8 (+ ea off-data i) (mem-read 8 (+ *elf-data* i))))

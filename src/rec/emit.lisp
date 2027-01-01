@@ -149,6 +149,10 @@
 (defparameter *rec-nvtemp* 0
   "XMM scratch registers taken by the current guest instruction: the most it held at once, as *rec-ntemp*
    (rec-vtemp takes the first free one; spillsat.lisp compares it with gen.lisp's count)")
+(declaim (type u8 *rec-aot-object*))
+(defparameter *rec-aot-object* 0
+  "1: an object that only its own entries lead into: no table of its blocks, and no frame of the host's is ever dropped")
+
 (declaim (type u8 *rec-aot-frame* *rec-aot-internal*)
          (type u32 *rec-aot-inner* *rec-aot-save-k*
                    *rec-aot-stub-slowret* *rec-aot-stub-farjump* *rec-aot-stub-indjump* *rec-aot-stub-limit*
@@ -221,6 +225,7 @@
 (declaim (notinline rec-aot-fp-load-frame rec-aot-fp-load-frame-live rec-aot-fp-flush-frame rec-aot-fp-flush-local
                     rec-aot-fp-flush-live rec-aot-fp-store-live rec-aot-fp-flush-all rec-aot-fp-reset-local rec-aot-pre-insn rec-aot-post-insn
                     rec-aot-load-hot-entry rec-aot-callr-flush-csave rec-aot-callr-reload-post rec-aot-split-p
+                    rec-aot-emit-link-store rec-aot-emit-link-load rec-aot-emit-link-return rec-aot-callr-pointer
                     rec-aot-switch-p rec-aot-emit-switch rec-aot-switch-entry rec-aot-jump-notes rec-aot-text-align
                     rec-aot-or-reg rec-aot-store-ret-hi rec-aot-atomic-p rec-aot-emit-atomic rec-aot-mem-be-p rec-aot-emit-mem-be rec-aot-veneer-word
                     rec-aot-callr-outside))
@@ -269,6 +274,11 @@
 (defun rec-aot-pre-insn (insn) (declare (type u64 insn) (ignore insn)) nil)
 (defun rec-aot-post-insn (insn) (declare (type u64 insn) (ignore insn)) nil)
 (defun rec-aot-load-hot-entry () (rec-load-hot))
+;; an object's calls where the host keeps the return address in a register (*rec-aot-object*, REC-AOT-NATIVE-CALL-P false)
+(defun rec-aot-emit-link-store () nil)
+(defun rec-aot-emit-link-load () nil)
+(defun rec-aot-emit-link-return () nil)
+(defun rec-aot-callr-pointer (ra) (declare (type u16 ra) (ignore ra)) nil)
 (defun rec-aot-callr-flush-csave () nil)
 (defun rec-aot-callr-reload-post (ret-pc) (declare (type u64 ret-pc) (ignore ret-pc)) nil)
 (defun rec-aot-split-p (pc) (declare (type u64 pc) (ignore pc)) nil)
@@ -2153,7 +2163,8 @@
 ;; the instructions an ahead-of-time block writes itself, instead of a plan or the interpreter (aot.lisp
 ;; redefines both: the C bitcode's hcall, a host function by SysV, and its atomics, which threads share):
 ;; none in a build without it
-(declaim (notinline rec-aot-own-p rec-aot-own rec-aot-emit-jump rec-aot-emit-step-stub rec-aot-emit-tls-ie))
+(declaim (notinline rec-aot-own-p rec-aot-own rec-aot-edge rec-aot-emit-jump rec-aot-emit-stop rec-aot-emit-divide-edge rec-aot-emit-tls-ie
+                   rec-aot-emit-tls-call))
 (defun rec-aot-own-p (insn)
   (declare (type u64 insn) (ignore insn))
   nil)
@@ -2166,12 +2177,31 @@
   (declare (type u64 pc) (type u8 kind) (ignore pc kind))
   nil)
 
-(defun rec-aot-emit-step-stub ()
-  "emit a target-native standalone __cbcaot_step(cpu, insn) helper into *REC-CODE* -> 1 if emitted, else 0"
+(defun rec-aot-edge (pc insn)
+  "true when an object, which has no interpreter to ask, writes itself what INSN at PC does where its native code does not
+   hold (aot.lisp)"
+  (declare (type u64 pc insn) (ignore pc insn))
+  nil)
+
+(defun rec-aot-emit-stop ()
+  "emit the host's instruction that no program goes on from -> 1 if emitted, else 0"
+  0)
+
+(defun rec-aot-emit-divide-edge (insn)
+  "emit what the divide INSN of the C bitcode does where the host's own raises: a stop for a divisor of 0, which C leaves
+   undefined, and the value that wraps for the least one by -1, which goes to the state and to the alias -> 1 if emitted,
+   else 0"
+  (declare (type u64 insn) (ignore insn))
   0)
 
 (defun rec-aot-emit-tls-ie (sym)
   "emit target-native Initial-Exec TLS address load for STT_TLS symbol SYM into CBC r0 -> 1 if emitted, else 0"
+  (declare (type u32 sym) (ignore sym))
+  0)
+
+(defun rec-aot-emit-tls-call (sym)
+  "emit Mach-O's way to a thread-local object's address, a call through SYM's descriptor, which leaves it in the
+   register of a call's result -> 1 if emitted, else 0"
   (declare (type u32 sym) (ignore sym))
   0)
 
@@ -3173,6 +3203,8 @@
         ;; an instruction an ahead-of-time object writes itself (aot.lisp): its own code instead
         (when (and (= *rec-aot* 1) (rec-aot-own-p insn))
           (return-from rec-emit-fallback (rec-aot-own pc i insn)))
+        (when (and (= *rec-aot* 1) (rec-aot-edge pc insn))
+          (return-from rec-emit-fallback nil))
         (setq *rec-blk-inline-flush* 1 *rec-seed-ok-n* 0 *rec-exit-ntargets* 0 *rec-exit-target0* 0 *rec-exit-target1* 0)
         (rec-clear-const-gpr)
         (rec-flush-dirty)
@@ -3664,7 +3696,8 @@
            (host-rec-unlock)))
        nil)))
 
-(defmacro define-rec-fixed-frame-aot (ind-target-reg &key custom-stack-args custom-choose-saved custom-host-pointer)
+(defmacro define-rec-fixed-frame-aot (ind-target-reg &key custom-stack-args custom-choose-saved custom-host-pointer
+                                                   custom-direct-entry)
   "host-neutral fixed-frame save helper and non-native-call AOT hooks shared by emit{a64,rv64,ppc}.lisp"
   `(progn
      ;; no unwind tables without the host's calls
@@ -3703,7 +3736,7 @@
        (rec-load-npc ,ind-target-reg)
        nil)
 
-     (defun rec-aot-emit-unwind-pops () (rec-emit-pops))
+     (defun rec-aot-emit-unwind-pops () (when (= *rec-aot-object* 0) (rec-emit-pops)) nil)
      (defun rec-aot-emit-leaf-marker () nil)
      (defun rec-aot-emit-slot-store (frame pc)
        (declare (type u32 frame) (type u64 pc) (ignore frame pc)) nil)
@@ -3729,35 +3762,42 @@
      (defun rec-aot-hcall-store-agg-ret (bytes)
        (declare (type u8 bytes) (ignore bytes)) nil)
      (defun rec-aot-hcall-store-pair-ret () nil)
-     (defun rec-aot-thunk-fp-arg (double v g)
-       (declare (type u8 double v) (type u16 g) (ignore double v g)) nil)
-     (defun rec-aot-thunk-fp-arg-off (double v off)
-       (declare (type u8 double v) (type u32 off) (ignore double v off)) nil)
-     (defun rec-aot-direct-thunk-supported-p () nil)
-     (defun rec-aot-direct-enter (total-bytes sp-off)
-       (declare (type u32 total-bytes sp-off) (ignore total-bytes sp-off)) nil)
-     (defun rec-aot-direct-leave (total-bytes)
-       (declare (type u32 total-bytes) (ignore total-bytes)) nil)
-     (defun rec-aot-direct-lea-ctx (g off)
-       (declare (type u16 g) (type u32 off) (ignore g off)) nil)
-     (defun rec-aot-direct-store-ctx-off (off reg)
-       (declare (type u32 off) (type u8 reg) (ignore off reg)) nil)
-     (defun rec-aot-direct-load-stack-to-ctx (ctx-off slot-idx total-bytes)
-       (declare (type u32 ctx-off slot-idx total-bytes) (ignore ctx-off slot-idx total-bytes)) nil)
-     (defun rec-aot-direct-lea-stack (g slot-idx total-bytes)
-       (declare (type u16 g) (type u32 slot-idx total-bytes) (ignore g slot-idx total-bytes)) nil)
-     (defun rec-aot-direct-lea-ctx-to-off (dst-off off)
-       (declare (type u32 dst-off off) (ignore dst-off off)) nil)
-     (defun rec-aot-direct-lea-stack-to-off (dst-off slot-idx total-bytes)
-       (declare (type u32 dst-off slot-idx total-bytes) (ignore dst-off slot-idx total-bytes)) nil)
-     (defun rec-aot-direct-load-ctx-ret (off bytes)
-       (declare (type u32 off) (type u8 bytes) (ignore off bytes)) nil)
-     (defun rec-aot-direct-local-call (stub target-off)
-       (declare (type u32 stub target-off) (ignore stub target-off)) nil)
-     (defun rec-aot-direct-trampoline-call (stub blk-off tramp-off)
-       (declare (type u32 stub blk-off tramp-off) (ignore stub blk-off tramp-off)) nil)
-     (defun rec-aot-emit-pcrel-addr (reg addr)
-       (declare (type u8 reg) (type u64 addr) (ignore reg addr)) nil)
+     ,@(unless custom-direct-entry
+         '((defun rec-aot-thunk-fp-arg (double v g)
+           (declare (type u8 double v) (type u16 g) (ignore double v g)) nil)
+         (defun rec-aot-thunk-fp-arg-off (double v off)
+           (declare (type u8 double v) (type u32 off) (ignore double v off)) nil)
+         (defun rec-aot-direct-thunk-supported-p () nil)
+         (defun rec-aot-direct-enter (total-bytes sp-off)
+           (declare (type u32 total-bytes sp-off) (ignore total-bytes sp-off)) nil)
+         (defun rec-aot-direct-leave (total-bytes)
+           (declare (type u32 total-bytes) (ignore total-bytes)) nil)
+         (defun rec-aot-direct-lea-ctx (g off)
+           (declare (type u16 g) (type u32 off) (ignore g off)) nil)
+         (defun rec-aot-direct-store-ctx-off (off reg)
+           (declare (type u32 off) (type u8 reg) (ignore off reg)) nil)
+         (defun rec-aot-direct-load-stack-to-ctx (ctx-off slot-idx total-bytes)
+           (declare (type u32 ctx-off slot-idx total-bytes) (ignore ctx-off slot-idx total-bytes)) nil)
+         (defun rec-aot-direct-lea-stack (g slot-idx total-bytes)
+           (declare (type u16 g) (type u32 slot-idx total-bytes) (ignore g slot-idx total-bytes)) nil)
+         (defun rec-aot-direct-lea-ctx-to-off (dst-off off)
+           (declare (type u32 dst-off off) (ignore dst-off off)) nil)
+         (defun rec-aot-direct-lea-stack-to-off (dst-off slot-idx total-bytes)
+           (declare (type u32 dst-off slot-idx total-bytes) (ignore dst-off slot-idx total-bytes)) nil)
+         (defun rec-aot-direct-load-ctx-ret (off bytes)
+           (declare (type u32 off) (type u8 bytes) (ignore off bytes)) nil)
+         (defun rec-aot-direct-local-call (stub target-off)
+           (declare (type u32 stub target-off) (ignore stub target-off)) nil)
+         (defun rec-aot-direct-trampoline-call (stub blk-off tramp-off)
+           (declare (type u32 stub blk-off tramp-off) (ignore stub blk-off tramp-off)) nil)
+         (defun rec-aot-fresh-enter (bytes slot)
+           (declare (type u32 bytes slot) (ignore bytes slot)) nil)
+         (defun rec-aot-fresh-leave (bytes)
+           (declare (type u32 bytes) (ignore bytes)) nil)
+         (defun rec-aot-emit-pcrel-addr (reg addr)
+           (declare (type u8 reg) (type u64 addr) (ignore reg addr)) nil)
+         (defun rec-aot-fresh-call (target kind)
+           (declare (type u64 target) (type u8 kind) (ignore target kind)) nil)))
      (defun rec-aot-callr-host-post () nil)
      ,@(unless custom-stack-args
          '((defun rec-aot-stack-arg-pad (count)
