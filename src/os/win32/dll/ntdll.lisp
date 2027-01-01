@@ -572,10 +572,10 @@
   (file-flush handle io))
 ;; [WINESRC] dlls/ntdll/unix/file.c, NtCancelIoFile (facts); the helpers are in nt/file.lisp
 (defwin32-stdcall "NtCancelIoFile" :ret :i32 :args ((handle :addr) (io-status :addr))
-  (file-cancel handle io-status))
+  (file-cancel handle 0 io-status))
 ;; [WINESRC] dlls/ntdll/unix/file.c, NtCancelIoFileEx (facts); the helpers are in nt/file.lisp
 (defwin32-stdcall "NtCancelIoFileEx" :ret :i32 :args ((handle :addr) (io :addr) (io-status :addr))
-  (file-cancel handle io-status))
+  (file-cancel handle io io-status))
 ;; [WINESRC] dlls/ntdll/unix/file.c, NtLockFile (facts); the helpers are in nt/file.lisp
 (defwin32-stdcall "NtLockFile" :ret :i32 :args ((file :addr) (event :addr) (apc :addr) (apc-user :addr) (io-status :addr) (offset :addr) (count :addr) (key :addr) (dont-wait :u8) (exclusive :u8))
   (file-refuse 7 +status-not-implemented+ "win32: NtLockFile: byte-range locks are not implemented"))
@@ -587,7 +587,9 @@
   (file-delete attr))
 ;; [WINESRC] dlls/ntdll/unix/file.c, NtDeviceIoControlFile (facts); the helpers are in nt/file.lisp
 (defwin32-stdcall "NtDeviceIoControlFile" :ret :i32 :args ((handle :addr) (event :addr) (apc :addr) (apc-context :addr) (io :addr) (code :u32) (in-buffer :addr) (in-size :u32) (out-buffer :addr) (out-size :u32))
-  (file-refuse 5 +status-not-supported+ "win32: NtDeviceIoControlFile, code " (hex code 1) ": not supported"))
+  (if (= (obj-kind handle) +obj-sock+)
+      (afd-ioctl handle event apc apc-context io (wrap 32 code) in-buffer (wrap 32 in-size) out-buffer (wrap 32 out-size))
+      (file-refuse 5 +status-not-supported+ "win32: NtDeviceIoControlFile, code " (hex code 1) ": not supported")))
 ;; [WINESRC] dlls/ntdll/unix/file.c, NtFsControlFile (facts); the helpers are in nt/file.lisp
 (defwin32-stdcall "NtFsControlFile" :ret :i32 :args ((handle :addr) (event :addr) (apc :addr) (apc-context :addr) (io :addr) (code :u32) (in-buffer :addr) (in-size :u32) (out-buffer :addr) (out-size :u32))
   (file-refuse 6 +status-not-supported+ "win32: NtFsControlFile, code " (hex code 1) ": not supported"))

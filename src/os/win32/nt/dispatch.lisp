@@ -15,6 +15,7 @@
   (sy-reset)
   (file-reset)
   (pipe-reset)
+  (afd-reset)
   (ucb-reset)
   (wnd-reset)
   (msg-reset)

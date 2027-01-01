@@ -625,9 +625,9 @@
    FILE_DELETE_ON_CLOSE): its handle at HANDLE-OUT, IO's status and information set -> the status.
    [WINESRC] dlls/ntdll/unix/file.c, NtCreateFile"
   (declare (type u64 handle-out oa io) (type u32 access sharing disp options))
-  (if (= (pipe-name-p oa) 1)
-      (pipe-open handle-out access oa io)
-      (file-open-path handle-out access oa io sharing disp options)))
+  (cond ((= (pipe-name-p oa) 1) (pipe-open handle-out access oa io))
+        ((= (afd-name-p oa) 1) (afd-open handle-out access io))
+        (t (file-open-path handle-out access oa io sharing disp options))))
 
 (defun file-open-path (handle-out access oa io sharing disp options)
   "FILE-OPEN of a name that is not a pipe's: a host file or directory"
@@ -1057,7 +1057,8 @@
   (declare (type u64 handle io ptr) (type u32 len cls setp))
   (let ((slot (file-of handle)) (st 0) (info 0))
     (declare (type u32 slot st info))
-    (cond ((>= slot +file-max+) (setq st +status-invalid-handle+))
+    (cond ((and (= setp 1) (= (obj-kind handle) +obj-sock+)) (setq st (afd-set-info handle ptr len cls)))
+          ((>= slot +file-max+) (setq st +status-invalid-handle+))
           ((= setp 1) (setq st (file-set-info slot ptr len cls)))
           (t (setq st (file-query-info slot ptr len cls) info *fs-info*)))
     (when (/= st +status-success+) (when (/= st +status-buffer-overflow+) (setq info 0)))
@@ -1406,9 +1407,13 @@
     (iosb-set io st 0)
     st))
 
-(defun file-cancel (handle io-status)
-  "NtCancelIoFile and NtCancelIoFileEx: no request is pending (synchronous I/O) -> STATUS_NOT_FOUND"
-  (declare (type u64 handle io-status))
-  (let ((st (if (>= (file-of handle) +file-max+) +status-invalid-handle+ +status-not-found+)))
+(defun file-cancel (handle io io-status)
+  "NtCancelIoFile (IO 0) and NtCancelIoFileEx (the I/O whose IO_STATUS_BLOCK is IO). Only a socket has I/O that is
+   pending; the others: STATUS_NOT_FOUND"
+  (declare (type u64 handle io io-status))
+  (let ((st (cond ((= (obj-kind handle) +obj-sock+) (afd-cancel handle io))
+                  ((>= (file-of handle) +file-max+) +status-invalid-handle+)
+                  (t +status-not-found+))))
+    (declare (type u32 st))
     (iosb-set io-status st 0)
     st))

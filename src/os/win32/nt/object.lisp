@@ -87,6 +87,7 @@
 (defconstant +obj-job+ 15)
 (defconstant +obj-other+ 16)      ; a kind nothing reads yet: a handle that only closes
 (defconstant +obj-pipe+ 17)       ; a named pipe's end (nt/pipe.lisp)
+(defconstant +obj-sock+ 18)       ; a socket (nt/afd.lisp)
 
 (defconstant +h-process+ #xFFFFFFFFFFFFFFFF)
 (defconstant +h-thread+ #xFFFFFFFFFFFFFFFE)
@@ -173,6 +174,7 @@
         ((= kind +obj-key+) (key-release payload))
         ((= kind +obj-section+) (section-release payload))
         ((= kind +obj-pipe+) (pipe-release payload))
+        ((= kind +obj-sock+) (afd-release payload))
         (t nil))
   nil)
 

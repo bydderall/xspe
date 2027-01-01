@@ -52,7 +52,8 @@
          (type (simple-array u64 (#.(* +cpu-gprs+ +max-threads+))) *thr-gpr*)
          (type u32 *thr-cur* *thr-count* *thr-current-id*)
          (type u8 *thr-timed-out* *thr-switch-pending*)
-         (type u64 *thr-slice-end* *thr-stack-next*))
+         (type u32 *io-live*)
+         (type u64 *thr-slice-end* *thr-stack-next* *io-wake-at*))
 (defparameter *thr-state* (make-array +max-threads+ :element-type 'u8 :initial-element 0))
 (defparameter *thr-timed-out-at* (make-array +max-threads+ :element-type 'u8 :initial-element 0))
 (defparameter *thr-suspend* (make-array +max-threads+ :element-type 'u32 :initial-element 0))
@@ -76,6 +77,9 @@
 (defparameter *thr-count* 1)
 (defparameter *thr-current-id* #x14)
 (defparameter *thr-timed-out* 0)
+;; I/O that ends later (nt/afd.lisp): 1 while any is left, and the earliest time limit of one (0 none)
+(defparameter *io-live* 0)
+(defparameter *io-wake-at* 0)
 (defparameter *thr-switch-pending* 0)
 (defparameter *thr-slice-end* 0)
 (defparameter *thr-stack-next* 0)
@@ -166,7 +170,9 @@
   (and (= (aref *thr-state* i) +thr-run+) (= (aref *thr-suspend* i) 0)))
 
 (defun thread-wake-due ()
-  "the blocked threads whose time ran out made runnable, their call to see THREAD-TIMED-OUT-P"
+  "the blocked threads whose time ran out made runnable, their call to see THREAD-TIMED-OUT-P; the I/O that is
+   done by now ended, which may wake others"
+  (when (= *io-live* 1) (afd-service))
   (let ((now (w32-usec)))
     (dotimes (i *thr-count*)
       (when (and (= (aref *thr-state* i) +thr-blocked+) (/= (aref *thr-wake-at* i) 0) (>= now (aref *thr-wake-at* i)))
@@ -183,8 +189,8 @@
     r))
 
 (defun thread-earliest-wake ()
-  "the earliest time limit of a blocked thread, 0 when none has one"
-  (let ((t0 0))
+  "the earliest time limit of a blocked thread or of an I/O, 0 when none has one"
+  (let ((t0 (if (= *io-live* 1) *io-wake-at* 0)))
     (declare (type u64 t0))
     (dotimes (i *thr-count*)
       (when (and (= (aref *thr-state* i) +thr-blocked+) (/= (aref *thr-wake-at* i) 0)
@@ -198,7 +204,8 @@
   (setq *thr-switch-pending* 0)
   (thread-wake-due)
   (let ((n (thread-next)))
-    (loop while (and (= n +max-threads+) (/= (thread-earliest-wake) 0))
+    (loop while (and (= n +max-threads+)
+                     (or (/= (thread-earliest-wake) 0) (and (= *io-live* 1) (= (afd-outside-p) 1))))
           do (let ((now (w32-usec)) (at (thread-earliest-wake)))
                ;; core has no host sleep: the loop spins to the time limit *(a gap)*
                (declare (ignorable now at))

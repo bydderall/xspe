@@ -6119,6 +6119,10 @@ and 10 to 13 (1.0 to 1.3). Read for facts, nothing copied.
   (2026-11-19), LGPL-2.1-or-later: its `dlls/<dll>/<dll>.spec` files, read for facts only (export
   names, ordinals, calling conventions, argument kinds, forwards, API sets), and winebuild's spec
   format (`tools/winebuild/winebuild.man.in`); no code is taken (tools/winspec, src/sys/win32).
+- **[WINE1118]** The Wine project. *Wine* source tree, tag wine-11.18
+  (`https://gitlab.winehq.org/wine/wine`), LGPL-2.1-or-later: the codes and the structures of the socket device
+  Afd as Wine's `ws2_32.dll` uses them (`include/wine/afd.h`, `server/sock.c`, `dlls/ntdll/unix/socket.c`; facts
+  only). Used in: `src/os/win32/nt/afd.lisp`.
 - **[WINE1123]** The Wine project. *Wine* source tree, tag wine-11.23
   (https://gitlab.winehq.org/wine/wine.git), commit 6a4bd25bb98dd0a840bef4a5ee8e8f4e07f3a987,
   LGPL-2.1-or-later: the system calls' arguments where they differ from [WINESRC]'s, for the DLLs a
