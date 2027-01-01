@@ -438,6 +438,22 @@
 
   ;; ---- lane maps ---------------------------------------------------------------------
 
+  (defun expand-fmaps (form)
+    "FORM with its FMAPs as the VMAPs they are"
+    (cond ((atom form) form)
+          ((eq (car form) 'quote) form)
+          ((eq (car form) 'fmap) (expand-fmaps (macroexpand-1 form)))
+          (t (mapcar #'expand-fmaps form))))
+
+  (defun inline-lanes (form)
+    "FORM with the lane functions (DEFLANE) it calls inlined"
+    (cond ((atom form) form)
+          ((eq (car form) 'quote) form)
+          ((assoc (car form) *shade-lanes*)
+           (destructuring-bind (params body) (rest (assoc (car form) *shade-lanes*))
+             (inline-lanes (sublis (mapcar #'cons params (mapcar #'inline-lanes (rest form))) body))))
+          (t (mapcar #'inline-lanes form))))
+
   (defun lane-map (value fields &key (width 32) (operand-p (constantly t)) static)
     "-> the lane variables, the lane body and the operands of VALUE, what a
      vector instruction writes, when it is a map of WIDTH-bit lanes (a VMAP,

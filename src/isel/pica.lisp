@@ -81,7 +81,7 @@
   (defparameter *pica-rewrites*
     (list (list 'fadd-commutes '(a b) '(fadd :f32 :rne a b) '(fadd :f32 :rne b a))
           (list 'fmul-commutes '(a b) '(fmul :f32 :rne a b) '(fmul :f32 :rne b a))
-          (let ((m (lambda (a b) (canon (pica-inline-lanes `(isa.pica::pica-mul-lane ,a ,b))))))
+          (let ((m (lambda (a b) (canon (inline-lanes `(isa.pica::pica-mul-lane ,a ,b))))))
             (list 'pica-mul-commutes '(a b) (explicit-conditions (funcall m 'a 'b)) (explicit-conditions (funcall m 'b 'a))))))
 
   (defun pica-cover (expr classes)
@@ -89,7 +89,7 @@
      ((leaf . :input or :uniform) ...) its free operands"
     (let ((*pica-leaf-classes* classes) (*uwidth-leaf* nil) (*rewrites* (append *rewrites* *pica-rewrites*)))
       (with-isel-host ((isel-host :pica))
-        (cover (canon (pica-inline-lanes expr)) :f32 (mapcar #'car classes) (make-hash-table :test 'equal)))))
+        (cover (canon (inline-lanes expr)) :f32 (mapcar #'car classes) (make-hash-table :test 'equal)))))
 
   (defun pica-program (plan out inputs uniforms)
     "PLAN's instructions: each node's result in a temporary (r0 up), the root's in output register OUT (0-15);

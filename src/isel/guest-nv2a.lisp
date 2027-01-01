@@ -6,13 +6,6 @@
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (export '(nv2a-lane-map nv2a-lane-kind))
   (dolist (m '("NVP-SRC" "NVP-SRCX" "NVP-MAC" "NVP-ILU")) (pushnew m *vocabulary-macros* :test #'string=))
-  (defun nv2a-fmap (x) (cond ((atom x) x) ((eq (car x) 'quote) x) ((eq (car x) 'fmap) (nv2a-fmap (macroexpand-1 x))) (t (mapcar #'nv2a-fmap x))))
-  (defun nv2a-inline (x)
-    (cond ((atom x) x) ((eq (car x) 'quote) x)
-          ((assoc (car x) *shade-lanes*)
-           (destructuring-bind (ps body) (rest (assoc (car x) *shade-lanes*))
-             (nv2a-inline (sublis (mapcar #'cons ps (mapcar #'nv2a-inline (rest x))) body))))
-          (t (mapcar #'nv2a-inline x))))
   (defun nv2a-source-p (x) (and (consp x) (symbolp (car x)) (member (symbol-name (car x)) '("NVP-SRC" "NVP-SRCX") :test #'string=)))
   (defun nv2a-lane-kind (insn)
     (let ((v (lane-write (insn-body insn) '("NVP-MAC" "NVP-ILU")))) (and v (consp v) (string= (symbol-name (car v)) "FMAP") :f32)))
@@ -20,7 +13,7 @@
     "-> lane params, lane body, source forms of INSN's staged result, or nil."
     (let ((v (lane-write (insn-body insn) '("NVP-MAC" "NVP-ILU"))))
       (and v (consp v) (string= (symbol-name (car v)) "FMAP")
-           (lane-map (canon (nv2a-inline (canon (nv2a-fmap v))))
+           (lane-map (canon (inline-lanes (canon (expand-fmaps v))))
                      (mapcar (lambda (f) (cons (first f) (third f))) (insn-fields insn)) :operand-p #'nv2a-source-p)))))
 
 (defmacro define-nv2a-grv ()
