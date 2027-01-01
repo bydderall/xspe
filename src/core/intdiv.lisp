@@ -215,12 +215,13 @@
     (let ((r 1) (neg1 (funcall const-fn -1)) (zero (funcall const-fn 0)))
       (loop for (e . rest) on entries
             do (let ((kind (first e)) (ea (second e)) (eb (third e)) (er (cdddr e)))
-                 (cond ((eq kind 'truncate)
-                        (setq r (funcall and-fn r (funcall or-fn (logxor 1 (funcall eq-fn eb neg1))
-                                                           (funcall eq-fn er (funcall neg-fn ea nil))))))
-                       ((eq kind 'rem)
-                        (setq r (funcall and-fn r (funcall or-fn (logxor 1 (funcall eq-fn eb neg1))
-                                                           (funcall eq-fn er zero))))))
+                 (case kind
+                   (truncate
+                     (setq r (funcall and-fn r (funcall or-fn (logxor 1 (funcall eq-fn eb neg1))
+                                                        (funcall eq-fn er (funcall neg-fn ea nil))))))
+                   (rem
+                     (setq r (funcall and-fn r (funcall or-fn (logxor 1 (funcall eq-fn eb neg1))
+                                                        (funcall eq-fn er zero))))))
                  (dolist (f rest)
                    (when (eq kind (first f))
                      (setq r (funcall and-fn r

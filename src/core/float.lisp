@@ -461,11 +461,11 @@
                                1
                                (logior (ash (ash xb (- k)) 1) (b2i (/= (bit-field xb 0 k) 0))))
                      e (- ya lim 1))))
-         (if (= sa sb)
-             (ieee-round f rm sa e (+ big small) out)
-             (cond ((> big small) (ieee-round f rm sa e (- big small) out))
-                   ((< big small) (ieee-round f rm sb e (- small big) out))
-                   (t (ieee-result f out (ieee-zero f (b2i (= rm 4))) 0)))))))))
+         (cond
+           ((= sa sb) (ieee-round f rm sa e (+ big small) out))
+           ((> big small) (ieee-round f rm sa e (- big small) out))
+           ((< big small) (ieee-round f rm sb e (- small big) out))
+           (t (ieee-result f out (ieee-zero f (b2i (= rm 4))) 0))))))))
 
 (defieee ieee-add (f rm a b out)
   "A + B"
@@ -711,7 +711,10 @@
            (let ((v (if (= sign 1) (- mag) mag)))
              (cond ((< v lo) (if (= out 0) lo +fflag-invalid+))
                    ((> v hi) (if (= out 0) hi +fflag-invalid+))
-                   (t (if (= out 0) v (if (= inexact 0) 0 +fflag-inexact+)))))))))
+                   (t (cond
+                        ((= out 0) v)
+                        ((= inexact 0) 0)
+                        (t +fflag-inexact+)))))))))
 
 ;;; ---- comparisons, minimum and maximum ---------------------------------------------------
 
@@ -742,7 +745,10 @@
         ((or (ieee-nan-p f a) (ieee-nan-p f b))
          (ieee-result f out (ieee-dnan f) (ieee-snan-flags f a b)))
         (t (let ((lt (< (ieee-order f a) (ieee-order f b))))
-             (ieee-result f out (if (= max 0) (if lt a b) (if lt b a)) 0)))))
+             (ieee-result f out (cond
+                                  ((= max 0) (if lt a b))
+                                  (lt b)
+                                  (t a)) 0)))))
 
 ;;; ---- the primitives ---------------------------------------------------------------------
 ;;;

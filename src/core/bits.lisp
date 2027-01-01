@@ -1160,11 +1160,13 @@
            (sext-shl (if (or lane-p (= k 64)) `(sext ,k ,shl) `(sext 64 (wrap 64 (sext ,k ,shl)))))
            (back-raw (cond ((and static-sh (= sh k)) 0)
                            (static-sh
-                            (if dst-signed
+                            (cond
+                              (dst-signed
                                 (if (or lane-p (= k 64))
                                     `(wrap ,k (ash ,sext-shl ,(- sh)))
-                                    `(logand (wrap 64 (ash ,sext-shl ,(- sh))) ,ones))
-                                (if lane-p `(wrap ,k (ash ,shl ,(- sh))) `(ash ,shl ,(- sh)))))
+                                    `(logand (wrap 64 (ash ,sext-shl ,(- sh))) ,ones)))
+                              (lane-p `(wrap ,k (ash ,shl ,(- sh))))
+                              (t `(ash ,shl ,(- sh)))))
                            (dst-signed
                             (if (or lane-p (= k 64))
                                 `(wrap ,k (ash ,sext-shl (- ,shc)))
@@ -1195,21 +1197,23 @@
            (r8m1 `(logxor ,y8 255))
            (vx-s64 (if (= k 64) `(sext 64 ,vx) `(sext 64 (wrap 64 (sext ,k ,vx)))))
            (mask-k (lambda (e) (if (= k 64) e `(logand ,e ,ones))))
-           (r-base (if lane-p
+           (r-base (cond
+                     (lane-p
                        (if src-signed
                            `(wrap ,k (ash (sext ,k ,vx) (- ,r8)))
-                           `(if (> ,r8 ,(1- k)) 0 (wrap ,k (ash ,vx (- ,r8)))))
-                       (if src-signed
-                           (funcall mask-k `(wrap 64 (ash ,vx-s64 (- (logand (if (< ,r8 ,k) ,r8 ,(1- k)) 63)))))
-                           `(if (< ,r8 ,k) (ash ,vx (- (logand ,r8 63))) 0))))
+                           `(if (> ,r8 ,(1- k)) 0 (wrap ,k (ash ,vx (- ,r8))))))
+                     (src-signed
+                       (funcall mask-k `(wrap 64 (ash ,vx-s64 (- (logand (if (< ,r8 ,k) ,r8 ,(1- k)) 63))))))
+                     (t `(if (< ,r8 ,k) (ash ,vx (- (logand ,r8 63))) 0))))
            (r-expr (if rnd
-                       (let ((rb2 (if lane-p
+                       (let ((rb2 (cond
+                                    (lane-p
                                       (if src-signed
                                           `(wrap ,k (ash (sext ,k ,vx) (- ,r8m1)))
-                                          `(if (> ,r8m1 ,(1- k)) 0 (wrap ,k (ash ,vx (- ,r8m1)))))
-                                      (if src-signed
-                                          `(wrap 64 (ash ,vx-s64 (- (logand (if (< ,r8m1 ,k) ,r8m1 ,(1- k)) 63))))
-                                          `(if (< ,r8m1 ,k) (ash ,vx (- (logand ,r8m1 63))) 0)))))
+                                          `(if (> ,r8m1 ,(1- k)) 0 (wrap ,k (ash ,vx (- ,r8m1))))))
+                                    (src-signed
+                                      `(wrap 64 (ash ,vx-s64 (- (logand (if (< ,r8m1 ,k) ,r8m1 ,(1- k)) 63)))))
+                                    (t `(if (< ,r8m1 ,k) (ash ,vx (- (logand ,r8m1 63))) 0)))))
                          (if lane-p
                              `(wrap ,k (+ ,r-base (logand ,rb2 1)))
                              (funcall mask-k `(wrap 64 (+ ,r-base (logand ,rb2 1))))))
@@ -1638,9 +1642,10 @@
         (when (and (= poly #xEDB88320) (member bits '(8 16 32 64)))
           (let* ((mask (1- (ash 1 bits)))
                  (inv (logand #xb4e5b025f7011641 mask))
-                 (m (cond ((= bits 64) `(logxor (wrap 32 ,c) (wrap 64 ,v)))
-                          ((= bits 32) `(wrap 32 (logxor (wrap 32 ,c) (wrap 32 ,v))))
-                          (t `(logand (logxor (wrap 32 ,c) ,v) ,mask))))
+                 (m (case bits
+                      (64 `(logxor (wrap 32 ,c) (wrap 64 ,v)))
+                      (32 `(wrap 32 (logxor (wrap 32 ,c) (wrap 32 ,v))))
+                      (t `(logand (logxor (wrap 32 ,c) ,v) ,mask))))
                  (q (if (= bits 64)
                         `(wrap 64 (clmul 64 (wrap 64 ,m) ,inv))
                         `(logand (wrap 64 (clmul 64 (wrap 64 ,m) ,inv)) ,mask)))
