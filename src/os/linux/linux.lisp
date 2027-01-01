@@ -43,7 +43,7 @@
 
 (in-package :os.linux.a64)
 (os:define-svc-table)
-(define-unix-system linux-a64 :numbers linux-a64 :conv linux-a64 :calls (("exit_group" "_exit"))
+(define-unix-system linux-a64 :arch arm64 :numbers linux-a64 :conv linux-a64 :calls (("exit_group" "_exit"))
   :structs (("stat" linux-generic-stat) ("timespec" linux-timespec64)))
 
 (in-package :os.linux.rv64)

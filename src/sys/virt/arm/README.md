@@ -30,3 +30,13 @@ Modes: `lle` (`-DXSPE_MODE`).
 | `--drive FILE` | none | raw block image for VirtIO-blk / SBSA AHCI |
 | `--ram MIB` | none | guest RAM size in MiB (default 128) |
 | `--model IDX` | none | active machine revision index when multiple revisions are subscribed |
+
+## Linux user programs
+
+`-DXSPE_MACHINE=linux-arm64` selects the HLE configuration of this board.
+The kit takes a static AArch64 ELF as its image and returns the guest's exit
+status. Use `--log 0 --unpaced --audio none` for just the program's output.
+The CPU starts at EL0 with the image path as argv[0] and an empty environment.
+This first configuration serves freestanding programs using write and exit_group.
+It has no kernel, devices, dynamic loader, memory allocation calls or threads.
+The ordinary `virt/arm` build still defaults to LLE.

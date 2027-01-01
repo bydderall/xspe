@@ -1,5 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # ARM Virt board files in load order: package, subscribed :machine revisions, board & CPU.
+if(XSPE_MODE STREQUAL "hle")
+    return()
+endif()
 if(NOT DEFINED XSPE_VIRT_ARM_MODEL_FILES)
     xspe_machine_revisions(virt_arm ${CMAKE_CURRENT_LIST_DIR} virt)
 endif()

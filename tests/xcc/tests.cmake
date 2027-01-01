@@ -6,6 +6,12 @@
 # bitcode and run, each also built by the C compiler of the build.
 if(XSPE_BUILD_XCC AND TARGET xcc)
     set(cc_t ${CMAKE_CURRENT_LIST_DIR})
+    if(XSPE_MACHINE_OS STREQUAL "linux" AND TARGET ${XSPE_PREFIX} AND TARGET cbcaot_a64)
+        add_test(NAME linux_program
+            COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DKIT=$<TARGET_FILE:${XSPE_PREFIX}>
+                -DTRIPLE=aarch64-aapcs -DOUT=${CMAKE_CURRENT_BINARY_DIR}/linux-line
+                -P ${PROJECT_SOURCE_DIR}/tests/os/linux/line.cmake)
+    endif()
     function(xspe_cc_test name mode input)
         set(nz_arg)
         if(ARGN STREQUAL "EXPECT_NONZERO")

@@ -84,10 +84,11 @@
 
 (defunix-serve "getpid" (system) 1)
 
-(defunix-serve "write" (system fd buf count)
+(defunix-serve "write" (system fd buf count &optional console)
   `(let ((fd (wrap 32 ,fd)) (buf (wrap 32 ,buf)) (n (wrap 32 ,count)))
      (declare (type u32 fd buf n))
-     (cond ((or (= fd 1) (= fd 2)) (host-write-bytes buf n) n)
+     (cond ((or (= fd 1) (= fd 2))
+            ,(if console `(,console fd ,buf ,count) '(progn (host-write-bytes buf n) n)))
            ((and (< fd +unix-fds+) (/= (aref *unix-fd* fd) 0))
             (let ((r (lib::host-fs-write (wrap 32 (- (aref *unix-fd* fd) 1)) buf n)))
               (if (< r 0) (unix-host-error ,system r) r)))
@@ -211,7 +212,7 @@
                      (say 0 ""))
                  -1))))))
 
-(defmacro define-unix-dispatch (function system)
+(defmacro define-unix-dispatch (function system &key console)
   (let ((declared (unix-declared system))
         (refused (unix-system-fact system :refused))
         (words '(a0 a1 a2 a3 a4 a5))
@@ -229,7 +230,8 @@
                              ;; arguments on a stack are not read
                              (if (> argc (unix-argument-words system))
                                  `(unix-refuse ,system ,number ,own "takes arguments on the stack: not described")
-                                 `(,server ,system ,@(mapcar (lambda (i) (nth i words)) at)))))
+                                 `(,server ,system ,@(mapcar (lambda (i) (nth i words)) at)
+                                           ,@(when (and console (string= (third d) "write")) (list console))))))
                           (why `(unix-refuse ,system ,number ,own ,(format nil "is refused: ~A" why)))
                           (d `(unix-refuse ,system ,number ,own "is declared but not served"))
                           (t `(unix-refuse ,system ,number ,own "is not described"))))
