@@ -61,22 +61,25 @@
 (in-package :sys.x64)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (defvar *pe-target* '(:machines (#x8664) :magic #x20B :word 64 :relocs (:highlow :dir64))
-    "the images of the build's programs, a constant of the build")
+  (defun pe-target ()
+    "the images of the build's programs, a constant of the build: the machine's parameters', else x86-64's"
+    (if (boundp '*pe-target*)
+        (symbol-value '*pe-target*)
+        '(:machines (#x8664) :magic #x20B :word 64 :relocs (:highlow :dir64))))
   (defparameter *pe-reloc-kinds* '((:high . 1) (:low . 2) (:highlow . 3) (:highadj . 4) (:mips-jmpaddr . 5) (:dir64 . 10))
     "the base relocation types ([PECOFF], \"Base Relocation Types\")")
-  (defun pe-word () (getf *pe-target* :word)))
+  (defun pe-word () (getf (pe-target) :word)))
 
 (defmacro pe-case (&key w64 w32) "the form of the images' width" (if (= (pe-word) 64) w64 w32))
 (defmacro pe-ptr (ea) `(mem-read ,(pe-word) ,ea :le))
 (defmacro pe-set-ptr (ea v) (if (= (pe-word) 64) `(mem-write 64 ,ea ,v :le) `(mem-write 32 ,ea (wrap 32 ,v) :le)))
-(defmacro pe-magic () (getf *pe-target* :magic))
+(defmacro pe-magic () (getf (pe-target) :magic))
 (defmacro pe-ordinal-shift () (- 1 (pe-word)))
 (defconstant +pe-word-bytes+ (floor (pe-word) 8))
-(defmacro pe-machine-p (m) `(or ,@(mapcar (lambda (k) `(= ,m ,k)) (getf *pe-target* :machines))))
+(defmacro pe-machine-p (m) `(or ,@(mapcar (lambda (k) `(= ,m ,k)) (getf (pe-target) :machines))))
 (defmacro pe-reloc-p (ty kind)
   "TY is the relocation type KIND and the target has it"
-  (if (member kind (getf *pe-target* :relocs)) `(= ,ty ,(cdr (assoc kind *pe-reloc-kinds*))) nil))
+  (if (member kind (getf (pe-target) :relocs)) `(= ,ty ,(cdr (assoc kind *pe-reloc-kinds*))) nil))
 
 ;; the HLE's functions are thunks 0 .. +hle-max+ - 1 (params.lisp), the unknown imports' the next +unk-max+
 (defconstant +unk-max+ 4096)

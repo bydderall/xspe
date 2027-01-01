@@ -14,10 +14,15 @@
     (incf *h-bad*)
     (format t "FAIL: ~A: ~S, not ~S~%" what got want)))
 
-;; the area's reset without the windows', the messages' and Direct3D's, which are not loaded
-(defun w32-state-reset ()
-  (obj-reset) (thread-reset) (vm-reset) (sy-reset) (file-reset) (pipe-reset)
-  nil)
+;; what the area's reset (dispatch.lisp) asks of the files that are not loaded: system calls, windows, messages, Direct3D
+(defun syscall-reset () nil)
+(defun wnd-reset () nil)
+(defun msg-reset () nil)
+(defun disp-reset () nil)
+(defun d3-reset () nil)
+(defvar *crt-stub-said* 0)
+(defvar *sh32-stub-said* 0)
+(defvar *wgl-stub-said* 0)
 
 (defvar *h-img* (make-array #x400 :element-type '(unsigned-byte 8) :initial-element 0))
 (defun h-put (bytes at v) (dotimes (i bytes) (setf (aref *h-img* (+ at i)) (ldb (byte 8 (* 8 i)) v))))

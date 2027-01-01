@@ -364,4 +364,4 @@ if(NOT XSPE_I386_SYSTEM)
     win32_hello_test(x86 cpu-i386.lisp ${win32_nt}/seg-i386.lisp "${win32_nt}/bus-i386.lisp;${win32_nt}/fetch.lisp"
         ${win32_i386} ${PROJECT_SOURCE_DIR}/src/isa/x86/abi.lisp)
 endif()
-win32_hello_test(arm64 cpu-a64.lisp "" ${win32_nt}/fetch.lisp ${XSPE_A64_EL0})
+win32_hello_test(arm64 cpu-a64.lisp "" ${win32_nt}/fetch.lisp ${CMAKE_CURRENT_LIST_DIR}/widebuild.lisp ${XSPE_A64_EL0})
