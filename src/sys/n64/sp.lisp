@@ -148,17 +148,11 @@
 (defun sp-dma-written (a v)              ; the graphics HLE's check: a DMA wrote V at RDRAM A
   (declare (type u32 a) (type u64 v) (ignore a v))
   nil)
-(declaim (type u8 *rsp-imem-new*) (notinline rsp-block-steps rsp-imem-written))
+(declaim (type u8 *rsp-imem-new*))
 (defparameter *rsp-imem-new* 1 "1: IMEM was written since the runner looked at it")
 (define-run-variables *rsp-imem-new*)
 (defmacro rsp-imem-changed (addr nbytes)
-  `(progn (setq *rsp-imem-new* 1) (rsp-imem-written ,addr ,nbytes)))
-(defun rsp-block-steps (cpu max)         ; defined again by the RSP's recompiler (header): instructions run, 0 none
-  (declare (type mips cpu) (type u32 max) (ignore cpu max))
-  0)
-(defun rsp-imem-written (addr nbytes)    ; NBYTES written at IMEM offset ADDR (wrapping); defined again (header)
-  (declare (type u32 addr nbytes) (ignore addr nbytes))
-  nil)
+  `(progn (setq *rsp-imem-new* 1) (rsp-code-written ,addr ,nbytes)))
 
 (defun sp-reset ()
   (unit-home rsp)

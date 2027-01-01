@@ -92,7 +92,7 @@
   (n64-reset)
   (rsp-thread-start)
   (dotimes (i 24) (mem-write 32 (+ +imem+ (* 4 i)) (aref *rsprec-prog* i)))
-  (rsp-imem-written 0 96)
+  (rsp-code-written 0 96)
   (dotimes (i 512) (mem-write 64 (+ +dmem+ (* 8 i)) 0))
   (mem-write 64 #x200000 0)
   (dotimes (i 6) (mem-write 32 (+ #x1000 (* 4 i)) (aref *rsprec-cpu* i)))

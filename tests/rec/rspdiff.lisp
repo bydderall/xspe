@@ -1,6 +1,6 @@
 ;; The N64's RSP recompiled against its interpreter: random programs of
 ;; straight code in IMEM run by rsp-step and by the RSP's run of blocks
-;; (src/rec/n64.lisp's RSP-REC-STEPS: blocks made from the plans of
+;; (src/rec/unitrec.lisp's RSP-REC-STEPS: blocks made from the plans of
 ;; src/isel/mipsx86.lisp's pair (:x86 :rsp), a register the low word of its slot)
 ;; from the same state must end in the same state: the registers, pc, npc,
 ;; nnpc, the vector unit's registers and DMEM. Lowered to C
@@ -131,7 +131,7 @@
     (dotimes (i +rlen+)
       (isa.mips::mips-bus-write32 (+ isa.mips:+rsp-imem+ (logand (+ o (* 4 i)) #xFFC))
                                   (aref *words* (+ (* k +rlen+) i))))
-    (sys.n64::rsp-imem-written o (* 4 +rlen+))
+    (sys.n64::rsp-code-written o (* 4 +rlen+))
     o))
 
 (defun init (cpu k o)
@@ -273,13 +273,13 @@
 (defun run-middle ()
   "a block longer than two code pages, then one word written on the page in its middle alone"
   (dotimes (i 64) (isa.mips::mips-bus-write32 (+ isa.mips:+rsp-imem+ (* 4 i)) (addiu-r1 1)))
-  (sys.n64::rsp-imem-written 0 256)
+  (sys.n64::rsp-code-written 0 256)
   (run-straight "straight code")
   (isa.mips::mips-bus-write32 (+ isa.mips:+rsp-imem+ (* 4 24)) (addiu-r1 256))
-  (sys.n64::rsp-imem-written (* 4 24) 4)
+  (sys.n64::rsp-code-written (* 4 24) 4)
   (run-straight "one word of its middle page written")
   (isa.mips::mips-bus-write32 (+ isa.mips:+rsp-imem+ (* 4 24)) (addiu-r1 1))
-  (sys.n64::rsp-imem-written (* 4 24) 4)
+  (sys.n64::rsp-code-written (* 4 24) 4)
   (run-straight "and written back")
   nil)
 

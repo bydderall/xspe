@@ -42,8 +42,7 @@
 ;;;; between two instructions as the step leaves them.
 ;;;;
 ;;;; A second MIPS guest of a build (the N64's RSP, on x86-64: its map and
-;;;; glue are the machine's files for the host, n64x86m.lisp and
-;;;; n64x86.lisp) takes its emitters and its branches with their delay
+;;;; glue are unitrec.lisp's) takes its emitters and its branches with their delay
 ;;;; slots from the two macros the CPU's are made with,
 ;;;; DEFINE-MIPS-EMITTERS and DEFINE-MIPS-BLOCK-GLUE, its functions named
 ;;;; from its prefix (the CPU's rec: REC-NATIVE, REC-EMIT-ONE..., the hooks
@@ -113,8 +112,8 @@
           ;; REC-BOUNDARY-CLEAR-P already checks every carried register.
           (t `(= (,(car copy) ,cpu) (,(car value) ,cpu))))))
 
-;; A second MIPS guest of the build (the N64's RSP, its glue the machine's
-;; file for the host: n64x86.lisp) takes the emitters and the branches of
+;; A second MIPS guest of the build (a unit of the machine's, as the N64's
+;; RSP: unitrec.lisp) takes the emitters and the branches of
 ;; this file through the same two macros, DEFINE-MIPS-EMITTERS and
 ;; DEFINE-MIPS-BLOCK-GLUE, its functions named from its prefix (the CPU's is
 ;; rec: block.lisp's hooks) and made from its own model's ISA

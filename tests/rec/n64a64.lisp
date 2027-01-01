@@ -330,7 +330,7 @@
     (dotimes (i n)
       (mem-write 32 (+ isa.mips:+rsp-imem+ pc (* 4 i)) (aref words i)))
     (mem-write 32 (+ isa.mips:+rsp-imem+ pc (* 4 n)) #x03E00008)
-    (sys.n64::rsp-imem-written pc (* 4 (+ n 1)))
+    (sys.n64::rsp-code-written pc (* 4 (+ n 1)))
     ;; Zero DMEM test window in both guest memory and A64 mem-base
     (dotimes (i #x200)
       (mem-write 8 (+ isa.mips:+rsp-dmem+ i) 0)

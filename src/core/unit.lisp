@@ -38,6 +38,9 @@
 ;;;;   (NAME-UNIT-STEPS max)    at most MAX instructions there -> how many ran; 0: the next one is :STEP's
 ;;;;   (NAME-UNIT-HOME)         what is there of its state comes back
 ;;;;   (NAME-UNIT-CLOSE)        the run's end
+;;;;   (NAME-BLOCK-STEPS cpu max)        at most MAX instructions on the host's own processor in recompiled blocks -> how many
+;;;;                            ran; 0: the next one is :STEP's
+;;;;   (NAME-CODE-WRITTEN at bytes)      the machine says that BYTES bytes at the offset AT of :CODE were written
 ;;;;
 ;;;; Here they do nothing. Who writes a unit's code for another processor defines them again. The machine runs its unit by
 ;;;; UNIT-STEPS, UNIT-AGAIN and UNIT-HOME.
@@ -491,7 +494,8 @@
       `(eval-when (:compile-toplevel :load-toplevel :execute) (unit-declare ',name ',options))
       (flet ((own (fmt) (intern (format nil fmt (symbol-name name)))))
         (let ((runner (own "*~A-RUNNER*")) (until (own "*~A-HOST-UNTIL*"))
-              (open (own "~A-UNIT-OPEN")) (steps (own "~A-UNIT-STEPS")) (home (own "~A-UNIT-HOME")) (close (own "~A-UNIT-CLOSE")))
+              (open (own "~A-UNIT-OPEN")) (steps (own "~A-UNIT-STEPS")) (home (own "~A-UNIT-HOME")) (close (own "~A-UNIT-CLOSE"))
+              (blocks (own "~A-BLOCK-STEPS")) (written (own "~A-CODE-WRITTEN")))
           `(progn
              (eval-when (:compile-toplevel :load-toplevel :execute) (unit-declare ',name ',options))
              (declaim (type u8 ,runner) (type u64 ,until) (notinline ,open ,steps ,home ,close))
@@ -501,7 +505,10 @@
              (defun ,open (check) (declare (type u32 check) (ignore check)) 2)
              (defun ,steps (max) (declare (type u32 max) (ignore max)) 0)
              (defun ,home () nil)
-             (defun ,close () nil))))))
+             (defun ,close () nil)
+             (declaim (notinline ,blocks ,written))
+             (defun ,blocks (cpu max) (declare (type ,(isa-state (find-isa (getf options :isa))) cpu) (type u32 max) (ignore cpu max)) 0)
+             (defun ,written (addr nbytes) (declare (type u32 addr nbytes) (ignore addr nbytes)) nil))))))
 
 (defmacro unit-steps (name max own)
   "at most MAX instructions of the unit NAME by who runs it -> how many ran; 0: the next one is its :STEP's. OWN is that on the

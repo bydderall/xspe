@@ -66,7 +66,7 @@ if(XSPE_HAVE_I486)
         list(APPEND rec_vr_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
     endforeach()
     xspe_rec_auto_regmap(rec_vr_lisp "${rec_auto_gen}" mips i386)
-    foreach(f hosts emit emitcore ../isa/x86/shortwords emitx86 vec space known gen merge genx86 block memwin mips n64)
+    foreach(f hosts emit emitcore ../isa/x86/shortwords emitx86 vec space known gen merge genx86 block memwin mips n64 unitrec)
         list(APPEND rec_vr_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
     endforeach()
     string(REPLACE ";" "\\;" rec_vr_cc "-DCC=${CMAKE_C_COMPILER};-m32;-march=i486;${XSPE_I386_STACK_FLAGS}")
@@ -88,7 +88,7 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
         list(APPEND rec_vr_x86_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
     endforeach()
     xspe_rec_auto_regmap(rec_vr_x86_lisp "${rec_auto_gen}" mips x86)
-    foreach(f hosts emit emitcore ../isa/x86/shortwords emitx86 vec space known gen merge genx86 block memwin mips n64)
+    foreach(f hosts emit emitcore ../isa/x86/shortwords emitx86 vec space known gen merge genx86 block memwin mips n64 unitrec)
         list(APPEND rec_vr_x86_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
     endforeach()
     add_test(NAME rec_vr4300_x86
@@ -167,18 +167,19 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
             -DEXPECTED=${XSPE_GOLDEN_DIR}/rec_vr4300_fpu.out ${xspe_golden_args} ${xspe_lowcmp_cache} -P ${PROJECT_SOURCE_DIR}/tests/lowcmp.cmake)
     set_tests_properties(rec_vr4300_fpu PROPERTIES LABELS golden ${xspe_rec_props})
     xspe_ctil_opts(TESTS rec_vr4300_fpu OPTS --workers ${xspe_rec_workers})
-# The N64's RSP recompiled onto x86-64 (src/rec/n64.lisp, its map n64x86m.lisp, the CPU's glue first: mips.lisp,
+# The N64's RSP recompiled onto x86-64 (src/rec/unitrec.lisp, its map derived, the CPU's glue first: mips.lisp,
 # whose macros it takes) against its interpreter (rspdiff.lisp): both MIPS models, its code in IMEM
 # kept by content (lcode.lisp)
     xspe_mips_files(rec_rsp "vr4300;rsp" ON)
     set(rec_rsp_x86_lisp ${XSPE_CORE} ${CMAKE_CURRENT_LIST_DIR}/vrbuild.lisp ${rec_rsp} ${rec_n64_stand}
+        ${CMAKE_CURRENT_LIST_DIR}/rspcode.lisp
         ${XSPE_X86_BUILD} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_MIPSX86})
     foreach(f package regmap)
         list(APPEND rec_rsp_x86_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
     endforeach()
     xspe_rec_auto_regmap(rec_rsp_x86_lisp "${rec_auto_gen}" mips x86)
-    xspe_rec_machine_auto_regmap(rec_rsp_x86_lisp "${rec_auto_gen}" n64 x86)
-    foreach(f hosts emit emitcore ../isa/x86/shortwords emitx86 vec space known gen merge genx86 block lcode memwin mips n64)
+    xspe_rec_auto_regmap(rec_rsp_x86_lisp "${rec_auto_gen}" rsp x86)
+    foreach(f hosts emit emitcore ../isa/x86/shortwords emitx86 vec space known gen merge genx86 block lcode memwin mips n64 unitrec)
         list(APPEND rec_rsp_x86_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
     endforeach()
     add_test(NAME rec_rsp_x86
@@ -204,6 +205,7 @@ block(PROPAGATE rec_n64_a64_rec)
 endblock()
 set(rec_n64_a64_search_lisp ${XSPE_CORE} ${CMAKE_CURRENT_LIST_DIR}/vrbuild.lisp ${rec_n64_a64_mips}
     ${rec_n64_stand}
+    ${CMAKE_CURRENT_LIST_DIR}/rspcode.lisp
     ${XSPE_A64_EL0} ${XSPE_ISEL_CORE} ${XSPE_ISEL_A64} ${XSPE_ISEL_MIPSA64} ${CMAKE_CURRENT_LIST_DIR}/mipsplans.lisp)
 set(rec_n64_a64_lisp ${rec_n64_a64_search_lisp} ${rec_n64_a64_rec})
 xspe_lower_run(rec_n64_a64 rec_n64_a64 NO_ECL
@@ -265,6 +267,7 @@ block(PROPAGATE rec_n64_ppc_rec)
 endblock()
 set(rec_n64_ppc_search_lisp ${XSPE_CORE} ${CMAKE_CURRENT_LIST_DIR}/vrbuild.lisp ${rec_n64_ppc_mips}
     ${rec_n64_stand}
+    ${CMAKE_CURRENT_LIST_DIR}/rspcode.lisp
     ${rec_r3k_ppc_isa} ${XSPE_ISEL_CORE} ${XSPE_ISEL_PPC} ${XSPE_ISEL_MIPSPPC} ${CMAKE_CURRENT_LIST_DIR}/mipsplans.lisp)
 set(rec_n64_ppc_lisp ${rec_n64_ppc_search_lisp} ${rec_n64_ppc_rec})
 xspe_lower_run(rec_n64_ppc rec_n64_ppc NO_ECL

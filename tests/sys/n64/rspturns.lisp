@@ -64,7 +64,7 @@
   (n64-reset)
   (rsp-thread-start)
   (dotimes (i 16) (mem-write 32 (+ +imem+ (* 4 i)) (aref *turns-rsp* i)) (mem-write 32 (+ #x180 (* 4 i)) (aref *turns-irq* i)))
-  (rsp-imem-written 0 64)
+  (rsp-code-written 0 64)
   (dotimes (i 64) (dotimes (k 4) (mem-write 32 (+ #x1000 (* 16 i) (* 4 k)) (turns-cpu-word i k))))
   (mem-write 64 #x3000 0)
   (mips-reset *cpu* #x80001000)

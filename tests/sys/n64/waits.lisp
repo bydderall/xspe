@@ -69,7 +69,7 @@
   (lambda ()
     (a-dma)
     (loop for w in '(#x20080384 #x2108FFFF #x1500FFFE 0 #x0000000D) for a from +imem+ by 4 do (mem-write 32 a w))
-    (rsp-imem-written 0 20)
+    (rsp-code-written 0 20)
     (setq *rsp-thread* thread *rsp-given* *now* *rsp-edge* (+ *now* +rsp-window+))
     (rsp-set-pc *rsp* 0)
     (sp-write #x10 #x101)))                               ; halt cleared, an interrupt on its break

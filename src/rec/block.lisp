@@ -760,7 +760,7 @@
        (defun rec-stop-world () ,(if stop `(when (rec-world-counts-p) (,stop)) nil) nil)
        (defun rec-resume-world () ,(if resume `(when (rec-world-counts-p) (,resume)) nil) nil))))
 
-(declaim (notinline rec-stop-world rec-resume-world)) ; a machine's glue defines them again (n64.lisp)
+(declaim (notinline rec-stop-world rec-resume-world)) ; unitrec.lisp defines them again
 (define-rec-world)
 
 (defmacro rec-host-threads-p ()

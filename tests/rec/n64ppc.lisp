@@ -557,7 +557,7 @@
       (mem-write 32 (+ isa.mips:+rsp-imem+ pc (* 4 i)) (aref words i)))
     (mem-write 32 (+ isa.mips:+rsp-imem+ pc (* 4 n)) #x03E00008)
     (mem-write 32 (+ isa.mips:+rsp-imem+ pc (* 4 (+ n 1))) #x03E00008)
-    (sys.n64::rsp-imem-written pc (* 4 (+ n 2)))
+    (sys.n64::rsp-code-written pc (* 4 (+ n 2)))
     ;; Zero DMEM test window in both guest memory and PPC64 mem-base mirror
     (dotimes (i #x200)
       (mem-write 8 (+ isa.mips:+rsp-dmem+ i) 0)
@@ -1366,7 +1366,7 @@
     (dotimes (i n) (mem-write 32 (+ isa.mips:+rsp-imem+ pc (* 4 i)) (aref *rv-prog* i)))
     (mem-write 32 (+ isa.mips:+rsp-imem+ pc (* 4 n)) #x03E00008)
     (mem-write 32 (+ isa.mips:+rsp-imem+ pc (* 4 (+ n 1))) #x03E00008)
-    (sys.n64::rsp-imem-written pc (* 4 (+ n 2)))
+    (sys.n64::rsp-code-written pc (* 4 (+ n 2)))
     (rec-reset)
     (let* ((before *rsp-rec-fallback*) (slot (rsp-rec-translate 0 0 pc)) (entry (aref *lcode-entry* slot)) (code-end *rec-pos*))
       (declare (type u32 slot entry code-end))

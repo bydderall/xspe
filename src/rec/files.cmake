@@ -45,11 +45,16 @@ if(xspe_rec_pairs)
         xspe_rec_auto_regmap(XSPE_LISP "${CMAKE_CURRENT_BINARY_DIR}/gen/rec" "${model}" "${XSPE_HOST}"
             ":key :${model}")
     endforeach()
-    # the machine's own guest on this host alone (the N64's RSP, the PS2's VU1): its map, before the emitter
+    # the machine's own guest on this host alone (the PS2's VU1): its map, before the emitter
     if(EXISTS ${CMAKE_CURRENT_LIST_DIR}/${XSPE_MACHINE}${XSPE_HOST}m.lisp)
         list(APPEND XSPE_LISP ${CMAKE_CURRENT_LIST_DIR}/${XSPE_MACHINE}${XSPE_HOST}m.lisp)
     elseif(DEFINED XSPE_REC_MACHINE_REGMAP_${XSPE_MACHINE}${XSPE_HOST})
         xspe_rec_machine_auto_regmap(XSPE_LISP "${CMAKE_CURRENT_BINARY_DIR}/gen/rec" "${XSPE_MACHINE}" "${XSPE_HOST}")
+    endif()
+    # and that of the unit that the machine declares (DEFUNIT: the N64's RSP)
+    xspe_rec_unit(_rec_unit _rec_unit_map "${PROJECT_SOURCE_DIR}" "${XSPE_MACHINE}" "${XSPE_HOST}")
+    if(_rec_unit_map)
+        xspe_rec_auto_regmap(XSPE_LISP "${CMAKE_CURRENT_BINARY_DIR}/gen/rec" ${_rec_unit_map} "${XSPE_HOST}")
     endif()
     # the host's layer after the neutral emitter: emitx86.lisp writes x86-64 and IA-32, emita64.lisp A64; 128-bit
     # registers (vec.lisp) and a guest's declared space (space.lisp) are host-neutral on the hosts with 128-bit
@@ -143,6 +148,9 @@ if(xspe_rec_pairs)
         endif()
     endforeach()
     list(APPEND XSPE_LISP ${XSPE_REC_MACHINE})
+    if(_rec_unit)
+        list(APPEND XSPE_LISP ${CMAKE_CURRENT_LIST_DIR}/unitrec.lisp)
+    endif()
     # and its glue, last (either <machine><host>.lisp or <guest>.lisp from XSPE_REC_MACHINE_REGMAP_<machine><host>)
     if(EXISTS ${CMAKE_CURRENT_LIST_DIR}/${XSPE_MACHINE}${XSPE_HOST}.lisp)
         list(APPEND XSPE_LISP ${CMAKE_CURRENT_LIST_DIR}/${XSPE_MACHINE}${XSPE_HOST}.lisp)

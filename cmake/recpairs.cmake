@@ -22,15 +22,13 @@ set(XSPE_REC_NO_HOST_a64  i386 ppc)
 set(XSPE_REC_NO_HOST_cbc  i386 a64 ppc)
 set(XSPE_REC_NO_HOST_i386 i386)
 set(XSPE_REC_NO_HOST_m68k i386 a64 ppc)
+set(XSPE_REC_NO_HOST_rsp  i386)
 set(XSPE_REC_NO_HOST_sh   i386 a64)
 set(XSPE_REC_NO_HOST_spu  ppc)
 set(XSPE_REC_NO_HOST_vu   i386 a64 ppc)
 set(XSPE_REC_NO_HOST_z80  i386 ppc)
 # SuperH's guest stack takes the generic way on PowerPC
 set(XSPE_REC_AUTO_REGMAP_shppc ":stack-host nil")
-set(XSPE_REC_MACHINE_REGMAP_n64x86 "rsp")
-set(XSPE_REC_MACHINE_REGMAP_n64a64 "rsp")
-set(XSPE_REC_MACHINE_REGMAP_n64ppc "rsp")
 # VU1 (src/rec/vu.lisp): its VI in the derived GPR aliases but r12, which holds a block's first cycle
 # (rec-sched-frame-begin), the callee-saved first (a call keeps them; the hottest VI takes the first); its VF
 # in vector aliases (:vec-files), as ACC, a 128-bit state slot, is
@@ -142,6 +140,26 @@ function(xspe_rec_pairs out recdir host cpu)
     set(${out} ${pairs} PARENT_SCOPE)
 endfunction()
 
+# xspe_rec_unit(OUT_ISA OUT_MAP ROOT MACHINE HOST)  the ISA of the unit that a file of src/sys/<machine> declares (DEFUNIT with
+# an :isa, src/core/unit.lisp), whose blocks src/rec/unitrec.lisp makes, or nothing; and OUT_MAP the same where the unit has
+# blocks on HOST, which is where a register map of its ISA is to be made
+function(xspe_rec_unit out_isa out_map root machine host)
+    set(_isa)
+    file(GLOB _files "${root}/src/sys/${machine}/*.lisp")
+    foreach(_f ${_files})
+        file(STRINGS "${_f}" _l REGEX "^  :isa [^ ]+ :cpu " LIMIT_COUNT 1)
+        if(_l MATCHES ":isa [^ ]*:([^: ]+) :cpu ")
+            set(_isa ${CMAKE_MATCH_1})
+            break()
+        endif()
+    endforeach()
+    set(${out_isa} "${_isa}" PARENT_SCOPE)
+    if(_isa AND host IN_LIST XSPE_REC_NO_HOST_${_isa})
+        set(_isa)
+    endif()
+    set(${out_map} "${_isa}" PARENT_SCOPE)
+endfunction()
+
 # xspe_rec_plan_pairs(OUT MACHINE HOST HOST_PAIRS REC_PAIRS)  of HOST_PAIRS, the build's isel pairs onto its CPU
 # host, those whose plans a recompiler takes, and so those the build searches: REC_PAIRS
 # (XSPE_MACHINE_REC_PAIRS) and that of the machine's own guest (XSPE_REC_MACHINE_REGMAP_<machine><host>: the PS2's
@@ -151,6 +169,10 @@ function(xspe_rec_plan_pairs out machine host host_pairs rec_pairs)
     set(taken ${rec_pairs})
     if(DEFINED XSPE_REC_MACHINE_REGMAP_${machine}${host})
         string(REGEX REPLACE " .*" "" guest "${XSPE_REC_MACHINE_REGMAP_${machine}${host}}")
+        list(APPEND taken ${guest}${host})
+    endif()
+    xspe_rec_unit(_ guest ${PROJECT_SOURCE_DIR} "${machine}" "${host}")
+    if(guest)
         list(APPEND taken ${guest}${host})
     endif()
     if(XSPE_MACHINE_REC_SECOND)
