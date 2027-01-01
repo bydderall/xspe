@@ -9,12 +9,14 @@
 ;;;;
 ;;;; NT path to host path ([WINESRC] dlls/ntdll/unix/file.c, nt_to_unix_file_name, facts):
 ;;;; - \??\ or \DosDevices\ is removed; C: (any case) is the program's directory;
+;;;; - \users, \ProgramData and \windows\temp are the user's volume: the directory c of the platform's file
+;;;;   system root (--fs-root), written to by every program, which the program's directory need not allow;
 ;;;; - \windows\NAME and \windows\system32\NAME look for NAME in each --dll-dir (read only);
 ;;;; - any other name of the C: drive is relative to the program's directory;
 ;;;; - each component is looked up in its host directory, case ignored, and takes the disk's name;
 ;;;; - anything else (\Device\..., another drive) is an object path: STATUS_OBJECT_PATH_NOT_FOUND.
 ;;;;
-;;;; Gaps: the host has no file times (every time is +FIXED-FILETIME+); byte-range locks are not
+;;;; Gaps: a listing of C:\ has not the directories of the user's volume; the host has no file times (every time is +FIXED-FILETIME+); byte-range locks are not
 ;;;; implemented; a name is ASCII (a byte above 7Fh is one UTF-16 unit of that value); the I/O is
 ;;;; synchronous, so nothing is pending to cancel and a flush has nothing to write.
 
@@ -426,6 +428,49 @@
                          (setq *nt-found* 0 *nt-dir* 0 *nt-ro* 1)
                          (+ n0 1 (- de dn)))))))))))
 
+(declaim (type u64 *vol-path*) (type u32 *vol-len*))
+(defparameter *vol-path* 0)               ; the user's volume: its host path, 0 bytes before VOLUME-OPEN
+(defparameter *vol-len* 0)
+
+(defun vol-dir (n len)
+  "the directory of N + LEN bytes at +FS-ARGS+ made, when it is not there -> N + LEN"
+  (declare (type u32 n len))
+  (host-file-mkdir +fs-args+ (+ n len))
+  (+ n len))
+
+;; the directories of a user who has logged in once ([WINESRC] dlls/shell32/shellpath.c, CSIDL_Data: the default
+;; paths), each after the one that holds it
+(defmacro vol-make-dirs (n &rest names)
+  `(progn ,@(loop for name in names
+                  collect `(vol-dir ,n (put-literal (+ +fs-args+ ,n) ,(concatenate 'string "/" name))))))
+
+(defun volume-open ()
+  "the user's volume, the directory c under --fs-root, with the directories of its one user"
+  (let ((n 0) (c (host-setting-byte "FS_ROOT" 0)))
+    (declare (type u32 n) (type s32 c))
+    (loop while (and (>= c 0) (< n 1024)) do
+      (mem-write 8 (+ +fs-args+ n) (wrap 8 c))
+      (setq n (+ n 1) c (host-setting-byte "FS_ROOT" n)))
+    (when (= n 0) (setq n (put-literal +fs-args+ "kit-fs")))
+    (vol-dir n 0)
+    (setq n (vol-dir n (put-literal (+ +fs-args+ n) "/c")))
+    (setq *vol-path* (file-pool-put +fs-args+ n) *vol-len* n)
+    (vol-make-dirs n "windows" "windows/temp" "ProgramData" "users" "users/Public" "users/Public/Documents"
+                   "users/user" "users/user/AppData" "users/user/AppData/Roaming" "users/user/AppData/Local"
+                   "users/user/AppData/Local/Temp" "users/user/AppData/LocalLow" "users/user/Desktop"
+                   "users/user/Documents" "users/user/Downloads" "users/user/Music" "users/user/Pictures"
+                   "users/user/Videos" "users/user/Saved Games"))
+  nil)
+
+(defun vol-name-p (p n8)
+  "the name of the C: drive from P of +FS-U8+ on is on the user's volume"
+  (declare (type u32 p n8))
+  (let* ((s1 (u8-skip-seps p n8)) (e1 (u8-comp-end s1 n8)) (s2 (u8-skip-seps e1 n8)) (e2 (u8-comp-end s2 n8)))
+    (declare (type u32 s1 e1 s2 e2))
+    (and (> *vol-len* 0)
+         (or (u8-lit-ci s1 e1 "users") (u8-lit-ci s1 e1 "programdata")
+             (and (u8-lit-ci s1 e1 "windows") (u8-lit-ci s2 e2 "temp"))))))
+
 (defun nt-path-to-host (wbuf wlen dst)
   "the NT path of WLEN bytes of UTF-16 at WBUF as a host path, UTF-8, at DST -> its length (*NT-FOUND* and
    *NT-DIR* tell the last component's state; *NT-RO* 1 for a --dll-dir file). -1 a directory on the way is
@@ -444,7 +489,10 @@
                         (setq r -2)
                         (let ((dn (nt-dll-name p n8)))
                           (declare (type s32 dn))
-                          (cond ((>= dn 0) (setq r (nt-dll-find dst dn n8)))
+                          (cond ((vol-name-p p n8)
+                                 (guest-move dst *vol-path* *vol-len*)
+                                 (setq r (nt-walk dst p n8 *vol-len*)))
+                                ((>= dn 0) (setq r (nt-dll-find dst dn n8)))
                                 ((= *prog-dir-len* 0) (setq r -2))
                                 (t
                                  (guest-move dst *prog-path* *prog-dir-len*)
@@ -458,6 +506,8 @@
              (setq r (nt-walk dst 0 n8 *prog-dir-len*)))))
     (when (= r -2)
       (file-say-once 0 "win32: an object path is not a file, so not found: " (text +fs-u8+ (wrap 32 n8))))
+    (when (>= n8 0)
+      (say 3 "win32: the path " (text +fs-u8+ (wrap 32 n8)) ": " (dec r) ", there " (udec *nt-found*)))
     r))
 
 (defun file-root-path (root wbuf wlen dst)

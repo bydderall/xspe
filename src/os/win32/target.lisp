@@ -217,7 +217,8 @@
   (:dll-path #x30 #x50)
   (:image-path #x38 #x60)
   (:command-line #x40 #x70)
-  (:environment #x48 #x80))
+  (:environment #x48 #x80)
+  (:environment-size #x290 #x3F0))
 
 ;; UNICODE_STRING
 (define-nt-struct :ustr

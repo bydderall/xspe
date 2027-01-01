@@ -180,6 +180,19 @@ add_test(NAME win32_lastthr COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/win
          ${PROJECT_SOURCE_DIR}/src/os/win32/nt/layout.lisp ${PROJECT_SOURCE_DIR}/src/os/win32/nt/object.lisp
          ${PROJECT_SOURCE_DIR}/src/os/win32/nt/thread.lisp ${CMAKE_CURRENT_LIST_DIR}/lastthr.lisp)
 set_tests_properties(win32_lastthr PROPERTIES PASS_REGULAR_EXPRESSION "PASS: last thread" FAIL_REGULAR_EXPRESSION "FAIL:")
+# - win32_volume: the directories of the user under --fs-root, and a process's environment
+add_test(NAME win32_volume COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/win32_decls.rsp --eval ${xspe_ctil_cache_args}
+         ${XSPE_CORE} ${XSPE_X86} ${win32_decls_in} ${XSPE_CORE_ADDRSPACE} ${PROJECT_SOURCE_DIR}/src/lib/util.lisp ${PROJECT_SOURCE_DIR}/src/lib/hosts.lisp
+         ${PROJECT_SOURCE_DIR}/src/sys/win32/params.lisp ${PROJECT_SOURCE_DIR}/src/sys/x64/cpu.lisp
+         ${PROJECT_SOURCE_DIR}/src/lib/gstruct.lisp ${PROJECT_SOURCE_DIR}/src/sys/x64/pe.lisp
+         ${PROJECT_SOURCE_DIR}/src/os/win32/nt/layout.lisp ${PROJECT_SOURCE_DIR}/src/os/win32/nt/object.lisp
+         ${PROJECT_SOURCE_DIR}/src/os/win32/nt/thread.lisp ${PROJECT_SOURCE_DIR}/src/os/win32/nt/context.lisp
+         ${PROJECT_SOURCE_DIR}/src/os/win32/nt/vm.lisp ${PROJECT_SOURCE_DIR}/src/os/win32/nt/sync.lisp
+         ${PROJECT_SOURCE_DIR}/src/os/win32/nt/file.lisp ${PROJECT_SOURCE_DIR}/src/os/win32/nt/pipe.lisp
+         ${PROJECT_SOURCE_DIR}/src/os/win32/nt/reg.lisp ${PROJECT_SOURCE_DIR}/src/os/win32/nt/sysinfo.lisp
+         ${PROJECT_SOURCE_DIR}/src/os/win32/nt/dlls.lisp ${PROJECT_SOURCE_DIR}/src/os/win32/nt/process.lisp
+         ${CMAKE_CURRENT_LIST_DIR}/volume.lisp)
+set_tests_properties(win32_volume PROPERTIES PASS_REGULAR_EXPRESSION "PASS: the user's volume" FAIL_REGULAR_EXPRESSION "FAIL:")
 # - win32_crtjail: CRT (ucrtbase/msvcrt/msvcr120) and winmm path-jail refusals (issue #5160): host paths,
 #   .. above the drive root, and unmapped drives are refused with ENOENT and leave outside host files intact
 add_test(NAME win32_crtjail COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/win32_decls.rsp --eval ${xspe_ctil_cache_args}

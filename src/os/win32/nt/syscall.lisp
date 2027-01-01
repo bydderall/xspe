@@ -204,7 +204,8 @@
                (say 0 "wine: " (text p m))
                (setq *stage-top* top))
              (cpu-set-ret n)))
-          ;; unwind_builtin_dll (args: type, dispatch, context): a frame in no module. The host has no frames under the
+          ;; unwind_builtin_dll (args: type, dispatch, context): a frame without unwind data, in no module or in one of
+          ;; Wine's. The host has no frames under the
           ;; guest's, so there is nothing to unwind by: STATUS_UNSUCCESSFUL, and the caller takes the frame for a leaf's
           ;; ([WINESRC] dlls/ntdll/signal_x86_64.c, virtual_unwind)
           ((and (= h +ntdll-unixlib+) (= code 1))
@@ -213,7 +214,7 @@
              (let ((context (nt-ptr (+ args (* 2 (nt-fact-word-bytes))))))
                (declare (type u64 context))
                (say 0 "win32: an exception's frame at " (hex (nt-ptr (+ context (nt-fact :context :pc))) 1)
-                    " is in no module; its stack holds "
+                    " has no unwind data; its stack holds "
                     (hex (nt-ptr (nt-ptr (+ context (nt-fact :context :sp)))) 1))))
            (cpu-set-ret +status-unsuccessful+))
           ((and (= h +ntdll-unixlib+) (= code 7))

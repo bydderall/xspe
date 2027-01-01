@@ -252,6 +252,25 @@
     (guest-move (+ dst 3) (+ *prog-path* *prog-dir-len* 1) n)
     (+ n 3)))
 
+;; the variables of a logged-in user's process, in the order of their names, as Windows keeps them. The directories are
+;; VOLUME-OPEN's (file.lisp); the system's own are the registry's (reg.lisp, Session Manager\Environment)
+(defmacro put-environment (at)
+  "the environment as NAME=VALUE texts, a NUL after each, at the variable AT, which moves past them"
+  `(progn
+     ,@(loop for v in `("ALLUSERSPROFILE=C:\\ProgramData" "APPDATA=C:\\users\\user\\AppData\\Roaming"
+                        "CommonProgramFiles=C:\\Program Files\\Common Files" "COMPUTERNAME=XSPE"
+                        "ComSpec=C:\\windows\\system32\\cmd.exe" "HOMEDRIVE=C:" "HOMEPATH=\\users\\user"
+                        "LOCALAPPDATA=C:\\users\\user\\AppData\\Local" "NUMBER_OF_PROCESSORS=1" "OS=Windows_NT"
+                        "PATH=C:\\windows\\system32;C:\\windows" "PATHEXT=.COM;.EXE;.BAT;.CMD"
+                        ,(format nil "PROCESSOR_ARCHITECTURE=~A"
+                                 (ecase (nt-target-name) (:x64 "AMD64") (:x86 "x86") (:arm64 "ARM64") (:ia64 "IA64")
+                                   (:mips "MIPS") (:powerpc "PPC")))
+                        "ProgramData=C:\\ProgramData" "ProgramFiles=C:\\Program Files" "PUBLIC=C:\\users\\Public"
+                        "SystemDrive=C:" "SystemRoot=C:\\windows" "TEMP=C:\\users\\user\\AppData\\Local\\Temp"
+                        "TMP=C:\\users\\user\\AppData\\Local\\Temp" "USERDOMAIN=XSPE" "USERNAME=user"
+                        "USERPROFILE=C:\\users\\user" "windir=C:\\windows")
+             collect `(progn (setq ,at (+ ,at (put-literal ,at ,v))) (mem-write 8 ,at 0) (setq ,at (+ ,at 1))))))
+
 (defun w32-process-init ()
   "the PEB and the process parameters"
   (guest-zero +peb-base+ (- +pstr-end+ +peb-base+))
@@ -282,8 +301,19 @@
         (let ((a (host-arg *opt-args* (+ c k 1) 3000)))
           (when (> a 0) (mem-write 8 (+ c k) 32) (setq k (wrap 32 (+ k 1 a))))))
       (ustr-set (+ p (nt-at :params :command-line)) (pstr-widen c k) (* 2 k)))
-    ;; an empty environment: two NULs
-    (nt-set-ptr (+ p (nt-at :params :environment)) (pstr-widen tmp 0))
+    ;; the environment: a NUL after each variable and one after them all
+    (volume-open)
+    (let ((e tmp))
+      (declare (type u32 e))
+      (put-environment e)
+      ;; Wine's GetUserName reads its Unix side's variable ([WINESRC] dlls/ntdll/unix/env.c, add_dynamic_environment)
+      (when (wine-ntdll-p)
+        (setq e (+ e (put-literal e "WINEUSERNAME=user")))
+        (mem-write 8 e 0)
+        (setq e (+ e 1)))
+      (nt-set-ptr (+ p (nt-at :params :environment)) (pstr-widen tmp (- e tmp)))
+      ;; ntdll copies so many bytes, and no more ([WINESRC] dlls/ntdll/env.c, init_user_process_params)
+      (nt-set-ptr (+ p (nt-at :params :environment-size)) (wrap 64 (* 2 (+ (- e tmp) 1)))))
     ;; the standard handles: the kit's console (file.lisp)
     (file-std-handles p)
     nil))
