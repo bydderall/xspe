@@ -128,7 +128,7 @@ endfunction()
 # itself. btil has none and lowers them into ctil2; ctil2 lowers them into ctil, the one every other step runs
 # (an unoptimised ctil is molasses to run, so ctil gives itself its own optimisations). Each engine: its
 # name, the C prefix of its lowered code and the Lisp files it is lowered from, in load order.
-set(ctil_engines egcore satcore fegcore fusecore regcore holecore stokecore mcacore matchcore covercore plancore passcore ctilcore)
+set(ctil_engines egcore satcore fegcore fusecore regcore holecore stokecore mcacore matchcore covercore plancore passcore digestcore ctilcore)
 # XSPE_CTIL_GPU_CAL: a calibration of this machine's GPUs (ctil --gpu-calibrate FILE, or the target ctil_gpucal: its
 # tools/ctil/gpucal.txt); the engines are lowered with GPU plans from it (below). Empty, the default: none
 set(XSPE_CTIL_GPU_CAL "" CACHE FILEPATH "a calibration (ctil --gpu-calibrate) the engines' GPU plans come from; empty: none")
@@ -147,6 +147,7 @@ set(ctil_engine_prefix_matchcore mtcc)
 set(ctil_engine_prefix_covercore cvrc)
 set(ctil_engine_prefix_plancore plnc)
 set(ctil_engine_prefix_passcore pasc)
+set(ctil_engine_prefix_digestcore digc)
 set(ctil_engine_prefix_ctilcore ctc)
 set(ctil_engine_lisp_egcore
     ${PROJECT_SOURCE_DIR}/src/core/package.lisp
@@ -261,6 +262,13 @@ set(ctil_engine_lisp_passcore
     ${CMAKE_CURRENT_SOURCE_DIR}/src/passseq.lisp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/passrecog.lisp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/passcore.lisp)
+# input, form and cache digests in Lisp, which tools/ctil/c/digest.c calls
+set(ctil_engine_lisp_digestcore
+    ${PROJECT_SOURCE_DIR}/src/core/package.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/types.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/host.lisp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/package.lisp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/passdigest.lisp)
 # ctil in Lisp (tools/ctil/src): its heap, its reader into it and its printer
 set(ctil_engine_lisp_ctilcore
     ${PROJECT_SOURCE_DIR}/src/core/package.lisp
