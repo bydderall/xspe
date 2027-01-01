@@ -74,15 +74,9 @@
                   (t 0))
             dty)))
 
-  (defun grvi915-ref-form (spec bind)
-    "an operand of a plan: a leaf (BIND gives its node's form) or (:const n) -> the form of its ref"
-    (cond ((integerp spec) (funcall bind spec))
-          ((and (consp spec) (eq (car spec) :const)) `(logior #x100000000 ,(second spec)))
-          (t (error "grvi915: a plan of more than one form (~S): not written yet" spec))))
-
   (defun grvi915-emit-call (plan x bind)
     (destructuring-bind (op cmod neg ty mx shape dty) (grvi915-form-info (first plan))
-      (let ((refs (mapcar (lambda (s) (grvi915-ref-form s bind)) (rest plan))))
+      (let ((refs (mapcar (lambda (s) (grv-plan-ref-form s bind)) (rest plan))))
         `(grvi915-form ,op ,cmod ,neg ,(+ ty (* 4 dty)) ,mx ,shape ,x ,(or (first refs) 0) ,(or (second refs) 0)
                        ,(or (third refs) 0) ,(length refs)))))
 
@@ -135,6 +129,12 @@
 (defun be-refuse (why) (declare (type u32 why)) (when (= *be-why* 0) (setq *be-why* why)) nil)
 
 (defmacro be-k (name) `(grv-kind ,name))
+
+(defun be-refuse-kind (x why)
+  "BE-REFUSE of WHY, node X's kind kept for the saying (*GRVI915-WHY-KIND*)"
+  (declare (type u32 x why))
+  (when (= *be-why* 0) (setq *grvi915-why-kind* (aref *grv-kind* x)))
+  (be-refuse why))
 
 ;;; ---- 3. classes (outputs, aliases, and fusions are shared in grvpass.lisp)
 
@@ -242,19 +242,12 @@
 (defun be-ty (ty) "a register's type of class TY" (declare (type u32 ty)) (be-type-of-class ty nil))
 (defun be-ity (ty) "an immediate's type of class TY" (declare (type u32 ty)) (be-type-of-class ty t))
 
-(defun be-imm-ref-p (ref)
-  "1 when operand REF is an immediate: a constant node or a value (bit 32)"
-  (declare (type u64 ref))
-  (cond ((>= ref #x200000000) 0)
-        ((or (>= ref #x100000000) (grv-const-p (wrap 32 ref))) 1)
-        (t 0)))
-
 (defun be-imm-value (ref)
   "the immediate's dword: a bool's true is ~0, as a bool's dword in a register"
   (declare (type u64 ref))
-  (cond ((>= ref #x100000000) (wrap 32 ref))
-        ((and (= (aref *grv-type* (wrap 32 ref)) +grv-bool+) (/= (grv-imm-of (wrap 32 ref)) 0)) #xFFFFFFFF)
-        (t (grv-imm-of (wrap 32 ref)))))
+  (if (and (< ref #x100000000) (= (aref *grv-type* (wrap 32 ref)) +grv-bool+) (/= (grv-imm-of (wrap 32 ref)) 0))
+      #xFFFFFFFF
+      (grv-p-ref-imm-val ref)))
 
 (defun be-scalar-src (slot ty)
   (declare (type u32 slot ty))
@@ -263,7 +256,7 @@
 (defun be-src (ref ty)
   "the source operand of REF (a node, or an immediate) read as TY (0 ud, 1 d)"
   (declare (type u64 ref) (type u32 ty))
-  (if (= (be-imm-ref-p ref) 1)
+  (if (= (grv-p-ref-imm-p ref) 1)
       (isa.i915::eu-imm (be-ity ty) (be-imm-value ref))
       (let* ((x (aref *grv-p-alias* (wrap 32 ref))) (k (aref *grv-kind* x)))
         (declare (type u32 x k))
@@ -275,7 +268,7 @@
 
 (defun be-src-vector-p (ref)
   (declare (type u64 ref))
-  (if (and (= (be-imm-ref-p ref) 0) (= (aref *be-class* (aref *grv-p-alias* (wrap 32 ref))) +be-vector+)) 1 0))
+  (if (and (= (grv-p-ref-imm-p ref) 0) (= (aref *be-class* (aref *grv-p-alias* (wrap 32 ref))) +be-vector+)) 1 0))
 
 (defun be-src-hi (o ref)
   "operand O of REF for the second SIMD8 half: a vector's next GRF"
@@ -326,7 +319,7 @@
     ;; a flag set under the mask need not be set in channel 0, nor one set in channel 0 elsewhere
     (unless (and (= *be-flag* a) (= *be-flag-wide* wide))
       ;; an immediate only as the second source: a constant's in a register
-      (if (= (be-imm-ref-p c) 1)
+      (if (= (grv-p-ref-imm-p c) 1)
           (let ((t0 (be-temp 0)))
             (declare (type u32 t0))
             (be-mov-to t0 0 c 0)
@@ -380,9 +373,9 @@
   (declare (type u32 x) (type u64 a b c))
   (let ((t0 +grv-none+) (t1 +grv-none+) (t2 +grv-none+) (aa a) (bb b) (cc c))
     (declare (type u32 t0 t1 t2) (type u64 aa bb cc))
-    (when (= (be-imm-ref-p a) 1) (setq t0 (be-temp 0)) (be-mov-to t0 0 a 0) (setq aa (logior #x200000000 t0)))
-    (when (= (be-imm-ref-p b) 1) (setq t1 (be-temp 0)) (be-mov-to t1 0 b 0) (setq bb (logior #x200000000 t1)))
-    (when (= (be-imm-ref-p c) 1) (setq t2 (be-temp 0)) (be-mov-to t2 0 c 0) (setq cc (logior #x200000000 t2)))
+    (when (= (grv-p-ref-imm-p a) 1) (setq t0 (be-temp 0)) (be-mov-to t0 0 a 0) (setq aa (logior #x200000000 t0)))
+    (when (= (grv-p-ref-imm-p b) 1) (setq t1 (be-temp 0)) (be-mov-to t1 0 b 0) (setq bb (logior #x200000000 t1)))
+    (when (= (grv-p-ref-imm-p c) 1) (setq t2 (be-temp 0)) (be-mov-to t2 0 c 0) (setq cc (logior #x200000000 t2)))
     (when (= *be-mode* 1)
       (if (>= *be-pc* +be-max-instr+)
           (be-refuse 3)
@@ -412,27 +405,27 @@
       (return-from grvi915-form nil))
     ;; a bool's logic on dwords of 0 or ~0: the constant 1 is ~0
     (when (= shape 3)
-      (when (and (= (be-imm-ref-p a) 1) (= (be-imm-value a) 1)) (setq a (logior #x100000000 #xFFFFFFFF)))
-      (when (and (= (be-imm-ref-p b) 1) (= (be-imm-value b) 1)) (setq b (logior #x100000000 #xFFFFFFFF))))
+      (when (and (= (grv-p-ref-imm-p a) 1) (= (be-imm-value a) 1)) (setq a (logior #x100000000 #xFFFFFFFF)))
+      (when (and (= (grv-p-ref-imm-p b) 1) (= (be-imm-value b) 1)) (setq b (logior #x100000000 #xFFFFFFFF))))
     ;; a negated immediate is the immediate's negation (a float's: its sign bit)
     (when (= neg 1)
       (if (= n 1)
-          (when (= (be-imm-ref-p a) 1) (setq a (logior #x100000000 (be-neg-imm (be-imm-value a) ty))))
-          (when (= (be-imm-ref-p b) 1) (setq b (logior #x100000000 (be-neg-imm (be-imm-value b) ty))))))
+          (when (= (grv-p-ref-imm-p a) 1) (setq a (logior #x100000000 (be-neg-imm (be-imm-value a) ty))))
+          (when (= (grv-p-ref-imm-p b) 1) (setq b (logior #x100000000 (be-neg-imm (be-imm-value b) ty))))))
     ;; an immediate only as the last source (math: none): the sources of a commutative form or a comparison
     ;; swapped, else the immediate in a register
-    (when (and (>= n 2) (= (be-imm-ref-p a) 1) (= math 0) (= (be-imm-ref-p b) 0) (= neg 0)
+    (when (and (>= n 2) (= (grv-p-ref-imm-p a) 1) (= math 0) (= (grv-p-ref-imm-p b) 0) (= neg 0)
                (or (= op (isa.i915::eu-op "add")) (= op (isa.i915::eu-op "mul")) (= op (isa.i915::eu-op "and"))
                    (= op (isa.i915::eu-op "or")) (= op (isa.i915::eu-op "xor")) (= shape 1)))
       (when (= shape 1) (setq ctl-cmod (isa.i915::eu-cmod-swapped cmod)))
       (let ((s a)) (declare (type u64 s)) (setq a b b s)))
-    (when (and (= (be-imm-ref-p a) 1) (or (>= n 2) (= math 1) (/= ty dty)))
+    (when (and (= (grv-p-ref-imm-p a) 1) (or (>= n 2) (= math 1) (/= ty dty)))
       (setq tmp (be-temp 0))
       (be-mov-to tmp 0 a ity)
       (setq a (logior #x200000000 tmp)))
     (let ((tmp2 +grv-none+))
       (declare (type u32 tmp2))
-      (when (and (= math 1) (>= n 2) (= (be-imm-ref-p b) 1))
+      (when (and (= math 1) (>= n 2) (= (grv-p-ref-imm-p b) 1))
         (setq tmp2 (be-temp 0))
         (be-mov-to tmp2 0 b ity)
         (setq b (logior #x200000000 tmp2)))
@@ -481,12 +474,12 @@
 
 (defun be-operand-hi (o ref)
   (declare (type u64 o ref))
-  (if (or (>= ref #x200000000) (= (be-imm-ref-p ref) 1)) o (be-src-hi o ref)))
+  (if (or (>= ref #x200000000) (= (grv-p-ref-imm-p ref) 1)) o (be-src-hi o ref)))
 
 (defun be-neg-reg (o ref)
   "O negated, when it is a register (an immediate was negated already)"
   (declare (type u64 o ref))
-  (if (and (< ref #x200000000) (= (be-imm-ref-p ref) 1)) o (isa.i915::eu-neg o)))
+  (if (and (< ref #x200000000) (= (grv-p-ref-imm-p ref) 1)) o (isa.i915::eu-neg o)))
 
 ;;; ---- sends: data port 1's untyped surface read and write, SIMD16, stateless
 
@@ -687,7 +680,7 @@
   :gamma-sel ((o p a b)
     (let ((vec (if (= (aref *be-class* o) +be-vector+) 1 0)))
       (declare (type u32 vec))
-      (if (= (be-imm-ref-p a) 1)
+      (if (= (grv-p-ref-imm-p a) 1)
           (let ((t0 (be-temp 0)))
             (declare (type u32 t0))
             (be-mov-to t0 0 a 0)
@@ -741,38 +734,28 @@
     (declare (type u32 k))
     (setq *be-p* (+ *be-p* 1))
     ;; a join orders by node order alone: the loads it takes are written before it, the store after it
-    (cond ((or (= (aref *grv-type* x) +grv-u64+) (= (aref *grv-kind-wide* k) 1))
-           (when (= *be-why* 0) (setq *grvi915-why-kind* k))
-           (be-refuse 1))
-          ((or (= k (be-k "const")) (= k (be-k "param")) (= k (be-k "group-id")) (= k (be-k "state0"))
-               (= k (be-k "out")) (= k (be-k "arg")) (= k (be-k "join")))
-           nil)
-          ((= k (be-k "local-id")) (be-def x) (be-lane-ids x))
-          ((= k (be-k "load")) (be-use (grv-arg-of x 1)) (be-def x) (be-load x))
-          ((= k (be-k "store")) (be-use (grv-arg-of x 1)) (be-use (grv-arg-of x 2)) (be-store x))
-          ((= k (be-k "image-load")) (be-use (grv-arg-of x 1)) (be-use (grv-arg-of x 2)) (be-def x) (be-image x 0))
-          ((= k (be-k "image-store"))
-           (be-use (grv-arg-of x 1)) (be-use (grv-arg-of x 2)) (be-use (grv-arg-of x 3)) (be-image x 1))
-          ((= k (be-k "gamma")) (be-gamma x))
-          ((= k (be-k "theta")) (be-theta x))
-          ((= k (be-k "barrier")) (be-barrier))
-          ((= (grv-p-atomic-ext-p k) 1) (when (= *be-why* 0) (setq *grvi915-why-kind* k)) (be-refuse 1))
-          ((= (grv-p-atomic-kind-p k) 1)
-           (let ((n (- (aref *grv-nargs* x) 2)))
-             (declare (type u32 n))
-             (be-use (grv-arg-of x n))
-             (be-use (grv-arg-of x (1+ n)))
-             (be-def x)
-             (be-atomic x)))
-          (t
-           (grv-p-uses-of x grvi915-fuse-inner grvi915-fuse-leaf be-use)
-           (be-def x)
-           (when (= *be-mode* 1)
-             (let ((f (aref *grv-p-fuse* x)))
-               (declare (type u32 f))
-               (if (and (/= f 0) (= (aref *grv-p-absorbed* (grvi915-fuse-inner x f)) 1))
-                   (grvi915-fuse-emit x f)
-                   (when (= (grvi915-emit-kind x) 0) (when (= *be-why* 0) (setq *grvi915-why-kind* (aref *grv-kind* x))) (be-refuse 1))))))))
+    ;; a join orders by node order alone: the loads it takes are written before it, the store after it
+    (grv-kind-case k
+      (:if (or (= (aref *grv-type* x) +grv-u64+) (= (aref *grv-kind-wide* k) 1) (= (grv-p-atomic-ext-p k) 1))
+       (be-refuse-kind x 1))
+      (("const" "param" "group-id" "state0" "out" "arg" "join") nil)
+      (("local-id") (be-def x) (be-lane-ids x))
+      (("load") (be-use (grv-arg-of x 1)) (be-def x) (be-load x))
+      (("store") (be-use (grv-arg-of x 1)) (be-use (grv-arg-of x 2)) (be-store x))
+      (("image-load") (be-use (grv-arg-of x 1)) (be-use (grv-arg-of x 2)) (be-def x) (be-image x 0))
+      (("image-store") (be-use (grv-arg-of x 1)) (be-use (grv-arg-of x 2)) (be-use (grv-arg-of x 3)) (be-image x 1))
+      (("gamma") (be-gamma x))
+      (("theta") (be-theta x))
+      (("barrier") (be-barrier))
+      (:if (= (grv-p-atomic-kind-p k) 1)
+       (let ((n (- (aref *grv-nargs* x) 2)))
+         (declare (type u32 n))
+         (be-use (grv-arg-of x n))
+         (be-use (grv-arg-of x (1+ n)))
+         (be-def x)
+         (be-atomic x)))
+      (t (grv-slot-op (x grvi915 :mode *be-mode* :use be-use :def be-def)
+           (grv-slot-plan-emit x grvi915 (be-refuse-kind x 1))))))
   nil)
 
 (defun be-walk (mode)

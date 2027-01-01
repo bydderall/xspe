@@ -64,15 +64,9 @@
     "base word (32, 64, or 96 bits) of SYM with all variable fields zeroed"
     (values (isa.rdna:rdna-encode (rd-gfx-sym sym))))
 
-  (defun rd-ref-form (spec bind)
-    "an operand of a plan: leaf index -> node id form, or (:const n) -> tagged constant ref"
-    (cond ((integerp spec) (funcall bind spec))
-          ((and (consp spec) (eq (car spec) :const)) `(logior #x100000000 ,(logand (second spec) #xFFFFFFFF)))
-          (t (error "grvrdna: multi-op plan ~S not supported" spec))))
-
   (defun rd-emit-call (plan x bind)
     (destructuring-bind (sym cls nargs float-p) (rdna-grv-tile-emit (first plan))
-      (let* ((refs (mapcar (lambda (s) (rd-ref-form s bind)) (rest plan)))
+      (let* ((refs (mapcar (lambda (s) (grv-plan-ref-form s bind)) (rest plan)))
              (r0 (or (first refs) 0))
              (r1 (or (second refs) 0))
              (r2 (or (third refs) 0)))
@@ -1422,20 +1416,13 @@
        (when (= *rd-mode* 1) (rd-barrier)))
       (t
        (setq *rd-p* (+ *rd-p* 1))
-       (grv-p-uses-of x grvrdna-fuse-inner grvrdna-fuse-leaf rd-use)
-       (rd-def x)
-       (when (= *rd-mode* 1)
-         (let ((f (aref *grv-p-fuse* x)))
-           (declare (type u32 f))
-           (rd-mask-make x)
-           (cond
-             ((and (/= f 0) (= (aref *grv-p-absorbed* (grvrdna-fuse-inner x f)) 1))
-              (grvrdna-fuse-emit x f))
-             ((= (grvrdna-emit-kind x) 1) nil)
-             ((= (rd-emit-own32 x k) 1) nil)
-             ((= (rd-emit-wide x k) 1) nil)
-             (t (rd-refuse-kind x 1)))
-           (rd-mask-made x))))))
+       (grv-slot-op (x grvrdna :mode *rd-mode* :use rd-use :def rd-def)
+         (rd-mask-make x)
+         (grv-slot-plan-emit x grvrdna
+           (cond ((= (rd-emit-own32 x k) 1) nil)
+                 ((= (rd-emit-wide x k) 1) nil)
+                 (t (rd-refuse-kind x 1))))
+         (rd-mask-made x)))))
   nil)
 
 ;;; ---- top-level compiler entry point --------------------------------------------------------------

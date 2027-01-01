@@ -5121,6 +5121,19 @@
   (declare (type u64 ref))
   (wrap 32 ref))
 
+(defun grv-p-ref-imm-p (ref)
+  "1 when tagged operand reference REF is an immediate: an inline constant (bit 32) or a constant node; bit 33 marks
+   a back end's own temporary"
+  (declare (type u64 ref))
+  (cond ((>= ref #x200000000) 0)
+        ((or (>= ref #x100000000) (grv-const-p (wrap 32 ref))) 1)
+        (t 0)))
+
+(defun grv-p-ref-imm-val (ref)
+  "the 32-bit value of an immediate REF (GRV-P-REF-IMM-P)"
+  (declare (type u64 ref))
+  (if (>= ref #x100000000) (wrap 32 ref) (grv-imm-of (wrap 32 ref))))
+
 (defmacro grv-p-slot-find (slots lo hi width step)
   "Find WIDTH consecutive zero entries in SLOTS starting in [LO, HI) with stride STEP, else +GRV-NONE+."
   (let ((l (gensym "L")) (h (gensym "H")) (w (gensym "W")) (st (gensym "ST"))
@@ -6158,6 +6171,7 @@
                 grv-p-pure-gamma-p grv-p-coalesce-gammas
                 grv-p-int-as-float *grv-p-if-count*
                 grv-p-valued-p grv-p-wide-p grv-p-bool-p grv-p-ref-const-p grv-p-ref-const-val
+                grv-p-ref-imm-p grv-p-ref-imm-val
                 grv-p-slot-find grv-p-slot-mark
                 +grv-cbfold-max+ *grv-cbfold-bank* *grv-cbfold-word* *grv-cbfold-val*
                 *grv-cbfold-n* *grv-cbfold-hits*

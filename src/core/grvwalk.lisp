@@ -18,7 +18,42 @@
 (in-package :core)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (export '(define-grv-walk define-grv-slot-alloc) :core))
+  (export '(define-grv-walk define-grv-slot-alloc grv-kind-case grv-slot-op grv-slot-plan-emit grv-plan-ref-form)
+          :core)
+
+  (defun grv-plan-ref-form (spec bind)
+    "an operand of a plan of one form: a leaf (BIND gives its node's form) or (:const n) -> the form of its tagged
+     reference (GRV-P-REF-IMM-P)"
+    (cond ((integerp spec) (funcall bind spec))
+          ((and (consp spec) (eq (car spec) :const)) `(logior #x100000000 ,(logand (second spec) #xFFFFFFFF)))
+          (t (error "grvwalk: a plan of more than one form (~S)" spec)))))
+
+(defmacro grv-kind-case (k &rest clauses)
+  "K, a node's kind, by kinds' names: ((name ...) form ...), or (t form ...) at the end, or (:if test form ...)"
+  `(cond ,@(loop for (names . body) in clauses
+                 collect (cond ((eq names t) `(t ,@body))
+                               ((eq names :if) body)
+                               (t `((or ,@(loop for n in names collect `(= ,k (grv-kind ,n)))) ,@body))))))
+
+(defmacro grv-slot-op ((x prefix &key mode use def) &body emit)
+  "node X of a two-pass back end of plans PREFIX: its operands used (a fused one's leaves), X defined, and in walk 1
+   EMIT"
+  (flet ((sym (suffix) (intern (format nil "~A~A" prefix suffix) (symbol-package prefix))))
+    `(progn (grv-p-uses-of ,x ,(sym "-FUSE-INNER") ,(sym "-FUSE-LEAF") ,use)
+            (,def ,x)
+            (when (= ,mode 1) ,@emit)
+            nil)))
+
+(defmacro grv-slot-plan-emit (x prefix &body otherwise)
+  "node X by its fused plan, else by its kind's, of plans PREFIX; OTHERWISE where there is none"
+  (let ((f (gensym "F")))
+    (flet ((sym (suffix) (intern (format nil "~A~A" prefix suffix) (symbol-package prefix))))
+      `(let ((,f (aref *grv-p-fuse* ,x)))
+         (declare (type u32 ,f))
+         (cond ((and (/= ,f 0) (= (aref *grv-p-absorbed* (,(sym "-FUSE-INNER") ,x ,f)) 1))
+                (,(sym "-FUSE-EMIT") ,x ,f) nil)
+               ((/= (,(sym "-EMIT-KIND") ,x) 0) nil)
+               (t ,@otherwise))))))
 
 (defmacro define-grv-walk (prefix &key mode pos pc tmps (tmps-cap 64) (max-carry 64) (carry-refuse 5)
                                        node use def refuse move
