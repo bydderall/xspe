@@ -237,6 +237,8 @@ void ctil_gpu_force_fail(int fail);
 void ctil_gpu_force_gpu(int on);
 /* For tests: how long a wait for a device lasts, and about how long a part of a batch (ns; 0: the default). */
 void ctil_gpu_limits(uint64_t wait_ns, uint64_t part_ns);
+/* Steps per item in the next dispatch of a resumable loop. PREVIOUS is zero at the start. */
+uint32_t ctil_gpu_batch(uint32_t previous, uint32_t remaining);
 /* For a per-kernel calibration: the dispatch runs only on the slot of probe index INDEX (UINT32_MAX: any, priced). */
 void ctil_gpu_force_slot(uint32_t index);
 

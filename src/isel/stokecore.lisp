@@ -16,11 +16,9 @@
 ;;;; chains' best programs in chain order, as the C did: normalized to their live slots,
 ;;;; duplicates out, sorted by (price, live slots, hash), +STK-MAXHITS+ at most.
 ;;;;
-;;;; The GPU: stoke.c ran the chains on a Vulkan device too (stoke_vk.c, stoke.comp, a GLSL copy of
-;;;; the chain). That copy is gone. The kernel comes back to the GPU through ctil's kernel dispatch,
-;;;; which lowers a marked kernel to the build's GPU and chooses the CPU or the GPU per dispatch
-;;;; from cost models. Until that exists, the chains run on the CPU, whatever backend the caller
-;;;; asks for (stoke.lisp's %STOKE-SEARCH says :CPU).
+;;;; The dispatcher chooses the CPU or a GPU for the independent chains. GPU-BATCH
+;;;; uses the time of the last GPU submission to bound the next one. The evaluator
+;;;; and CPU-only builds can take all remaining proposals at once.
 ;;;;
 ;;;; This file is an engine (docs/ctil.md, "Engines"). ctil lowers the entries (STKC-...) to C and
 ;;;; runs that C in their place; ECL runs this Lisp. Entries take and give integers only:
@@ -793,6 +791,10 @@
   (declare (type u32 cid))
   (if (< cid +stk-chains+) (stkk-chain-item cid 0 (stks steps)) 0))
 
+;; The reference evaluator runs a chain in one pass. The dispatcher measures
+;; the preceding GPU submission and prices the next part against its time limit.
+(defhost gpu-batch ((previous u32) (remaining u32)) u32 remaining)
+
 (stk-entry stkc-search "search" ()
   "ctil_stoke_search: the configuration prepared, each chain run, the hits collected -> the hits;
    0 and STKC-FAILED when the chains do not fit"
@@ -802,7 +804,7 @@
         (declare (type u32 start count))
         ;; Bound the work per dispatch. Score the initial program even at zero steps.
         (loop
-          (setq count (min 64 (- (stks steps) start)))
+          (setq count (gpu-batch count (- (stks steps) start)))
           (dotimes (cid (stks nchains))
             (declare (independent))
             (stkk-chain-item cid start count))

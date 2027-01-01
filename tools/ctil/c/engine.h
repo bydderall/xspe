@@ -97,6 +97,7 @@ uint32_t ctil_engine_par_worker(void);
 int ctil_engine_pool_trap(const char *engine, const char *what, const char *where);
 #define CTIL_PAR_FOR(fn, ctx, n) ctil_engine_par_for((fn), (ctx), (n))
 #define CTIL_PAR_WORKER() ctil_engine_par_worker()
+#define stk_host_gpu_batch ctil_gpu_batch
 #define CTIL_GPU_FOR(fn, ctx, n, gl, gp, cp)                                                               \
 	do {                                                                                               \
 		(void)(gl);                                                                                \

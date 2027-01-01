@@ -1028,8 +1028,28 @@ static void test_gpu_stuck_shm_cross_fork(void)
 #endif
 }
 
+static void test_batch(void)
+{
+	ctil_gpu_limits(0, 1000);
+	check("batch", "no proposals", ctil_gpu_batch(0, 0), 0);
+	check("batch", "CPU takes the tail", ctil_gpu_batch(1, 4000), 4000);
+	g_batch_ns = 2000;
+	check("batch", "slow submission", ctil_gpu_batch(100, 4000), 50);
+	check("batch", "time consumed once", ctil_gpu_batch(50, 4000), 4000);
+	g_batch_ns = 500;
+	check("batch", "fast submission", ctil_gpu_batch(100, 4000), 200);
+	g_batch_ns = 1;
+	check("batch", "bounded growth", ctil_gpu_batch(10, 4000), 40);
+	g_batch_ns = 500;
+	check("batch", "last part", ctil_gpu_batch(100, 17), 17);
+	g_batch_ns = UINT64_MAX;
+	check("batch", "always advance", ctil_gpu_batch(1, 2), 1);
+	ctil_gpu_limits(0, 0);
+}
+
 int main(void)
 {
+	test_batch();
 	test_parser();
 	test_mock_sysfs_and_icd();
 	test_gpu_crash_fallback();

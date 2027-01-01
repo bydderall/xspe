@@ -8185,6 +8185,33 @@ static __thread int g_gpu_in_cpu_fallback = 0;
 static int g_gpu_in_cpu_fallback = 0;
 #endif
 
+/* Each caller consumes its own last submission time once. A serial or worker
+ * plan leaves it zero, so the CPU finishes in one pass after the initial sample. */
+static CTIL_GPU_TLS uint64_t g_batch_ns;
+
+uint32_t ctil_gpu_batch(uint32_t previous, uint32_t remaining)
+{
+	uint64_t elapsed = g_batch_ns, next;
+	g_batch_ns = 0;
+	if (!remaining)
+		return 0;
+	if (!previous) {
+		/* No estimate yet. Start with the smallest useful sample on a GPU. */
+		int i;
+		for (i = 0; i < GPU_BE_N; i++)
+			if (gpu_be_on(i))
+				return 1;
+		return remaining;
+	}
+	if (!elapsed)
+		return remaining;
+	next = sat_mul_u64(previous, g_gpu_part_ns) / elapsed;
+	/* Limit growth after a short sample as for Vulkan's work groups. */
+	if (next > UINT64_C(4) * previous)
+		next = UINT64_C(4) * previous;
+	return next >= remaining ? remaining : next ? (uint32_t)next : 1u;
+}
+
 static void gpu_fallback_run_cpu(void (*fn)(void *, uint32_t), void *ctx, uint32_t n)
 {
 	g_gpu_in_cpu_fallback++;
@@ -8766,6 +8793,7 @@ void ctil_gpu_for(void (*fn)(void *, uint32_t), void *ctx, uint32_t n,
 			}
 		}
 	}
+	g_batch_ns = g_last_vk_exec_ns ? g_last_vk_exec_ns : (t_disp1 > t_disp0 ? t_disp1 - t_disp0 : 1u);
 	g_gpu_stats.gpu_dispatches++;
 	g_gpu_stats.device_ns += t_disp1 > t_disp0 ? t_disp1 - t_disp0 : 0;
 	g_gpu_stats.ro_resident_hits += ro_hit_cnt;

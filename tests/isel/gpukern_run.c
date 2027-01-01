@@ -22,6 +22,7 @@ void ctil_engine_par_for(void (*fn)(void *, uint32_t), void *ctx, uint32_t n)
 		fn(ctx, i);
 }
 
+#define kit_host_gpu_batch ctil_gpu_batch
 #include "kernels.c"
 
 /* after the kernels: ctilrt.h, which they include, declares it with its attributes */
