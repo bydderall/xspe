@@ -56,6 +56,9 @@
 
 (defun machine-peek (address) (declare (type u64 address)) (mem-read 32 address :le))
 
+;; a frame is a swap chain's, or one made of what the windows draw (nt/surface.lisp)
+(define-machine-counters :frames (wrap 64 (+ os.win32::*d3-presents* os.win32::*surf-frames*)))
+
 (defun machine-run (until)
   (declare (type u64 until) (ignorable until))
   (let ((r (cpu-run 100000)))

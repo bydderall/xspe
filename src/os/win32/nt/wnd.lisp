@@ -57,6 +57,7 @@
 (defconstant +wnd-ws-popup+ #x80000000)
 (defconstant +wnd-ws-child+ #x40000000)
 (defconstant +wnd-ws-minimize+ #x20000000)
+(defconstant +wnd-ws-disabled+ #x08000000)
 (defconstant +wnd-ws-visible+ #x10000000)
 (defconstant +wnd-ws-maximize+ #x01000000)
 (defconstant +wnd-ws-clipsiblings+ #x04000000)
@@ -68,6 +69,7 @@
 (defconstant +wnd-ws-caption+ (logior #x00800000 #x00400000))   ; WS_CAPTION = WS_BORDER | WS_DLGFRAME
 (defconstant +wnd-ws-ex-windowedge+ #x00000100)
 (defconstant +wnd-ws-ex-topmost+ #x00000008)
+(defconstant +wnd-ws-ex-transparent+ #x00000020)
 (defconstant +wnd-ws-ex-layered+ #x00080000)
 (defconstant +wnd-cs-globalclass+ #x00004000)
 (defconstant +wnd-cw-usedefault+ #x80000000)                   ; CW_USEDEFAULT ((INT)0x80000000)
@@ -305,6 +307,24 @@
   "the slot of window S's parent, +WND-MAX+ for none"
   (declare (type u32 s))
   (wnd-slot (aref *wn-parent* s)))
+
+;; the place of a window is its parent's, a top-level window's the screen's ([WINESRC] server/window.c, client_to_screen)
+(defun wnd-screen-x (s)
+  "the left side of window S on the screen"
+  (declare (type u32 s))
+  (let ((x 0))
+    (declare (type s32 x))
+    (dotimes (k +wnd-max+ x)
+      (when (or (= s 0) (= s +wnd-max+)) (return x))
+      (setq x (+ x (aref *wn-left* s)) s (wnd-parent-slot s)))))
+(defun wnd-screen-y (s)
+  "the top of window S on the screen"
+  (declare (type u32 s))
+  (let ((y 0))
+    (declare (type s32 y))
+    (dotimes (k +wnd-max+ y)
+      (when (or (= s 0) (= s +wnd-max+)) (return y))
+      (setq y (+ y (aref *wn-top* s)) s (wnd-parent-slot s)))))
 
 ;; [WINESRC] dlls/win32u/window.c, show_window (WS_VISIBLE of the dwStyle)
 (defun wnd-visible (s)

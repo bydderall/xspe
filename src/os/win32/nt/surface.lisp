@@ -22,7 +22,7 @@
          (type (simple-array u32 (#.+wnd-max+)) *surf-order*)
          (type (simple-array u64 (#.+gdi-dce-max+)) *surf-views*)
          (type u32 *surf-clock* *surf-dirty* *surf-frame-bytes* *surf-said*)
-         (type u64 *surf-frame*))
+         (type u64 *surf-frame* *surf-frames*))
 (defparameter *surf-bmp* (make-array +wnd-max+ :element-type 'u64 :initial-element 0))       ; a top-level's surface
 (defparameter *surf-order* (make-array +wnd-max+ :element-type 'u32 :initial-element 0))     ; when it was shown
 (defparameter *surf-views* (make-array +gdi-dce-max+ :element-type 'u64 :initial-element 0)) ; a window DC's view
@@ -30,12 +30,13 @@
 (defparameter *surf-dirty* 0)                        ; 1: something was drawn, shown or hidden
 (defparameter *surf-frame* 0)                        ; the frame's pixels, R8G8B8A8
 (defparameter *surf-frame-bytes* 0)
+(defparameter *surf-frames* 0)                       ; the frames made
 (defparameter *surf-said* 0)
 
 (defun surf-reset ()
   (dotimes (i +wnd-max+) (setf (aref *surf-bmp* i) 0 (aref *surf-order* i) 0))
   (dotimes (i +gdi-dce-max+) (setf (aref *surf-views* i) 0))
-  (setq *surf-clock* 0 *surf-dirty* 0 *surf-frame* 0 *surf-frame-bytes* 0 *surf-said* 0)
+  (setq *surf-clock* 0 *surf-dirty* 0 *surf-frame* 0 *surf-frame-bytes* 0 *surf-frames* 0 *surf-said* 0)
   nil)
 
 (defun surf-size (s)
@@ -137,6 +138,43 @@
         (setq best s)))
     best))
 
+(defun surf-main ()
+  "the window whose client area is the frame: the host window's, else the top-level window shown first, +WND-MAX+ for none"
+  (if (< *wnd-host* +wnd-max+) *wnd-host* (surf-next 0)))
+
+;; [WINESRC] server/window.c, window_from_point and child_window_from_point: a disabled child leaves the point to its
+;; parent, and a layered transparent window to what is under it
+(defun surf-hit-p (s x y)
+  "the point X, Y of the screen is in window S, which takes it"
+  (declare (type u32 s) (type s32 x y))
+  (let ((left (wnd-screen-x s)) (top (wnd-screen-y s)) (through (logior +wnd-ws-ex-layered+ +wnd-ws-ex-transparent+)))
+    (declare (type s32 left top) (type u32 through))
+    (and (>= x left) (>= y top)
+         (< x (+ left (- (aref *wn-right* s) (aref *wn-left* s)))) (< y (+ top (- (aref *wn-bottom* s) (aref *wn-top* s))))
+         (/= (logand (aref *wn-exstyle* s) through) through))))
+(defun surf-hit (x y)
+  "the window seen at X, Y of the screen: of the top-level windows the highest, in it the innermost child -> its slot, 0
+   (the desktop) for none. A child made later is taken to be the higher"
+  (declare (type s32 x y))
+  (let ((best 0) (main (surf-main)) (order 0))
+    (declare (type u32 best main order))
+    (dotimes (s +wnd-max+)
+      (when (and (surf-top-p s) (surf-hit-p s x y)
+                 ;; the frame's own window is under all others (SURF-FRAME)
+                 (or (= best 0) (and (/= s main) (or (= best main) (> (aref *surf-order* s) order)))))
+        (setq best s order (aref *surf-order* s))))
+    (when (/= best 0)
+      (dotimes (depth +wnd-max+)
+        (let ((in 0))
+          (declare (type u32 in))
+          (dotimes (s +wnd-max+)
+            (when (and (/= s 0) (= (aref *wn-used* s) 1) (= (wnd-visible s) 1) (= (wnd-parent-slot s) best)
+                       (= (logand (aref *wn-style* s) +wnd-ws-disabled+) 0) (surf-hit-p s x y))
+              (setq in s)))
+          (when (= in 0) (return))
+          (setq best in))))
+    best))
+
 (defun surf-compose (s x y w h)
   "window S's surface on the frame of W by H pixels, its corner at (X, Y)"
   (declare (type u32 s w h) (type s32 x y))
@@ -161,7 +199,7 @@
 
 (defun surf-frame ()
   "the frame made -> its size, w | h << 16, 0 when no window is shown"
-  (let* ((main (if (< *wnd-host* +wnd-max+) *wnd-host* (surf-next 0))) (size (if (= main +wnd-max+) 0 (surf-size main)))
+  (let* ((main (surf-main)) (size (if (= main +wnd-max+) 0 (surf-size main)))
          (w (logand size #xFFFF)) (h (ash size -16)) (need (* 4 w h)) (at 0))
     (declare (type u32 main size w h need at))
     (when (or (= need 0) (> need #x4000000)) (return-from surf-frame 0))
@@ -187,5 +225,7 @@
     (when (= *d3-presents* 0)
       (let ((size (surf-frame)))
         (declare (type u32 size))
-        (when (/= size 0) (w3d-hook-picture *surf-frame* (logand size #xFFFF) (ash size -16))))))
+        (when (/= size 0)
+          (setq *surf-frames* (wrap 64 (+ *surf-frames* 1)))
+          (w3d-hook-picture *surf-frame* (logand size #xFFFF) (ash size -16))))))
   nil)

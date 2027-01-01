@@ -294,17 +294,8 @@
                (wnd-put-rect rect 0 0 (ldb (byte 16 0) sz) (ldb (byte 16 16) sz))
                1)))))
 
-(defun u32-origin-x (hwnd)
-  (declare (type u64 hwnd))
-  (let ((s (wnd-slot hwnd)))
-    (declare (type u32 s))
-    (if (or (= s +wnd-max+) (= s 0)) 0 (aref *wn-left* s))))
-
-(defun u32-origin-y (hwnd)
-  (declare (type u64 hwnd))
-  (let ((s (wnd-slot hwnd)))
-    (declare (type u32 s))
-    (if (or (= s +wnd-max+) (= s 0)) 0 (aref *wn-top* s))))
+(defun u32-origin-x (hwnd) (declare (type u64 hwnd)) (wnd-screen-x (wnd-slot hwnd)))
+(defun u32-origin-y (hwnd) (declare (type u64 hwnd)) (wnd-screen-y (wnd-slot hwnd)))
 
 (defun u32-get-parent (hwnd)
   (declare (type u64 hwnd))
@@ -496,16 +487,7 @@
           (declare (type u32 d))
           (if (= d 0) 0 (aref *dce-hwnd* (1- d)))))))
 
-(defun u32-window-from-point (x y)
-  (declare (type s32 x y))
-  (let ((r 0))
-    (declare (type u64 r))
-    (loop for i of-type u32 from 1 below +wnd-max+
-          do (when (and (= (aref *wn-used* i) 1) (= (wnd-visible i) 1)
-                        (>= x (aref *wn-left* i)) (< x (aref *wn-right* i))
-                        (>= y (aref *wn-top* i)) (< y (aref *wn-bottom* i)))
-               (setq r (wnd-handle i))))
-    (if (= r 0) +wnd-desktop+ r)))
+(defun u32-window-from-point (x y) (declare (type s32 x y)) (wnd-handle (surf-hit x y)))
 
 ;;; ---- Timers ----
 

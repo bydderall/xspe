@@ -32,8 +32,8 @@
 ;;;;   - no last-error slot (SetLastError): the return values alone say a failure;
 ;;;   - the sync-only refusal of PostMessage (win32u/message.c, is_pointer_message) is not ported: every
 ;;;;     message is queued as given;
-;;;;   - the pointer's place is known only while a button is held (HOST-POINTER): GetCursorPos keeps the
-;;;;     last place; the host's pointer is not moved (SetCursorPos fails) and not clipped (ClipCursor fails);
+;;;;   - the host's pointer is not moved (SetCursorPos fails) and not clipped (ClipCursor fails); no WM_SETCURSOR, no
+;;;;     WM_MOUSEACTIVATE, no double clicks, no wheel, and a click does not bring its window to the front;
 ;;;;   - no raw input (RegisterRawInputDevices and its reads fail), no relative motion;
 ;;;;   - the US layout only (KBD_TYPE 4 of include/kbd.h), no dead keys, no IME, no Pause (E1h) key, no keys
 ;;;;     above usage 0E7h or set-1 codes past 58h outside E0h;
@@ -148,7 +148,7 @@
 (defparameter *msg-seen* 0)              ; the window ring's count of events read (this reader's own)
 (defparameter *msg-focus* 0)             ; 1 while the main window has the focus
 (defparameter *msg-alt* 0)               ; the desktop's alt_pressed: an Alt went down and no other key since
-(defparameter *msg-cx* 0)                ; the cursor's place, in the main window's pixels
+(defparameter *msg-cx* 0)                ; the cursor's place on the screen
 (defparameter *msg-cy* 0)
 (defparameter *msg-buttons* 0)           ; the held buttons: bit 0 the left, bit 1 the right
 (defparameter *msg-cap* 0)               ; the capture window (SetCapture)
@@ -527,48 +527,61 @@
                    (msg-key-usage e))))
     nil))
 
-;; [WINESRC] dlls/win32u/message.c, process_mouse_message (WM_MOUSEMOVE and the buttons' messages: the place is the
-;; client point of the main window, the wParam the MK_ flags)
-(defun msg-button (vk down x y time)
-  "the button VK went DOWN (1) or up: its state, and its message at X Y (queued when the main window has the focus)"
-  (declare (type u32 vk down x y time))
-  (msg-set-key vk (if (= down 1) #xC0 0))
-  (when (= *msg-focus* 1)
-    (let ((main (wnd-main)) (code 0))
-      (declare (type u64 main) (type u32 code))
-      (when (/= main 0)
-        (setq code (cond ((= vk +vk-lbutton+) (if (= down 1) +wm-lbuttondown+ +wm-lbuttonup+))
-                         (t (if (= down 1) +wm-rbuttondown+ +wm-rbuttonup+))))
-        (msg-add 1 (msg-main-tid) main code (msg-mk) (logior x (ash y 16)) time x y))))
+;; with no host window the input there is (a script's) is the program's
+(defun msg-focused ()
+  (or (= *msg-focus* 1) (= *wnd-host* +wnd-max+)))
+
+;; [WINESRC] dlls/win32u/message.c, process_mouse_message, and server/queue.c, find_hardware_message_window: the message is
+;; the capture window's, else that of the window under the pointer, none when its top-level window is disabled (a dialog
+;; is open); lParam is the place in that window, the MSG's point the screen's
+(defun msg-mouse (code time)
+  "the mouse message CODE at the cursor's place, queued for the window that it is for"
+  (declare (type u32 code time))
+  (when (msg-focused)
+    (let* ((x (sext 32 *msg-cx*)) (y (sext 32 *msg-cy*)) (cap (wnd-slot *msg-cap*))
+           (s (if (or (= cap 0) (= cap +wnd-max+)) (surf-hit x y) cap)) (top s))
+      (declare (type s32 x y) (type u32 cap s top))
+      (dotimes (k +wnd-max+)
+        (let ((p (wnd-parent-slot top)))
+          (declare (type u32 p))
+          (when (or (= p 0) (= p +wnd-max+)) (return))
+          (setq top p)))
+      (when (and (/= s 0) (= (logand (aref *wn-style* top) +wnd-ws-disabled+) 0))
+        (let ((hwnd (wnd-handle s)))
+          (declare (type u64 hwnd))
+          (msg-add 1 (msg-window-tid hwnd) hwnd code (msg-mk)
+                   (logior (ldb (byte 16 0) (- x (wnd-screen-x s))) (ash (ldb (byte 16 0) (- y (wnd-screen-y s))) 16))
+                   time *msg-cx* *msg-cy*)))))
   nil)
 
-;; [WINESRC] dlls/win32u/message.c, process_mouse_message (the place of a pointer message); HOST-POINTER's place is the
-;; touch panel's: x in bits 16..31, y in bits 0..15 of 0..65535 across the window (docs/hid.md, "Pointer")
-(defun msg-pump-pointer ()
-  "the host's pointer: the place (while a button is held) and the buttons' changes, as messages"
-  (let* ((p0 (host-pointer 0)) (p1 (host-pointer 1))
-         (lb (if (logbitp 32 p0) 1 0)) (rb (if (logbitp 32 p1) 1 0))
-         (time (msg-now-ms)))
-    (declare (type u64 p0 p1) (type u32 lb rb time))
-    (when (or (= lb 1) (= rb 1))
-      (let* ((src (if (= lb 1) p0 p1))
-             (pix (host-win-get 0 win-pixels))
-             (w (ldb (byte 16 0) pix)) (h (ldb (byte 16 16) pix))
-             (x (ash (* (ldb (byte 16 16) src) w) -16))
-             (y (ash (* (ldb (byte 16 0) src) h) -16)))
-        (declare (type u64 src pix x y) (type u32 w h))
+(defun msg-button (vk down time)
+  "the button VK went DOWN (1) or up: its state and its message"
+  (declare (type u32 vk down time))
+  (msg-set-key vk (if (= down 1) #xC0 0))
+  (msg-mouse (cond ((= vk +vk-lbutton+) (if (= down 1) +wm-lbuttondown+ +wm-lbuttonup+))
+                   (t (if (= down 1) +wm-rbuttondown+ +wm-rbuttonup+)))
+             time))
+
+;; HOST-POINTER's place, and HOST-POINTER-HOVER's with no button held, is x in bits 16..31 and y in bits 0..15 of 0..65535
+;; across the window (docs/hid.md, "Pointer"), which shows the client area of SURF-MAIN
+(defun msg-pointer (p0 p1 hover)
+  "the pointer as HOST-POINTER (0), (1) and HOST-POINTER-HOVER gave it: its place and the buttons' changes, as messages"
+  (declare (type u64 p0 p1 hover))
+  (let* ((lb (if (logbitp 32 p0) 1 0)) (rb (if (logbitp 32 p1) 1 0))
+         (at (cond ((= lb 1) p0) ((= rb 1) p1) (t hover)))
+         (main (surf-main)) (time (msg-now-ms)) (old *msg-buttons*))
+    (declare (type u64 at) (type u32 lb rb main time old))
+    (when (and (logbitp 32 at) (/= main +wnd-max+))
+      (let* ((size (surf-size main))
+             (x (wrap 32 (+ (wnd-screen-x main) (sext 32 (ash (* (ldb (byte 16 16) at) (logand size #xFFFF)) -16)))))
+             (y (wrap 32 (+ (wnd-screen-y main) (sext 32 (ash (* (ldb (byte 16 0) at) (ash size -16)) -16))))))
+        (declare (type u32 size x y))
         (when (or (/= x *msg-cx*) (/= y *msg-cy*))
           (setq *msg-cx* x *msg-cy* y)
-          (when (= *msg-focus* 1)
-            (let ((main (wnd-main)))
-              (declare (type u64 main))
-              (when (/= main 0)
-                (msg-add 1 (msg-main-tid) main +wm-mousemove+ (msg-mk) (logior x (ash y 16)) time x y)))))))
-    (let ((old *msg-buttons*))
-      (declare (type u32 old))
-      (when (/= (logand old 1) lb) (msg-button +vk-lbutton+ lb *msg-cx* *msg-cy* time))
-      (when (/= (logand old 2) (* rb 2)) (msg-button +vk-rbutton+ rb *msg-cx* *msg-cy* time)))
-    (setq *msg-buttons* (logior lb (ash rb 1))))
+          (msg-mouse +wm-mousemove+ time))))
+    (setq *msg-buttons* (logior lb (ash rb 1)))
+    (when (/= (logand old 1) lb) (msg-button +vk-lbutton+ lb time))
+    (when (/= (logand old 2) (* rb 2)) (msg-button +vk-rbutton+ rb time)))
   nil)
 
 ;; [WINESRC] dlls/win32u/window.c, show_window (WM_ACTIVATE with WA_ACTIVE and lParam 0); the focus pair and the loss
@@ -632,7 +645,7 @@
   (host-win-pump)
   (msg-pump-window)
   (msg-pump-keys)
-  (msg-pump-pointer)
+  (msg-pointer (host-pointer 0) (host-pointer 1) (host-pointer-hover))
   nil)
 
 ;;; ---- the posts ----------------------------------------------------------------------------------------
@@ -887,7 +900,7 @@
 
 ;; [WINESRC] dlls/win32u/input.c, NtUserGetCursorPos (a NULL POINT: FALSE; the POINT written as two LONGs)
 (defun msg-get-cursor-pos (pt)
-  "GetCursorPos: the place (main window's pixels) into the POINT at PT -> 1, or 0 for a NULL POINT"
+  "GetCursorPos: the place on the screen into the POINT at PT -> 1, or 0 for a NULL POINT"
   (declare (type u64 pt))
   (cond ((= pt 0) 0)
         (t (mem-write 32 pt *msg-cx* :le)
