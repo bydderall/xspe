@@ -8,7 +8,8 @@
 (in-package :isa.cil)
 
 (declaim (notinline cil-resolve-token cil-slot-type cil-array-type cil-native-call cil-internal-call
-                    cil-load-string cil-alloc-object cil-run-cctor cil-cast-p cil-find-virtual cil-throw-kind cil-unhandled))
+                    cil-load-string cil-alloc-object cil-run-cctor cil-cast-p cil-find-virtual cil-throw-kind cil-unhandled
+                    cil-native-calli cil-thread-static cil-load-handle cil-typedref-type cil-synchronize))
 
 ;;; ---- the loader (src/os/win32/cil) --------------------------------------------------------------
 
@@ -38,13 +39,22 @@ which then stands for the array as well."
 
 (defun cil-native-call (cpu mth)
   "Call the native code of MTH (P/Invoke). Its arguments are the top of the evaluation stack; the hook takes them
-off and pushes the result, if MTH has one."
+off and pushes the result in its slot form (state.lisp, +K-*+), if MTH has one; the caller then marks its kind."
   (declare (type cil cpu) (type (unsigned-byte 32) mth))
   (with-isa (cil) (raise :refused :address mth))
   nil)
 
+(defun cil-native-calli (cpu mth sig ptr)
+  "calli in MTH with the unmanaged signature at SIG (II.23.2.3) of the native code at PTR, which is off the stack;
+arguments and result as of CIL-NATIVE-CALL, the result with its kind (CIL-KINDS, +K-*+)."
+  (declare (type cil cpu) (type (unsigned-byte 32) mth sig) (type (unsigned-byte 64) ptr) (ignore mth ptr))
+  (with-isa (cil) (raise :refused :address sig))
+  nil)
+
 (defun cil-unhandled (cpu obj)
-  "No managed frame handles the exception OBJ. Default: the machine halts with it."
+  "No managed frame handles the exception OBJ, and none is unwound yet. A hook that returns with neither CIL-HALT nor
+CIL-EXC set lets the frames up to the CIL-INVOKE that began them unwind, and that returns 0 with OBJ pending.
+Default: the machine halts with it."
   (declare (type cil cpu) (type (unsigned-byte 64) obj))
   (with-isa (cil)
     (setf (cil-halt cpu) +halt-uncaught+)
@@ -68,8 +78,8 @@ II.24.2.4, III.4.16); 0 after a raise."
 
 (defun cil-alloc-object (cpu type bytes len)
   "Reference to a new zeroed object of TYPE, BYTES long with its header, LEN in the header's second word; 0 after
-a raise. May collect: the caller holds no reference outside the evaluation stack. Default: from CIL-HEAP up to
-CIL-HEND, never freed."
+a raise. May collect: the caller holds no other reference outside the evaluation stack and CIL-EXO. An object never
+moves, since a byref may point into it. Default: from CIL-HEAP up to CIL-HEND, never freed."
   (declare (type cil cpu) (type (unsigned-byte 32) type len) (type (unsigned-byte 64) bytes))
   (with-isa (cil)
     (let ((a (cil-heap cpu))
@@ -135,6 +145,33 @@ object's type; the methods of an interface are refused."
              (setq found (mem 32 (+ (mem 32 (+ type +typ-vtable+)) (* 4 slot))))
              (when (= found 0) (raise :unresolved :address mth))
              found)))))
+
+(defun cil-thread-static (cpu fld)
+  "address of the thread static field FLD for the thread of CPU; 0 after a raise."
+  (declare (type cil cpu) (type (unsigned-byte 32) fld))
+  (with-isa (cil) (raise :refused :address fld))
+  0)
+
+(defun cil-load-handle (cpu record table)
+  "reference to a new box of the handle of RECORD: a RuntimeTypeHandle (TABLE 1), RuntimeFieldHandle (4) or
+RuntimeMethodHandle (6) (III.4.17, III.4.22); 0 after a raise."
+  (declare (type cil cpu) (type (unsigned-byte 32) record) (type (unsigned-byte 8) table) (ignore table))
+  (with-isa (cil) (raise :refused :address record))
+  0)
+
+(defun cil-typedref-type (cpu)
+  "type record of System.TypedReference, its data two pointers: the address, the type record; 0 after a raise."
+  (declare (type cil cpu))
+  (with-isa (cil) (raise :refused))
+  0)
+
+(defun cil-synchronize (cpu mth obj enter)
+  "take (ENTER 1) or give back (0) the lock of OBJ, or for OBJ 0 that of the type of the static method MTH, which has
++MTHF-SYNCHRONIZED+."
+  (declare (type cil cpu) (type (unsigned-byte 32) mth) (type (unsigned-byte 64) obj) (type (unsigned-byte 8) enter)
+           (ignore obj enter))
+  (with-isa (cil) (raise :refused :address mth))
+  nil)
 
 (defun cil-throw-kind (cpu kind)
   "Managed exception object of the trap KIND (a +EXC-*+ code), 0 when there is none: the trap then stays in

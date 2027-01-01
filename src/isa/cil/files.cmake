@@ -11,6 +11,7 @@ function(xspe_cil_files var models)
     xspe_isa_model_files(model_files cil ${d} "${models}")
     set(l ${XSPE_CORE_ISAFRAME} ${d}/package.lisp ${d}/model.lisp ${model_files})
     list(APPEND l ${d}/optab.lisp ${d}/state.lisp ${d}/hooks.lisp ${d}/defcil.lisp
+        ${d}/slots.lisp ${d}/frame.lisp ${d}/value.lisp ${d}/call.lisp
         ${d}/stack.lisp ${d}/arith.lisp ${d}/flow.lisp ${d}/object.lisp
         ${d}/exec.lisp ${d}/asm.lisp ${d}/abi.lisp)
     set(${var} ${l} PARENT_SCOPE)

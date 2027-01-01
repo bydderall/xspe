@@ -6,4 +6,5 @@
 (defcilmodel ecma335
   :doc ".NET CIL baseline (ECMA-335 6th Edition, June 2012)"
   :features (:ovf :unaligned :tail :switches)
+  :ptr-bytes 8
   :ecma-edition 6)

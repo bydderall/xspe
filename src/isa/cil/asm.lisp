@@ -81,7 +81,7 @@
             (incf at (length b))))))))
 
 (defun cil-seed-method (mth-addr code-addr nlocals nargs max-stack ret-kind bytes)
-  "Write method record at MTH-ADDR and store bytecode BYTES starting at CODE-ADDR."
+  "Write method record at MTH-ADDR, its other fields empty, and store bytecode BYTES starting at CODE-ADDR."
   (declare (type (unsigned-byte 32) mth-addr code-addr nlocals nargs max-stack ret-kind))
   (with-isa (cil)
     (set-mem 32 (+ mth-addr +mth-code+) code-addr)
@@ -89,6 +89,11 @@
     (set-mem 32 (+ mth-addr +mth-nargs+) nargs)
     (set-mem 32 (+ mth-addr +mth-max-stack+) max-stack)
     (set-mem 32 (+ mth-addr +mth-ret-kind+) ret-kind)
+    (let ((at +mth-flags+))
+      (declare (type (unsigned-byte 32) at))
+      (loop (when (>= at +mth-size+) (return))
+            (set-mem 32 (+ mth-addr at) (if (= at +mth-vslot+) +vslot-none+ 0))
+            (setq at (+ at 4))))
     (let ((i 0))
       (declare (type (unsigned-byte 32) i))
       (dolist (b bytes)

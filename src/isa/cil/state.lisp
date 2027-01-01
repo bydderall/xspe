@@ -19,8 +19,41 @@
 (defconstant +exc-unresolved+ 6)
 (defconstant +exc-refused+    7)
 
-;;; Frame link layout (7 u64 slots stored at lp + nlocals)
-(defconstant +frame-link-words+ 7)
+;;; What the exception codes above do not say of a managed exception (ECMA-335 III.1.7.5)
+(defconstant +exc-stack+       8)   ; StackOverflowException
+(defconstant +exc-thrown+      9)   ; CIL-EXO holds the exception object
+(defconstant +exc-cast+        10)  ; InvalidCastException
+(defconstant +exc-array-store+ 11)  ; ArrayTypeMismatchException
+(defconstant +exc-not-finite+  12)  ; ArithmeticException (ckfinite)
+
+;;; What a slot of the evaluation stack, an argument or a local holds (ECMA-335 III.1.1). A 32-bit integer, and a
+;;; native int of a 32-bit model, is kept sign-extended to the slot's 64 bits; an address zero-extended; a float32
+;;; as its 32 bits; a struct as a reference to a private box of it. The CIL itself never sees the kinds: they are
+;;; the types that III.1.8 has a verifier compute, one for each slot at each instruction.
+(defconstant +k-i8+     0)   ; int64; also a slot that nobody gave a type
+(defconstant +k-i4+     1)
+(defconstant +k-i+      2)   ; native int, unmanaged pointer, method pointer
+(defconstant +k-r4+     3)
+(defconstant +k-r8+     4)
+(defconstant +k-ref+    5)   ; O
+(defconstant +k-byref+  6)   ; &
+(defconstant +k-struct+ 7)   ; reference to a box that no other slot shares
+(defconstant +k-home+   8)   ; a local or argument that lives in memory: reference to a vector of one element
+;; of a place (a field, an element, a declared local) and never of the evaluation stack (I.12.1.2)
+(defconstant +k-i1+     9)
+(defconstant +k-u1+     10)
+(defconstant +k-i2+     11)
+(defconstant +k-u2+     12)
+(defconstant +k-declared+ #x80)  ; added to a local's or an argument's kind: its type is known and stores convert to it
+
+;;; Prefixes in effect for the next instruction (ECMA-335 III.2)
+(defconstant +pfx-volatile+    1)
+(defconstant +pfx-tail+        2)
+(defconstant +pfx-readonly+    4)
+(defconstant +pfx-constrained+ 8)
+
+;;; Frame link: u64 slots at lp + nlocals. After them one slot for each exception clause of the method, which holds
+;;; the exception that its handler caught (rethrow); then the evaluation stack.
 (defconstant +frame-pc+         0)
 (defconstant +frame-ap+         1)
 (defconstant +frame-lp+         2)
@@ -28,6 +61,16 @@
 (defconstant +frame-fp+         4)
 (defconstant +frame-cb+         5)
 (defconstant +frame-mth+        6)
+(defconstant +frame-how+        7)   ; +how-*+
+(defconstant +frame-lo+         8)   ; a handler's frame: its first byte and the byte after it, from the
+(defconstant +frame-hi+         9)   ;   method's first instruction
+(defconstant +frame-lmem+       10)  ; the caller's CIL-LMEM (localloc)
+(defconstant +frame-link-words+ 11)
+
+(defconstant +how-call+    0)
+(defconstant +how-invoke+  1)  ; entered by CIL-INVOKE: no exception passes it by itself
+(defconstant +how-filter+  2)  ; a filter at work, above the frames that the exception may still unwind
+(defconstant +how-finally+ 3)  ; a finally or fault handler at work
 
 ;;; Records (low guest memory, 32-bit little-endian fields). A metadata token names one through
 ;;; CIL-RESOLVE-TOKEN (hooks.lisp); the loader writes them from the tables of ECMA-335 II.22.
@@ -99,6 +142,7 @@
 (defconstant +typf-delegate+   64)
 (defconstant +typf-finalizer+  128)
 (defconstant +typf-byref-like+ 256)
+(defconstant +typf-nullable+   512)  ; System.Nullable`1: its fields are hasValue and value, in this order
 
 ;;; Element types [ECMA-335 II.23.1.16]
 (defconstant +et-end+         #x00)
@@ -165,6 +209,8 @@
 (defstruct (cil (:conc-name cil-) (:predicate cil-state-p))
   (slots (make-array 65536 :element-type '(unsigned-byte 64) :initial-element 0)
    :type (simple-array (unsigned-byte 64) (65536)))
+  (kinds (make-array 65536 :element-type '(unsigned-byte 8) :initial-element 0)
+   :type (simple-array (unsigned-byte 8) (65536)))
   (ap 0 :type (unsigned-byte 16))
   (lp 0 :type (unsigned-byte 16))
   (sp 0 :type (unsigned-byte 16))
@@ -179,10 +225,23 @@
   (exc 0 :type (unsigned-byte 8))
   (xarg 0 :type (unsigned-byte 32))
   (halt 0 :type (unsigned-byte 8))
-  (steps 0 :type (unsigned-byte 32)))
+  (steps 0 :type (unsigned-byte 32))
+  ;; the exception object in flight (+EXC-THROWN+): a root of the collector, as the slots below SP are
+  (exo 0 :type (unsigned-byte 64))
+  ;; the prefixes read, and the type of constrained.
+  (pfx 0 :type (unsigned-byte 8))
+  (ctype 0 :type (unsigned-byte 32))
+  ;; where the search for a handler ended: the frame's depth and the clause
+  (hit-depth 0 :type (unsigned-byte 16))
+  (hit-clause 0 :type (unsigned-byte 32))
+  (verdict 0 :type (unsigned-byte 32))
+  ;; memory for localloc: the next free byte and the end
+  (lmem 0 :type (unsigned-byte 64))
+  (lend 0 :type (unsigned-byte 64)))
 
 (defregs cil
   (slot :count 65536 :width 64 :role :gpr :slot cil-slots)
+  (kind :count 65536 :width 8 :slot cil-kinds)
   (ap   :width 16)
   (lp   :width 16)
   (sp   :width 16)
@@ -204,9 +263,20 @@
           (:div-zero   +exc-div-zero+)
           (:overflow   +exc-overflow+)
           (:unresolved +exc-unresolved+)
-          (:refused    +exc-refused+)))
+          (:refused    +exc-refused+)
+          (:stack-overflow +exc-stack+)
+          (:thrown     +exc-thrown+)
+          (:cast       +exc-cast+)
+          (:array-store +exc-array-store+)
+          (:not-finite +exc-not-finite+)))
 
-(defmem cil :order :le :addr-width 32)
+;; Little-endian whatever the machine (ECMA-335 I.12.6.3 leaves it open; every NT target here is little-endian), with
+;; the model's addresses. Under the build's wide guest memory a 64-bit model reaches all of it (src/core/mem.lisp).
+(defmacro define-cil-mem ()
+  (cond ((= (cil-model-ptr-bytes) 4) '(defmem cil :order :le :addr-width 32))
+        ((mem-wide-p) `(defmem cil :order :le :addr-width 64 :space ,+mem-wide-bits+))
+        (t '(defmem cil :order :le :addr-width 64))))
+(define-cil-mem)
 
 (defun cil-reset (cpu)
   "Reset all CIL machine state registers and clear the 64-bit slot file."
@@ -225,9 +295,18 @@
         (cil-exc cpu)   +exc-none+
         (cil-xarg cpu)  0
         (cil-halt cpu)  +halt-run+
-        (cil-steps cpu) 0)
+        (cil-steps cpu) 0
+        (cil-exo cpu)   0
+        (cil-pfx cpu)   0
+        (cil-ctype cpu) 0
+        (cil-lmem cpu)  0
+        (cil-lend cpu)  0)
   (let ((slots (cil-slots cpu)))
     (declare (type (simple-array (unsigned-byte 64) (65536)) slots))
     (dotimes (i 65536)
       (setf (aref slots i) 0)))
+  (let ((kinds (cil-kinds cpu)))
+    (declare (type (simple-array (unsigned-byte 8) (65536)) kinds))
+    (dotimes (i 65536)
+      (setf (aref kinds i) 0)))
   nil)

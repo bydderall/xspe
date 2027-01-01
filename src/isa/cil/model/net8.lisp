@@ -6,4 +6,5 @@
 (defcilmodel net8
   :doc ".NET 8 CLR Common Intermediate Language (ECMA-335 + .NET 8)"
   :features (:ovf :unaligned :tail :switches :net8)
+  :ptr-bytes 8
   :ecma-edition 6)

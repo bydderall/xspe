@@ -53,14 +53,26 @@
       `((define-executor ,(cil-sym isa "EXECUTE") ,isa :illegal cil-illegal)
         (define-decoder ,(cil-sym isa "DECODE") ,isa)
         (defun ,(cil-sym isa "STEP") (cpu)
+          "one instruction: its operands' kinds choose its meaning, its body runs, its result gets its kind; an
+exception goes to its handler"
           (declare (type cil cpu))
           (with-isa (,isa)
             (let ((insn (cil-fetch (insn-pc))))
+              (declare (type (unsigned-byte 48) insn))
               (step-begin (cil-insn-length cpu insn))
-              (,(cil-sym isa "EXECUTE") cpu insn)
-              (setf (cil-steps cpu) (wrap 32 (+ (cil-steps cpu) 1)))
-              (when (= (cil-exc cpu) 0)
-                (step-end))))
+              (let ((prepared (cil-prepare cpu insn)))
+                (declare (type (unsigned-byte 16) prepared))
+                (unless (flag-p prepared +p-done+)
+                  (case (ldb (byte 2 +p-set+) prepared)
+                    (0 (,(cil-sym isa "EXECUTE") cpu insn))
+                    (1 (cil-i4-execute cpu insn))
+                    (2 (cil-r4-execute cpu insn))
+                    (otherwise (cil-r8-execute cpu insn))))
+                (setf (cil-steps cpu) (wrap 32 (+ (cil-steps cpu) 1)))
+                (when (= (cil-exc cpu) 0) (cil-finish cpu prepared)))
+              (if (= (cil-exc cpu) 0)
+                  (step-end)
+                  (cil-dispatch cpu))))
           nil)
         (defun ,(cil-sym isa "RUN") (cpu max)
           (declare (type cil cpu) (type (unsigned-byte 32) max))
@@ -72,8 +84,14 @@
               (,(cil-sym isa "STEP") cpu)
               (setq n (1+ n)))))))))
 
+(define-cil-prepare)
+
 (defmacro define-cil-cpus ()
-  `(progn ,@(loop for m in (cil-models) append (cil-cpu-forms m))))
+  "the executors of the typed meanings, and each model's executor, step and run"
+  `(progn
+     ,@(loop for (nil . isa) in *cil-set-isas*
+             collect `(define-executor ,(cil-sym isa "EXECUTE") ,isa :illegal cil-illegal))
+     ,@(loop for m in (cil-models) append (cil-cpu-forms m))))
 
 (define-cil-cpus)
 
@@ -82,3 +100,15 @@
 
 (defmacro cil-run (model cpu max)
   `(,(cil-sym (cil-model-isa model) "RUN") ,cpu ,max))
+
+;;; What CIL-INVOKE and the handlers run on: the last model of the build. Its models differ in what they have, and a
+;;; build that has several (a test) gives the newest last.
+(defmacro define-cil-run-until ()
+  (let ((step (cil-sym (cil-model-isa (car (last (cil-models)))) "STEP")))
+    `(defun cil-run-until (cpu depth)
+       (declare (type cil cpu) (type (unsigned-byte 16) depth))
+       (loop
+         (when (or (<= (cil-depth cpu) depth) (/= (cil-halt cpu) +halt-run+) (/= (cil-exc cpu) 0))
+           (return nil))
+         (,step cpu)))))
+(define-cil-run-until)
