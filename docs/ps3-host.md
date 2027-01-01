@@ -37,6 +37,7 @@ The phases' text is the plan as it was written.
   * [Host endianness](#host-endianness)
   * [Code cache and executable pages](#code-cache-and-executable-pages)
 * [Build configuration](#build-configuration)
+  * [The package](#the-package)
 * [Back ends](#back-ends)
   * [Window and display](#window-and-display)
   * [Audio](#audio)
@@ -226,6 +227,19 @@ cmake --build build-lv2-xcc --target kit
 ```
 
 The `subleq` machine does not build for this platform: it declares no `(OWN-STAGING BYTES)` (src/core/guestram.lisp).
+
+### The package
+
+`tools/dist/dist.sh -t ps3-ppc64` makes one package for the home menu: the Lisp menu and a kit of each machine that the build
+takes. No list names them. [ps3kits.sh](../tools/dist/ps3kits.sh) asks the build of every machine of `src/sys`:
+
+1. whether it configures for LV2, which a skeleton doesn't;
+2. where its memory has RAM and whether that fits (`gen/lv2parts.h`, [Memory budget](#memory-budget-and-arena-layout)). Most
+   machines are missing for this alone: they say no `own-staging` yet, and with that one line they are in the next package;
+3. whether the linked kit fits into what LV2 gives a program (`tools/lv2/lv2pack.py check`).
+
+`ps3kits.sh list WORK` prints the machines, and why each other one isn't among them. The card is the build's choice too: the
+RSX where the machine says that it draws with it (`XSPE_MACHINE_GPUS`), else the processor. In the workflow each kit has a job.
 
 | Cache variable | Default | Meaning |
 |---|---|---|

@@ -1,47 +1,31 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # ps3.sh - the PS3's package, which tools/dist/dist.sh reads for the target ps3-ppc64: the Lisp menu and a kit of each
-# machine in PS3_KITS, in one title on the console's home menu (docs/ps3-host.md, "The program's folder"). It needs
-# dist.sh's tree, work, stage, gen, jobs, cache, full, short and its functions; it leaves xspe.pkg, LICENSE and README in $stage.
+# machine that the build takes for the console (ps3kits.sh says how it is asked), in one title on the console's home menu
+# (docs/ps3-host.md, "The program's folder"). It needs dist.sh's tree, work, stage, jobs, cache, full, short and its
+# functions; it leaves xspe.pkg, LICENSE and README in $stage.
 #
-# The environment: PS3_KITS ("gba ps1 n64"), PS3_CC and PS3_LLD (a clang with PowerPC and its ld.lld, clang and ld.lld),
-# PS3DEV (an unpacked ps3dev, whose make_self and make_self_npdrm sign; else the pin, on a Linux x86-64 machine).
+# The environment: PS3_KITS_DIR (the folder of ps3kits.sh's bar.elf, launch.elf and kit.*.elf, made before; else they are
+# made here, which takes an hour and more), ps3kits.sh's own, and PS3DEV (an unpacked ps3dev, whose make_self and
+# make_self_npdrm sign; else the pin, on a Linux x86-64 machine).
 # shellcheck disable=SC2154
-: "${PS3_KITS:=gba ps1 n64}" "${PS3_CC:=clang}" "${PS3_LLD:=ld.lld}"
-for t in "$PS3_CC" "$PS3_LLD" python3 rsvg-convert; do
+for t in python3 rsvg-convert; do
 	command -v "$t" >/dev/null 2>&1 || die "$target: $t is not on the PATH"
 done
 if [ -z "${PS3DEV:-}" ]; then
 	PS3DEV=$(unpack_tar ps3dev "$cache/ps3dev/ps3dev-$(pinned ps3dev version)")
 fi
 id=XSPE00000
-ps3_menu="" ps3_launch="" ps3_files=""
-for m in $PS3_KITS; do
-	b=$work/ps3-$m menu=OFF goals=kit
-	# the menu is a program of the first kit's build
-	if [ -z "$ps3_menu" ]; then menu=ON goals="kit xspe_xmb_lisp xspe_ps3_launch"; fi
-	echo "dist.sh: $target: the kit of $m, menu $menu"
-	# shellcheck disable=SC2086
-	cmake -S "$tree" -B "$b" $gen -DCMAKE_C_COMPILER="$PS3_CC" -DCMAKE_BUILD_TYPE=Release -DXSPE_PLATFORM=lv2 -DXSPE_KIT_CC=cc \
-		-DXSPE_MACHINE="$m" -DXSPE_GPU=sw -DXSPE_ENABLE_TESTING=OFF -DXSPE_BUILD_XMB_LISP=$menu \
-		-DXSPE_LLD="$(command -v "$PS3_LLD")" >"$b.log" 2>&1 || {
-		tail -n 20 "$b.log" >&2
-		die "$target: $m: the configure failed"
-	}
-	for g in $goals; do
-		cmake --build "$b" --target "$g" -j "$jobs" >>"$b.log" 2>&1 || {
-			grep -nE "error|undefined" "$b.log" | head -n 20 >&2
-			tail -n 20 "$b.log" >&2
-			die "$target: $m: $g: the build failed"
-		}
-	done
-	kit=
-	for k in "$b"/kit."$m".*.elf; do kit=$k; done
-	[ -f "$kit" ] || die "$target: $m: the build left no kit.$m.*.elf"
-	ps3_files="$ps3_files --file kit.$m.self=$kit"
-	if [ -z "$ps3_menu" ]; then
-		ps3_menu=$b/tools/gui/src/xspe_xmb_lisp.elf ps3_launch=$b/tools/gui/src/launch/launch.elf
-	fi
+if [ -z "${PS3_KITS_DIR:-}" ]; then
+	PS3_KITS_DIR=$work/ps3-made
+	PS3_TREE=$tree sh "$tree/tools/dist/ps3kits.sh" all "$work/ps3" "$PS3_KITS_DIR" "$jobs" || die "$target: no kits"
+fi
+ps3_files='' ps3_names=''
+for k in "$PS3_KITS_DIR"/kit.*.elf; do
+	[ -f "$k" ] || die "$target: no kit in $PS3_KITS_DIR"
+	n=${k##*/kit.} n=${n%.elf}
+	ps3_files="$ps3_files --file kit.$n.self=$k" ps3_names="$ps3_names $n"
 done
+echo "dist.sh: $target: the menu and the kits of$ps3_names"
 printf '/dev_hdd0/game/%s/USRDIR/bar.self' "$id" >"$work/start.txt"
 # the icon: the mascot on the ground of the other packages, 320 x 176
 cat >"$work/icon.svg" <<EOI
@@ -52,7 +36,8 @@ cp "$tree/dist/mascot.svg" "$work/mascot.svg"
 rsvg-convert -w 320 -h 176 -f png -o "$work/ICON0.PNG" "$work/icon.svg"
 # shellcheck disable=SC2086
 python3 "$tree/tools/lv2/lv2pack.py" pkg --id "$id" --title xspe --icon "$work/ICON0.PNG" --sign "$PS3DEV/bin" \
-	--file bar.self="$ps3_menu" $ps3_files --file start.txt="$work/start.txt" "$ps3_launch" "$stage/xspe.pkg"
+	--file bar.self="$PS3_KITS_DIR/bar.elf" $ps3_files --file start.txt="$work/start.txt" "$PS3_KITS_DIR/launch.elf" \
+	"$stage/xspe.pkg"
 cp "$tree/COPYING" "$stage/LICENSE"
 cat >"$stage/README" <<EOR
 xspe $short for $target
@@ -60,7 +45,8 @@ xspe $short for $target
 xspe is a meta-recompiler: it makes emulators ("kits") from descriptions of
 consoles. This archive holds:
 
-  xspe.pkg  xspe for the PS3's home menu: the menu and the kits of $PS3_KITS
+  xspe.pkg  xspe for the PS3's home menu: the menu and the kits of
+           $ps3_names
   LICENSE   the licence: GPL-3.0-or-later
 
 Installing xspe

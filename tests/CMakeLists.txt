@@ -3544,6 +3544,10 @@ if(Python3_Interpreter_FOUND)
     include(${xspe_tests}/dist/tests.cmake)
     # what a release of tools/dist/publish.py keeps, takes out and refuses
     add_test(NAME ci_dist_publish COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/ci/test-dist-publish.py)
+    # which machines the PS3's package asks the build for, and what it does with a kit that doesn't fit (tools/dist/ps3kits.sh)
+    if(NOT WIN32)
+        add_test(NAME ci_ps3kits COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/ci/test-ps3kits.py)
+    endif()
     # what the comparison of pictures (tools/ci/picture-sweep.py) plants, and leaves out, on fixed texts
     add_test(NAME ci_picture_sweep COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/ci/test-picture-sweep.py)
     # the tests a commit range reaches in a configured tree (tools/ci/affected-tests.py), on a throwaway project

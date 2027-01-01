@@ -113,8 +113,6 @@ jobs:
           - {target: windows-arm, runner: ubuntu-24.04, cache_group: windows}
           # MS-DOS (XSPE.EXE xmb on the VGA + XSPE.COM 32-bit DOS kit loader + XCC.EXE)
           - {target: dos-i486, runner: ubuntu-24.04, cache_group: dos}
-          # PS3 (one package for the home menu: the Lisp menu and three kits, signed by the pinned ps3dev's tools)
-          - {target: ps3-ppc64, runner: ubuntu-24.04, cache_group: ps3, minutes: 45, optional: true}
           # macOS
           - {target: macos-x86_64, runner: macos-15-intel, cache_group: apple}
           - {target: macos-arm64, runner: macos-15, cache_group: apple}
@@ -153,10 +151,6 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends clang binutils zip bzip2
 
-      - name: Build tools (PS3)
-        if: startsWith(matrix.target, 'ps3-')
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ninja-build clang lld zip librsvg2-bin
-
       - name: Build tools (Android)
         if: startsWith(matrix.target, 'android-')
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ninja-build bzip2 librsvg2-bin
@@ -181,7 +175,6 @@ jobs:
             .cache/cpm/androidplatform
             .cache/cpm/llvmmingw
             .cache/cpm/djgpp
-            .cache/cpm/ps3dev
             .cache/cpm/ia64gcc
             .cache/cpm/ia64libc
             .cache/cpm/ia64libcdev
@@ -364,6 +357,149 @@ jobs:
           if-no-files-found: error
           compression-level: 0
 
+  # PS3: one package for the home menu, the Lisp menu and the kits, signed by the pinned ps3dev's tools. The console makes no
+  # kit itself, so the build is asked which machines it takes for it (tools/dist/ps3kits.sh), and each has a job of its own:
+  # one after the other they are more than an hour.
+  ps3-machines:
+    name: ps3-ppc64, the machines and the menu
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    continue-on-error: true
+    outputs:
+      machines: ${{ steps.ask.outputs.machines }}
+    steps:
+      # actions/checkout v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Build tools
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ninja-build clang lld
+
+      - name: The machines
+        id: ask
+        run: |
+          sh tools/dist/ps3kits.sh list work 4 >machines 2>others || { cat others; exit 1; }
+          cat machines others
+          # most machines only don't say their memory yet; what else is refused, as a machine that broke, is worth a look
+          grep '^ps3kits.sh: no ' others | grep -v 'does not say how much' | sed 's/^ps3kits.sh: /::notice::/' || true
+          echo "machines=$(jq -cRn '[inputs]' machines)" >>"$GITHUB_OUTPUT"
+
+      - name: The menu
+        run: sh tools/dist/ps3kits.sh menu "$(head -n 1 machines)" work made 4
+
+      # actions/upload-artifact v7.0.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ps3-menu
+          path: made/*.elf
+          if-no-files-found: error
+          retention-days: 3
+
+  ps3-kits:
+    name: ps3-ppc64, the kit of ${{ matrix.machine }}
+    needs: ps3-machines
+    if: needs.ps3-machines.outputs.machines != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        machine: ${{ fromJSON(needs.ps3-machines.outputs.machines) }}
+    steps:
+      # actions/checkout v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Build tools
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ninja-build clang lld
+
+      # status 3: it is made, and is more than the console gives a program. The package is without it, and that is right
+      - name: The kit
+        id: kit
+        env:
+          MACHINE: ${{ matrix.machine }}
+        run: |
+          rc=0
+          sh tools/dist/ps3kits.sh kit "$MACHINE" work made 4 || rc=$?
+          if [ $rc = 3 ]; then echo "::notice::$MACHINE doesn't fit into the console's memory"; exit 0; fi
+          [ $rc = 0 ] || exit $rc
+          echo "name=ps3-kit-${MACHINE##*/}" >>"$GITHUB_OUTPUT"
+
+      # actions/upload-artifact v7.0.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: steps.kit.outputs.name != ''
+        with:
+          name: ${{ steps.kit.outputs.name }}
+          path: made/*.elf
+          if-no-files-found: error
+          retention-days: 3
+
+  dist-ps3:
+    name: ps3-ppc64
+    needs: [sources, ps3-machines, ps3-kits]
+    if: "!cancelled() && needs.ps3-machines.outputs.machines != ''"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    continue-on-error: true
+    steps:
+      # actions/checkout v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Build tools
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends zip librsvg2-bin
+
+      # actions/cache v6.1.0
+      - name: The pinned downloads
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: .cache/cpm/ps3dev
+          key: dist-pins-Linux-ps3-${{ hashFiles('cpmfile.json') }}
+          restore-keys: |
+            dist-pins-Linux-ps3-
+
+      # actions/download-artifact v8.0.2
+      - name: The menu and the kits
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: ps3-*
+          merge-multiple: true
+          path: made
+
+      # actions/download-artifact v8.0.2
+      - name: The packages' sources
+        id: sources
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: sources
+          path: sources
+
+      - name: No sources
+        if: steps.sources.outcome != 'success'
+        run: echo "::warning::this package carries no sources, since the job that makes them failed"
+
+      - name: The archive
+        env:
+          MACHINES: ${{ needs.ps3-machines.outputs.machines }}
+        run: |
+          for m in $(printf '%s' "$MACHINES" | jq -r '.[]'); do
+            [ -f "made/kit.${m##*/}.elf" ] || echo "::warning::this package has no kit of $m: its job says why"
+          done
+          PS3_KITS_DIR="$PWD/made" sh tools/dist/dist.sh -t ps3-ppc64 -o dist -j 4 ${{ steps.sources.outcome == 'success' && '-b sources/xspe.bundle' || '' }}
+
+      # actions/upload-artifact v7.0.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: xspe-ps3-ppc64
+          path: dist/xspe-*
+          if-no-files-found: error
+          compression-level: 0
+
   # Each package makes a kit as on a user's machine: on Linux with no C compiler on the PATH, by the package's xcc.
   try:
     name: ${{ matrix.target }} makes a kit
@@ -521,7 +657,7 @@ jobs:
 
   publish:
     name: Publish release
-    needs: [dist, dist-loongarch64]
+    needs: [dist, dist-loongarch64, dist-ps3]
     # One job that no runner took (it ends as cancelled) must not hold back the other systems: publish.py refuses
     # without the archives of --require, and names in the notes each target that this run did not build.
     if: >-
@@ -573,7 +709,7 @@ jobs:
   # A night without a complete nightly is a comment on the pinned issue of what is red on main.
   report:
     name: Report the night
-    needs: [dist, dist-loongarch64, try, publish]
+    needs: [dist, dist-loongarch64, dist-ps3, try, publish]
     if: always() && github.event_name == 'schedule' && (needs.dist.result != 'success' || needs.try.result != 'success' || needs.publish.result != 'success')
     runs-on: ubuntu-24.04
     timeout-minutes: 5

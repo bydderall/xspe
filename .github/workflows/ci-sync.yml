@@ -4,7 +4,7 @@
 # forge's URL (--forge-url) and its token on standard input (--token-file -).
 #
 # Runs:
-# - tools/ci unit tests (test-todo-sync.py, test-check-docs.py, test-check-sys.py, test-check-pairings.py, test-check-arch-boundary.py, test-check-placement.py, test-check-getenv.py, test-check-no-hardcode.py, test-check-paths.py, test-check-tests.py, test-check-pr-contract.py, test-check-hostisa-boundary.py, test-check-hosts.py, test-check-rec-default.py, test-suite-set.py, test-affected-tests.py, test-dist-publish.py)
+# - tools/ci unit tests (test-todo-sync.py, test-check-docs.py, test-check-sys.py, test-check-pairings.py, test-check-arch-boundary.py, test-check-placement.py, test-check-getenv.py, test-check-no-hardcode.py, test-check-paths.py, test-check-tests.py, test-check-pr-contract.py, test-check-hostisa-boundary.py, test-check-hosts.py, test-check-rec-default.py, test-suite-set.py, test-affected-tests.py, test-dist-publish.py, test-ps3kits.py)
 # - tools/ci/check-paths.py: refuses Windows-incompatible names and case-insensitive path collisions
 # - tools/ci/check-tests.py: refuses unregistered test files under tests/ and goldens ending in an unasked nonzero exit
 # - tools/ci/check-getenv.py: refuses environment variable reads outside allowed platform/tool variables
@@ -79,6 +79,7 @@ jobs:
           python3 tools/ci/test-suite-set.py
           python3 tools/ci/test-affected-tests.py
           python3 tools/ci/test-dist-publish.py
+          python3 tools/ci/test-ps3kits.py
           sh -n tools/dist/dist.sh
           python3 -m py_compile tools/dist/publish.py
 
