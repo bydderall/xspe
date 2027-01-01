@@ -99,6 +99,7 @@ xspe_eval_test(rdna_decode_gfx1201 ${XSPE_CORE} ${XSPE_RDNA_GFX1201} ${rdna_t}/d
 # GCN 5.1 / Vega (gfx90c): table, llvm-mc vectors, KMD/PM4/ELF/wave64 executor, and C99 lowering
 xspe_eval_test(rdna_decode_gfx90c ${XSPE_CORE} ${XSPE_RDNA_GFX90C} ${rdna_t}/dectable.lisp ${rdna_t}/decode9.lisp)
 xspe_eval_test(rdna_gfx9 ${XSPE_CORE} ${XSPE_RDNA_GFX90C} ${rdna_t}/gfx9.lisp)
+xspe_eval_test(rdna_gfx9_words ${XSPE_CORE} ${XSPE_RDNA_GFX90C} ${rdna_t}/gfx9words.lisp)
 xspe_lower_test(rdna_exec_gfx90c ${XSPE_CORE} ${XSPE_RDNA_GFX90C} ${rdna_t}/execlow9.lisp)
 # the decoder lowered to C, with the build's machine's RDNA model replaced by gfx1030
 xspe_lower_test(rdna ${XSPE_CORE} ${XSPE_RDNA_GFX1030} ${rdna_t}/lower.lisp)
