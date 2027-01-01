@@ -15,6 +15,7 @@ file(MAKE_DIRECTORY "${OUT}")
 file(REMOVE "${OUT}/libexec.so" "${OUT}/libexec_x64.so")
 
 file(GLOB libc_srcs "${SRC}/tools/xcc/libc/*.c" "${SRC}/src/os/*/libc/*.c")
+list(FILTER libc_srcs EXCLUDE REGEX "/calls\\.c$")
 list(SORT libc_srcs)
 set(img "${OUT}/exec.img")
 execute_process(COMMAND "${XCC}" -t aarch64-aapcs --native --exe "${img}" "${SRC}/tests/xcc/exec.c" ${libc_srcs}

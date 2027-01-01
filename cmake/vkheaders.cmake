@@ -56,7 +56,30 @@ function(xspe_vk_headers target)
     endif()
     if(NOT TARGET xspe_vk_headers)
         file(MAKE_DIRECTORY ${XSPE_VK_HEADERS_DIR}/vulkan ${XSPE_VK_HEADERS_DIR}/vk_video)
+        set(_vkh_byproducts
+            ${XSPE_VK_HEADERS_DIR}/vulkan/vk_platform.h
+            ${XSPE_VK_HEADERS_DIR}/vulkan/vulkan_core.h)
+        file(STRINGS ${PROJECT_SOURCE_DIR}/src/isa/vk/gen/video.lisp _vkh_vlines
+            REGEX "^[(]vk-provider \"vulkan_video_")
+        foreach(_vl IN LISTS _vkh_vlines)
+            if(_vl MATCHES "^[(]vk-provider \"(vulkan_video_[^\"]+)\"")
+                list(APPEND _vkh_byproducts "${XSPE_VK_HEADERS_DIR}/vk_video/${CMAKE_MATCH_1}.h")
+            endif()
+        endforeach()
+        file(STRINGS ${PROJECT_SOURCE_DIR}/src/isa/vk/gen/providers.lisp _vkh_plines
+            REGEX ":platform \"[^\"]+\"")
+        foreach(_pl IN LISTS _vkh_plines)
+            if(_pl MATCHES ":platform \"([^\"]+)\"")
+                if(CMAKE_MATCH_1 STREQUAL "provisional")
+                    list(APPEND _vkh_byproducts "${XSPE_VK_HEADERS_DIR}/vulkan/vulkan_beta.h")
+                else()
+                    list(APPEND _vkh_byproducts "${XSPE_VK_HEADERS_DIR}/vulkan/vulkan_${CMAKE_MATCH_1}.h")
+                endif()
+            endif()
+        endforeach()
+        list(REMOVE_DUPLICATES _vkh_byproducts)
         add_custom_command(OUTPUT ${XSPE_VK_HEADERS_DIR}/vulkan/vulkan.h
+            BYPRODUCTS ${_vkh_byproducts}
             COMMAND $<TARGET_FILE:ctil> --eval ${XSPE_VK_HEADERS_LISP} --set vk-headers=${XSPE_VK_HEADERS_DIR}
             DEPENDS ctil ${XSPE_VK_HEADERS_LISP} VERBATIM
             COMMENT "isa/vk: the Vulkan headers, from the registry")

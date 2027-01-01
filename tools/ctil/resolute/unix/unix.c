@@ -724,7 +724,7 @@ uint32_t CTIL_N(host_file_confined_p)(uint32_t root, uint32_t rlen, uint32_t pat
 /* a file with the N bytes at EA in one step (src/lib/hosts.lisp): written beside it, then renamed over it */
 int32_t CTIL_N(host_file_replace)(uint32_t path, uint32_t len, uint32_t ea, uint32_t n)
 {
-	char name[4096], beside[4096 + 8], *real = NULL;
+	char name[4096], beside[4096 + 32], *real = NULL;
 	uint8_t buf[65536];
 	struct stat st;
 	uint32_t done = 0;
@@ -736,7 +736,8 @@ int32_t CTIL_N(host_file_replace)(uint32_t path, uint32_t len, uint32_t ea, uint
 		return -2;
 	if (old)
 		real = realpath(name, NULL); /* (a link to it stays a link) */
-	snprintf(beside, sizeof beside, "%s.new", real && strlen(real) < sizeof name ? real : name);
+	snprintf(beside, sizeof beside, "%s.%lu.new", real && strlen(real) < sizeof name ? real : name,
+		 (unsigned long)getpid());
 	fd = open(beside, O_WRONLY | O_CREAT | O_TRUNC, 0666);
 	if (fd < 0)
 		r = -1;
