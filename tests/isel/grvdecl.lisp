@@ -194,6 +194,16 @@
 (defisa gd-test-isa :width 32 :endian :little :state gd-test-cpu)
 (defstruct gd-test-cpu (r (make-array 8 :element-type 'u32 :initial-element 0)))
 (defregs gd-test-cpu (gpr :count 8 :width 32 :role :gpr :slot gd-test-cpu-r))
+(definsn gd-test-isa adjacent-regs "a:4 b:4 000000000000000000000011"
+  (setf (aref (gd-test-cpu-r cpu) (1- a)) (aref (gd-test-cpu-r cpu) (wrap 8 (1+ b)))))
+(multiple-value-bind (ds args fields dsts) (grv-insn-reg-files 'gd-test-isa 'adjacent-regs)
+  (gd-chk "adjacent-read" (list args fields) '((:gpr) (b)))
+  (gd-chk "adjacent-write" (list ds dsts) '((:gpr) (a))))
+(definsn gd-test-isa adjacent-slots "00000000000000000000000000000100"
+  (setf (aref (gd-test-cpu-r cpu) (1- 2)) (aref (gd-test-cpu-r cpu) (1+ 2))))
+(multiple-value-bind (ds args fields dsts) (grv-insn-reg-files 'gd-test-isa 'adjacent-slots)
+  (declare (ignore ds args))
+  (gd-chk "adjacent-constant-slots" (list fields dsts) '((3) (1))))
 (definsn gd-test-isa bad-write-idx "a:4 b:4 000000000000000000000000"
   (setf (aref (gd-test-cpu-r cpu) (ash a 1)) (aref (gd-test-cpu-r cpu) b)))
 (definsn gd-test-isa bad-read-idx "a:4 b:4 000000000000000000000001"
