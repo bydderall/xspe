@@ -2,7 +2,8 @@
 # The signed loader (tools/lv2/run.c) and the smallest image, least.c, which ends with 0; then files that it must not
 # enter: each is refused with the reason, in the TTY and in run.log beside the loader, and the status is 1.
 # cmake -DCTIL=<ctil> [-DCTIL_OPTS=@<file>] -DCC=<clang> -DLLD=<ld.lld> -DSRC=<source> -DOUT=<dir> -DKIT=<PS3 kit>
-#       [-DFLASH=<a PS3's dev_flash>] -P image.cmake
+#       [-DFLASH=<a PS3's dev_flash>] [-DPYTHON=<python3>] -P image.cmake
+# PYTHON makes the images with one fault in their headers (crooked.py)
 cmake_minimum_required(VERSION 3.28)
 include(${SRC}/tools/lv2/lv2prog.cmake)
 file(REMOVE_RECURSE ${OUT})
@@ -25,6 +26,17 @@ string(REPEAT "a line of a log\n" 8 text)
 file(WRITE ${OUT}/text.elf "${text}")
 file(WRITE ${OUT}/signed.elf "SCE${text}")
 file(WRITE ${OUT}/short.elf "a line")
+set(crooked)
+if(PYTHON)
+    foreach(fault entry imports far)
+        execute_process(COMMAND ${PYTHON} ${here}/crooked.py ${OUT}/image.elf ${OUT}/${fault}.elf ${fault} RESULT_VARIABLE rc)
+        if(NOT rc EQUAL 0)
+            message(FATAL_ERROR "crooked.py ${fault} ended with ${rc}")
+        endif()
+    endforeach()
+    set(crooked "entry|its entry is not in its code but at F0000010"
+        "imports|its module parameters are not a program's" "far|no room here for what it has at 1000[0-9A-F]+ ")
+endif()
 set(flash)
 if(FLASH)
     set(flash --flash ${FLASH})
@@ -32,7 +44,7 @@ endif()
 foreach(case "image|" "plain|no room here for what it has at 10000 "
         "other|it calls a function that this loader does not import, NID [0-9A-F]+ cellSysutil"
         "text|it is no program for this console" "signed|it is a signed program, which LV2 starts by itself"
-        "short|the file ends before its byte 40" "absent|LV2 doesn't open it: 80010006")
+        "short|the file ends before its byte 40" "absent|LV2 doesn't open it: 80010006" ${crooked})
     string(REGEX MATCH "^([a-z]+)[|](.*)$" case "${case}")
     set(name ${CMAKE_MATCH_1})
     set(want "${CMAKE_MATCH_2}")

@@ -254,7 +254,8 @@ if(XSPE_MACHINE STREQUAL "ps3" AND NOT XSPE_MODE STREQUAL "lle" AND TARGET ${XSP
         # lv2_image: the smallest image in the signed loader, and the files that it refuses
         add_test(NAME lv2_image
             COMMAND ${CMAKE_COMMAND} ${lv2_core_args} -DCTIL_OPTS=@${xspe_ctil_optdir}/lv2_image.rsp
-                -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lv2_image -P ${xspe_tests}/lv2/image.cmake)
+                $<$<BOOL:${XSPE_PYTHON3}>:-DPYTHON=${XSPE_PYTHON3}> -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lv2_image
+                -P ${xspe_tests}/lv2/image.cmake)
         set_tests_properties(lv2_image PROPERTIES TIMEOUT 200)
         # hle's sysPrxForUser says which program is to start
         if(XSPE_MODE STREQUAL "hle")

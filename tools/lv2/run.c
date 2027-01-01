@@ -73,7 +73,7 @@ static void say(const char *s)
 static void say_hex(uint64_t v)
 {
 	int i;
-	for (i = 28; i > 0 && !(v >> i); i -= 4)
+	for (i = 60; i > 0 && !(v >> i); i -= 4)
 		;
 	for (; i >= 0; i -= 4) {
 		const char c[2] = { "0123456789ABCDEF"[v >> i & 15], 0 };
@@ -103,6 +103,7 @@ __attribute__((noreturn)) static void refuse(const char *path, const char *what,
 	if (log_path[0] && !LV2_SC(sys_fs_open, lv2_ptr(log_path), 01101, lv2_ptr(&fd), 0666, 0, 0)) {
 		LV2_SC(sys_fs_write, fd, lv2_ptr(said), said_n, lv2_ptr(&done));
 		LV2_SC(sys_fs_close, fd);
+		LV2_SC(sys_fs_chmod, lv2_ptr(log_path), 0666); /* as lv2.c's gfs_open: the FTP server reads it */
 	}
 	sys_process_exit(1);
 	__builtin_trap();
@@ -137,7 +138,7 @@ static int in_image(uint64_t at, uint64_t bytes)
 
 static void load(const char *path, uint32_t fd, const struct elf_part *p)
 {
-	uint8_t *to = (uint8_t *)(uintptr_t)p->at, *l;
+	uint8_t *to = (uint8_t *)(uintptr_t)p->at, *l, *line = (uint8_t *)((uintptr_t)to & ~(uintptr_t)(LINE - 1));
 	uint64_t done = 0;
 	uint32_t i, n;
 	if (p->file_bytes > p->bytes || !in_image(p->at, p->bytes))
@@ -150,10 +151,10 @@ static void load(const char *path, uint32_t fd, const struct elf_part *p)
 			to[done + i] = buffer[i];
 	}
 	/* (the rest is 0 as LV2 left it) */
-	for (l = to; l < to + p->file_bytes; l += LINE)
+	for (l = line; l < to + p->file_bytes; l += LINE)
 		__asm__ __volatile__("dcbst 0,%0" : : "r"(l) : "memory");
 	__asm__ __volatile__("sync" : : : "memory");
-	for (l = to; l < to + p->file_bytes; l += LINE)
+	for (l = line; l < to + p->file_bytes; l += LINE)
 		__asm__ __volatile__("icbi 0,%0" : : "r"(l) : "memory");
 	__asm__ __volatile__("sync\n\tisync" : : : "memory");
 }
@@ -170,13 +171,14 @@ static void bind(const char *path, const struct prx_param *x)
 {
 	const struct library *l, *own;
 	uint32_t i, k;
-	if (x->magic != PRX_MAGIC || x->exports != x->exports_end || !in_image(x->imports, x->imports_end - x->imports))
+	if (x->magic != PRX_MAGIC || x->exports != x->exports_end || x->imports > x->imports_end ||
+	    !in_image(x->imports, x->imports_end - x->imports))
 		refuse(path, "its module parameters are not a program's", 0, 0);
 	for (l = (const struct library *)(uintptr_t)x->imports; lv2_ptr(l) < x->imports_end; l++) {
 		const char *name = (const char *)(uintptr_t)l->name;
 		const uint32_t *nids = (const uint32_t *)(uintptr_t)l->nids;
 		uint32_t *slots = (uint32_t *)(uintptr_t)l->slots;
-		if (l->bytes != sizeof *l || l->variables || l->tls || !in_image(l->name, 1) ||
+		if (x->imports_end - lv2_ptr(l) < sizeof *l || l->bytes != sizeof *l || l->variables || l->tls || !in_image(l->name, 1) ||
 		    !in_image(l->nids, 4u * l->functions) || !in_image(l->slots, 4u * l->functions))
 			refuse(path, "an import of another kind than functions at", lv2_ptr(l), 0);
 		for (own = __libstubstart; own < __libstubend && !same((const char *)(uintptr_t)own->name, name); own++)
@@ -227,6 +229,7 @@ int main(int argc, char **argv, char **envp)
 	} page = { 0, 0, 0, 0 };
 	struct elf_head h;
 	const struct prx_param *prx = 0;
+	const struct lv2_opd *entry;
 	const char *path;
 	uint32_t fd = 0, i, n = 0;
 	int64_t r;
@@ -274,6 +277,9 @@ int main(int argc, char **argv, char **envp)
 	LV2_SC(sys_fs_close, fd);
 	if (!prx || !in_image(lv2_ptr(prx), sizeof *prx) || !in_image(h.entry, sizeof(struct lv2_opd)))
 		refuse(path, "it has no module parameters or no entry", 0, 0);
+	entry = (const struct lv2_opd *)(uintptr_t)h.entry;
+	if (!in_room(entry->code, 4, lv2_ptr(lv2_codecache), lv2_ptr(lv2_codecache_end)))
+		refuse(path, "its entry is not in its code but at", entry->code, 0);
 	bind(path, prx);
-	enter((const struct lv2_opd *)(uintptr_t)h.entry, argc - 1, argv + 1, envp);
+	enter(entry, argc - 1, argv + 1, envp);
 }
