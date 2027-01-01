@@ -252,7 +252,10 @@
   :npc (cil-npc cpu)
   :addr-width 32
   :insn-bytes :variable
-  :rel-base :npc)
+  :rel-base :npc
+  ;; rec.lisp
+  :decoded (:fetch cil-rec-fetch :decode cil-rec-form :len cil-rec-len :outside cil-rec-outside-p
+            :run cil-rec-run :invalidate cil-rec-invalidate :fields ((offset cil-rec-offset))))
 
 (defexceptions cil
   :place (cil-exc cpu)

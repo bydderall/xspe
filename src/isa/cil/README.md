@@ -33,6 +33,7 @@ records, the heap and the library are laid out with it, so all models of a build
 | `object.lisp` | Typed `ldind.*`, `stind.*`, `ldelem.*`, `stelem.*`, `cpblk`, `initblk`; the token instructions, as calls of `value.lisp` |
 | `exec.lisp` | `cil-prepare`, `cil-finish` and the executors of the typed meanings; 48-bit little-endian fetch, variable instruction length, per-model decoder/executor/`cil-step`/`cil-run` |
 | `simd.lisp` | Methods of the vector types by name, as operations on lanes |
+| `rec.lisp` | The decoder that the generic recompiler reads (`defcontrol` `:decoded`) |
 | `asm.lisp` | Lisp-form CIL assembler with label resolution and `cil-seed-method` helper |
 | `src/isel/cil.lisp` | Host ISA stack tiles (`cil-tiles`, `cil-moves`, `cil-host`, `cil-guest-result`) normalized from `DEFCIL` semantics |
 
@@ -74,9 +75,16 @@ Slots from low to high: arguments, locals, link (`+frame-link-words+`), one slot
 - The first pass ends at a `cil-invoke`, which returns 0 with the exception pending (`+exc-thrown+`, the object in `cil-exo`); the instruction that led there then goes on with it. A filter outside native code thus runs after the finally handlers inside it.
 - Without a handler `cil-unhandled` is called before anything unwinds.
 
-State is one `cil` struct for each thread; nothing else is written but memory.
+State is one `cil` struct for each thread; nothing else is written but memory and the decode table of `rec.lisp`.
 
 ## Vector types
 
 `simd.lisp` maps methods of `System.Numerics` and `System.Runtime.Intrinsics` by name onto core's operations on lanes: `(cil-vector-code namespace type method)` at compile time, `(cil-vector-run cpu op elem to a b c bytes)` at run time. The classes of one processor have no rows: their `IsSupported` is false.
 
+## Recompiler
+
+`defcontrol` declares the decoder (`:decoded`, `rec.lisp`), `defexceptions` the traps and `defregs` the slot file, so `define-rec-auto-guest` needs no file for `cil` in `src/rec`. Blocks hold only what the step adds nothing to (`nop`, `pop`, `br`, `brtrue`, `brfalse`). The rest needs these generic mechanisms:
+
+- A translation-time value of a register that indexes another: `sp` at each instruction follows from the stack effects, so `slot[sp - 1]` is one known slot of the frame, and can live in a host register within a block.
+- Typed meanings chosen when a block is made: the kinds of the operands are known there as `sp` is, and pick `cil-i4`, `cil-r4`, `cil-r8` or the model's own set (as `:sets` of `defcontrol` picks a set by a mode).
+- The kinds written back where a block ends, from what the translation knows.

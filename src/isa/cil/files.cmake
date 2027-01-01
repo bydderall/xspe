@@ -13,7 +13,7 @@ function(xspe_cil_files var models)
     list(APPEND l ${d}/optab.lisp ${d}/state.lisp ${d}/hooks.lisp ${d}/defcil.lisp
         ${d}/slots.lisp ${d}/frame.lisp ${d}/value.lisp ${d}/call.lisp
         ${d}/stack.lisp ${d}/arith.lisp ${d}/flow.lisp ${d}/object.lisp
-        ${d}/exec.lisp ${d}/simd.lisp ${d}/asm.lisp ${d}/abi.lisp)
+        ${d}/exec.lisp ${d}/simd.lisp ${d}/rec.lisp ${d}/asm.lisp ${d}/abi.lisp)
     set(${var} ${l} PARENT_SCOPE)
 endfunction()
 
