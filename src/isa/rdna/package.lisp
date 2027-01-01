@@ -23,7 +23,7 @@
     #:defrdnavop3 #:defrdnatail #:rdna-vop3-forms #:rdna-tail
     ;; the run-time classifier (formats.lisp), decoder (decode.lisp), and encoder (encode.lisp)
     #:rdna-format-of #:rdna-format-dwords #:rdna-decode #:rdna-insn-dwords #:rdna-say-op
-    #:*rdna-amd-families* #:rdna-gfmt #:rdna-sdwa-p #:rdna-dpp-p #:rdna-opsel-p #:rdna-sdwa-src #:rdna-sdwa-mods
+    #:rdna-sdwa-p #:rdna-dpp-p #:rdna-opsel-p #:rdna-sdwa-src #:rdna-sdwa-mods
     #:rdna-sdwa-sdst #:rdna-sdwa-ok
     #:rdna-smem-op #:rdna-smem-base #:rdna-smem-dst #:rdna-smem-offset #:rdna-vop3-op #:rdna-vop3-clamp
     #:rdna-mtbuf-op #:rdna-mtbuf-fmt #:rdna-vsharp-fmt #:rdna-tsharp-size

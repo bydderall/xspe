@@ -17,6 +17,9 @@
 ;;;; ([RDNA2ISA] 6.2.1, "Literal Expansion to 64 bits"). A float is a binary64 in every 64-bit operand, an integer's too:
 ;;;; that is how LLVM encodes S_MOV_B64 of the double 1.0.
 ;;;;
+;;;; Here too: the microcode families both ISAs have, by one number each (GFMT), for the translator's dispatch and for
+;;;; src/isa/rdna/decode.lisp's questions about SDWA, DPP and OP_SEL.
+;;;;
 ;;;; Not described, so the readers refuse them by name (AMD-SRC-KNOWN-P, AMD-SRC-NAME): the memory apertures, the pixel
 ;;;; wave's id, a dword of the LDS, and what an SDWA or DPP dword picks. The translator reads SDWA before it asks here.
 
@@ -24,9 +27,32 @@
   (:use :cl :core)
   (:export #:amd-src-const-p #:amd-src-const #:amd-src-known-p #:amd-src-name #:amd-src64-p #:amd-src-kind #:amd-src-kinds
            #:amd-src-fwidth #:amd-dst-fwidth #:amd-dst16-p #:amd-dst-mods
-           #:+amd-src-32+ #:+amd-src-16+))
+           #:+amd-src-32+ #:+amd-src-16+ #:*amd-families* #:gfmt
+           #:+amd-vcc-lo+ #:+amd-vcc-hi+ #:+amd-exec-lo+ #:+amd-exec-hi+
+           #:+amd-src-vccz+ #:+amd-src-execz+ #:+amd-src-scc+ #:+amd-src-vgpr0+))
 
 (in-package :lib.amdsrc)
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  ;;; the operand codes that are registers and flags of their own ([AMDCI] 6.2 Table 6.1, [RDNA2ISA] 6.2.1)
+  (defconstant +amd-vcc-lo+ 106)
+  (defconstant +amd-vcc-hi+ 107)
+  (defconstant +amd-exec-lo+ 126)
+  (defconstant +amd-exec-hi+ 127)
+  (defconstant +amd-src-vccz+ 251)
+  (defconstant +amd-src-execz+ 252)
+  (defconstant +amd-src-scc+ 253)
+  (defconstant +amd-src-vgpr0+ 256)
+
+  (defparameter *amd-families*
+    '(sop2 sopk sop1 sopc sopp smem vop2 vop1 vopc vop3a vop3b vintrp exp mubuf mtbuf mimg ds)
+    "the microcode families of GCN and RDNA that the translator reads; a family's number is its place here"))
+
+(defmacro gfmt (name)
+  "the family NAME's number (SMRD, GCN's scalar memory family, is SMEM)"
+  (or (position (if (string= (symbol-name name) "SMRD") "SMEM" (symbol-name name)) *amd-families*
+                :key #'symbol-name :test #'string=)
+      (error "no AMD family ~A" name)))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defconstant +amd-src-32+ 3)

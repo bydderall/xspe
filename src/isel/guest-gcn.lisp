@@ -10,13 +10,14 @@
 (in-package :isel)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)  ; amdgrv.lisp names them as a build without GCN reads them too
-  (import '(isa.gcn:gcn-smem-base isa.gcn:gcn-smem-dst isa.gcn:gcn-smem-offset
+  (import '(lib.amdsrc:*amd-families* lib.amdsrc:gfmt lib.amdsrc:+amd-vcc-lo+ lib.amdsrc:+amd-vcc-hi+
+            lib.amdsrc:+amd-exec-lo+ lib.amdsrc:+amd-exec-hi+ lib.amdsrc:+amd-src-vccz+ lib.amdsrc:+amd-src-execz+
+            lib.amdsrc:+amd-src-scc+ lib.amdsrc:+amd-src-vgpr0+
+            isa.gcn:gcn-smem-base isa.gcn:gcn-smem-dst isa.gcn:gcn-smem-offset
             isa.gcn:gcn-vop3-clamp isa.gcn:gcn-mtbuf-fmt isa.gcn:gcn-vsharp-fmt isa.gcn:gcn-tsharp-size)))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defparameter *guest-gcn-loaded* t)
-  (defparameter *gcn-amd-families*
-    '(sop2 sopk sop1 sopc sopp smem vop2 vop1 vopc vop3a vop3b vintrp exp mubuf mtbuf mimg ds))
   (defun gcn-grv-sem-ops (fmts)
     "(index name width body) of every GCN opcode with semantics in a family of FMTS (lower-case strings)"
     (loop for o in (isa.gcn::gcn-op-list)
@@ -29,17 +30,12 @@
            (f (find n isa.gcn::*gcn-formats* :key (lambda (f) (symbol-name (isa.gcn::gcnf-name f))) :test #'string=)))
       (and f (isa.gcn::gcnf-index f)))))
 
-(defmacro gcn-gfmt (name)
-  (or (position (if (string= (symbol-name name) "SMRD") "SMEM" (symbol-name name)) *gcn-amd-families*
-                :key #'symbol-name :test #'string=)
-      (error "no AMD family ~A" name)))
-
 (defmacro define-gcn-afmt ()
   `(defun gcn-afmt (lo)
      "the shared family (GFMT) of the GCN instruction whose first dword is LO, 255 for none"
      (declare (type u32 lo))
      (case (isa.gcn::gcn-format-of lo)
-       ,@(loop for f in *gcn-amd-families* for i from 0
+       ,@(loop for f in *amd-families* for i from 0
                for g = (gcn-grv-format-index f)
                when g collect `(,g ,i))
        (otherwise 255))))
@@ -55,12 +51,12 @@
        "1 when the instruction whose first dword is LO carries a 32-bit literal after it"
        (declare (type u32 lo))
        (let ((f (gcn-afmt lo)) (s0 (ldb (byte 8 0) lo)) (s1 (ldb (byte 8 8) lo)) (v0 (ldb (byte 9 0) lo)))
-         (cond ((or (= f (gcn-gfmt vop2)) (= f (gcn-gfmt vop1)) (= f (gcn-gfmt vopc)))
-                (if (or (= v0 255) (and (= f (gcn-gfmt vop2)) (or ,@(mapcar (lambda (c) `(= (ldb (byte 6 25) lo) ,c)) k-ops))))
+         (cond ((or (= f (gfmt vop2)) (= f (gfmt vop1)) (= f (gfmt vopc)))
+                (if (or (= v0 255) (and (= f (gfmt vop2)) (or ,@(mapcar (lambda (c) `(= (ldb (byte 6 25) lo) ,c)) k-ops))))
                     1 0))
-               ((or (= f (gcn-gfmt sop2)) (= f (gcn-gfmt sopc))) (if (or (= s0 255) (= s1 255)) 1 0))
-               ((= f (gcn-gfmt sop1)) (if (= s0 255) 1 0))
-               ((= f (gcn-gfmt smrd)) (if (and (= (ldb (byte 1 8) lo) 0) (= (ldb (byte 8 0) lo) 255)) 1 0))
+               ((or (= f (gfmt sop2)) (= f (gfmt sopc))) (if (or (= s0 255) (= s1 255)) 1 0))
+               ((= f (gfmt sop1)) (if (= s0 255) 1 0))
+               ((= f (gfmt smrd)) (if (and (= (ldb (byte 1 8) lo) 0) (= (ldb (byte 8 0) lo) 255)) 1 0))
                (t 0))))))
 (define-gcn-literal-of)
 

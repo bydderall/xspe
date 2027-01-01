@@ -130,42 +130,34 @@
 (declaim (notinline rdna-say-op))
 (define-rdna-decoder)
 
-;;; ---- the family GCN and RDNA share, and the operand forms of its instructions -----------------------
-;;; For the shader translator (src/isel/guest-rdna.lisp, amdgrv.lisp), whose family numbers are these places in the list.
-
-(eval-when (:compile-toplevel :load-toplevel :execute)
-  (defparameter *rdna-amd-families*
-    '(sop2 sopk sop1 sopc sopp smem vop2 vop1 vopc vop3a vop3b vintrp exp mubuf mtbuf mimg ds)))
-
-(defmacro rdna-gfmt (name)
-  (or (position (if (string= (symbol-name name) "SMRD") "SMEM" (symbol-name name)) *rdna-amd-families*
-                :key #'symbol-name :test #'string=)
-      (error "no AMD family ~A" name)))
+;;; ---- the operand forms of its instructions ------------------------------------------------------------
+;;; For the shader translator (src/isel/guest-rdna.lisp, amdgrv.lisp), whose family numbers are LIB.AMDSRC's (GFMT).
 
 (defun rdna-sdwa-p (f lo)
   "1 when the instruction (family F, first dword LO) is VOP1/VOP2/VOPC with SDWA's word"
   (declare (type u32 f lo))
-  (if (and (or (= f (rdna-gfmt vop1)) (= f (rdna-gfmt vop2)) (= f (rdna-gfmt vopc))) (= (ldb (byte 9 0) lo) +src-sdwa+)) 1 0))
+  (if (and (or (= f (lib.amdsrc:gfmt vop1)) (= f (lib.amdsrc:gfmt vop2)) (= f (lib.amdsrc:gfmt vopc)))
+           (= (ldb (byte 9 0) lo) +src-sdwa+)) 1 0))
 
 (defun rdna-dpp-p (f lo)
   "1 when the instruction is VOP1/VOP2/VOPC with a DPP word (not translated)"
   (declare (type u32 f lo))
   (let ((s (ldb (byte 9 0) lo)))
-    (if (and (or (= f (rdna-gfmt vop1)) (= f (rdna-gfmt vop2)) (= f (rdna-gfmt vopc)))
+    (if (and (or (= f (lib.amdsrc:gfmt vop1)) (= f (lib.amdsrc:gfmt vop2)) (= f (lib.amdsrc:gfmt vopc)))
              (or (= s +src-dpp16+) (= s +src-dpp8+) (= s +src-dpp8fi+)))
         1 0)))
 
 (defun rdna-opsel-p (f lo)
   "1 when a VOP3A instruction selects the high half of a 16-bit operand, OP_SEL (not translated)"
   (declare (type u32 f lo))
-  (if (and (= f (rdna-gfmt vop3a)) (/= (ldb (byte 4 11) lo) 0)) 1 0))
+  (if (and (= f (lib.amdsrc:gfmt vop3a)) (/= (ldb (byte 4 11) lo) 0)) 1 0))
 
 (defun rdna-sdwa-src (f lo sd i)
   "source I's operand number (9 bits, 256 + a VGPR) of the instruction whose SDWA word is SD, #xFFFF for none"
   (declare (type u32 f lo sd i))
   (cond ((= (rdna-sdwa-p f lo) 0) #xFFFF)
-        ((= i 0) (if (logbitp 23 sd) (ldb (byte 8 0) sd) (+ 256 (ldb (byte 8 0) sd))))
-        ((= i 1) (if (logbitp 31 sd) (ldb (byte 8 9) lo) (+ 256 (ldb (byte 8 9) lo))))
+        ((= i 0) (if (logbitp 23 sd) (ldb (byte 8 0) sd) (+ +src-vgpr0+ (ldb (byte 8 0) sd))))
+        ((= i 1) (if (logbitp 31 sd) (ldb (byte 8 9) lo) (+ +src-vgpr0+ (ldb (byte 8 9) lo))))
         (t #xFFFF)))
 
 (defun rdna-sdwa-mods (f lo sd i)
@@ -178,15 +170,15 @@
 (defun rdna-sdwa-sdst (f lo sd)
   "VOPC's destination pair with SDWA (SDST with SD, else VCC, 106); #xFFFF without SDWA"
   (declare (type u32 f lo sd))
-  (if (= (rdna-sdwa-p f lo) 0) #xFFFF (if (logbitp 15 sd) (ldb (byte 7 8) sd) 106)))
+  (if (= (rdna-sdwa-p f lo) 0) #xFFFF (if (logbitp 15 sd) (ldb (byte 7 8) sd) +src-vcc-lo+)))
 
 (defun rdna-sdwa-ok (f lo sd)
   "1 when the SDWA word SD selects whole dwords only, or there is none"
   (declare (type u32 f lo sd))
   (cond ((= (rdna-sdwa-p f lo) 0) 1)
         ((or (/= (ldb (byte 3 16) sd) 6) (logbitp 19 sd)) 0)
-        ((and (/= f (rdna-gfmt vop1)) (or (/= (ldb (byte 3 24) sd) 6) (logbitp 27 sd))) 0)
-        ((and (/= f (rdna-gfmt vopc)) (or (/= (ldb (byte 3 8) sd) 6) (/= (ldb (byte 3 13) sd) 0))) 0)
+        ((and (/= f (lib.amdsrc:gfmt vop1)) (or (/= (ldb (byte 3 24) sd) 6) (logbitp 27 sd))) 0)
+        ((and (/= f (lib.amdsrc:gfmt vopc)) (or (/= (ldb (byte 3 8) sd) 6) (/= (ldb (byte 3 13) sd) 0))) 0)
         (t 1)))
 
 ;;; ---- the fields it reads of the other families and of a descriptor -----------------------------------
@@ -199,7 +191,7 @@
   "the byte offset of the SMEM whose second dword is HI: OFFSET plus the SGPR SOFFSET (SGPR_NULL none)"
   (declare (type u32 hi) (type (simple-array (unsigned-byte 32) (128)) sgpr))
   (let ((so (ldb (byte 7 25) hi)))
-    (wrap 32 (+ (sext 21 (ldb (byte 21 0) hi)) (if (= so 125) 0 (aref sgpr so))))))
+    (wrap 32 (+ (sext 21 (ldb (byte 21 0) hi)) (if (= so +src-null+) 0 (aref sgpr so))))))
 
 ;; VOP3 [RDNA1ISA] 13.3.4
 (defmacro rdna-vop3-op (lo) `(ldb (byte 10 16) ,lo))

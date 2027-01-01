@@ -15,15 +15,7 @@
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defparameter *amdgrv-isas*
     (append (when (boundp '*guest-gcn-loaded*) '(:gcn))
-            (when (boundp '*guest-rdna-loaded*) '(:rdna))))
-  (defparameter *amd-families*
-    '(sop2 sopk sop1 sopc sopp smem vop2 vop1 vopc vop3a vop3b vintrp exp mubuf mtbuf mimg ds)))
-
-(defmacro gfmt (name)
-  "the shared AMD family NAME's number (SMRD, GCN's scalar memory family, is SMEM)"
-  (or (position (if (string= (symbol-name name) "SMRD") "SMEM" (symbol-name name)) *amd-families*
-                :key #'symbol-name :test #'string=)
-      (error "no AMD family ~A" name)))
+            (when (boundp '*guest-rdna-loaded*) '(:rdna)))))
 
 (defmacro amd-isa-case (isa gcn rdna)
   "GCN when ISA is +AMD-GFX7+, RDNA when +AMD-GFX10+; a build with only one ISA keeps only its form"
@@ -207,7 +199,7 @@
                          ((string= n "GCN-S")
                           (let ((i (second f))) (word (nth i '(s0 s1 s2)) (lambda (h) (source i h)))))
                          ((string= n "GCN-D") (word 'd (lambda (h) `(ag-dold x ,h))))
-                         ((string= n "GCN-EXEC") (word 'exec (lambda (h) `(aref *ag-sgpr* ,(+ 126 h)))))
+                         ((string= n "GCN-EXEC") (word 'exec (lambda (h) `(aref *ag-sgpr* ,(+ +amd-exec-lo+ h)))))
                          ((string= n "GCN-SCC") `(if (= ,(leaf 'scc :bool '*ag-scc*) 1) 1 0))
                          ((string= n "GCN-VCC") `(if (= ,(leaf 'vcc :bool '(ag-vcc-in x)) 1) 1 0))
                          ((string= n "GCN-SIMM16") (leaf 'simm :u32 '(ag-c (ldb (byte 16 0) (gx-lo x)))))
@@ -630,7 +622,7 @@
   "the scalar operand SRC as an operand of KIND (src/lib/amdsrc.lisp) reads it, LIT the literal. The walk fails where the
    operand has no value. VCCZ and EXECZ are the lanes' to know: 0"
   (declare (type gcn-walk w) (type u32 src lit) (type u8 kind))
-  (cond ((and (= src 125) (= (amd-isa-case (gw-isa w) 1 0) 0)) 0) ; RDNA's NULL
+  (cond ((amd-isa-case (gw-isa w) nil (rdna-null-p src)) 0)
         ((< src 128)
          (logior (aref (gw-sgpr w) src)
                  (if (and (< kind lib.amdsrc:+amd-src-32+) (< src 127)) (ash (aref (gw-sgpr w) (1+ src)) 32) 0)))
@@ -638,12 +630,12 @@
          (setf (gw-failed w) 1 (gw-why w) 7 (gw-bad-src w) src)
          0)
         ((= (lib.amdsrc:amd-src-const-p src) 1) (lib.amdsrc:amd-src-const src lit kind))
-        ((= src 253) (gw-scc w))
+        ((= src +amd-src-scc+) (gw-scc w))
         (t 0)))
 
 (defun gw-set (w d v)
   (declare (type gcn-walk w) (type u32 d v))
-  (when (and (< d 128) (amd-isa-case (gw-isa w) t (/= d 125)))
+  (when (and (< d 128) (amd-isa-case (gw-isa w) t (not (rdna-null-p d))))
     (setf (aref (gw-sgpr w) d) v))
   nil)
 
@@ -660,7 +652,7 @@
        "run the SALU opcode OP (index) with the source operands C0 C1 and the literal LIT, destination DST whose
         value is D (DH) -> 1, or 0 when it has no semantics"
        (declare (type gcn-walk w) (type s32 op) (type u32 lo c0 c1 lit dst d dh) (ignorable lo c0 c1 lit d dh))
-       (let ((scc (gw-scc w)) (ex (logior (aref (gw-sgpr w) 126) (ash (aref (gw-sgpr w) 127) 32))))
+       (let ((scc (gw-scc w)) (ex (logior (aref (gw-sgpr w) +amd-exec-lo+) (ash (aref (gw-sgpr w) +amd-exec-hi+) 32))))
          (declare (type u32 scc) (type u64 ex) (ignorable scc ex))
          (case op
            ,@(loop for (index op-name width body) in (funcall sem-ops '("sop2" "sop1" "sopk" "sopc"))
@@ -676,7 +668,7 @@
                          (macrolet ((,(state "S") (i) (if (= i 0) 's0 's1))
                                     (,(state "SCC") () 'scc)
                                     (,(state "EXEC") () 'ex)
-                                    (,(state "VCC") () '(logand (aref (gw-sgpr w) 106) 1))
+                                    (,(state "VCC") () '(logand (aref (gw-sgpr w) +amd-vcc-lo+) 1))
                                     (,(state "SIMM16") () '(ldb (byte 16 0) lo))
                                     (,(state "K") () 0)
                                     (,(state "LANE") (v) v)
@@ -686,8 +678,8 @@
                                     (,(state "SET-EXEC") (v) `(setq nexec ,v)))
                            ,@(gw-bound-shifts body))
                          ;; EXEC before D, which may be EXEC
-                         (setf (gw-scc w) nscc (aref (gw-sgpr w) 126) (ldb (byte 32 0) nexec)
-                               (aref (gw-sgpr w) 127) (ldb (byte 32 32) nexec))
+                         (setf (gw-scc w) nscc (aref (gw-sgpr w) +amd-exec-lo+) (ldb (byte 32 0) nexec)
+                               (aref (gw-sgpr w) +amd-exec-hi+) (ldb (byte 32 32) nexec))
                          (when (< dst 128)
                            (gw-set w dst (ldb (byte 32 0) nd))
                            ,@(and wide (not (amd-word-result-p op-name)) '((gw-set w (1+ dst) (ldb (byte 32 32) nd))))))))
@@ -760,11 +752,11 @@
 
 (defun gw-vary-of (w src wide)
   (declare (type gcn-walk w) (type u32 src wide))
-  (cond ((= src 125) 0)
+  (cond ((amd-isa-case (gw-isa w) nil (rdna-null-p src)) 0)
         ((< src 127) (logior (aref (gw-vary w) src) (if (= wide 1) (aref (gw-vary w) (1+ src)) 0)))
-        ((= src 127) (aref (gw-vary w) 127))
-        ((or (= src 251) (= src 252)) 1)
-        ((= src 253) (gw-scc-vary w))
+        ((= src +amd-exec-hi+) (aref (gw-vary w) +amd-exec-hi+))
+        ((or (= src +amd-src-vccz+) (= src +amd-src-execz+)) 1)
+        ((= src +amd-src-scc+) (gw-scc-vary w))
         (t 0)))
 
 (defun gw-rdna-salu (w op lo s0 s1 dst pc)
@@ -772,14 +764,14 @@
   (let* ((info (amd-isa-case (gw-isa w) 0 (rdna-salu-info op))) (wide (if (logbitp 1 info) 1 0))
          (v (logior (if (logbitp 0 info) 0 1) (gw-vary-of w s0 wide) (gw-vary-of w s1 wide)
                     (if (and (logbitp 3 info) (= (gw-scc-vary w) 1)) 1 0)
-                    (if (logbitp 4 info) (logior (aref (gw-vary w) 126) (aref (gw-vary w) 127)) 0)
-                    (if (logbitp 6 info) (aref (gw-vary w) 106) 0))))
+                    (if (logbitp 4 info) (logior (aref (gw-vary w) +amd-exec-lo+) (aref (gw-vary w) +amd-exec-hi+)) 0)
+                    (if (logbitp 6 info) (aref (gw-vary w) +amd-vcc-lo+) 0))))
     (declare (type u32 info wide v))
     (when (< dst 128)
       (setf (aref (gw-vary w) dst) v)
       (when (and (= wide 1) (< dst 127)) (setf (aref (gw-vary w) (1+ dst)) v)))
     (when (logbitp 2 info) (setf (gw-scc-vary w) v))
-    (when (logbitp 5 info) (setf (aref (gw-vary w) 126) v (aref (gw-vary w) 127) v))
+    (when (logbitp 5 info) (setf (aref (gw-vary w) +amd-exec-lo+) v (aref (gw-vary w) +amd-exec-hi+) v))
     (gw-mix w (+ v 32))
     (when (= v 0)
       (let ((slot (gw-tn w)))
@@ -788,8 +780,8 @@
         (setf (aref (gw-table w) slot) (if (< dst 128) (aref (gw-sgpr w) dst) 0)
               (aref (gw-table w) (1+ slot)) (if (< dst 127) (aref (gw-sgpr w) (1+ dst)) 0)
               (aref (gw-table w) (+ slot 2)) (gw-scc w)
-              (aref (gw-table w) (+ slot 3)) (aref (gw-sgpr w) 126)
-              (aref (gw-table w) (+ slot 4)) (aref (gw-sgpr w) 127)
+              (aref (gw-table w) (+ slot 3)) (aref (gw-sgpr w) +amd-exec-lo+)
+              (aref (gw-table w) (+ slot 4)) (aref (gw-sgpr w) +amd-exec-hi+)
               (gw-tn w) (+ slot 5)
               (aref (gw-slot w) (- (gw-n w) 1)) slot))))
   1)
@@ -800,9 +792,10 @@
   (setf (gw-n w) 0 (gw-tn w) (amd-user-sgprs (gw-isa w)) (gw-nbuf w) 0 (gw-nimg w) 0 (gw-nsto w) 0 (gw-failed w) 0
         (gw-why w) 0 (gw-bad-src w) -1 (gw-scc w) 0 (gw-nopen w) 0 (gw-scc-vary w) 0
         (gw-hash w) #xCBF29CE484222325
-        (aref (gw-sgpr w) 126) 1 (aref (gw-sgpr w) 127) 0 (aref (gw-sgpr w) 106) 0 (aref (gw-sgpr w) 107) 0)
-  (dotimes (i 128) (setf (aref (gw-vary w) i) (if (and (>= i (gw-vary-from w)) (< i 106)) 1 0)))
-  (setf (aref (gw-vary w) 126) 1 (aref (gw-vary w) 127) 1)
+        (aref (gw-sgpr w) +amd-exec-lo+) 1 (aref (gw-sgpr w) +amd-exec-hi+) 0
+        (aref (gw-sgpr w) +amd-vcc-lo+) 0 (aref (gw-sgpr w) +amd-vcc-hi+) 0)
+  (dotimes (i 128) (setf (aref (gw-vary w) i) (if (and (>= i (gw-vary-from w)) (< i +amd-vcc-lo+)) 1 0)))
+  (setf (aref (gw-vary w) +amd-exec-lo+) 1 (aref (gw-vary w) +amd-exec-hi+) 1)
   (gw-mix w (gw-stage w))
   (let ((pc address) (steps 0) (isa (gw-isa w)))
     (declare (type u32 pc steps) (type u8 isa))
@@ -880,7 +873,7 @@
                    (t (let ((done (gw-salu-any w op lo s 128 (amd-tail isa pc lo hi) d
                                                (if (< d 128) (aref (gw-sgpr w) d) 0) (if (< d 127) (aref (gw-sgpr w) (1+ d)) 0))))
                         (declare (type u32 done) (ignorable done))
-                        (amd-isa-case isa nil (gw-rdna-salu w op lo (if (= done 1) s 251) 128 d pc)))
+                        (amd-isa-case isa nil (gw-rdna-salu w op lo (if (= done 1) s +amd-src-vccz+) 128 d pc)))
                       (setq pc next)))))
           ((or (= f (gfmt sop2)) (= f (gfmt sopc)) (= f (gfmt sopk)))
            (let* ((k (= f (gfmt sopk))) (c (= f (gfmt sopc)))
@@ -891,7 +884,7 @@
              (let ((done (gw-salu-any w op lo s0 s1 (amd-tail isa pc lo hi) d
                                       (if (< d 128) (aref (gw-sgpr w) d) 0) (if (< d 127) (aref (gw-sgpr w) (1+ d)) 0))))
                (declare (type u32 done) (ignorable done))
-               (amd-isa-case isa nil (gw-rdna-salu w op lo (if (= done 1) s0 251) s1 d pc)))
+               (amd-isa-case isa nil (gw-rdna-salu w op lo (if (= done 1) s0 +amd-src-vccz+) s1 d pc)))
              (setq pc next)))
           ((or (= f (gfmt mubuf)) (= f (gfmt mtbuf)))
            (let* ((r (* 4 (ldb (byte 5 16) hi)))
@@ -940,9 +933,10 @@
              (setq pc next)))
           (t
            (amd-isa-case isa nil
-                         (let ((d (cond ((= f (gfmt vopc)) (let ((sd (rdna-sdwa-sdst f lo (rdna-tail-word pc lo hi)))) (if (/= sd #xFFFF) sd 106)))
+                         (let ((d (cond ((= f (gfmt vopc))
+                                         (let ((sd (rdna-sdwa-sdst f lo (rdna-tail-word pc lo hi)))) (if (/= sd #xFFFF) sd +amd-vcc-lo+)))
                                         ((= f (gfmt vop3b)) (ldb (byte 7 8) lo))
-                                        ((and (= f (gfmt vop2)) (= kind +aop-valu-sdst+) (logbitp 8 desc)) 106)
+                                        ((and (= f (gfmt vop2)) (= kind +aop-valu-sdst+) (logbitp 8 desc)) +amd-vcc-lo+)
                                         ((and (= f (gfmt vop1)) (= kind +aop-valu-sdst+)) (ldb (byte 8 17) lo))
                                         ((and (= f (gfmt vop3a)) (or (= kind +aop-compare+) (= kind +aop-valu-sdst+))) (ldb (byte 8 0) lo))
                                         (t 255))))
@@ -964,7 +958,7 @@
 
 (defun ag-write-sgpr (x i v)
   (declare (type gcn-xl x) (type u32 i v))
-  (when (and (< i 128) (amd-isa-case (gx-isa x) t (/= i 125)))
+  (when (and (< i 128) (amd-isa-case (gx-isa x) t (not (rdna-null-p i))))
     (setf (aref *ag-sgpr* i) v))
   nil)
 
@@ -972,15 +966,15 @@
   (declare (type gcn-xl x) (type u32 i v) (ignorable x))
   (let* ((idx (logand i 255)) (old (aref *ag-vgpr* idx)))
     (declare (type u32 idx old))
-    (setf (aref *ag-vgpr* idx) (grv "select" (ag-lane 126) v old)))
+    (setf (aref *ag-vgpr* idx) (grv "select" (ag-lane +amd-exec-lo+) v old)))
   nil)
 
 (defun ag-operand (x src half kind)
   "the node of dword HALF of the operand SRC as an operand of KIND (src/lib/amdsrc.lisp) reads it. The translation fails
    where the operand has no value"
   (declare (type gcn-xl x) (type u32 src half) (type u8 kind))
-  (cond ((>= src 256) (aref *ag-vgpr* (logand (+ src half) 255)))
-        ((and (= src 125) (= (amd-isa-case (gx-isa x) 1 0) 0)) (ag-c 0)) ; RDNA's NULL
+  (cond ((>= src +amd-src-vgpr0+) (aref *ag-vgpr* (logand (+ src half) 255)))
+        ((amd-isa-case (gx-isa x) nil (rdna-null-p src)) (ag-c 0))
         ((< src 128) (aref *ag-sgpr* (logand (+ src half) 127)))
         ((= (lib.amdsrc:amd-src-known-p src (amd-isa-case (gx-isa x) 1 0)) 0)
          (setf (gx-failed x) (wrap 32 (+ (gx-op x) 1)) (gx-bad-src x) src)
@@ -990,8 +984,8 @@
            (declare (type u64 v))
            (ag-c (if (= half 1) (ldb (byte 32 32) v) (ldb (byte 32 0) v)))))
         ((= half 1) (ag-c 0))
-        ((= src 251) (ag-u-of-b (grv "bnot" (ag-lane 106))))
-        ((= src 252) (ag-u-of-b (grv "bnot" (ag-lane 126))))
+        ((= src +amd-src-vccz+) (ag-u-of-b (grv "bnot" (ag-lane +amd-vcc-lo+))))
+        ((= src +amd-src-execz+) (ag-u-of-b (grv "bnot" (ag-lane +amd-exec-lo+))))
         (t (ag-u-of-b *ag-scc*))))
 
 (defun ag-src-field (x i)
@@ -1001,7 +995,7 @@
     (declare (type u32 f lo hi sdwa))
     (cond ((/= sdwa #xFFFF) sdwa)
           ((or (= f (gfmt vop2)) (= f (gfmt vopc)))
-           (if (= i 0) (ldb (byte 9 0) lo) (+ 256 (ldb (byte 8 9) lo))))
+           (if (= i 0) (ldb (byte 9 0) lo) (+ +amd-src-vgpr0+ (ldb (byte 8 9) lo))))
           ((= f (gfmt vop1)) (ldb (byte 9 0) lo))
           ((or (= f (gfmt vop3a)) (= f (gfmt vop3b)))
            (case i (0 (ldb (byte 9 0) hi)) (1 (ldb (byte 9 9) hi)) (otherwise (ldb (byte 9 18) hi))))
@@ -1062,13 +1056,13 @@
   (declare (type gcn-xl x))
   (if (or (= (gx-fmt x) (gfmt vop3a)) (= (gx-fmt x) (gfmt vop3b)))
       (ag-lane-of (ag-operand x (ldb (byte 9 18) (gx-hi x)) 0 lib.amdsrc:+amd-src-32+))
-      (ag-lane 106)))
+      (ag-lane +amd-vcc-lo+)))
 
 (defun ag-write-exec (x v half)
   (declare (type gcn-xl x) (type u32 v half))
   (if (and (= half 0) (ag-compare-p x))
-      (ag-write-sgpr x 126 (ag-u-of-b (grv "band" (ag-b-of-u v) (ag-lane 126))))
-      (ag-write-sgpr x (+ 126 half) v))
+      (ag-write-sgpr x +amd-exec-lo+ (ag-u-of-b (grv "band" (ag-b-of-u v) (ag-lane +amd-exec-lo+))))
+      (ag-write-sgpr x (+ +amd-exec-lo+ half) v))
   nil)
 
 (defun ag-clamp-p (x)
@@ -1116,9 +1110,9 @@
     (declare (type u32 f lo))
     (cond ((ag-compare-p x)
            (let* ((b (if (= bool 1) v (ag-b-of-u v)))
-                  (bit (ag-u-of-b (grv "band" b (ag-lane 126))))
+                  (bit (ag-u-of-b (grv "band" b (ag-lane +amd-exec-lo+))))
                   (sd (amd-isa-case (gx-isa x) #xFFFF (rdna-sdwa-sdst f lo (gx-literal x))))
-                  (d (cond ((/= sd #xFFFF) sd) ((= f (gfmt vopc)) 106) (t (ldb (byte 8 0) lo)))))
+                  (d (cond ((/= sd #xFFFF) sd) ((= f (gfmt vopc)) +amd-vcc-lo+) (t (ldb (byte 8 0) lo)))))
              (declare (type u32 b bit sd d))
              (ag-write-sgpr x d bit)
              (ag-write-sgpr x (1+ d) (ag-c 0))))
@@ -1131,9 +1125,9 @@
 
 (defun ag-write-vcc (x b)
   (declare (type gcn-xl x) (type u32 b))
-  (let ((d (if (= (gx-fmt x) (gfmt vop3b)) (ldb (byte 7 8) (gx-lo x)) 106)))
+  (let ((d (if (= (gx-fmt x) (gfmt vop3b)) (ldb (byte 7 8) (gx-lo x)) +amd-vcc-lo+)))
     (declare (type u32 d))
-    (ag-write-sgpr x d (ag-u-of-b (grv "band" b (ag-lane 126))))
+    (ag-write-sgpr x d (ag-u-of-b (grv "band" b (ag-lane +amd-exec-lo+))))
     (ag-write-sgpr x (1+ d) (ag-c 0)))
   nil)
 
@@ -1214,7 +1208,7 @@
 
 (defmacro ag-with-exec-guard (&body body)
   (let ((pre-st (gensym)) (exec (gensym)) (rt (gensym)) (re (gensym)))
-    `(let ((,pre-st *ag-st*) (,exec (ag-lane 126)) (,rt (grv-region-open)))
+    `(let ((,pre-st *ag-st*) (,exec (ag-lane +amd-exec-lo+)) (,rt (grv-region-open)))
        (declare (type u32 ,pre-st ,exec ,rt))
        ,@body
        (grv-stage 0 *ag-st*)
@@ -1518,7 +1512,7 @@
   (declare (type u32 desc))
   (if (= (ldb (byte 5 0) desc) +aop-branch+)
       (ag-bconst 1)
-      (let ((c (ag-lane (if (logbitp 9 desc) 126 106))))
+      (let ((c (ag-lane (if (logbitp 9 desc) +amd-exec-lo+ +amd-vcc-lo+))))
         (declare (type u32 c))
         (if (logbitp 8 desc) (grv "bnot" c) c))))
 
@@ -1570,18 +1564,18 @@
            (ag-mark-sgpr-range (amd-isa-case isa (gcn-smem-dst lo) (rdna-smem-dst lo)) (ldb (byte 8 8) desc) d))
           ((or (= f (gfmt sop1)) (= f (gfmt sop2)) (= f (gfmt sopk)))
            (ag-mark-sgpr-range (ldb (byte 7 16) lo) 2 d)
-           (ag-mark-sgpr-range 126 2 d))
+           (ag-mark-sgpr-range +amd-exec-lo+ 2 d))
           ((or (= f (gfmt vop1)) (= f (gfmt vop2)))
            (ag-mark-vgpr-range (ldb (byte 8 17) lo) 1 d)
-           (ag-mark-sgpr-range 106 2 d))
+           (ag-mark-sgpr-range +amd-vcc-lo+ 2 d))
           ((= f (gfmt vopc))
            (let ((sd (amd-isa-case isa #xFFFF (rdna-sdwa-sdst f lo (amd-tail isa at lo hi)))))
              (declare (type u32 sd))
-             (ag-mark-sgpr-range (if (/= sd #xFFFF) sd 106) 2 d)
-             (ag-mark-sgpr-range 126 2 d)))
+             (ag-mark-sgpr-range (if (/= sd #xFFFF) sd +amd-vcc-lo+) 2 d)
+             (ag-mark-sgpr-range +amd-exec-lo+ 2 d)))
           ((or (= f (gfmt vop3a)) (= f (gfmt vop3b)))
            (if (= kind +aop-compare+)
-               (progn (ag-mark-sgpr-range (ldb (byte 8 0) lo) 2 d) (ag-mark-sgpr-range 126 2 d))
+               (progn (ag-mark-sgpr-range (ldb (byte 8 0) lo) 2 d) (ag-mark-sgpr-range +amd-exec-lo+ 2 d))
                (progn (ag-mark-vgpr-range (ldb (byte 8 0) lo) 1 d)
                       (when (= f (gfmt vop3b)) (ag-mark-sgpr-range (ldb (byte 7 8) lo) 2 d)))))
           ((= f (gfmt vintrp)) (ag-mark-vgpr-range (ldb (byte 8 18) lo) 1 d))
@@ -1603,9 +1597,9 @@
       (ag-write-sgpr x d (ag-table x slot))
       (when (logbitp 1 info) (ag-write-sgpr x (1+ d) (ag-table x (1+ slot)))))
     (when (logbitp 2 info) (setq *ag-scc* (ag-b-of-u (ag-table x (+ slot 2)))))
-    (when (and (logbitp 5 info) (/= d 126))
-      (ag-write-sgpr x 126 (ag-table x (+ slot 3)))
-      (ag-write-sgpr x 127 (ag-table x (+ slot 4)))))
+    (when (and (logbitp 5 info) (/= d +amd-exec-lo+))
+      (ag-write-sgpr x +amd-exec-lo+ (ag-table x (+ slot 3)))
+      (ag-write-sgpr x +amd-exec-hi+ (ag-table x (+ slot 4)))))
   nil)
 
 (defun ag-emit-one (x w k)
@@ -1806,7 +1800,7 @@
       (when (logbitp (+ 7 b) rsrc2)
         (ag-write-sgpr x s (grv "group-id" :imm b))
         (setq s (1+ s))))
-    (ag-write-sgpr x 126 (ag-c 1))
+    (ag-write-sgpr x +amd-exec-lo+ (ag-c 1))
     (dotimes (b 3) (ag-write-vgpr x b (grv "local-id" :imm b))))
   nil)
 
@@ -1828,7 +1822,7 @@
   (amd-isa-case (gx-isa x)
                 (progn
                   (dotimes (i 16) (ag-write-sgpr x i (ag-table x i)))
-                  (ag-write-sgpr x 126 (ag-c 1))
+                  (ag-write-sgpr x +amd-exec-lo+ (ag-c 1))
                   (ag-write-vgpr x 0 index))
                 (rdna-ngg-start x index 32))
   nil)
@@ -1910,7 +1904,7 @@
        (when (= (ag-emit-range x w 0 (gw-n w) 0 0) 0) (return-from amdgrv-translate 0)))
       (frag
        (dotimes (i 16) (ag-write-sgpr x i (ag-table x i)))
-       (ag-write-sgpr x 126 (ag-c 1))
+       (ag-write-sgpr x +amd-exec-lo+ (ag-c 1))
        (ag-ps-inputs x ps-ena)
        (when (= (ag-emit-range x w 0 (gw-n w) 0 0) 0) (return-from amdgrv-translate 0)))
       (t

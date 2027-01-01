@@ -6,61 +6,61 @@
 # disassembler for that gfx (REGEN mode only).
 set(rdna_t ${CMAKE_CURRENT_LIST_DIR})
 set(rdna_src ${PROJECT_SOURCE_DIR}/src/isa/rdna)
-set(XSPE_RDNA_GFX1030 ${rdna_src}/package.lisp ${rdna_src}/model/gfx1030.lisp ${rdna_src}/state.lisp
+set(XSPE_RDNA_GFX1030 ${PROJECT_SOURCE_DIR}/src/lib/amdsrc.lisp ${rdna_src}/package.lisp ${rdna_src}/model/gfx1030.lisp ${rdna_src}/state.lisp
     ${rdna_src}/defrdna.lisp ${rdna_src}/gen/fmt-rdna2.lisp ${rdna_src}/formats.lisp ${rdna_src}/gen/rdna2.lisp
     ${rdna_src}/add/atc.lisp ${rdna_src}/decode.lisp
     ${rdna_src}/encode.lisp ${rdna_src}/elf.lisp ${rdna_src}/sem.lisp ${rdna_src}/gen/sem-rdna2.lisp ${rdna_src}/gen/unread-rdna2.lisp
-    ${PROJECT_SOURCE_DIR}/src/lib/amdsrc.lisp ${rdna_src}/rdnaexec.lisp ${rdna_src}/definsn.lisp
+    ${rdna_src}/rdnaexec.lisp ${rdna_src}/definsn.lisp
     ${rdna_src}/cost.lisp ${rdna_src}/cost/amd/rdna2/navi22.lisp ${rdna_src}/rop.lisp
     ${rdna_src}/kmd.lisp ${rdna_src}/sgpu.lisp ${rdna_src}/pm4.lisp ${rdna_src}/gfx.lisp)
-set(XSPE_RDNA_GFX1033 ${rdna_src}/package.lisp ${rdna_src}/model/gfx1033.lisp ${rdna_src}/state.lisp
+set(XSPE_RDNA_GFX1033 ${PROJECT_SOURCE_DIR}/src/lib/amdsrc.lisp ${rdna_src}/package.lisp ${rdna_src}/model/gfx1033.lisp ${rdna_src}/state.lisp
     ${rdna_src}/defrdna.lisp ${rdna_src}/gen/fmt-rdna2.lisp ${rdna_src}/formats.lisp ${rdna_src}/gen/rdna2.lisp
     ${rdna_src}/add/atc.lisp ${rdna_src}/decode.lisp
     ${rdna_src}/encode.lisp ${rdna_src}/elf.lisp ${rdna_src}/sem.lisp ${rdna_src}/gen/sem-rdna2.lisp ${rdna_src}/gen/unread-rdna2.lisp
-    ${PROJECT_SOURCE_DIR}/src/lib/amdsrc.lisp ${rdna_src}/rdnaexec.lisp ${rdna_src}/definsn.lisp
+    ${rdna_src}/rdnaexec.lisp ${rdna_src}/definsn.lisp
     ${rdna_src}/cost.lisp ${rdna_src}/cost/amd/rdna2/navi22.lisp ${rdna_src}/rop.lisp
     ${rdna_src}/kmd.lisp ${rdna_src}/sgpu.lisp ${rdna_src}/pm4.lisp ${rdna_src}/gfx.lisp)
 # Raphael and Granite Ridge's integrated GPU (gfx1036): the raw AMD host's default model (XSPE_GPU=amdgpu)
 set(XSPE_RDNA_GFX1036 ${XSPE_RDNA_GFX1033})
 list(TRANSFORM XSPE_RDNA_GFX1036 REPLACE "/model/gfx1033\\.lisp$" "/model/gfx1036.lisp")
 # RDNA 3 (gfx11): the table and the decoder (no semantics are read for it yet)
-set(XSPE_RDNA_GFX1100 ${rdna_src}/package.lisp ${rdna_src}/model/gfx1100.lisp ${rdna_src}/state.lisp
+set(XSPE_RDNA_GFX1100 ${PROJECT_SOURCE_DIR}/src/lib/amdsrc.lisp ${rdna_src}/package.lisp ${rdna_src}/model/gfx1100.lisp ${rdna_src}/state.lisp
     ${rdna_src}/defrdna.lisp ${rdna_src}/gen/fmt-rdna3.lisp ${rdna_src}/formats.lisp ${rdna_src}/gen/rdna3.lisp
     ${rdna_src}/decode.lisp ${rdna_src}/encode.lisp)
 # RDNA 3 APU (gfx1103, Phoenix / Radeon 780M): model, empirical cost model, KMD and PM4
-set(XSPE_RDNA_GFX1103 ${rdna_src}/package.lisp ${rdna_src}/model/gfx1103.lisp ${rdna_src}/state.lisp
+set(XSPE_RDNA_GFX1103 ${PROJECT_SOURCE_DIR}/src/lib/amdsrc.lisp ${rdna_src}/package.lisp ${rdna_src}/model/gfx1103.lisp ${rdna_src}/state.lisp
     ${rdna_src}/defrdna.lisp ${rdna_src}/gen/fmt-rdna3.lisp ${rdna_src}/formats.lisp ${rdna_src}/gen/rdna3.lisp
     ${rdna_src}/decode.lisp ${rdna_src}/encode.lisp
     ${rdna_src}/cost.lisp ${rdna_src}/cost/amd/rdna3/phoenix.lisp
     ${rdna_src}/kmd.lisp ${rdna_src}/sgpu.lisp ${rdna_src}/pm4.lisp ${rdna_src}/gfx.lisp)
 # RDNA 3 (gfx1103) full compute stack: KMD, GFX11 PM4, wave executor (using RDNA 2 ALU semantics by opcode name)
-set(XSPE_RDNA_GFX1103_COMPUTE ${rdna_src}/package.lisp ${rdna_src}/model/gfx1103.lisp ${rdna_src}/state.lisp
+set(XSPE_RDNA_GFX1103_COMPUTE ${PROJECT_SOURCE_DIR}/src/lib/amdsrc.lisp ${rdna_src}/package.lisp ${rdna_src}/model/gfx1103.lisp ${rdna_src}/state.lisp
     ${rdna_src}/defrdna.lisp ${rdna_src}/gen/fmt-rdna3.lisp ${rdna_src}/formats.lisp ${rdna_src}/gen/rdna3.lisp
     ${rdna_src}/decode.lisp ${rdna_src}/encode.lisp
     ${rdna_src}/sem.lisp ${rdna_src}/gen/sem-rdna2.lisp ${rdna_src}/gen/unread-rdna2.lisp
-    ${PROJECT_SOURCE_DIR}/src/lib/amdsrc.lisp ${rdna_src}/rdnaexec.lisp ${rdna_src}/definsn.lisp ${rdna_src}/kmd.lisp ${rdna_src}/sgpu.lisp ${rdna_src}/pm4.lisp ${rdna_src}/gfx.lisp)
+    ${rdna_src}/rdnaexec.lisp ${rdna_src}/definsn.lisp ${rdna_src}/kmd.lisp ${rdna_src}/sgpu.lisp ${rdna_src}/pm4.lisp ${rdna_src}/gfx.lisp)
 # RDNA 4 (gfx12): the table, decoder and encoder (no semantics are read for it yet)
-set(XSPE_RDNA_GFX1201 ${rdna_src}/package.lisp ${rdna_src}/model/gfx1201.lisp ${rdna_src}/state.lisp
+set(XSPE_RDNA_GFX1201 ${PROJECT_SOURCE_DIR}/src/lib/amdsrc.lisp ${rdna_src}/package.lisp ${rdna_src}/model/gfx1201.lisp ${rdna_src}/state.lisp
     ${rdna_src}/defrdna.lisp ${rdna_src}/gen/fmt-rdna4.lisp ${rdna_src}/formats.lisp ${rdna_src}/gen/rdna4.lisp
     ${rdna_src}/decode.lisp ${rdna_src}/encode.lisp)
 # RDNA 4 (gfx1201) full compute stack: KMD, GFX12 PM4, wave executor (using RDNA 2 ALU semantics by opcode name)
 set(XSPE_RDNA_GFX1201_COMPUTE ${XSPE_RDNA_GFX1201}
     ${rdna_src}/sem.lisp ${rdna_src}/gen/sem-rdna2.lisp ${rdna_src}/gen/unread-rdna2.lisp
-    ${PROJECT_SOURCE_DIR}/src/lib/amdsrc.lisp ${rdna_src}/rdnaexec.lisp ${rdna_src}/definsn.lisp ${rdna_src}/kmd.lisp ${rdna_src}/sgpu.lisp ${rdna_src}/pm4.lisp ${rdna_src}/gfx.lisp)
+    ${rdna_src}/rdnaexec.lisp ${rdna_src}/definsn.lisp ${rdna_src}/kmd.lisp ${rdna_src}/sgpu.lisp ${rdna_src}/pm4.lisp ${rdna_src}/gfx.lisp)
 # GCN 5.1 / Vega (gfx90c, wave64) full compute stack: Vega ISA tables, semantics, KMD, GFX9 PM4, ELF, wave64 executor
-set(XSPE_RDNA_GFX90C ${rdna_src}/package.lisp ${rdna_src}/model/gfx90c.lisp ${rdna_src}/state.lisp
+set(XSPE_RDNA_GFX90C ${PROJECT_SOURCE_DIR}/src/lib/amdsrc.lisp ${rdna_src}/package.lisp ${rdna_src}/model/gfx90c.lisp ${rdna_src}/state.lisp
     ${rdna_src}/defrdna.lisp ${rdna_src}/gen/fmt-gfx9.lisp ${rdna_src}/formats.lisp ${rdna_src}/gen/gfx9.lisp
     ${rdna_src}/decode.lisp ${rdna_src}/encode.lisp ${rdna_src}/elf.lisp
     ${rdna_src}/sem.lisp ${rdna_src}/gen/sem-gfx9.lisp ${rdna_src}/gen/unread-gfx9.lisp
-    ${PROJECT_SOURCE_DIR}/src/lib/amdsrc.lisp ${rdna_src}/rdnaexec.lisp ${rdna_src}/definsn.lisp ${rdna_src}/kmd.lisp ${rdna_src}/sgpu.lisp ${rdna_src}/pm4.lisp ${rdna_src}/gfx.lisp)
+    ${rdna_src}/rdnaexec.lisp ${rdna_src}/definsn.lisp ${rdna_src}/kmd.lisp ${rdna_src}/sgpu.lisp ${rdna_src}/pm4.lisp ${rdna_src}/gfx.lisp)
 # GCN 5.0 / Vega (gfx902, Raven Ridge / Picasso, wave64)
 set(XSPE_RDNA_GFX902 ${XSPE_RDNA_GFX90C})
 list(TRANSFORM XSPE_RDNA_GFX902 REPLACE "/model/gfx90c\\.lisp$" "/model/gfx902.lisp")
-set(XSPE_RDNA_GFX1013 ${rdna_src}/package.lisp ${rdna_src}/model/gfx1013.lisp ${rdna_src}/state.lisp
+set(XSPE_RDNA_GFX1013 ${PROJECT_SOURCE_DIR}/src/lib/amdsrc.lisp ${rdna_src}/package.lisp ${rdna_src}/model/gfx1013.lisp ${rdna_src}/state.lisp
     ${rdna_src}/defrdna.lisp ${PROJECT_SOURCE_DIR}/src/lib/surface.lisp ${rdna_src}/tile.lisp ${rdna_src}/desc.lisp ${rdna_src}/gen/fmt-rdna1.lisp ${rdna_src}/formats.lisp ${rdna_src}/gen/rdna1.lisp
     ${rdna_src}/add/bvh.lisp
     ${rdna_src}/decode.lisp ${rdna_src}/encode.lisp ${rdna_src}/sem.lisp ${rdna_src}/gen/sem-rdna1.lisp
-    ${rdna_src}/gen/unread-rdna1.lisp ${PROJECT_SOURCE_DIR}/src/lib/amdsrc.lisp ${rdna_src}/rdnaexec.lisp ${rdna_src}/definsn.lisp)
+    ${rdna_src}/gen/unread-rdna1.lisp ${rdna_src}/rdnaexec.lisp ${rdna_src}/definsn.lisp)
 xspe_eval_test(rdna_decode ${XSPE_CORE} ${XSPE_RDNA_GFX1030} ${rdna_t}/dectable.lisp ${rdna_t}/decode.lisp)
 # RDNA 1's semantics (the PS5's) on sample values worked out from the guide's rows (sem.lisp)
 xspe_eval_test(rdna_sem ${XSPE_CORE} ${XSPE_RDNA_GFX1013} ${rdna_t}/sem.lisp)
@@ -227,7 +227,7 @@ add_test(NAME rdna_model_auto
 # amdgpu resolute on a host with no Xclipse (not where an amdgpu GPU is: /dev/kfd)
 xspe_eval_test(rdna_sgpu ${XSPE_CORE} ${XSPE_RDNA_GFX1033} ${rdna_t}/sgpu.lisp)
 foreach(m 920 940 950)
-    set(XSPE_RDNA_XCLIPSE${m} ${rdna_src}/package.lisp ${rdna_src}/model/xclipse${m}.lisp ${rdna_src}/state.lisp
+    set(XSPE_RDNA_XCLIPSE${m} ${PROJECT_SOURCE_DIR}/src/lib/amdsrc.lisp ${rdna_src}/package.lisp ${rdna_src}/model/xclipse${m}.lisp ${rdna_src}/state.lisp
         ${rdna_src}/defrdna.lisp ${rdna_src}/gen/fmt-rdna3.lisp ${rdna_src}/formats.lisp ${rdna_src}/gen/rdna3.lisp
         ${rdna_src}/decode.lisp ${rdna_src}/encode.lisp ${rdna_src}/kmd.lisp ${rdna_src}/sgpu.lisp ${rdna_src}/pm4.lisp)
     xspe_eval_test(rdna_xclipse${m} ${XSPE_CORE} ${XSPE_RDNA_XCLIPSE${m}} ${rdna_t}/dectable.lisp ${rdna_t}/xclipse.lisp)

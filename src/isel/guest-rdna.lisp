@@ -8,7 +8,10 @@
 (in-package :isel)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)  ; amdgrv.lisp names them as a build without RDNA reads them too
-  (import '(isa.rdna:*rdna-amd-families* isa.rdna:rdna-gfmt isa.rdna:rdna-sdwa-p isa.rdna:rdna-dpp-p isa.rdna:rdna-opsel-p
+  (import '(lib.amdsrc:*amd-families* lib.amdsrc:gfmt lib.amdsrc:+amd-vcc-lo+ lib.amdsrc:+amd-vcc-hi+
+            lib.amdsrc:+amd-exec-lo+ lib.amdsrc:+amd-exec-hi+ lib.amdsrc:+amd-src-vccz+ lib.amdsrc:+amd-src-execz+
+            lib.amdsrc:+amd-src-scc+ lib.amdsrc:+amd-src-vgpr0+
+            isa.rdna:rdna-sdwa-p isa.rdna:rdna-dpp-p isa.rdna:rdna-opsel-p
             isa.rdna:rdna-sdwa-src isa.rdna:rdna-sdwa-mods isa.rdna:rdna-sdwa-sdst isa.rdna:rdna-sdwa-ok
             isa.rdna:rdna-smem-base isa.rdna:rdna-smem-dst isa.rdna:rdna-smem-offset
             isa.rdna:rdna-vop3-clamp isa.rdna:rdna-mtbuf-fmt isa.rdna:rdna-vsharp-fmt isa.rdna:rdna-tsharp-size)))
@@ -27,6 +30,8 @@
           ((consp form) (or (rdna-grv-mentions (car form) name) (rdna-grv-mentions (cdr form) name)))
           (t nil))))
 
+(defmacro rdna-null-p (code) "is the scalar operand CODE SGPR_NULL?" `(= ,code isa.rdna:+src-null+))
+
 (defmacro define-rdna-afmt ()
   (let ((b (loop for e in (isa.rdna::rdna-encodings) for i from 0
                  for sem = (isa.rdna:find-rdna-sem (first e))
@@ -43,13 +48,13 @@
          "the shared family (GFMT) of the RDNA instruction LO HI, 255 for none"
          (declare (type u32 lo hi))
          (let ((f (case (isa.rdna::rdna-format-of lo)
-                    ,@(loop for f in *rdna-amd-families* for i from 0
+                    ,@(loop for f in *amd-families* for i from 0
                             for r = (and (find (symbol-name f) (isa.rdna::rdna-formats) :key #'first :test #'string-equal)
                                          (isa.rdna::rdna-format-index (symbol-name f)))
                             when r collect `(,r ,i))
                     (otherwise 255))))
            (declare (type u32 f))
-           (if (and (= f (rdna-gfmt vop3a)) (= (rdna-vop3b-p (isa.rdna:rdna-decode lo hi)) 1)) (rdna-gfmt vop3b) f))))))
+           (if (and (= f (gfmt vop3a)) (= (rdna-vop3b-p (isa.rdna:rdna-decode lo hi)) 1)) (gfmt vop3b) f))))))
 (define-rdna-afmt)
 
 (defun rdna-tail-word (at lo hi)
@@ -92,7 +97,7 @@
      (dotimes (i ,nuser) (ag-write-sgpr ,x (+ 8 i) (ag-table ,x i)))
      (ag-write-sgpr ,x 2 (ag-c (ash 64 12)))
      (ag-write-sgpr ,x 3 (ag-c (logior 64 (ash 64 8) (ash 1 28))))
-     (ag-write-sgpr ,x 126 (ag-c 1))
+     (ag-write-sgpr ,x +amd-exec-lo+ (ag-c 1))
      (ag-write-vgpr ,x 5 ,index)
      (ag-write-vgpr ,x 8 (ag-c 0))
      nil))
