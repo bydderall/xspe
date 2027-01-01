@@ -219,7 +219,8 @@
           (core:derive-solver-context :isa (host-isa) :abi (host-abi)))))
 
   (defun rec-ensure-isel-host ()
-    "register an automatic DEFINSN isel host table for the active host when not already in isel::*isel-hosts*"
+    "register an automatic DEFINSN isel host table for the active host when not already in isel::*isel-hosts*;
+     either way it is the table of a code maker that holds every value in a GPR (gprhost.lisp)"
     (let* ((h (rec-host-key))
            (ih (host-layer h :isel-host)))
       (unless (assoc ih isel::*isel-hosts*)
@@ -246,7 +247,8 @@
                                                   :write (if be-p 'isel::be-store 'isel::le-store)
                                                   :address-width wb))))))
           (isel::register-host-memory-ops tbl)
-          (setq isel::*isel-hosts* (cons (cons ih tbl) isel::*isel-hosts*))))))
+          (setq isel::*isel-hosts* (cons (cons ih tbl) isel::*isel-hosts*))))
+      (isel:gpr-only-host ih)))
 
   (rec-ensure-isel-host)
 

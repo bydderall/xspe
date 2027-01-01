@@ -16,6 +16,15 @@ set(xspe_rec_pairs)
 if(NOT XSPE_MACHINE_INTERP)
     set(xspe_rec_pairs ${XSPE_MACHINE_REC_PAIRS})
 endif()
+# the table of a host whose code maker holds every value in a GPR (gprhost.lisp), right behind the host's own file: in
+# the host's list, which the plan search loads, and in the kit's
+foreach(list XSPE_ISEL_RV64 XSPE_LISP)
+    list(FIND ${list} ${PROJECT_SOURCE_DIR}/src/isel/rv64.lisp at)
+    if(NOT at EQUAL -1)
+        math(EXPR at "${at} + 1")
+        list(INSERT ${list} ${at} ${CMAKE_CURRENT_LIST_DIR}/gprhost.lisp)
+    endif()
+endforeach()
 if(xspe_rec_pairs)
     list(APPEND XSPE_LISP
         ${XSPE_CORE_ACCESSCOST}

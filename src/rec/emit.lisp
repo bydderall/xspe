@@ -3787,6 +3787,7 @@
   (defun rec-scalar-leaf (x kind &optional (want 255))
     "the form and its type for a scalar plan leaf"
     (when (eq kind :v128) (error "no vector register for ~S" x))
+    (when (eq kind :fpr) (error "no floating-point register for ~S: it would be read from a GPR's number" x))
     (values
      (case (and (consp x) (car x))
        (:reg `(rec-gpr-in ,(second x)))
