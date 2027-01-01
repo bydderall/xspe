@@ -24,6 +24,7 @@
 (defmacro cpu-set-sp (v) `(cpu-set-reg 31 ,v))
 (defmacro cpu-ret () `(cpu-reg 0))
 (defmacro cpu-set-ret (v) `(cpu-set-reg 0 ,v))
+(defmacro cpu-cpuid (leaf sub reg) "AArch64 has no CPUID" (declare (ignore leaf sub reg)) 0)
 (defmacro cpu-status () "NZCV, where SPSR has it" `(ash (isa.a64:a64-nzcv *cpu*) 28))
 (defmacro cpu-set-status (v) `(setf (isa.a64:a64-nzcv *cpu*) (ldb (byte 4 28) ,v)))
 (defmacro cpu-teb () `(cpu-reg 18))

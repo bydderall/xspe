@@ -23,7 +23,7 @@ kit. How much of the hardware or of the system it has is in the machine's README
 | PlayStation 5 (programs that draw with the CPU; the GPU's command buffers and RDNA shaders to colour target 0; depth and block-compressed textures not yet) | `ps5` | `src/sys/ps5`, `src/os/orbis` |
 | Microsoft Xbox Series X\|S (PE32+ titles load and run on the CPU; XMem and XGameRuntime's start; no GPU) | `xsx` | `src/sys/xsx`, `src/os/xbox` |
 | Microsoft Xbox One (Gen8 profile on `src/os/xbox` and `src/sys/x64`: PE32+ titles, XMem and XGameRuntime HLE; no GPU) | `xone` | `src/sys/xone`, `src/os/xbox` |
-| Windows (WIP: PE programs of x64, x86 or arm64, by `XSPE_NT_MODELS`, load with the virtual DLLs and DLL overrides; x86 and arm64 not yet built) | `win32` | `src/sys/win32`, `src/os/win32` |
+| Windows (WIP: PE programs of x64, x86 or arm64, by `XSPE_NT_MODELS`, load with the virtual DLLs and DLL overrides; .NET programs on the CIL guest; x86 and arm64 run in tests only) | `win32` | `src/sys/win32`, `src/os/win32` |
 | PlayStation Vita | `vita` | `src/sys/vita` |
 | PlayStation Portable (programs load and run their threads; files, the GE, the display and audio not described yet) | `psp` | `src/sys/psp` |
 | Nintendo Switch | `nx` | `src/sys/nx`, `src/os/horizon` |

@@ -12,8 +12,14 @@ if(XSPE_X64_CPU AND NOT XSPE_X64_CPU STREQUAL "cpu.lisp")
 else()
     set(xspe_x64_cpu ${CMAKE_CURRENT_LIST_DIR}/cpu.lisp)
 endif()
+# XSPE_X64_CPUID: CPUID answers from the instruction forms (src/isa/x86/cpuid.lisp); without it every leaf is zeros
+set(xspe_x64_cpuid)
+if(XSPE_X64_CPUID)
+    set(xspe_x64_cpuid ${CMAKE_CURRENT_LIST_DIR}/../../isa/x86/cpuid.lisp ${CMAKE_CURRENT_LIST_DIR}/cpuid.lisp)
+endif()
 list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
     ${XSPE_X64_PARAMS}
+    ${xspe_x64_cpuid}
     ${xspe_x64_cpu}
     ${CMAKE_CURRENT_LIST_DIR}/pe.lisp)

@@ -179,6 +179,8 @@
 (defmacro cpu-set-sp (v) `(setf (gpr 4) ,v))
 (defmacro cpu-ret () "an integer result" `(gpr 0))
 (defmacro cpu-set-ret (v) `(setf (gpr 0) ,v))
+(defmacro cpu-cpuid (leaf sub reg) "CPUID's answer, as the program's own instruction gives it (0 where the ISA has none)"
+  `(isa.x86::x86-cpuid *cpu* ,leaf ,sub ,reg))
 (defmacro cpu-status () "the flags register" `(isa.x86:x86-rflags *cpu*))
 (defmacro cpu-set-status (v) `(setf (isa.x86:x86-rflags *cpu*) ,v))
 (defmacro cpu-teb () "the thread's block, where the ISA's Windows keeps its address" `(isa.x86:x86-gsbase *cpu*))

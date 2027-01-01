@@ -10,7 +10,15 @@
 | `arm64` | `src/isa/arm/a64`, the model `el0` | PE32+, machine AA64h | 39 bits |
 | `mips`, `powerpc`, `ia64` | none | the configure stops with the reason | |
 
-`x86` and `arm64` are written and have not been built or run. The rest of this page is about `x64`.
+`x86` and `arm64` run the programs of the tests `win32_hello_x86` and `win32_hello_arm64`; no whole kit of them has been built. The
+rest of this page is about `x64`.
+
+`CPUID` of `x64` is made from the instruction forms (`src/isa/x86/cpuid.lisp`): a feature is told when there are forms of it and the
+machine keeps its registers for a thread, so AVX is not told. `C:\users`, `C:\ProgramData` and `C:\windows\temp` are the directory `c` of
+`--fs-root`; the rest of `C:` is the program's directory.
+
+With Wine's DLLs (`--dll-dir`, `--nls-dir`), Eden's `eden-cli.exe --help` runs to its end. Its `eden.exe` makes its window and a second
+thread, and stops at the sockets: `\Device\Afd` is not there.
 
 `XSPE_MACHINE=win32` (`machine.cmake`) runs a Windows x64 PE32+ program on the shared x86-64 area
 (`src/sys/x64`: the CPU, the PE32+ loader `pe.lisp`, shared with the Xbox Series X|S) composed with
@@ -95,7 +103,7 @@ test exists yet.
 Functions with a body: kernel32.dll's ExitProcess, GetCommandLineW, GetCurrentProcess,
 GetCurrentProcessId, GetCurrentThread, GetCurrentThreadId.
 
-## DLL override (written, not yet run)
+## DLL override
 
 A DLL in a directory of `--dll-dir DIR[:DIR...]` that `--dll-override` selects (`all`, the
 default, or file names split by `,`; a name `-NAME` keeps that DLL virtual, as

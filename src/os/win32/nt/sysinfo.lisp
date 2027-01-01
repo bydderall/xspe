@@ -78,9 +78,10 @@
        (mem-write 16 (+ ,a ,(* 2 (length s))) 0 :le))))
 
 (defun si-cpuid (leaf sub reg bit)
-  "bit BIT of register REG (0 EAX, 1 EBX, 2 ECX, 3 EDX) of CPUID leaf LEAF, subleaf SUB -> 1 or 0 (0 where the host has no CPUID)"
-  (declare (type u32 leaf sub reg bit))
-  (if (= 0 (logand (host-cpuid leaf sub reg) (ash 1 bit))) 0 1))
+  "bit BIT of register REG (0 EAX, 1 EBX, 2 ECX, 3 EDX) of CPUID leaf LEAF, subleaf SUB, as the program's own CPUID gives
+   it: the guest's processor, not the host's -> 1 or 0"
+  (declare (type u32 leaf sub reg bit) (ignorable leaf sub reg bit))
+  (if (= 0 (logand (cpu-cpuid leaf sub reg) (ash 1 bit))) 0 1))
 
 (defun si-pf (k v)
   "ProcessorFeatures[K] (BOOLEAN) at KUSER+274h set to V"
@@ -90,7 +91,7 @@
 
 ;; [WINESRC] dlls/ntdll/unix/system.c, init_shared_data_cpuinfo: the PF_ indices of winnt.h, from CPUID
 (defun si-features ()
-  "ProcessorFeatures from the host's CPUID (leaf 1, leaf 7, leaf 80000001h); the constant x64 ones"
+  "ProcessorFeatures from CPUID (leaf 1, leaf 7, leaf 80000001h); the constant x64 ones"
   (si-pf 2 1)
   (si-pf 3 (si-cpuid 1 0 3 23))
   (si-pf 4 0)
@@ -145,7 +146,7 @@
     ;; the XState: XCR0 and the save area's size, where the host's OS saves XSAVE state ([SDM] Vol. 1, 13)
     (when (= 1 (si-cpuid 1 0 2 27))
       (setq xcr0 (host-xgetbv0))
-      (setq xsize (host-cpuid #xD 0 1)))
+      (setq xsize (cpu-cpuid #xD 0 1)))
     (mem-write 64 (+ k #x3D8) xcr0 :le)
     (mem-write 64 (+ k #x3E0) 0 :le)
     (mem-write 32 (+ k #x3E8) xsize :le)

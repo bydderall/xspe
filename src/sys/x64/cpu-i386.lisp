@@ -27,6 +27,8 @@
 (defmacro cpu-set-sp (v) `(cpu-set-reg 4 ,v))
 (defmacro cpu-ret () `(cpu-reg 0))
 (defmacro cpu-set-ret (v) "a result of 32 bits or less: EAX" `(cpu-set-reg 0 ,v))
+;; Gap: the host's: the user-mode description has no CPUID of its own to ask
+(defmacro cpu-cpuid (leaf sub reg) `(host-cpuid ,leaf ,sub ,reg))
 (defmacro cpu-status () `(isa.i386:i386-eflags *cpu*))
 (defmacro cpu-set-status (v) `(setf (isa.i386:i386-eflags *cpu*) (wrap 32 ,v)))
 (defmacro cpu-teb () `(isa.i386:i386-fsbase *cpu*))

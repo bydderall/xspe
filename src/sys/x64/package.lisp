@@ -27,7 +27,7 @@
     #:+exit-thunk+
     ;; the CPU by names no ISA owns (cpu.lisp's end; cpu-i386.lisp, cpu-a64.lisp)
     #:+cpu-gprs+ #:cpu-reg #:cpu-set-reg #:cpu-pc #:cpu-set-pc #:cpu-sp #:cpu-set-sp #:cpu-ret #:cpu-set-ret
-    #:cpu-status #:cpu-set-status #:cpu-teb #:cpu-set-teb #:cpu-fault-kind #:cpu-set-fault-kind #:cpu-code-changed
+    #:cpu-cpuid #:cpu-status #:cpu-set-status #:cpu-teb #:cpu-set-teb #:cpu-fault-kind #:cpu-set-fault-kind #:cpu-code-changed
     #:cpu-fx-save #:cpu-fx-load #:cpu-fp-save #:cpu-fp-load #:cpu-fsave #:cpu-fload
     #:cpu-mxcsr #:cpu-set-mxcsr #:cpu-fsw #:cpu-fcw #:cpu-vec #:cpu-set-vec #:cpu-fpcr #:cpu-set-fpcr
     #:cpu-fpsr #:cpu-set-fpsr #:cpu-fsbase #:cpu-set-fsbase #:cpu-vec-high #:cpu-set-vec-high
