@@ -44,10 +44,12 @@ dependencies (`release.cmake`, `tools/dist/dist.sh`):
 ```sh
 cmake -S . -B build -G Ninja -DXSPE_MACHINE=cbc -DXSPE_XMB_RELEASE="linux_x11;linux_wayland"
 cmake --build build --target xspe_xmb_release
-cc -O2 @build/xmb-linux_x11/menu.rsp -o xspe-x11
-cc -O2 @build/xmb-linux_wayland/menu.rsp -o xspe-wayland
-cc -O2 @build/xmb-linux_x11/builder.rsp -o xmbtools
 ```
+
+This emits `build/xmb-linux_x11/{menu,builder}.rsp` and
+`build/xmb-linux_wayland/{menu,builder}.rsp` (`tools/dist/dist.sh` compiles
+them into `xspe-x11`, `xspe-wayland`, and `xmbtools`). Compiling those response
+files with `xcc` is not ready yet (`#6851`; see [docs/run.md](../../../docs/run.md)).
 
 - `xspe-x11` speaks raw X11 wire protocol (`x11_raw` + `x11_raw_hidraw`, zero
   libX11/libxcb/SDL 3/FreeType) and `xspe-wayland` speaks raw Wayland wire
@@ -67,9 +69,11 @@ makes the programs of it (`release.cmake`).
 ```sh
 cmake -S . -B build -G Ninja -DXSPE_MACHINE=cbc -DXSPE_XMB_RELEASE=windows
 cmake --build build --target xspe_xmb_release
-x86_64-w64-mingw32-clang -O2 @build/xmb-windows/menu.rsp -o xspe.exe
-x86_64-w64-mingw32-clang -O2 @build/xmb-windows/builder.rsp -o xmbtools.exe
 ```
+
+This emits `build/xmb-windows/{menu,builder}.rsp` (`tools/dist/dist.sh` compiles
+them into `xspe.exe` and `xmbtools.exe`). Compiling those response files with
+`xcc` is not ready yet (`#6851`; see [docs/run.md](../../../docs/run.md)).
 
 What each needs beside itself:
 

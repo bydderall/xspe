@@ -3,8 +3,9 @@
 
 `tools/gui` builds a kit for people who do not want to use CMake. You choose
 a console, read what it is made of, choose a mode and build it. The
-program builds `kit.<console>.<model>.<mode>` with the system's `cc`, and
-shows each command that it runs and that command's output.
+program builds `kit.<console>.<model>.<mode>` (with `xcc` as the kit compiler
+by default; see [docs/run.md](../../docs/run.md) for `#6851`), and shows each
+command that it runs and that command's output.
 
 It has these programs:
 
@@ -31,15 +32,18 @@ MS-DOS GUI (`gui.exe`) were removed on 2026-12-13 (the user's choice).
 
 ```sh
 # Native Lisp Console OS GUI (zero SDL 3, zero FreeType; Linux example)
+cmake -S . -B build -G Ninja -DXSPE_MACHINE=ps3 -DXSPE_GPU=vk \
+    -DXSPE_WITH_SDL3=OFF -DXSPE_BUILD_XMB_LISP=ON
+cmake --build build --target xspe_xmb_lisp
+
+# Lowered C response files for release archives (Linux example)
 cmake -S . -B build -G Ninja -DXSPE_MACHINE=cbc -DXSPE_XMB_RELEASE="linux_x11;linux_wayland"
 cmake --build build --target xspe_xmb_release
-cc -O2 @build/xmb-linux_wayland/menu.rsp -o xspe-wayland
-cc -O2 @build/xmb-linux_wayland/builder.rsp -o xmbtools
-
-# Headless C kit builder / CLI only, or legacy SDL 3 xmb
-cd tools/gui && make xmbtools
-./xmbtools --build ps3 hle
 ```
+
+Compiling the lowered `menu.rsp` and `builder.rsp` response files or the
+`tools/gui/Makefile` targets (`xmbtools`, `xmb`, `dos`) with `xcc` is not ready
+yet (`#6851`; see [docs/run.md](../../docs/run.md)).
 
 The program finds the source tree in this order:
 
@@ -84,8 +88,9 @@ The tools of the command line are in `cli.c`. `xmb` runs them before it
 opens its window: when the command line names a tool, `xmb` opens no
 window. There is no separate program for the tools (the maintainer chose
 this on 2026-12-13). `make xmbtools` builds the same xmb with no screen
-(`nofe.c`) and with the 8x8 letters of `bfont.c` in place of FreeType. It
-needs only the system's cc, and libgit2 when it is there. `make check` runs
+(`nofe.c`) and with the 8x8 letters of `bfont.c` in place of FreeType (still
+compiled with a host C compiler, `#6851`; see [docs/run.md](../../docs/run.md)),
+plus `libgit2` when it is there. `make check` runs
 the tools through `xmbtools`, so the tests need no SDL and no FreeType.
 
 ```
@@ -237,7 +242,7 @@ stdout, stderr, exit code and working folder; a program that is not there
 gives 127; `file(GLOB)` and `file(GLOB_RECURSE)` find files from a drive;
 `--machine-options` reads the fixture. Not tested: `xmb` on Windows,
 and a kit's build there. The build needs a C compiler that the Windows
-side can run (`cc` on the `PATH`, or `-D CMAKE_C_COMPILER=...`), and the tree's CMake files and
+side can run (`xcc` or `-D CMAKE_C_COMPILER=...`), and the tree's CMake files and
 ctil have not been run on Windows.
 
 ## The cross-bar GUI
@@ -579,7 +584,7 @@ files stay in C. The Lisp reaches them only through `defhost`.
 - `ui/package.lisp` and `ui/edit.lisp` are in the package `GUI.UI` and use
   the static subset of `docs/lisp.md`.
 - `make xmb` builds `ctil0`, ctil with no engine (`tools/btil/src`, `tools/ctil/c`), with the
-  system's cc (in about 3 seconds). It then lowers core's `package`,
+  configured host compiler (`#6851`; see [docs/run.md](../../docs/run.md)), in about 3 seconds. It then lowers core's `package`,
   `types`, `bits` and `host` files and the files of `ui/` to `ui.c`, with
   the prefix `gui`.
 - `ui/xmbhost.h` declares the entries (`gui_ENTRY`) and the host
@@ -605,9 +610,12 @@ them.
 The build's decisions stay in the build's own CMake files. The GUI runs those
 files and does not copy any of them.
 
-1. **The compiler.** `-D CMAKE_C_COMPILER=...`'s (from the command line or the
+1. **The compiler.** `kit.c` compiles with `XSPE_KIT_CC=xcc` by default
+   ([docs/run.md](../../docs/run.md)). For the host compiler (`CMAKE_C_COMPILER`,
+   used for resolutes and tools, or for the kit when `CMAKE_C_COMPILER=xcc`),
+   the builder takes `-D CMAKE_C_COMPILER=...` (from the command line or the
    Settings Compiler picker: `Auto`, `System cc`, or `xcc`), or else `cc` from
-   the `PATH`, or else xcc: the one beside this program (a dist's,
+   the `PATH`, or else `xcc`: the one beside this program (a dist's,
    `tools/dist/dist.sh`), then one on the `PATH`. When `CMAKE_C_COMPILER=xcc`
    is chosen, the bundled xcc beside this program is preferred before `PATH`.
    Its `--version` gives the compiler ID (Clang, AppleClang, GNU or
