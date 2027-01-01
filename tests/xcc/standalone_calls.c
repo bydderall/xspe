@@ -8,6 +8,7 @@
 #include <dirent.h>
 #include <errno.h>
 #include <limits.h>
+#include <poll.h>
 #include <pthread.h>
 #include <sched.h>
 #include <signal.h>
@@ -317,6 +318,24 @@ main(int argc, char **argv)
 	CHECK(want[0] == 1 && want[1] == 2 && pair[1] == 2);
 	CHECK(__xcc_sys(XCC_SYS_CAS128, (long long)(uintptr_t)pair, (long long)(uintptr_t)want, 5, 6, 0, 0) == 1);
 	CHECK(pair[0] == 5 && pair[1] == 6);
+	{
+		int pfd[2];
+		char b = 'z';
+		struct pollfd pf;
+
+		CHECK(pipe(pfd) == 0);
+		pf.fd = pfd[0];
+		pf.events = POLLIN;
+		pf.revents = 0;
+		CHECK(poll(&pf, 1, 0) == 0);
+		CHECK(write(pfd[1], &b, 1) == 1);
+		CHECK(poll(&pf, 1, 100) == 1 && (pf.revents & POLLIN) != 0);
+		CHECK(read(pfd[0], &b, 1) == 1 && b == 'z');
+		close(pfd[0]);
+		close(pfd[1]);
+		CHECK(alarm(10) == 0);
+		CHECK(alarm(0) >= 1);
+	}
 	signals();
 	threads();
 	signals_to_threads();

@@ -81,7 +81,9 @@
 (defun dt-quote-byte (c)
   "a byte of a -MQ target: quote space and '#' with '\\', '$' as \"$$\""
   (declare (type (unsigned-byte 32) c))
-  (cond ((or (= c 32) (= c 35)) (dt-byte 92)) ((= c 36) (dt-byte 36)))
+  (case c
+    ((32 35) (dt-byte 92))
+    (36 (dt-byte 36)))
   (dt-byte c))
 
 (defmacro bytes-lit (fn text) `(progn ,@(loop for c across text collect `(,fn ,(char-code c)))))
@@ -904,7 +906,9 @@
 (defun dep-name-byte (c)
   "a byte of a name in a dependency file: a space and '#' after '\\', '$' as \"$$\" (main.c's cc_dep_name)"
   (declare (type (unsigned-byte 32) c))
-  (cond ((or (= c 32) (= c 35)) (out-byte 92)) ((= c 36) (out-byte 36)))
+  (case c
+    ((32 35) (out-byte 92))
+    (36 (out-byte 36)))
   (out-byte c))
 
 (defun dep-same (j k)
@@ -2167,9 +2171,9 @@
   (declare (type (unsigned-byte 32) v))
   (let ((n (strtoull0 v)))
     (declare (type (unsigned-byte 64) n))
-    (if (or (= n 1) (= n 2) (= n 4) (= n 8) (= n 16))
-        (setf (mn pack) (ldb (byte 32 0) n))
-        (opt-fail "xcc: -fpack-struct=" (:st v) " is not taken: the alignment is 1, 2, 4, 8 or 16"))))
+    (case n
+      ((1 2 4 8 16) (setf (mn pack) (ldb (byte 32 0) n)))
+      (t (opt-fail "xcc: -fpack-struct=" (:st v) " is not taken: the alignment is 1, 2, 4, 8 or 16")))))
 
 (defun set-gnuc (v)
   "-fgnuc-version=A[.B[.C]]: what __GNUC__, __GNUC_MINOR__ and __GNUC_PATCHLEVEL__ are; 0: there are none"

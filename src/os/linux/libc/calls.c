@@ -19,9 +19,10 @@
 #define AT_FDCWD (-100)
 
 enum { /* Linux's for x86-64 */
-	NR_CLOSE = 3, NR_MPROTECT = 10, NR_RT_SIGACTION = 13, NR_RT_SIGPROCMASK = 14, NR_SCHED_YIELD = 24, NR_CLONE = 56,
-	NR_EXECVE = 59, NR_EXIT = 60, NR_WAIT4 = 61, NR_SIGALTSTACK = 131, NR_FUTEX = 202, NR_SCHED_GETAFFINITY = 204,
-	NR_GETDENTS64 = 217, NR_OPENAT = 257, NR_FACCESSAT = 269, NR_PRLIMIT64 = 302
+	NR_CLOSE = 3, NR_MPROTECT = 10, NR_RT_SIGACTION = 13, NR_RT_SIGPROCMASK = 14, NR_SCHED_YIELD = 24,
+	NR_SETITIMER = 38, NR_CLONE = 56, NR_EXECVE = 59, NR_EXIT = 60, NR_WAIT4 = 61, NR_SIGALTSTACK = 131,
+	NR_FUTEX = 202, NR_SCHED_GETAFFINITY = 204, NR_GETDENTS64 = 217, NR_OPENAT = 257, NR_FACCESSAT = 269,
+	NR_PPOLL = 271, NR_PRLIMIT64 = 302
 };
 
 #define RAW(nr, a, b, c, d, e) \
@@ -57,6 +58,32 @@ long long
 __xcc_sys_15(int k, long long pid, long long status, long long nohang, long long a3, long long a4, long long a5)
 {
 	return RAW(NR_WAIT4, pid, status, nohang & 1, 0, 0);
+}
+
+/* poll (fds, nfds, timeout_ms): AArch64 and RISC-V have ppoll alone */
+long long
+__xcc_sys_21(int k, long long fds, long long nfds, long long timeout_ms, long long a3, long long a4, long long a5)
+{
+	struct { long long sec, nsec; } ts;
+	int ms = (int)timeout_ms;
+
+	if (ms >= 0) {
+		ts.sec = ms / 1000;
+		ts.nsec = (long long)(ms % 1000) * 1000000LL;
+	}
+	return RAW(NR_PPOLL, fds, nfds, ms < 0 ? 0 : P(&ts), 0, 8);
+}
+
+/* alarm (seconds): AArch64 and RISC-V have setitimer alone */
+long long
+__xcc_sys_23(int k, long long seconds, long long a1, long long a2, long long a3, long long a4, long long a5)
+{
+	struct { long long isec, iusec, vsec, vusec; } nv = {0, 0, (unsigned)seconds, 0}, ov = {0, 0, 0, 0};
+	long long r = RAW(NR_SETITIMER, 0, P(&nv), P(&ov), 0, 0);
+
+	if (r < 0)
+		return 0;
+	return ov.vsec + (ov.vusec >= 500000 || (ov.vsec == 0 && ov.vusec > 0) ? 1 : 0);
 }
 
 /* cpus: those that this thread may run on */

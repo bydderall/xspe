@@ -153,7 +153,10 @@
 (defun perr-head ()
   "the place of the error: the file, the line and the column of token PS.i, or of the last one"
   (when (>= (ps i) (ps n)) (pp-ensure (+ (ps i) 1)))
-  (let* ((i (if (< (ps i) (ps n)) (ps i) (if (> (ps n) 0) (- (ps n) 1) 0)))
+  (let* ((i (cond
+              ((< (ps i) (ps n)) (ps i))
+              ((> (ps n) 0) (- (ps n) 1))
+              (t 0)))
          (ti (+ (ps tb0) i)) (f (tk file ti)) (s (tx nscr)))
     (declare (type (unsigned-byte 32) i ti f s))
     (setf (ps nerr) 0)
@@ -577,7 +580,10 @@
                    (setq k (+ k 1)))
           (when (= wb 1)
             ;; C23: the narrowest _BitInt that holds it, unsigned with u; a signed one has 2 bits or more
-            (let* ((w (integer-length v)) (bits (if (= u 1) (if (> w 0) w 1) (if (> (+ w 1) 2) (+ w 1) 2))))
+            (let* ((w (integer-length v)) (bits (cond
+                                                  ((= u 1) (if (> w 0) w 1))
+                                                  ((> (+ w 1) 2) (+ w 1))
+                                                  (t 2))))
               (declare (type (unsigned-byte 32) w bits))
               (when (> l 0) (perr "bad number '" (:buf) "'"))
               (when (> bits 64) (perr (:buf) ": no _BitInt of more than 64 bits"))
@@ -587,7 +593,10 @@
               (return-from lit n)))
           (setq n (node +ca-num+ t0))
           (setf (ca iv n) (if (logbitp 63 v) (- v (ash 1 64)) v))
-          (let ((row (cond ((= l 0) (if (= u 1) 1 0)) ((= l 1) (if (= u 1) 3 2)) (t (if (= u 1) 5 4)))) (done 0))
+          (let ((row (case l
+                       (0 (if (= u 1) 1 0))
+                       (1 (if (= u 1) 3 2))
+                       (t (if (= u 1) 5 4)))) (done 0))
             (declare (type (unsigned-byte 32) row) (type (unsigned-byte 8) done))
             (macrolet ((try (kk)
                          `(when (= done 0)
@@ -644,9 +653,9 @@
        (if (and (= (const-addr-off (ca a n)) 1)
                 (let ((base *cv*))
                   (declare (type (signed-byte 64) base))
-                  (if (= (const-int (ca b n)) 1)
-                      (progn (setq *cv* (+ base (* *cv* (ct size (ct-unqual (ca ty n)))))) t)
-                      nil)))
+                  (when (= (const-int (ca b n)) 1)
+                    (setq *cv* (+ base (* *cv* (ct size (ct-unqual (ca ty n))))))
+                    t)))
            1 0))
       (t 0))))
 
@@ -686,7 +695,10 @@
         ((or (= k +ca-land+) (= k +ca-lor+))
          (let* ((a (sub (ca a n))) (b (sub (ca b n))))
            (declare (type (signed-byte 64) a b))
-           (ok (if (= k +ca-land+) (if (and (/= a 0) (/= b 0)) 1 0) (if (or (/= a 0) (/= b 0)) 1 0)))))
+           (ok (cond
+                 ((= k +ca-land+) (if (and (/= a 0) (/= b 0)) 1 0))
+                 ((or (/= a 0) (/= b 0)) 1)
+                 (t 0)))))
         ((= k +ca-bin+)
          (let* ((op (ca iv n)) (ot (ca ty (ca a n)))
                 (ouns (and (ct-is-int ot) (not (ct-is-signed (ct-usual ot (ca ty (ca b n)))))))
@@ -1069,19 +1081,18 @@
   (let ((n (node +ca-charlit+ t0)) (cp (char-prefix t0)))
     (declare (type (unsigned-byte 32) n cp))
     (setf (ca iv n) (char-value t0 (if (>= cp 2) 1 0)))
-    (cond
-      ((= cp 1)
-       (unit-c23-now) (setf (ca iv n) (logand (ca iv n) 255) (ca ty n) (ct-basic +ct-uchar+)))
-      ((= cp 2)
-       (cond ((= (tg-size-wchar (ct tg)) 2)
-              (setf (ca iv n) (logand (ca iv n) #xFFFF) (ca ty n) (ct-basic +ct-ushort+)))
-             ((tg-wchar-unsigned-p (ct tg))
-              (setf (ca iv n) (logand (ca iv n) #xFFFFFFFF) (ca ty n) (ct-basic +ct-uint+)))
-             (t (setf (ca ty n) (ct-basic +ct-int+)))))
-      ((= cp 3)
-       (setf (ca iv n) (logand (ca iv n) #xFFFF) (ca ty n) (ct-basic +ct-ushort+)))
-      ((= cp 4)
-       (setf (ca iv n) (logand (ca iv n) #xFFFFFFFF) (ca ty n) (ct-basic +ct-uint+)))
+    (case cp
+      (1
+        (unit-c23-now)
+        (setf (ca iv n) (logand (ca iv n) 255) (ca ty n) (ct-basic +ct-uchar+)))
+      (2
+        (cond ((= (tg-size-wchar (ct tg)) 2)
+               (setf (ca iv n) (logand (ca iv n) #xFFFF) (ca ty n) (ct-basic +ct-ushort+)))
+              ((tg-wchar-unsigned-p (ct tg))
+               (setf (ca iv n) (logand (ca iv n) #xFFFFFFFF) (ca ty n) (ct-basic +ct-uint+)))
+              (t (setf (ca ty n) (ct-basic +ct-int+)))))
+      (3 (setf (ca iv n) (logand (ca iv n) #xFFFF) (ca ty n) (ct-basic +ct-ushort+)))
+      (4 (setf (ca iv n) (logand (ca iv n) #xFFFFFFFF) (ca ty n) (ct-basic +ct-uint+)))
       (t (setf (ca ty n) (ct-basic +ct-int+))))
     n))
 
@@ -1092,12 +1103,14 @@
   (let ((len len0) (n (node +ca-str+ t0)))
     (declare (type (signed-byte 64) len) (type (unsigned-byte 32) n))
     ;; the exact length where the bytes are known
-    (let* ((elem (cond ((= cp 2) (ct-basic (cond ((= (tg-size-wchar (ct tg)) 2) +ct-ushort+)
-                                                 ((tg-wchar-unsigned-p (ct tg)) +ct-uint+)
-                                                 (t +ct-int+))))
-                       ((= cp 3) (ct-basic +ct-ushort+))
-                       ((= cp 4) (ct-basic +ct-uint+))
-                       (t (ct-basic +ct-char+))))
+    (let* ((elem (case cp
+                   (2
+                     (ct-basic (cond ((= (tg-size-wchar (ct tg)) 2) +ct-ushort+)
+                                     ((tg-wchar-unsigned-p (ct tg)) +ct-uint+)
+                                     (t +ct-int+))))
+                   (3 (ct-basic +ct-ushort+))
+                   (4 (ct-basic +ct-uint+))
+                   (t (ct-basic +ct-char+))))
            (esz (ct size elem))
            (blen (if (= esz 1)
                      (str-byte-len (+ (ps tb0) t0) (+ (ps tb0) (ps i) -1))
