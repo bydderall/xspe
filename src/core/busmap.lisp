@@ -297,18 +297,20 @@
 
   (defun known-number (form)
     "FORM's value when the build knows it: a number, a constant, or arithmetic on such; else nil"
-    (cond ((integerp form) form)
-          ((and form (symbolp form)) (and (constantp form) (let ((v (eval form))) (and (integerp v) v))))
-          ((and (consp form) (member (first form) '(+ - * ash min max logand logior)))
-           (let ((args (mapcar #'known-number (rest form)))) (and (notany #'null args) (apply (first form) args))))))
+    (let ((form (desugar-1-step form)))
+      (cond ((integerp form) form)
+            ((and form (symbolp form)) (and (constantp form) (let ((v (eval form))) (and (integerp v) v))))
+            ((and (consp form) (member (first form) '(+ - * ash min max logand logior)))
+             (let ((args (mapcar #'known-number (rest form)))) (and (notany #'null args) (apply (first form) args)))))))
 
   (defun never-p (form)
     "is FORM, a line's :when, one that this build knows never to hold?"
-    (and (consp form)
-         (case (first form)
-           (and (some #'never-p (rest form)))
-           ((= /= < > <= >=)
-            (let ((args (mapcar #'known-number (rest form)))) (and (notany #'null args) (not (apply (first form) args))))))))
+    (let ((form (desugar-1-step form)))
+      (and (consp form)
+           (case (first form)
+             (and (some #'never-p (rest form)))
+             ((= /= < > <= >=)
+              (let ((args (mapcar #'known-number (rest form)))) (and (notany #'null args) (not (apply (first form) args)))))))))
 
   (defun bus-memory ()
     "the lines of flat memory in every map declared: ((MAP LINE PLACE BYTES) ...), PLACE or BYTES nil where only the run knows

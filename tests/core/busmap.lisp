@@ -22,6 +22,18 @@
 (defconstant +tb-rom+ #x20000)
 (defconstant +tb-sram+ #x30000)
 
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (assert (eql (known-number '(1+ 4)) 5))
+  (assert (eql (known-number '(1- 4)) 3))
+  (assert (eql (known-number '(1+ +tb-ram+)) (1+ +tb-ram+)))
+  (assert (eql (known-number '(1- +tb-ram+)) (1- +tb-ram+)))
+  (assert (never-p '(evenp 3)))
+  (assert (not (never-p '(evenp 4))))
+  (assert (never-p '(oddp 4)))
+  (assert (not (never-p '(oddp 3))))
+  (assert (never-p '(= (1+ 2) 4)))
+  (assert (not (never-p '(= (1- 4) 3)))))
+
 (defun tb-dev-read (off bytes)
   (declare (type u32 off bytes))
   (setq *tb-dev* (wrap 8 (+ *tb-dev* 1)))

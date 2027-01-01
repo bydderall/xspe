@@ -16,6 +16,21 @@
 
 (in-package :isel)
 
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  ;; 64-bit address helpers desugar 1+ / 1- before inspecting base + displacement sums
+  (assert (equal (multiple-value-list (core::grvxl-split-ptr64 '(1+ (logior r0 (ash r1 32)))))
+                 '(r0 r1 1)))
+  (assert (equal (multiple-value-list (core::grvxl-split-ptr64 '(1- (logior r0 (ash r1 32)))))
+                 '(r0 r1 -1)))
+  (assert (equal (core::grvxl-aligned-word64 '(wrap 64 (logand (1+ (logior r0 (ash r1 32))) #xFFFFFFFFFFFFFFFC)))
+                 '(logand (wrap 64 (+ (logior (wrap 32 r0) (ash (wrap 32 r1) 32)) (sext 32 1))) #xFFFFFFFFFFFFFFFC)))
+  (assert (equal (core::grvxl-aligned-word64 '(wrap 64 (logand (1- (logior r0 (ash r1 32))) #xFFFFFFFFFFFFFFFC)))
+                 '(logand (wrap 64 (+ (logior (wrap 32 r0) (ash (wrap 32 r1) 32)) (sext 32 #xFFFFFFFF))) #xFFFFFFFFFFFFFFFC)))
+  (assert (equal (core::grvxl-byte-addr64 '(wrap 64 (1+ (logior r0 (ash r1 32)))))
+                 '(wrap 64 (+ (logior (wrap 32 r0) (ash (wrap 32 r1) 32)) (sext 32 1)))))
+  (assert (equal (core::grvxl-byte-addr64 '(wrap 64 (1- (logior r0 (ash r1 32)))))
+                 '(wrap 64 (+ (logior (wrap 32 r0) (ash (wrap 32 r1) 32)) (sext 32 #xFFFFFFFF))))))
+
 (defun grv-test ()
   (grv-reset)
   (let* ((s0 (grv "state0" :imm 1)) (base (grv "param" :imm 0)) (lane (grv "local-id" :imm 0))

@@ -448,7 +448,7 @@
 
   (defun dtree-match-linear (e fields)
     "Match E as ((:reg RA) << SH) + ADD with static RA, SH, ADD -> (values ra sh add) or nil."
-    (let ((u (dtree-unwrap32 e)))
+    (let ((u (desugar-1-step (dtree-unwrap32 e))))
       (cond
         ((and (consp u) (eq (car u) :reg) (= (length u) 2) (dtree-static-expr-p (second u) fields))
          (values (second u) 0 0))
@@ -463,7 +463,11 @@
               (when ra (values ra s (if (eql a 0) (third u) `(wrap 32 (+ ,a ,(third u))))))))
            ((dtree-static-expr-p (second u) fields)
             (multiple-value-bind (ra s a) (dtree-match-linear (third u) fields)
-              (when ra (values ra s (if (eql a 0) (second u) `(wrap 32 (+ ,a ,(second u)))))))))))))
+              (when ra (values ra s (if (eql a 0) (second u) `(wrap 32 (+ ,a ,(second u))))))))))
+        ((and (consp u) (eq (car u) '-) (= (length u) 3) (dtree-static-expr-p (third u) fields))
+         (let ((neg (if (integerp (third u)) (- (third u)) `(wrap 32 (- ,(third u))))))
+           (multiple-value-bind (ra s a) (dtree-match-linear (second u) fields)
+             (when ra (values ra s (if (eql a 0) neg `(wrap 32 (+ ,a ,neg)))))))))))
 
   (defun dtree-const-eq-p (x val)
     "Non-nil when X is integer VAL or a constant symbol whose value equals VAL."
@@ -477,7 +481,7 @@
         (let ((entry (assoc (second u) array-words)))
           (when entry
             (let* ((bw (cdr entry))
-                   (ix (third u)))
+                   (ix (desugar-1-step (third u))))
               (when (and (consp ix) (eq (car ix) '+) (= (length ix) 3))
                 (let ((p1 (second ix)) (p2 (third ix)) (bank nil) (woff nil))
                   (flet ((mul-bank (term)

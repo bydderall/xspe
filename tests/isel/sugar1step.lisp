@@ -136,4 +136,17 @@
         (multiple-value-bind (c1 p1) (cover (simp (first pair)) :v128 *field-widths* (make-hash-table :test 'equal))
           (multiple-value-bind (c2 p2) (cover (simp (second pair)) :v128 *field-widths* (make-hash-table :test 'equal))
             (assert (and c1 c2 (= c1 c2) (equal p1 p2))))))))
-  (format t "vmap-cellvec: ok~%"))
+  (format t "vmap-cellvec: ok~%")
+
+  ;; 9. core dtree linear & cbuf matchers handle 1+ / 1-
+  (assert (equal (multiple-value-list (core::dtree-match-linear '(1+ (:reg ra)) '(ra))) '(ra 0 1)))
+  (assert (equal (multiple-value-list (core::dtree-match-linear '(1- (:reg ra)) '(ra))) '(ra 0 -1)))
+  (assert (equal (multiple-value-list (core::dtree-match-linear '(wrap 32 (1+ (ash (:reg ra) 2))) '(ra))) '(ra 2 1)))
+  (assert (equal (multiple-value-list (core::dtree-match-linear '(wrap 32 (1- (ash (:reg ra) 2))) '(ra))) '(ra 2 -1)))
+  (assert (equal (multiple-value-list (core::dtree-match-cbuf '(aref cb (+ (* bank 16) (ash (1+ (:reg ra)) -2)))
+                                                              '(ra bank) '((cb . 16))))
+                 '(ra bank 1 0)))
+  (assert (equal (multiple-value-list (core::dtree-match-cbuf '(aref cb (+ (* bank 16) (ash (1- (:reg ra)) -2)))
+                                                              '(ra bank) '((cb . 16))))
+                 '(ra bank -1 0)))
+  (format t "dtree: ok~%"))

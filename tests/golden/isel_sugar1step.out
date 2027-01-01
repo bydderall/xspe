@@ -7,4 +7,5 @@ lost-bits: ok
 egraph: ok
 core-algebra-and-lanes: ok
 vmap-cellvec: ok
+dtree: ok
 [exit 0]
