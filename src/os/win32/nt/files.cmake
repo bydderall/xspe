@@ -42,5 +42,6 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/disp.lisp
     ${CMAKE_CURRENT_LIST_DIR}/gdi.lisp
     ${CMAKE_CURRENT_LIST_DIR}/font.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/dwrite.lisp
     ${CMAKE_CURRENT_LIST_DIR}/surface.lisp
     ${CMAKE_CURRENT_LIST_DIR}/except.lisp)

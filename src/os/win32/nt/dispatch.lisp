@@ -15,7 +15,7 @@
   (sy-reset)
   (file-reset)
   (pipe-reset)
-  (afd-reset) (font-reset) (surf-reset)
+  (afd-reset) (font-reset) (surf-reset) (dw-reset)
   (ucb-reset)
   (wnd-reset)
   (msg-reset)

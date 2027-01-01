@@ -23,6 +23,7 @@
 (defun d3-reset () nil)
 (defun font-reset () nil)
 (defun surf-reset () nil)
+(defun dw-reset () nil)
 (defvar *crt-stub-said* 0)
 (defvar *sh32-stub-said* 0)
 (defvar *wgl-stub-said* 0)
