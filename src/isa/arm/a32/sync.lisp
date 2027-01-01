@@ -222,8 +222,12 @@
   (if (or (= (logand rt 1) 1) (= rt 14)) (raise :unpredictable)
       (strex-checks (rd rn rt (1+ rt)) (strex-op 8 rd rn 0 (logior (ash (r (1+ rt)) 32) (r rt))))))
 
-;; DMB, DSB, ISB ([instrs32] DMB_Op_A ...)
-(defa32 dmb-a1 (barrier-accesses option-name))
+;; DMB, DSB, ISB ([instrs32] DMB_Op_A ..., [ARMARM] F5.1.41 DMB: 9=ISHLD(v8), 10=ISHST, 11=ISH)
+(defa32 dmb-a1
+  (:barrier ((:ss) :fields (:option-name 10) :cost 2 :ref "[ARMARM] F5.1.41 DMB ISHST")
+            ((:ll :ls) :fields (:option-name 9) :cost 2 :when :armv8 :ref "[ARMARM] F5.1.41 DMB ISHLD")
+            ((:ll :ls :ss :sl) :fields (:option-name 11) :cost 3 :ref "[ARMARM] F5.1.41 DMB ISH"))
+  (barrier-accesses option-name))
 (defa32 dsb-a1 (barrier-accesses option-name))
 (defa32 isb-a1 (isb-accesses) (end-block))
 
@@ -261,7 +265,11 @@
 (deft32 stlexd-t1 (:feature :armv8) (:order (:ls :ss) (:sl))
   (strex-checks (rd rn rt rt2) (strex-op 8 rd rn 0 (logior (ash (r rt2) 32) (r rt)))))
 
-(deft32 dmb-t1 (barrier-accesses option-name))
+(deft32 dmb-t1
+  (:barrier ((:ss) :fields (:option-name 10) :cost 2 :ref "[ARMARM] F5.1.41 DMB ISHST")
+            ((:ll :ls) :fields (:option-name 9) :cost 2 :when :armv8 :ref "[ARMARM] F5.1.41 DMB ISHLD")
+            ((:ll :ls :ss :sl) :fields (:option-name 11) :cost 3 :ref "[ARMARM] F5.1.41 DMB ISH"))
+  (barrier-accesses option-name))
 (deft32 dsb-t1 (barrier-accesses option-name))
 (deft32 isb-t1 (isb-accesses) (end-block))
 

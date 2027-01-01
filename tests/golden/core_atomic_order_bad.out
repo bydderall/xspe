@@ -1,0 +1,2 @@
+ctil: <src>/src/core/order.lisp:<line>: ISA TEST-NO-KEEPS does not declare :keeps on DEFISA (declare :keeps () or explicit ordered pairs): (ERROR "ISA ~S does not declare :keeps on DEFISA (declare :keeps () or explicit ordered pairs)" (ISA-NAME INFO))
+[exit 1]

@@ -10,4 +10,4 @@
   :endian :big
   :features (:octeon :octeonp :octeon2))
 
-(defisa octeon :width 32 :endian :big :state mips :doc "MIPS, the model octeon")
+(defisa octeon :width 32 :endian :big :state mips :keeps () :doc "MIPS, the model octeon")

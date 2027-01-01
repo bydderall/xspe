@@ -311,16 +311,18 @@ BODY sees A = (rget rs1), B = op2, and RD."
       (rset rd (wrap 64 (sext 11 simm11))))))
 
 (defsparc movr-r (:asm "movr" rcond rs1 rs2 rd) (:doc "Move Integer Register on Register Condition (register)")
-  (if (or (= rcond 0) (= rcond 4))
-      (raise :illegal)
+  (case rcond
+    ((0 4) (raise :illegal))
+    (t
       (when (/= (sparc-eval-rcond rcond (rget rs1)) 0)
-        (rset rd (rget rs2)))))
+        (rset rd (rget rs2))))))
 
 (defsparc movr-i (:asm "movri" rcond rs1 (simm simm10) rd) (:doc "Move Integer Register on Register Condition (immediate)")
-  (if (or (= rcond 0) (= rcond 4))
-      (raise :illegal)
+  (case rcond
+    ((0 4) (raise :illegal))
+    (t
       (when (/= (sparc-eval-rcond rcond (rget rs1)) 0)
-        (rset rd (wrap 64 (sext 10 simm10))))))
+        (rset rd (wrap 64 (sext 10 simm10)))))))
 
 (defsparc popc-r (:asm "popc" rs2 rd) (:doc "Population Count (register, v9)")
   (rset rd (popcnt 64 (rget rs2))))
@@ -339,10 +341,13 @@ BODY sees A = (rget rs1), B = op2, and RD."
         (rset rd v)))))
 
 (defsparc membar (:asm "membar" cmask mmask) (:doc "Memory Barrier (v9)")
-  (:barrier ((:ll :ls) :fields (:cmask 0 :mmask 3) :cost 2 :ref "[SPARCv9] 8.4.3")
-            ((:ls :ss) :fields (:cmask 0 :mmask 10) :cost 2 :ref "[SPARCv9] 8.4.3")
-            ((:ll :ls :ss) :fields (:cmask 0 :mmask 11) :cost 3 :ref "[SPARCv9] 8.4.3")
-            ((:ll :ls :ss :sl) :fields (:cmask 0 :mmask 15) :cost 4 :ref "[SPARCv9] 8.4.3"))
+  ;; [SPARCv9] A.32 MEMBAR: mmask bit 0=#LoadLoad(1), bit 1=#StoreLoad(2), bit 2=#LoadStore(4), bit 3=#StoreStore(8)
+  (:barrier ((:sl) :fields (:cmask 0 :mmask 2) :cost 2 :ref "[SPARCv9] A.32")
+            ((:ss) :fields (:cmask 0 :mmask 8) :cost 2 :ref "[SPARCv9] A.32")
+            ((:ll :ls) :fields (:cmask 0 :mmask 5) :cost 2 :ref "[SPARCv9] A.32")
+            ((:ls :ss) :fields (:cmask 0 :mmask 12) :cost 2 :ref "[SPARCv9] A.32")
+            ((:ll :ls :ss) :fields (:cmask 0 :mmask 13) :cost 2 :ref "[SPARCv9] A.32")
+            ((:ll :ls :ss :sl) :fields (:cmask 0 :mmask 15) :cost 3 :ref "[SPARCv9] A.32"))
   (declare (ignore cmask mmask))
   nil)
 

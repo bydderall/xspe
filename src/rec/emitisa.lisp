@@ -838,8 +838,18 @@
                          (rec-isa-add +isa-ip0+ +isa-ip0+ +isa-ip2+))
   :jump-target (rec-isa-jump-reg +isa-ip0+))
 
+(defun rec-isa-order-unsupported (mask)
+  "refuse an ordering mask MASK that this host ISA has no barrier to enforce when guests run concurrently"
+  (declare (type u8 mask))
+  (host-write-string "rec: host ISA has no barrier for order mask ")
+  (host-write-hex mask 2)
+  (host-newline)
+  (setf (aref *rec-code* (+ (length *rec-code*) 1)) 0)
+  nil)
+
 (defmacro define-rec-isa-order ()
-  "derive REC-EMIT-ORDER directly from DEFISA :keeps and DEFINSN :barrier of the active host ISA"
+  "derive REC-EMIT-ORDER directly from DEFISA :keeps and DEFINSN :barrier of the active host ISA;
+   refuses uncovered ordering masks explicitly at runtime instead of silently dropping a barrier"
   (let* ((isa (rec-host-isa-sym))
          (keeps (isa-memory-keeps isa))
          (barriers (loop for (pairs cost insn fields) in (isa-order-barriers isa)
@@ -849,17 +859,23 @@
       (declare (ignore _))
       (if full-ok
           `(define-rec-order :keeps ,keeps :barriers ,barriers)
-          `(defun rec-emit-order (mask)
-             "write the host's barriers for the pairs of accesses MASK orders"
-             (declare (type u8 mask))
-             (when (/= *guests-at-once* 0)
-               (case mask
-                 ,@(loop for m from 1 to 15
-                         for forms = (multiple-value-bind (f ok) (order-cover m keeps barriers nil)
-                                       (and ok f))
-                         when forms collect `(,m ,@(loop for f in forms append f)))
-                 (t nil)))
-             nil)))))
+          (let ((kept-masks nil)
+                (emit-cases nil))
+            (loop for m from 1 to 15 do
+              (multiple-value-bind (forms ok) (order-cover m keeps barriers nil)
+                (when ok
+                  (if (null forms)
+                      (push m kept-masks)
+                      (push `(,m ,@(loop for f in forms append f)) emit-cases)))))
+            `(defun rec-emit-order (mask)
+               "write the host's barriers for the pairs of accesses MASK orders"
+               (declare (type u8 mask))
+               (when (/= *guests-at-once* 0)
+                 (case mask
+                   ,@(when kept-masks `((,(nreverse kept-masks) nil)))
+                   ,@(nreverse emit-cases)
+                   (t (rec-isa-order-unsupported mask))))
+               nil))))))
 (define-rec-isa-order)
 
 (defmacro define-rec-isa-aot-atomic ()

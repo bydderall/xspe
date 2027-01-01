@@ -122,19 +122,21 @@
       (if (null need)
           t
           (let ((reqs (if (listp need) need (list need))))
-            (cond ((eq features :model)
-                   (let ((m (isa-model isa nil)))
-                     (and m (model-has-all m reqs))))
-                  ((eq features :all) t)
-                  (t (every (lambda (f) (member f features)) reqs)))))))
+            (case features
+              (:model
+                (let ((m (isa-model isa nil)))
+                  (and m (model-has-all m reqs))))
+              (:all t)
+              (t (every (lambda (f) (member f features)) reqs)))))))
 
   (defun isa-memory-keeps (isa)
-    "the list of memory-order pairs (:ll :ls :ss :sl) preserved automatically by ISA on plain memory accesses:
-     DEFISA's :keeps when declared, else () when ISA declares any :barrier instruction, else strongly ordered"
+    "the list of memory-order pairs (:ll :ls :ss :sl) preserved automatically by ISA on plain memory accesses,
+     from DEFISA :keeps; signals an error when ISA does not declare :keeps (never assumes strong ordering)"
     (let ((info (find-isa isa)))
-      (cond ((isa-keeps-declared info) (isa-keeps info))
-            ((some #'insn-barriers (isa-insn-list isa)) nil)
-            (t '(:ll :ls :ss :sl)))))
+      (unless (isa-keeps-declared info)
+        (error "ISA ~S does not declare :keeps on DEFISA (declare :keeps () or explicit ordered pairs)"
+               (isa-name info)))
+      (isa-keeps info)))
 
   (defun isa-order-barriers (isa &key (features :model) cost-fn)
     "all barrier encodings declared on DEFINSNs of ISA as ((pairs cost insn fields spec) ...),

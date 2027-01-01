@@ -1854,6 +1854,7 @@ xspe_mips_files(core_atomic_order_mips r5900 OFF)
 xspe_eval_test(core_atomic_order ${XSPE_CORE} ${XSPE_X86} ${core_atomic_order_m68k} ${core_atomic_order_sparc}
     ${core_atomic_ppc} ${XSPE_A64_A78C} ${core_atomic_rv64} ${core_atomic_order_mips}
     ${xspe_tests}/core/atomic_order.lisp)
+xspe_eval_test(core_atomic_order_bad EXPECT_NONZERO ${XSPE_CORE} ${xspe_tests}/core/atomic_order_bad.lisp)
 # ABI relocation facts and DEFINSN-derived patchers across A64, RV64, PPC64 and x86-64 ELF tables
 xspe_rv64_files(core_reloc_rv64 rv64g)
 xspe_eval_test(core_reloc ${XSPE_CORE} ${XSPE_X86} ${XSPE_PPC} ${XSPE_A64_EL0} ${core_reloc_rv64} ${xspe_tests}/core/reloc.lisp)

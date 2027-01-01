@@ -12,7 +12,7 @@ barriers sparcv9 (keeps=(:ll :ls :ss)):
   :acquire: none
   :release: none
   :acq-rel: none
-  :seq-cst: membar (:CMASK 0 :MMASK 15)=#x8143E00F
+  :seq-cst: membar (:CMASK 0 :MMASK 2)=#x8143E002
 barriers ppu (keeps=nil):
   (:ss): eieio=#x7C0006AC
   :acquire: sync (:L 1)=#x7C2004AC
@@ -36,6 +36,7 @@ barriers r5900 (keeps=nil):
   :release: sync=#x0000000F
   :acq-rel: sync=#x0000000F
   :seq-cst: sync=#x0000000F
+sparcv9 membar mmask checks: sl=2 ss=8 acq=5 rel=12 acq-rel=13 seq-cst=15 ok
 x86 mov TSO derivation: raw=(nil,nil) derived=(acquire,release)
 x86 aligned u32 load acq: mode=aligned req=4 fast=[direct mov.r32.r/m32 before=[none] after=[none]] sad=[none]
 x86 aligned u32 store rel: mode=aligned req=4 fast=[direct mov.r/m32.r32 before=[none] after=[none]] sad=[none]
@@ -53,6 +54,7 @@ a64 aligned u32 store rel: mode=aligned req=4 fast=[direct stlr-32 before=[none]
 rv64 aligned u32 load acq: mode=aligned req=4 fast=[direct lwu before=[none] after=[fence (:FM 0 :PRED 2 :SUCC 3 :RS1 0 :RD 0)=#x0230000F]] sad=[none]
 rv64 aligned u32 store rel: mode=aligned req=4 fast=[direct sw before=[fence (:FM 0 :PRED 3 :SUCC 1 :RS1 0 :RD 0)=#x0310000F] after=[none]] sad=[none]
 x86 unknown u32 load acq: mode=guarded req=4 check=(zerop (logand addr 3)) fast=[direct mov.r32.r/m32 before=[none] after=[none]] sad=[hw-unaligned rmw-load cmpxchg.r/m32.r32 prefix=lock]
+x86 ro u32 load acq: mode=guarded req=4 check=(zerop (logand addr 3)) fast=[direct mov.r32.r/m32 before=[none] after=[none]] sad=[lock-fallback read-only-unaligned-load]
 x86 unknown u32 store rel: mode=guarded req=4 check=(zerop (logand addr 3)) fast=[direct mov.r/m32.r32 before=[none] after=[none]] sad=[hw-unaligned swap-store xchg.r/m32.r32]
 x86 align4 u64 load acq: mode=guarded req=8 check=(zerop (logand addr 7)) fast=[direct mov.r64.r/m64 before=[none] after=[none]] sad=[hw-unaligned rmw-load cmpxchg.r/m64.r64 prefix=lock]
 x86 misalign u32 load acq: mode=unaligned req=4 fast=[none] sad=[hw-unaligned rmw-load cmpxchg.r/m32.r32 prefix=lock]
@@ -62,5 +64,5 @@ ppc misalign u32 store rel: mode=unaligned req=4 fast=[none] sad=[lock-fallback 
 a64 unknown u32 load acq: mode=guarded req=4 check=(zerop (logand addr 3)) fast=[direct ldar-32 before=[none] after=[none]] sad=[lock-fallback no-unaligned-hw-atomic]
 rv64 unknown u32 load acq: mode=guarded req=4 check=(zerop (logand addr 3)) fast=[direct lwu before=[none] after=[fence (:FM 0 :PRED 2 :SUCC 3 :RS1 0 :RD 0)=#x0230000F]] sad=[lock-fallback no-unaligned-hw-atomic]
 tso without sl barrier: acq-rel=covered(T) seq-cst=covered(NIL)
-cited :barrier facts across 7 ISAs: 20 (0 missing :ref)
+cited :barrier facts across 7 ISAs: 22 (0 missing :ref)
 [exit 0]

@@ -45,7 +45,7 @@
   :serial-effects (vr4300-cop0-write vr4300-cop0-read vr4300-pc-target
                    vr4300-tlb-write vr4300-tlb-probe vr4300-cache-op)
   :features (:translate :fpu64 :caches :rel-npc :slot-bd :pc64))
-(defisa vr4300 :width 32 :endian :big :state mips :doc "MIPS, the model vr4300")
+(defisa vr4300 :width 32 :endian :big :state mips :keeps () :doc "MIPS, the model vr4300")
 
 ;; Block-carried COP1 mode from Status (COP0 12): bit 0 = FR (bit 26), bit 1 = CU1 (bit 29).
 ;; MTC0/DMTC0 (vr4300-cop0-write), ERET and exceptions end blocks, so Status.CU1/FR stay

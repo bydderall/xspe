@@ -38,18 +38,18 @@
 
 (in-package :isa.a32)
 
-(defisa a32 :width 32 :insn-bytes 4 :endian :little :state arm
+(defisa a32 :width 32 :insn-bytes 4 :endian :little :state arm :keeps ()
   :doc "AArch32 A32 at EL0: encodings from sail-arm's instrs32.sail, docs/a32-from-sail.md")
-(defisa t32 :width 32 :insn-bytes 4 :endian :little :state arm
+(defisa t32 :width 32 :insn-bytes 4 :endian :little :state arm :keeps ()
   :doc "AArch32 T32 (32-bit Thumb) at EL0: the first halfword in the high bits")
-(defisa t16 :width 16 :insn-bytes 2 :endian :little :state arm
+(defisa t16 :width 16 :insn-bytes 2 :endian :little :state arm :keeps ()
   :doc "AArch32 T16 (16-bit Thumb) at EL0")
 ;; the ISAs of the build's later models (package.lisp), on the same state
 (with-family-models (m a32)
   `(progn
      ,@(unless (eq (a32-isa 'a32 m) 'a32)
          (loop for (set width) in '((a32 32) (t32 32) (t16 16))
-               collect `(defisa ,(a32-isa set m) :width ,width :insn-bytes ,(/ width 8) :endian :little :state arm
+               collect `(defisa ,(a32-isa set m) :width ,width :insn-bytes ,(/ width 8) :endian :little :state arm :keeps ()
                           :doc ,(format nil "AArch32 ~A of the model ~(~A~)" (symbol-name set) m))))))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)

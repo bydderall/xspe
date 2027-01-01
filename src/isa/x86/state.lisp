@@ -166,23 +166,23 @@
 
 ;; an operand of W bits in memory at EA, and its store: 256 and 512 bits as 128-bit lanes
 (defmacro x86-load (w ea)
-  (cond ((= w 512)
-         `(logior (mem 128 ,ea)
-                  (ash (mem 128 (+ ,ea 16)) 128)
-                  (ash (mem 128 (+ ,ea 32)) 256)
-                  (ash (mem 128 (+ ,ea 48)) 384)))
-        ((= w 256)
-         `(dpb (mem 128 (+ ,ea 16)) (byte 128 128) (mem 128 ,ea)))
-        (t `(mem ,w ,ea))))
+  (case w
+    (512
+      `(logior (mem 128 ,ea)
+               (ash (mem 128 (+ ,ea 16)) 128)
+               (ash (mem 128 (+ ,ea 32)) 256)
+               (ash (mem 128 (+ ,ea 48)) 384)))
+    (256 `(dpb (mem 128 (+ ,ea 16)) (byte 128 128) (mem 128 ,ea)))
+    (t `(mem ,w ,ea))))
 (defmacro x86-store (w ea v)
-  (cond ((= w 512)
-         `(progn (set-mem 128 ,ea (wrap 128 ,v))
-                 (set-mem 128 (+ ,ea 16) (bit-field ,v 128 128))
-                 (set-mem 128 (+ ,ea 32) (bit-field ,v 256 128))
-                 (set-mem 128 (+ ,ea 48) (bit-field ,v 384 128))))
-        ((= w 256)
-         `(progn (set-mem 128 ,ea (wrap 128 ,v)) (set-mem 128 (+ ,ea 16) (bit-field ,v 128 128))))
-        (t `(set-mem ,w ,ea ,v))))
+  (case w
+    (512
+      `(progn (set-mem 128 ,ea (wrap 128 ,v))
+              (set-mem 128 (+ ,ea 16) (bit-field ,v 128 128))
+              (set-mem 128 (+ ,ea 32) (bit-field ,v 256 128))
+              (set-mem 128 (+ ,ea 48) (bit-field ,v 384 128))))
+    (256 `(progn (set-mem 128 ,ea (wrap 128 ,v)) (set-mem 128 (+ ,ea 16) (bit-field ,v 128 128))))
+    (t `(set-mem ,w ,ea ,v))))
 
 ;; the time-stamp counter RDTSC/RDTSCP read ([SDM] Vol. 3B, 18.17) and IA32_TSC_AUX (RDTSCP, RDPID):
 ;; the machine's (a machine defines them again); 0 here

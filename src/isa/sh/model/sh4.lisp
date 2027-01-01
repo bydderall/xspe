@@ -19,4 +19,4 @@
   :mmu :sh4
   :ccn :sh4
   :features (:fpu :sgr :sq))
-(defisa sh4 :width 16 :endian :little :state sh :doc "SuperH, the model sh4")
+(defisa sh4 :width 16 :endian :little :state sh :keeps (:ll :ls :ss :sl) :doc "SuperH, the model sh4")

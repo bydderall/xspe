@@ -21,4 +21,4 @@
   :xlen 32
   :endian :little
   :features (:load-delay :gte))
-(defisa r3000a :width 32 :endian :little :state mips :doc "MIPS, the model r3000a")
+(defisa r3000a :width 32 :endian :little :state mips :keeps (:ll :ls :ss :sl) :doc "MIPS, the model r3000a")

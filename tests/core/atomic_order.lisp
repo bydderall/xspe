@@ -70,12 +70,26 @@
                (= w-sync   #x7C0004AC)
                (= w-dmb    #xD5033BBF)
                (= w-ftso   #x8330000F)
-               (= w-membar #x8143E00F)
+               (= w-membar #x8143E002)
                (null (isa-barrier-cover 'isa.x86::x86 :acq-rel))
                (null (isa-barrier-cover 'isa.m68k::m68020 :acq-rel))
                (null (isa-barrier-cover 'isa.sparc::sparc :acq-rel)))
     (error "derived barrier encoding mismatch: lwsync=~X sync=~X dmb=~X ftso=~X membar=~X"
            w-lwsync w-sync w-dmb w-ftso w-membar)))
+
+;; Verify every SPARC v9 MEMBAR mmask encoding ([SPARCv9] A.32: LL=1 SL=2 LS=4 SS=8)
+(let ((sp-bars (isa-order-barriers 'isa.sparc::sparc)))
+  (dolist (row '(((:sl) #x8143E002)
+                 ((:ss) #x8143E008)
+                 (:acquire #x8143E005)
+                 (:release #x8143E00C)
+                 (:acq-rel #x8143E00D)
+                 (:seq-cst #x8143E00F)))
+    (let* ((cov (order-cover (order-need-mask (first row)) nil sp-bars))
+           (w (apply #'isa-encode 'isa.sparc::sparc (insn-name (first (first cov))) (second (first cov)))))
+      (unless (= w (second row))
+        (error "SPARC membar mismatch for ~S: got #x~8,'0X expected #x~8,'0X" (first row) w (second row)))))
+  (format t "sparcv9 membar mmask checks: sl=2 ss=8 acq=5 rel=12 acq-rel=13 seq-cst=15 ok~%"))
 
 ;; 2. Verify x86 MOV acquires TSO :acquire/:release purely by derivation from DEFISA :keeps (:ll :ls :ss)
 (let* ((ld-spec (insn-atomic (find-insn 'isa.x86::x86 'isa.x86::mov.r32.r/m32)))
@@ -109,6 +123,7 @@
 
 ;; 4. Alignment-guarded and known-misaligned sad paths
 (show-plan "x86 unknown u32 load acq"   'isa.x86::x86 :op :load  :width 32 :align :unknown :order :acquire :features '(:sse :sse2))
+(show-plan "x86 ro u32 load acq"        'isa.x86::x86 :op :load  :width 32 :align :unknown :order :acquire :writable nil :features '(:sse :sse2))
 (show-plan "x86 unknown u32 store rel"  'isa.x86::x86 :op :store :width 32 :align :unknown :order :release :features '(:sse :sse2))
 (show-plan "x86 align4 u64 load acq"    'isa.x86::x86 :op :load  :width 64 :align 4        :order :acquire :features '(:sse :sse2))
 (show-plan "x86 misalign u32 load acq"  'isa.x86::x86 :op :load  :width 32 :misaligned t   :order :acquire :features '(:sse :sse2))

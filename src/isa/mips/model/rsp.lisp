@@ -23,4 +23,4 @@
   :xlen 32
   :endian :big
   :features (:rsp-vu))
-(defisa rsp :width 32 :endian :big :state mips :doc "MIPS, the model rsp")
+(defisa rsp :width 32 :endian :big :state mips :keeps (:ll :ls :ss :sl) :doc "MIPS, the model rsp")

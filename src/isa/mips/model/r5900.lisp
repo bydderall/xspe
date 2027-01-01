@@ -22,4 +22,4 @@
   ;; starts VU0's micro program, which the machine runs before the next read of the bus (vu0.lisp's header)
   :serial-effects (+vu-stat+)
   :features (:bd-taken :mmi :pipe1 :fpu-single :vu0))
-(defisa r5900 :width 32 :endian :little :state mips :doc "MIPS, the model r5900")
+(defisa r5900 :width 32 :endian :little :state mips :keeps () :doc "MIPS, the model r5900")

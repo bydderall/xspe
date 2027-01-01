@@ -63,11 +63,12 @@
       (if (null need)
           t
           (let ((reqs (if (listp need) need (list need))))
-            (cond ((eq features :model)
-                   (let ((m (isa-model isa nil)))
-                     (and m (model-has-all m reqs))))
-                  ((eq features :all) t)
-                  (t (every (lambda (f) (member f features)) reqs)))))))
+            (case features
+              (:model
+                (let ((m (isa-model isa nil)))
+                  (and m (model-has-all m reqs))))
+              (:all t)
+              (t (every (lambda (f) (member f features)) reqs)))))))
 
   (defun atomic-cond-ok-p (spec masked)
     "true when SPEC's non-feature conditions hold (e.g. :no-mask rejects masked accesses)"
@@ -305,12 +306,14 @@
                       (< (third a) (third b))
                       (< (insn-index (first a)) (insn-index (first b))))))))
 
-  (defun atomic-unaligned-strategy (isa &key op width (order :seq-cst) (features :model) cost-fn masked)
+  (defun atomic-unaligned-strategy (isa &key op width (order :seq-cst) (features :model) cost-fn masked (writable t))
     "derive the sad-path strategy for an unaligned atomic OP at WIDTH on ISA:
        (:kind :hw-unaligned :op-kind KIND :insn I :fields F :spec S :barriers B)
          when ISA declares an unaligned-safe hardware atomic instruction (e.g. x86 LOCK RMW / XCHG),
-       (:kind :lock-fallback :width W :order O :reason :no-unaligned-hw-atomic)
-         on strict-alignment ISAs where unaligned hardware atomics fault or tear"
+       (:kind :lock-fallback :width W :order O :reason REASON)
+         on strict-alignment ISAs where unaligned hardware atomics fault or tear, or on read-only loads.
+     Note: :hw-unaligned :rmw-load (e.g. an atomic compare-exchange RMW) issues a memory write cycle and faults
+     on read-only pages; pass :writable nil when the target page may be read-only to select :lock-fallback."
     (flet ((pick (want-op want-ord)
              (first (atomic-unaligned-insns isa :op want-op :width width :order want-ord
                                             :features features :cost-fn cost-fn :masked masked))))
@@ -327,8 +330,12 @@
             (return-from atomic-unaligned-strategy
               (list :kind :hw-unaligned :op-kind :swap-store :insn (first hit) :fields (second hit)
                     :spec (fourth hit) :barriers '(:before nil :after nil))))))
-      ;; 3. Unaligned :load via unaligned locked :cas or :add-0 (e.g. x86 LOCK CMPXCHG / LOCK XADD)
+      ;; 3. Unaligned :load via unaligned locked :cas or :add-0 (e.g. x86 LOCK CMPXCHG / LOCK XADD);
+      ;;    requires a writable page because locked RMW performs a write cycle and faults on read-only pages.
       (when (eq op :load)
+        (unless writable
+          (return-from atomic-unaligned-strategy
+            (list :kind :lock-fallback :width width :order order :reason :read-only-unaligned-load)))
         (let ((hit (or (pick :cas order) (pick :add order))))
           (when hit
             (return-from atomic-unaligned-strategy
@@ -344,7 +351,7 @@
       (list :kind :lock-fallback :width width :order order :reason :no-unaligned-hw-atomic)))
 
   (defun atomic-access-plan (isa &key op width (align :unknown) misaligned (order :seq-cst)
-                                      (features :model) cost-fn masked)
+                                      (features :model) cost-fn masked (writable t))
     "derive an alignment-conditioned atomic lowering plan on ISA from DEFISA :keeps and DEFINSN
      :atomic / :barrier facts:
        - Statically proved aligned (ALIGN >= required alignment, e.g. atomic u32 with align 4):
@@ -353,7 +360,8 @@
            (:mode :guarded :align-req A :check (zerop (logand addr (1- A))) :fast FAST :sad SAD)
        - Known misaligned (MISALIGNED true) or no aligned hardware atomic at WIDTH:
            (:mode :unaligned :align-req A :fast nil :sad SAD)
-     FAST carries derived :barriers (:before ... :after ...) from ISA-BARRIER-COVER."
+     FAST carries derived :barriers (:before ... :after ...) from ISA-BARRIER-COVER.
+     Pass :writable nil for loads whose target page may be read-only (avoids write-cycle LOCK CMPXCHG)."
     (let* ((nat-align (max 1 (floor width 8)))
            (fast-raw (atomic-strategy isa :op op :width width :align nat-align :order order
                                       :features features :cost-fn cost-fn :masked masked))
@@ -368,7 +376,8 @@
         ((or misaligned (null fast))
          (list :mode :unaligned :align-req req-align :fast nil
                :sad (atomic-unaligned-strategy isa :op op :width width :order order
-                                               :features features :cost-fn cost-fn :masked masked)))
+                                               :features features :cost-fn cost-fn :masked masked
+                                               :writable writable)))
         ((or (<= req-align 1) (and (integerp align) (>= align req-align)))
          (list :mode :aligned :align-req req-align :fast fast :sad nil))
         (t
@@ -376,7 +385,8 @@
                :check `(zerop (logand addr ,(1- req-align)))
                :fast fast
                :sad (atomic-unaligned-strategy isa :op op :width width :order order
-                                               :features features :cost-fn cost-fn :masked masked))))))
+                                               :features features :cost-fn cost-fn :masked masked
+                                               :writable writable))))))
 
   ;;; ---- Host-neutral guarded CAS-MEM and DEFCALL lowering helpers (shared by isel & rec) ----
 

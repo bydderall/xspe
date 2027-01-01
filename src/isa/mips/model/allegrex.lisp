@@ -22,4 +22,4 @@
   :xlen 32
   :endian :little
   :features (:bd-taken :slot-target :jr-align))
-(defisa allegrex :width 32 :endian :little :state mips :doc "MIPS, the model allegrex")
+(defisa allegrex :width 32 :endian :little :state mips :keeps () :doc "MIPS, the model allegrex")
