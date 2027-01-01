@@ -541,8 +541,7 @@ Each target maps its own forms onto classes:
   description names from the ones placed here. Operand rules refine the
   class (shift by CL, one-operand IMUL, 64-bit DIV, vector shift by an
   immediate, MOVD to a GPR, a store form). PUSH and POP are a store and a
-  load through RSP, CALL, RET and JMP branches: a recompiled block's
-  interpreter call is priced by them (`src/rec/place.lisp`). The width is
+  load through RSP, CALL, RET and JMP branches. The width is
   `:y` for 256-bit forms. A form with no class costs ucas's `:libm` estimate, 12 cycles of
   throughput on Zen 4, which is dear on purpose. A form that the model's core
   cannot run (a class it lacks, or a CPUID feature missing from its
@@ -606,8 +605,7 @@ Each target maps its own forms onto classes:
   the Mali has no fp64, and none of `gp107`, `raven`, `renoir`, `g715` lists a
   dot form, so those are unavailable under them. `g715`, like `m5`, gives no
   `warp` (its subgroups are 16 lanes, which ucas's block does not say): a
-  build that places code on the GPU (`define-placement`) stops under either,
-  naming the model.
+  build that prices a warp stops under either, naming the model.
 * `raven` is measured on a Picasso, and its deviceID 1002:15d8 is also Raven
   2's (Mesa tells them apart by revision; the table does not): a Raven 2
   takes `raven` as measured on the device.

@@ -28,7 +28,6 @@ exports canonical declarative `xspe` Lisp cost overlays plus zero-PII structured
   - `(defcostmodel <slug>-cpu ...)` for `src/core/cost.lisp` (unit `:cycle`)
   - `(define-pass-host :<slug> ...)` for `src/core/passplan.lisp` (unit: picoseconds per 64-op item / transfer / barrier)
   - `(define-buffer-host :<slug> ...)` for `src/core/gfx/bufplan.lisp` (unit: femtoseconds per byte / call)
-  - Legacy `src/rec/place.lisp` constants (`+place-k-ppm+`, `+place-dispatch-units+`, `+place-window-units+`)
 - **JSON (`--format json` / `--out-json FILE`):** `xspe-silicon-cal-v1`, zero local paths or PII.
 
 ## Build and Run

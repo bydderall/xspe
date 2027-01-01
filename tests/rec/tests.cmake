@@ -858,7 +858,7 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
         list(APPEND rec_a32_cond_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
     endforeach()
     xspe_rec_auto_regmap(rec_a32_cond_lisp "${rec_auto_gen}" a32 x86)
-    foreach(f hosts emit emitcore ../isa/x86/shortwords emitx86 vec space known gen merge genx86 block lcode guest place a32)
+    foreach(f hosts emit emitcore ../isa/x86/shortwords emitx86 vec space known gen merge genx86 block lcode guest a32)
         list(APPEND rec_a32_cond_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
     endforeach()
     add_test(NAME rec_a32_cond
@@ -885,7 +885,7 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
         list(APPEND rec_a32_v6_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
     endforeach()
     xspe_rec_auto_regmap(rec_a32_v6_lisp "${rec_auto_gen}" a32 x86)
-    foreach(f hosts emit emitcore ../isa/x86/shortwords emitx86 vec space known gen merge genx86 block lcode guest place a32)
+    foreach(f hosts emit emitcore ../isa/x86/shortwords emitx86 vec space known gen merge genx86 block lcode guest a32)
         list(APPEND rec_a32_v6_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
     endforeach()
     xspe_lower_run(rec_a32_v6_dsp_vfp rec_a32_v6_dsp_vfp NO_ECL ${rec_a32_v6_lisp}
@@ -950,7 +950,7 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$" AND XSPE_REC_V4)
         list(APPEND rec_a64_x86_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
     endforeach()
     xspe_rec_auto_regmap(rec_a64_x86_lisp "${rec_auto_gen}" a64 x86)
-    foreach(f hosts emit emitcore ../isa/x86/shortwords emitx86 vec space stack known gen merge genx86 block lcode emitflagbranch flagbranch guest devirt idiom emitidiom place discover a64)
+    foreach(f hosts emit emitcore ../isa/x86/shortwords emitx86 vec space stack known gen merge genx86 block lcode emitflagbranch flagbranch guest devirt idiom emitidiom discover a64)
         list(APPEND rec_a64_x86_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
     endforeach()
     add_test(NAME rec_a64_x86
@@ -1057,7 +1057,7 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$" AND XSPE_REC_V4)
         list(APPEND rec_fastmem_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
     endforeach()
     xspe_rec_auto_regmap(rec_fastmem_lisp "${rec_auto_gen}" a64 x86)
-    foreach(f hosts emit emitcore ../isa/x86/shortwords emitx86 vec space stack known gen merge genx86 block lcode guest devirt idiom emitidiom place discover a64)
+    foreach(f hosts emit emitcore ../isa/x86/shortwords emitx86 vec space stack known gen merge genx86 block lcode guest devirt idiom emitidiom discover a64)
         list(APPEND rec_fastmem_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
     endforeach()
     add_test(NAME rec_fastmem_fault
@@ -1096,7 +1096,7 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$" AND XSPE_REC_V4)
         list(APPEND rec_a64space_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
     endforeach()
     xspe_rec_auto_regmap(rec_a64space_lisp "${rec_auto_gen}" a64 x86)
-    foreach(f hosts emit emitcore ../isa/x86/shortwords emitx86 vec space stack known gen merge genx86 block lcode guest devirt idiom emitidiom place discover a64)
+    foreach(f hosts emit emitcore ../isa/x86/shortwords emitx86 vec space stack known gen merge genx86 block lcode guest devirt idiom emitidiom discover a64)
         list(APPEND rec_a64space_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
     endforeach()
     add_test(NAME rec_a64space
@@ -1285,7 +1285,7 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$" AND XSPE_REC_BYTES)
         list(APPEND rec_a64_fb_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
     endforeach()
     xspe_rec_auto_regmap(rec_a64_fb_lisp "${rec_auto_gen}" a64 x86)
-    foreach(f hosts emit emitcore ../isa/x86/shortwords emitx86 vec space stack gen merge genx86 block lcode emitflagbranch flagbranch guest devirt idiom emitidiom place discover a64)
+    foreach(f hosts emit emitcore ../isa/x86/shortwords emitx86 vec space stack gen merge genx86 block lcode emitflagbranch flagbranch guest devirt idiom emitidiom discover a64)
         list(APPEND rec_a64_fb_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
     endforeach()
     add_test(NAME rec_a64flagbranch
@@ -1400,7 +1400,7 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
         list(APPEND rec_cbc_x86_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
     endforeach()
     xspe_rec_auto_regmap(rec_cbc_x86_lisp "${rec_auto_gen}" cbc x86)
-    foreach(f hosts emit emitcore ../isa/x86/shortwords emitx86 vec space known gen merge genx86 block lcode guest place)
+    foreach(f hosts emit emitcore ../isa/x86/shortwords emitx86 vec space known gen merge genx86 block lcode guest)
         list(APPEND rec_cbc_x86_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
     endforeach()
     xspe_rec_auto_guest(rec_cbc_x86_lisp "${rec_auto_gen}" cbc x86)
@@ -1421,7 +1421,7 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
         list(APPEND rec_cbc_idiom_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
     endforeach()
     xspe_rec_auto_regmap(rec_cbc_idiom_lisp "${rec_auto_gen}" cbc x86)
-    foreach(f hosts emit emitcore ../isa/x86/shortwords emitx86 vec space known gen merge genx86 block lcode guest idiom emitidiom place)
+    foreach(f hosts emit emitcore ../isa/x86/shortwords emitx86 vec space known gen merge genx86 block lcode guest idiom emitidiom)
         list(APPEND rec_cbc_idiom_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
     endforeach()
     list(APPEND rec_cbc_idiom_lisp ${CMAKE_CURRENT_LIST_DIR}/cbcidfold.lisp)
@@ -1851,7 +1851,7 @@ foreach(_ppcwalk_model broadway cell cellhv espresso xenon)
         ${rec_core}/block.lisp ${rec_core}/lcode.lisp
         ${PROJECT_SOURCE_DIR}/src/isel/liveness.lisp
         ${rec_core}/guest.lisp ${rec_core}/memwin.lisp ${rec_core}/devirt.lisp ${rec_core}/idiom.lisp
-        ${rec_core}/emitidiom.lisp ${rec_core}/place.lisp
+        ${rec_core}/emitidiom.lisp
         ${rec_core}/ppc.lisp ${rec_t}/ppcwalk.lisp)
 endforeach()
 # the PPU's floats where the FPSCR is kept, as an mle or lle build has them and the hle one of the tests below has not:
@@ -1865,7 +1865,7 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
         ${rec_core}/package.lisp ${rec_core}/regmap.lisp ${rec_ppcwalk_regmap} ${rec_core}/hosts.lisp ${rec_core}/emit.lisp
         ${rec_emitx86} ${rec_core}/vec.lisp ${rec_core}/space.lisp ${rec_gen} ${rec_core}/genx86.lisp
         ${rec_core}/block.lisp ${rec_core}/lcode.lisp ${PROJECT_SOURCE_DIR}/src/isel/liveness.lisp
-        ${rec_core}/guest.lisp ${rec_core}/devirt.lisp ${rec_core}/idiom.lisp ${rec_core}/emitidiom.lisp ${rec_core}/place.lisp
+        ${rec_core}/guest.lisp ${rec_core}/devirt.lisp ${rec_core}/idiom.lisp ${rec_core}/emitidiom.lisp
         ${rec_core}/ppc.lisp ${rec_t}/fpcold.lisp)
     xspe_search_fixture(rec_fpcold_search TESTS rec_fpcold INPUT ${rec_fpcold_plans})
     # PowerPC backward flag liveness (CR, FPSCR FR/FI/FPRF via :stale-at-fault, XER.CA) with fault-map active (#6632)
@@ -1876,7 +1876,7 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
         ${rec_core}/package.lisp ${rec_core}/regmap.lisp ${rec_ppcwalk_regmap} ${rec_core}/hosts.lisp ${rec_core}/emit.lisp
         ${rec_emitx86} ${rec_core}/vec.lisp ${rec_core}/space.lisp ${rec_gen} ${rec_core}/genx86.lisp
         ${rec_core}/block.lisp ${rec_core}/lcode.lisp ${PROJECT_SOURCE_DIR}/src/isel/liveness.lisp
-        ${rec_core}/guest.lisp ${rec_core}/devirt.lisp ${rec_core}/idiom.lisp ${rec_core}/emitidiom.lisp ${rec_core}/place.lisp
+        ${rec_core}/guest.lisp ${rec_core}/devirt.lisp ${rec_core}/idiom.lisp ${rec_core}/emitidiom.lisp
         ${rec_core}/ppc.lisp ${rec_t}/ppcflags.lisp)
     xspe_search_fixture(rec_ppcflags_search TESTS rec_ppcflags INPUT ${rec_ppcflags_plans})
     # PowerPC :oea (Gekko) MSR[FP] and :oea64 (CellHV) MSR[FP]+MSR[VEC] per-block :entry-guard (#6779)
@@ -1888,7 +1888,7 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
         ${rec_core}/package.lisp ${rec_core}/regmap.lisp ${rec_ppcwalk_regmap} ${rec_core}/hosts.lisp ${rec_core}/emit.lisp
         ${rec_emitx86} ${rec_core}/vec.lisp ${rec_core}/space.lisp ${rec_gen} ${rec_core}/genx86.lisp
         ${rec_core}/block.lisp ${rec_core}/lcode.lisp ${PROJECT_SOURCE_DIR}/src/isel/liveness.lisp
-        ${rec_core}/guest.lisp ${rec_core}/devirt.lisp ${rec_core}/idiom.lisp ${rec_core}/emitidiom.lisp ${rec_core}/place.lisp
+        ${rec_core}/guest.lisp ${rec_core}/devirt.lisp ${rec_core}/idiom.lisp ${rec_core}/emitidiom.lisp
         ${rec_core}/ppc.lisp ${rec_t}/ppceguard.lisp)
     xspe_search_fixture(rec_ppceguard_search TESTS rec_ppceguard INPUT ${rec_ppceguard_plans})
     xspe_ppc_files(rec_eg_cellhv_isa cellhv OFF)
@@ -1899,7 +1899,7 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
         ${rec_core}/package.lisp ${rec_core}/regmap.lisp ${rec_ppcwalk_regmap} ${rec_core}/hosts.lisp ${rec_core}/emit.lisp
         ${rec_emitx86} ${rec_core}/vec.lisp ${rec_core}/space.lisp ${rec_gen} ${rec_core}/genx86.lisp
         ${rec_core}/block.lisp ${rec_core}/lcode.lisp ${PROJECT_SOURCE_DIR}/src/isel/liveness.lisp
-        ${rec_core}/guest.lisp ${rec_core}/devirt.lisp ${rec_core}/idiom.lisp ${rec_core}/emitidiom.lisp ${rec_core}/place.lisp
+        ${rec_core}/guest.lisp ${rec_core}/devirt.lisp ${rec_core}/idiom.lisp ${rec_core}/emitidiom.lisp
         ${rec_core}/ppc.lisp ${rec_t}/ppceguard64.lisp)
     xspe_search_fixture(rec_ppceguard64_search TESTS rec_ppceguard64 INPUT ${rec_ppceguard64_plans})
 endif()
@@ -1927,28 +1927,11 @@ xspe_ctil_opts(TESTS rec_spua64 OPTS --workers ${XSPE_CTIL_WORKERS})
 # 32 parts of one worker each, each well under the clock on a loaded machine; the SPU's the same
 xspe_rec_sharded_search(rec_spua64_ppu_search 32 PAIR ppca64 TESTS rec_spua64 isel_ppca64 INPUT ${rec_a64_search_lisp})
 xspe_rec_sharded_search(rec_spua64_spu_search 32 PAIR spua64 TESTS rec_spua64 isel_spua64 INPUT ${rec_a64_search_lisp})
-# each SPU instruction's price on the CPU host and on the GPU, and programs
-# priced whole at a job chain's parallelism (place.lisp), in the
-# pinned selection: the prices are the same on any building CPU
-# rec_place places code on the GPU, which needs a GPU model with a warp. The generic GPU model has none: it keeps only
-# the parameters every measured card has, and the M5 gives no warp (src/isa/spirv/cost/generic.lisp). So this test
-# takes a measured card's model in its place, the GT 1030's (gp108, warp 32)
-list(TRANSFORM rec_lisp_pinned REPLACE "/spirv/cost/generic\\.lisp$" "/spirv/cost/nvidia/pascal/gp108.lisp"
-    OUTPUT_VARIABLE rec_lisp_place)
-set(rec_lisp_place ${rec_lisp_place} ${spugrv_grv})
-xspe_eval_test(rec_place ${rec_lisp_place} ${rec_t}/place.lisp)
-# the SPU plan search these two share (src/rec/spux86.lisp's define-rec-guest, in the pinned selection)
+# its SPU plan search (src/rec/spux86.lisp's define-rec-guest, in the pinned selection)
 xspe_search_fixture(rec_search_pinned TESTS rec_enc INPUT ${rec_lisp_pinned})
-# rec_place reads the GT 1030's GPU model in the generic one's place (above): its search is its own
-xspe_search_fixture(rec_search_place TESTS rec_place INPUT ${rec_lisp_place})
-foreach(_t rec_enc rec_place)
-    set_property(TEST ${_t} APPEND PROPERTY FIXTURES_REQUIRED isel_ppu_plans_fix)
-endforeach()
+set_property(TEST rec_enc APPEND PROPERTY FIXTURES_REQUIRED isel_ppu_plans_fix)
 if(TEST rec_search_pinned)
     set_property(TEST rec_search_pinned APPEND PROPERTY FIXTURES_REQUIRED isel_ppu_plans_fix)
-endif()
-if(TEST rec_search_place)
-    set_property(TEST rec_search_place APPEND PROPERTY FIXTURES_REQUIRED isel_ppu_plans_fix)
 endif()
 # the refusals below, on every host: the pinned selection in the build's mode (gen/build.lisp), whose warnings come
 # before them as they come before the kit's
@@ -2018,7 +2001,7 @@ xspe_rec_auto_regmap(rec_spu_full "${rec_auto_gen}" spu x86)
 list(APPEND rec_spu_full
     ${rec_core}/hosts.lisp ${rec_core}/emit.lisp ${rec_emitx86} ${rec_core}/vec.lisp ${rec_core}/space.lisp
     ${rec_gen} ${rec_core}/genx86.lisp ${rec_core}/block.lisp ${rec_core}/lcode.lisp
-    ${rec_core}/guest.lisp ${rec_core}/place.lisp ${rec_core}/spu.lisp)
+    ${rec_core}/guest.lisp ${rec_core}/spu.lisp)
 xspe_eval_test(rec_spuchan ${rec_spu_full} ${rec_t}/spuchan.lisp)
 # its SPU plan search (spux86plans.lisp, 4 parallel shards ahead of src/rec/)
 xspe_rec_sharded_search(rec_spuchan_search 4 PAIR spux86 TESTS rec_spuchan INPUT ${rec_spuchan_search_lisp})
@@ -2055,7 +2038,7 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
     list(APPEND rec_entrytab_lisp
         ${rec_core}/hosts.lisp ${rec_core}/emit.lisp ${rec_emitx86} ${rec_core}/vec.lisp ${rec_core}/space.lisp
         ${rec_gen} ${rec_core}/genx86.lisp ${rec_core}/block.lisp ${rec_core}/lcode.lisp
-        ${rec_core}/guest.lisp ${rec_core}/place.lisp ${rec_core}/spu.lisp)
+        ${rec_core}/guest.lisp ${rec_core}/spu.lisp)
     xspe_lower_run(rec_entrytab rec_entrytab NO_ECL ${rec_entrytab_lisp} ${rec_t}/entrytab.lisp)
 endif()
 # declarative memory-window guards (src/rec/memwin.lisp): macro-time checks, executing whole-span (12/32/36/128B)

@@ -51,10 +51,10 @@ if(xspe_rec_pairs)
     elseif(DEFINED XSPE_REC_MACHINE_REGMAP_${XSPE_MACHINE}${XSPE_HOST})
         xspe_rec_machine_auto_regmap(XSPE_LISP "${CMAKE_CURRENT_BINARY_DIR}/gen/rec" "${XSPE_MACHINE}" "${XSPE_HOST}")
     endif()
-    # the host's layer after the neutral emitter: emitx86.lisp writes x86-64 and IA-32 (with the SPU's
-    # placement, place.lisp, which reads x86-64 code), emita64.lisp A64; 128-bit registers (vec.lisp) and a
-    # guest's declared space (space.lisp) are host-neutral on the hosts with 128-bit registers (their host forms
-    # are hooks of emitx86.lisp and emita64.lisp); gen<family>.lisp, after gen.lisp, turns a plan into the host's
+    # the host's layer after the neutral emitter: emitx86.lisp writes x86-64 and IA-32, emita64.lisp A64; 128-bit
+    # registers (vec.lisp) and a guest's declared space (space.lisp) are host-neutral on the hosts with 128-bit
+    # registers (their host forms are hooks of emitx86.lisp and emita64.lisp); gen<family>.lisp, after gen.lisp, turns
+    # a plan into the host's
     # forms
     # (the host's fact, src/isa/<host>/cpuhost.cmake: read for XSPE_HOST here, as a caller may set another
     # host than the build's, tests/rec/tests.cmake's pinned x86-64 files)
@@ -107,9 +107,6 @@ if(xspe_rec_pairs)
         list(APPEND XSPE_LISP ${CMAKE_CURRENT_LIST_DIR}/emit${xspe_rec_family}idiom.lisp)
     endif()
     list(APPEND XSPE_LISP ${CMAKE_CURRENT_LIST_DIR}/emitidiom.lisp)
-    if(xspe_rec_family STREQUAL "x86")
-        list(APPEND XSPE_LISP ${CMAKE_CURRENT_LIST_DIR}/place.lisp)
-    endif()
     # --explore's share (explore.lisp), before the glue whose DEFINE-REC-GUEST expands it: a build with the
     # explore switch (cmake/switch.cmake)
     if(XSPE_WITH_EXPLORE)

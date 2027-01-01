@@ -773,9 +773,7 @@
          (host-rec-count-add +lcode-count-ran-native+ ran-nat)
          (when (/= lnk 0) (host-rec-count-add +lcode-count-linked+ lnk))
          (when (/= prb 0) (host-rec-count-add +lcode-count-probed+ prb)))
-       ;; the pages the stores wrote go back to the table's (place.lisp prices them)
-       (setf (aref *lcode-touched* inst) (logior (aref *lcode-touched* inst) (isa.spu:spu-written-pages cpu))
-             (isa.spu:spu-written-pages cpu) 0)
+       (setf (isa.spu:spu-written-pages cpu) 0)
        (host-lcode-arm +lcode-none+)
        ran)))
 

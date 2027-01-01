@@ -9,7 +9,7 @@ machine by reusing xspe's existing standalone measurement tools:
   2. vkcost    tools/vkcost (N shuffled seeds)  -> aggregate.py + fit.py -> reference/
   3. platform  tests/hostisa/platprobe.c        -> src/hostisa/platform/<os>-<slug>.lisp
   4. isameas   tools/isameas (target isameas)   -> src/isa/<isa>/cost/<model>.lisp
-  5. placecal  tools/placecal/placecal.c        -> SPU CPU-vs-GPU placement (K, D, window)
+  5. placecal  tools/placecal/placecal.c        -> CPU-vs-GPU costs (passplan.lisp, bufplan.lisp)
 
 Writes a single SUMMARY.md in --out with every ready-to-paste S-expression row,
 suggested tools/vkcost/results/... destination, and the exact next-step cost_gen
@@ -711,14 +711,6 @@ def parse_placecal_output(text: str) -> dict[str, Any]:
             if isinstance(row, dict) and row.get("kib") == 256 and isinstance(row.get("rt_us"), (int, float)):
                 out["window_us"] = float(row["rt_us"])
                 break
-        lp = gpu.get("legacy_place")
-        if not isinstance(lp, dict):
-            raise ValueError("placecal JSON missing gpu.legacy_place")
-        for key in ("k_ppm", "dispatch_units", "window_units"):
-            val = lp.get(key)
-            if not isinstance(val, int) or isinstance(val, bool):
-                raise ValueError(f"placecal JSON missing gpu.legacy_place.{key}")
-            out[key] = val
         return out
 
     # Plain-text fallback (--format text from tools/placecal/placecal.c)
@@ -743,50 +735,9 @@ def parse_placecal_output(text: str) -> dict[str, Any]:
     m = re.search(r"compute F:.*?\(([0-9.eE+-]+)\s+warp-fadds/s", text)
     if m:
         out["fgpu_warp_fadds_s"] = float(m.group(1))
-    m = re.search(r"\+place-k-ppm\+\s+(\d+)", text)
-    if m:
-        out["k_ppm"] = int(m.group(1))
-    m = re.search(r"\+place-dispatch-units\+\s+(\d+)", text)
-    if m:
-        out["dispatch_units"] = int(m.group(1))
-    m = re.search(r"\+place-window-units\+\s+(\d+)", text)
-    if m:
-        out["window_units"] = int(m.group(1))
-    required = ("k_ppm", "dispatch_units", "window_units")
-    missing = [k for k in required if k not in out]
-    if missing:
-        raise ValueError(f"placecal output missing fields: {', '.join(missing)}")
-    out.setdefault("gpu_present", True)
+    if "gpu_present" not in out:
+        raise ValueError("placecal output names no GPU, nor that there is none")
     return out
-
-
-def format_placecal_sexp(parsed: dict[str, Any], host: dict[str, Any]) -> str:
-    """Format a ready-to-use PLACE-RECALIBRATE call (or CPU-only note) from tools/placecal."""
-    fcpu = parsed.get("fcpu_ghz")
-    if not parsed.get("gpu_present", True):
-        fcpu_s = f", f_cpu {fcpu:.3f} GHz" if fcpu is not None else ""
-        return (
-            f";; CPU-only calibration ({host['cpu_brand']}, {host['os_label']}, tools/placecal {host['date']}{fcpu_s})\n"
-            ";; No Vulkan GPU detected; GPU placement constants unchanged."
-        )
-    dev = parsed.get("device") or (host["gpus"][0].get("deviceName", "unknown GPU") if host.get("gpus") else "unknown GPU")
-    disp_us = parsed.get("dispatch_us")
-    win_us = parsed.get("window_us")
-    topo = parsed.get("topology")
-    detail = []
-    if topo:
-        detail.append(topo)
-    if fcpu is not None:
-        detail.append(f"f_cpu {fcpu:.3f} GHz")
-    if disp_us is not None:
-        detail.append(f"D {disp_us:.1f} us")
-    if win_us is not None:
-        detail.append(f"window {win_us:.1f} us")
-    note = f"; {', '.join(detail)}" if detail else ""
-    return (
-        f";; {dev} + {host['cpu_brand']}, {host['os_label']}, tools/placecal {host['date']}{note}\n"
-        f"(place-recalibrate {parsed['k_ppm']} {parsed['dispatch_units']} {parsed['window_units']})"
-    )
 
 
 def run_step_placecal(repo_root: Path, out_dir: Path, host: dict[str, Any], args: argparse.Namespace) -> dict[str, Any]:
@@ -819,12 +770,11 @@ def run_step_placecal(repo_root: Path, out_dir: Path, host: dict[str, Any], args
     raw_path = pc_out / "placecal.json"
     raw_path.write_text(p.stdout, encoding="utf-8")
     parsed = parse_placecal_output(p.stdout)
-    sexp = format_placecal_sexp(parsed, host)
     return {
         "status": "measured",
         "commands": [fmt_cmd(c) for c in cmds],
         "parsed": parsed,
-        "sexp": sexp,
+        "sexp": lisp_out.read_text(encoding="utf-8").rstrip(),
         "raw_path": str(raw_path),
         "lisp_out": str(lisp_out),
     }
@@ -951,10 +901,10 @@ def render_summary_md(host: dict[str, Any], results: dict[str, dict[str, Any]], 
     # placecal section
     pcr = results.get("placecal")
     if pcr and pcr.get("status") != "skipped":
-        lines.append("## 5. SPU CPU-vs-GPU Placement Calibration (`tools/placecal`)")
+        lines.append("## 5. CPU-vs-GPU Calibration (`tools/placecal`)")
         lines.append("")
         if pcr["status"] == "measured":
-            lines.append("Runtime recalibration call for `src/rec/place.lisp`:")
+            lines.append("Overlays for `core:define-pass-host` and `core:define-buffer-host`:")
             lines.append("")
             lines.append("```lisp")
             lines.append(pcr["sexp"])

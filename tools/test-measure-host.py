@@ -231,7 +231,7 @@ class MeasureHostTests(unittest.TestCase):
         self.assertNotEqual(p.returncode, 0)
         self.assertIn("unknown step", p.stderr)
 
-    def test_parse_and_format_placecal(self):
+    def test_parse_placecal(self):
         sample_json = """{
   "schema": "xspe-silicon-cal-v1",
   "host_slug": "rx6700xt",
@@ -245,27 +245,20 @@ class MeasureHostTests(unittest.TestCase):
     "topology": "discrete",
     "dispatch_us": 64.0,
     "warp_fadds_per_s": 2.01e11,
-    "transfer_sweep": [{"kib": 256, "h2d_us": 42.0, "d2h_us": 44.0, "rt_us": 1266.3}],
-    "legacy_place": {"k_ppm": 25683, "dispatch_units": 330637929, "window_units": 6544755200}
+    "transfer_sweep": [{"kib": 256, "h2d_us": 42.0, "d2h_us": 44.0, "rt_us": 1266.3}]
   }
 }"""
         parsed = MH.parse_placecal_output(sample_json)
         self.assertTrue(parsed["gpu_present"])
-        self.assertEqual(parsed["k_ppm"], 25683)
-        self.assertEqual(parsed["dispatch_units"], 330637929)
-        self.assertEqual(parsed["window_units"], 6544755200)
         self.assertAlmostEqual(parsed["fcpu_ghz"], 5.168)
         self.assertAlmostEqual(parsed["dispatch_us"], 64.0)
         self.assertAlmostEqual(parsed["window_us"], 1266.3)
-        sexp = MH.format_placecal_sexp(parsed, SAMPLE_HOST)
-        self.assertIn("(place-recalibrate 25683 330637929 6544755200)", sexp)
 
         # CPU-only JSON must degrade cleanly without raising ValueError
         cpu_only_json = '{"schema":"xspe-silicon-cal-v1","cpu":{"isa":"x86_64","boost_ghz":4.5},"gpu":{"present":false}}'
         parsed_cpu = MH.parse_placecal_output(cpu_only_json)
         self.assertFalse(parsed_cpu["gpu_present"])
         self.assertAlmostEqual(parsed_cpu["fcpu_ghz"], 4.5)
-        self.assertIn("CPU-only calibration", MH.format_placecal_sexp(parsed_cpu, SAMPLE_HOST))
 
         # Current #4873 emit_text format (GPU-present and CPU-only)
         sample_text = (
@@ -274,10 +267,8 @@ class MeasureHostTests(unittest.TestCase):
             "GPU: AMD Radeon RX 6700 XT (RADV NAVI22) (0x1002:0x73df, discrete, ts=10.000 ns)\n"
             "  dispatch D:   median 64.00 us (p10 58.10, p90 71.20)\n"
             "  compute F:    12864.00 GFLOPS (2.010e+11 warp-fadds/s, W=32)\n"
-            "Legacy place.lisp: +place-k-ppm+ 25683, +place-dispatch-units+ 330637929, +place-window-units+ 6544755200\n"
         )
         parsed_txt = MH.parse_placecal_output(sample_text)
-        self.assertEqual(parsed_txt["k_ppm"], 25683)
         self.assertAlmostEqual(parsed_txt["dispatch_us"], 64.0)
         parsed_txt_cpu = MH.parse_placecal_output(
             "CPU: isa=x86_64 boost=4.200 GHz scalar=8.40 GFLOPS\nGPU: none (CPU-only calibration)\n"

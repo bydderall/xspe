@@ -109,9 +109,6 @@ function(xspe_cbcaot_backend target host)
     list(APPEND _lisp ${PROJECT_SOURCE_DIR}/src/rec/gen.lisp ${PROJECT_SOURCE_DIR}/src/rec/merge.lisp ${_gen_src}
         ${PROJECT_SOURCE_DIR}/src/rec/block.lisp ${PROJECT_SOURCE_DIR}/src/rec/lcode.lisp
         ${PROJECT_SOURCE_DIR}/src/rec/guest.lisp)
-    if(CB_USE_CBCX86)
-        list(APPEND _lisp ${PROJECT_SOURCE_DIR}/src/rec/place.lisp)
-    endif()
     xspe_rec_auto_guest(_lisp "${cbcaot_gen}" cbc ${host})
     foreach(f elfout elfexe coffout peexe machout)
         list(APPEND _lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)

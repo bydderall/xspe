@@ -23,8 +23,6 @@
     #:rec-ran #:rec-ran-native #:*rec-resets* #:*rec-lock-waits*
     ;; the emitters made from the isel plans (gen.lisp)
     #:rec-native #:rec-ends-block-p #:rec-hook-p #:rec-covered-names
-    ;; host-calibrated CPU vs GPU placement (place.lisp)
-    #:place-cpu-mhz #:place-derive-params
     ;; declarative CFG, DEFABI prologue, and RTTI function discovery (discover.lisp)
     #:define-rec-discover
     #:+disc-kind-other+ #:+disc-kind-call+ #:+disc-kind-branch+ #:+disc-kind-cond-br+
