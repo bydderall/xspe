@@ -83,6 +83,8 @@
 (defparameter *u32-tmr-id* (make-array 64 :element-type 'u64 :initial-element 0))
 (defparameter *u32-tmr-proc* (make-array 64 :element-type 'u64 :initial-element 0))
 (defparameter *u32-tmr-elapse* (make-array 64 :element-type 'u32 :initial-element 0))
+(declaim (type (simple-array u32 (64)) *u32-tmr-tid*))
+(defparameter *u32-tmr-tid* (make-array 64 :element-type 'u32 :initial-element 0))    ; the thread that hears of it
 (defparameter *u32-tmr-next* (make-array 64 :element-type 'u32 :initial-element 0))
 
 (defparameter *u32-atom-used* (make-array 128 :element-type 'u8 :initial-element 0))
@@ -532,6 +534,7 @@
           (setf (aref *u32-tmr-used* slot) 1
                 (aref *u32-tmr-hwnd* slot) hwnd
                 (aref *u32-tmr-id* slot) tid
+                (aref *u32-tmr-tid* slot) (if (= hwnd 0) (thread-current) (msg-window-tid hwnd))
                 (aref *u32-tmr-proc* slot) proc
                 (aref *u32-tmr-elapse* slot) ms
                 (aref *u32-tmr-next* slot) (wrap 32 (+ now ms)))
@@ -572,6 +575,7 @@
     (cond ((= msg #x0081) 1)                                     ; WM_NCCREATE -> TRUE
           ((= msg #x0001) 0)                                     ; WM_CREATE -> 0
           ((= msg #x0083) 0)                                     ; WM_NCCALCSIZE -> 0
+          ((and (= msg #x0047) (= *sys-in* 1)) (wnd-default-pos-changed hwnd lparam))
           ((= msg #x0084) 1)                                     ; WM_NCHITTEST -> HTCLIENT
           ((= msg #x0010) (wnd-destroy hwnd) 0)                  ; WM_CLOSE -> DestroyWindow
           ((= msg #x0013) 1)                                     ; WM_QUERYOPEN -> TRUE
@@ -629,7 +633,9 @@
 
 (defun u32-send-message (hwnd msg wparam lparam ansi)
   (declare (type u64 hwnd wparam lparam) (type u32 msg ansi))
-  (cond ((= hwnd #xFFFF)
+  (cond ((= *sys-in* 1)                                          ; in a system call: when its body has returned (nt/ucb.lisp)
+         (wnd-send hwnd msg wparam lparam))
+        ((= hwnd #xFFFF)
          ;; HWND_BROADCAST: send to all top-level windows
          (loop for i of-type u32 from 1 below +wnd-max+
                do (when (and (= (aref *wn-used* i) 1) (= (aref *wn-parent* i) +wnd-desktop+))
@@ -659,8 +665,11 @@
             (lp (mem-read 64 (+ msg-ptr 24) :le)))
         (declare (type u64 hwnd wp lp) (type u32 msg))
         (cond ((and (= msg #x0113) (/= lp 0))                    ; WM_TIMER with TIMERPROC
-               (guest-call lp hwnd (wrap 64 msg) wp (wrap 64 (msg-now-ms))))
+               (if (= *sys-in* 1)
+                   0                                             ; user32.dll has called it itself (DispatchMessage)
+                   (guest-call lp hwnd (wrap 64 msg) wp (wrap 64 (msg-now-ms)))))
               ((= hwnd 0) 0)
+              ((= *sys-in* 1) (wnd-send hwnd msg wp lp))
               (t (let ((s (wnd-slot hwnd)))
                    (declare (type u32 s))
                    (if (= s +wnd-max+)
@@ -1979,11 +1988,11 @@
                   (aref *u32-sys-brushes* idx) 0)))))
     1))
 (defwin32-stdcall "SystemParametersInfoA" :ret :i32 :args ((ui-action :u32) (ui-param :u32) (pv-param :addr) (fu-win-ini :u32)) :win-ret win-bool :win-args (win-uint win-uint win-pvoid win-uint)
-  (progn ui-param fu-win-ini (disp-spi (wrap 32 ui-action) pv-param)))
+  (progn ui-param fu-win-ini (disp-spi (wrap 32 ui-action) pv-param (disp-sysdpi))))
 (defwin32-stdcall "SystemParametersInfoW" :ret :i32 :args ((action :u32) (val :u32) (ptr :addr) (winini :u32)) :win-ret win-bool :win-args (win-uint win-uint win-void* win-uint)
-  (progn val winini (disp-spi (wrap 32 action) ptr)))
+  (progn val winini (disp-spi (wrap 32 action) ptr (disp-sysdpi))))
 (defwin32-stdcall "SystemParametersInfoForDpi" :ret :i32 :args ((action :u32) (val :u32) (ptr :addr) (winini :u32) (dpi :u32)) :win-ret win-bool :win-args (win-uint win-uint win-pvoid win-uint win-uint)
-  (progn val winini dpi (disp-spi (wrap 32 action) ptr)))
+  (progn val winini (disp-spi (wrap 32 action) ptr (wrap 32 dpi))))
 (defwin32-stdcall "GetMonitorInfoA" :ret :i32 :args ((monitor :addr) (info :addr)) :win-ret win-bool :win-args (win-hmonitor win-lpmonitorinfo)
   (if (= info 0)
       0

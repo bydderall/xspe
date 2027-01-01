@@ -46,6 +46,8 @@
 (defwin32-stdcall "NtUserCreateWindowEx" :ret :addr :args ((ex-style :u32) (class-name :addr) (version :addr) (window-name :addr) (style :u32) (x :i32) (y :i32) (cx :i32) (cy :i32) (parent :addr) (menu :addr) (instance :addr) (params :addr) (flags :u32) (client-instance :addr) (class :addr) (ansi :i32)) :win-ret win-hwnd :win-args (win-dword win-unicode_string* win-unicode_string* win-unicode_string* win-dword win-int win-int win-int win-int win-hwnd win-hmenu win-hinstance win-void* win-dword win-hinstance win-wchar* win-bool)
   ;; the :i32 arguments as signed 32-bit values (the hook gives each as a u64, sign-extended)
   (let ((x (sext 32 (wrap 32 x))) (y (sext 32 (wrap 32 y))) (cx (sext 32 (wrap 32 cx))) (cy (sext 32 (wrap 32 cy))) (ansi (sext 32 (wrap 32 ansi))))
+    (ucb-create-args params instance menu parent cy cx y x style (if (= window-name 0) 0 (ustr-buf window-name))
+                     (if (= class-name 0) 0 (ustr-buf class-name)) ex-style)
     (wnd-create ex-style style class-name window-name x y cx cy parent menu instance client-instance ansi)))
 ;; [WINESRC] dlls/win32u/window.c, NtUserDestroyWindow
 (defwin32-stdcall "NtUserDestroyWindow" :ret :i32 :args ((hwnd :addr)) :win-ret win-bool :win-args (win-hwnd)
@@ -199,9 +201,9 @@
 ;; [WINESRC] dlls/win32u/sysparams.c, NtUserEnumDisplayDevices (the display device \\.\DISPLAY1 and its monitor)
 (defwin32-stdcall "NtUserEnumDisplayDevices" :ret :i32 :args ((device :addr) (index :u32) (info :addr) (flags :u32)) :win-ret win-ntstatus :win-args (win-unicode_string* win-dword win-display_devicew* win-dword)
   (progn flags (disp-enum-devices device (wrap 32 index) info)))
-;; [WINESRC] dlls/win32u/sysparams.c, NtUserEnumDisplayMonitors (the user callback is not made: see disp-enum-monitors)
+;; [WINESRC] dlls/win32u/sysparams.c, NtUserEnumDisplayMonitors
 (defwin32-stdcall "NtUserEnumDisplayMonitors" :ret :i32 :args ((hdc :addr) (rect :addr) (proc :addr) (lparam :i64)) :win-ret win-bool :win-args (win-hdc win-rect* win-monitorenumproc win-lparam)
-  (progn proc lparam (disp-enum-monitors hdc rect)))
+  (disp-enum-monitors hdc rect proc lparam))
 ;; [WINESRC] dlls/win32u/cursoricon.c, NtUserFindExistingCursorIcon (the icon cache is empty here)
 (defwin32-stdcall "NtUserFindExistingCursorIcon" :ret :addr :args ((module :addr) (res-name :addr) (desc :addr)) :win-ret win-hicon :win-args (win-unicode_string* win-unicode_string* win-void*)
   (progn module res-name desc (disp-find-icon)))
@@ -213,7 +215,7 @@
   (disp-startup-flags (wrap 32 mask) (wrap 32 flags)))
 ;; [WINESRC] dlls/win32u/sysparams.c, NtUserSystemParametersInfo (the GET actions served: nt/disp.lisp, DISP-SPI)
 (defwin32-stdcall "NtUserSystemParametersInfo" :ret :i32 :args ((action :u32) (val :u32) (ptr :addr) (winini :u32)) :win-ret win-bool :win-args (win-uint win-uint win-void* win-uint)
-  (progn val winini (disp-spi (wrap 32 action) ptr)))
+  (progn val winini (disp-spi (wrap 32 action) ptr (disp-sysdpi))))
 ;;; (end of nt/disp.lisp)
 
 ;;; ---- the system calls: GDI (nt/gdi.lisp) ----
@@ -840,8 +842,7 @@
 (defwin32-stdcall "NtUserMessageBeep" :ret :i32 :args ((type :u32)) :win-ret win-bool :win-args (win-uint)
   (progn type 1))
 (defwin32-stdcall "NtUserMessageCall" :ret :i64 :args ((hwnd :addr) (msg :u32) (wparam :u64) (lparam :i64) (result-info :addr) (type :u32) (ansi :i32)) :win-ret win-lresult :win-args (win-hwnd win-uint win-wparam win-lparam win-void* win-dword win-bool)
-  (progn result-info type
-    (u32-send-message hwnd (wrap 32 msg) wparam lparam (if (/= (wrap 32 ansi) 0) 1 0))))
+  (wnd-message-call hwnd (wrap 32 msg) wparam lparam result-info (wrap 32 type) (if (/= (wrap 32 ansi) 0) 1 0)))
 (defwin32-stdcall "NtUserOpenClipboard" :ret :i32 :args ((hwnd :addr) (unk :u32)) :win-ret win-bool :win-args (win-hwnd win-ulong)
   (progn unk (u32-open-clipboard hwnd)))
 (defwin32-stdcall "NtUserQueryWindow" :ret :addr :args ((hwnd :addr) (cls :i32)) :win-ret win-handle :win-args (win-hwnd win-windowinfoclass)
@@ -910,7 +911,7 @@
 (defwin32-stdcall "NtUserShowWindowAsync" :ret :i32 :args ((hwnd :addr) (cmd :i32)) :win-ret win-bool :win-args (win-hwnd win-int)
   (u32-show-window hwnd (sext 32 (wrap 32 cmd))))
 (defwin32-stdcall "NtUserSystemParametersInfoForDpi" :ret :i32 :args ((action :u32) (val :u32) (ptr :addr) (winini :u32) (dpi :u32)) :win-ret win-bool :win-args (win-uint win-uint win-pvoid win-uint win-uint)
-  (progn val winini dpi (disp-spi (wrap 32 action) ptr)))
+  (progn val winini (disp-spi (wrap 32 action) ptr (wrap 32 dpi))))
 (defwin32-stdcall "NtUserToUnicodeEx" :ret :i32 :args ((virt :u32) (scan :u32) (state :addr) (str :addr) (size :i32) (flags :u32) (layout :addr)) :win-ret win-int :win-args (win-uint win-uint win-byte* win-wchar* win-int win-uint win-hkl)
   (progn layout (u32-to-unicode-ex (wrap 32 virt) (wrap 32 scan) state str (sext 32 (wrap 32 size)) (wrap 32 flags))))
 (defwin32-stdcall "NtUserValidateRect" :ret :i32 :args ((hwnd :addr) (rect :addr)) :win-ret win-bool :win-args (win-hwnd win-rect*)

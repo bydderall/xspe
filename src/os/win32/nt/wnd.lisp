@@ -12,11 +12,11 @@
 ;;;; ([WINESRC] server/user.c, entry_to_handle; FIRST_USER_HANDLE 0x20 in include/wine/server_protocol.h). The
 ;;;; desktop is slot 0. Its class and window are made by WND-RESET (Wine's register_desktop_class, of init_user).
 ;;;;
-;;;; The window procedure is not called: there is no user callback yet (KiUserCallbackDispatcher). Where Wine
-;;;; sends a message to it, the call takes the value Wine's default gives (TRUE for WM_NCCREATE, 0 for
-;;;; WM_CREATE: continue) and goes on. Each such gap is said once (WND-GAP). The gaps not made, named the same way:
-;;;; the non-client area and the track sizes, the minimised and maximised states, the z order, the activation,
-;;;; the builtin classes, the message-only windows, the menus, the icons, the monitors' DPI, the work area.
+;;;; The window procedure is called by the user callbacks of the system call (nt/ucb.lisp: WND-TELL); a virtual
+;;;; user32.dll (dll/user32.lisp), which is no system call, sends the messages it makes itself, and the ones that are
+;;;; only made here are said once. The gaps not made are said once each (WND-GAP): the non-client area and the track
+;;;; sizes, the minimised and maximised states, the z order, the builtin classes, the menus, the icons, the monitors'
+;;;; DPI, the work area. A message-only window (a child of HWND_MESSAGE) has no place on the screen and is never shown.
 ;;;;
 ;;;; The last error (Wine's RtlSetLastWin32Error) is kept in WND-LAST-ERROR; the lead writes it to the TEB's
 ;;;; LastErrorValue (x64 offset 68h, [WINESRC] include/winternl.h, TEB).
@@ -33,6 +33,7 @@
 (defconstant +wnd-procs+ 17)          ; NTUSER_NB_PROCS ([WINESRC] include/ntuser.h, enum ntuser_client_procs)
 (defconstant +wnd-workers+ 11)        ; NTUSER_NB_WORKERS ([WINESRC] include/ntuser.h)
 (defconstant +wnd-atom-base+ #xC000)  ; a class's atom: this plus its slot (xspe's choice; the server's atoms are not read)
+(defconstant +wnd-message+ #xFFFFFFFFFFFFFFFD) ; HWND_MESSAGE, the parent of the message-only windows
 (defconstant +wnd-desktop+ #x20)      ; the desktop window's HWND (slot 0)
 (defconstant +wnd-gaps+ 32)
 
@@ -227,6 +228,12 @@
      (setf (aref *wnd-said* ,k) 1)
      (say 0 ,what)))
 
+;; the messages FORMS send to the window procedures (UCB-SEND), in a system call; outside one the gap K is said
+(defmacro wnd-tell (k what &rest forms)
+  `(if (= *sys-in* 1)
+       (progn ,@forms)
+       (wnd-gap ,k ,what)))
+
 ;; [WINESRC] dlls/win32u/class.c, NtUserUnregisterClass (RtlSetLastWin32Error: the last error kept here)
 (defun wnd-err (code)
   "Wine's SetLastError: the code in the current thread's TEB, LastErrorValue at 68h ([WINESRC]
@@ -390,12 +397,21 @@
             (aref *wn-bottom* s) (sext 32 (wrap 32 (min #x7FFFFFFF b)))))
     nil))
 
+(defun wnd-width (s)
+  "window S's width: its right is not before its left (WND-RECT-SET), and at most 7FFFFFFFh is told"
+  (declare (type u32 s))
+  (sext 32 (min #x7FFFFFFF (wrap 32 (- (wrap 32 (aref *wn-right* s)) (wrap 32 (aref *wn-left* s)))))))
+(defun wnd-height (s)
+  "window S's height, as WND-WIDTH"
+  (declare (type u32 s))
+  (sext 32 (min #x7FFFFFFF (wrap 32 (- (wrap 32 (aref *wn-bottom* s)) (wrap 32 (aref *wn-top* s)))))))
+
 ;; [WINESRC] dlls/win32u/window.c, NtUserCreateWindowEx (the client size of the window)
 (defun wnd-logical-size (s)
   "window S's client size as a logical size packed w | h << 16 (the window system's: win-size, host window 0 only)"
   (declare (type u32 s))
-  (let ((w (max 0 (- (aref *wn-right* s) (aref *wn-left* s))))
-        (h (max 0 (- (aref *wn-bottom* s) (aref *wn-top* s)))))
+  (let ((w (max 0 (wnd-width s)))
+        (h (max 0 (wnd-height s))))
     (declare (type s32 w h))
     (logior (ldb (byte 16 0) w) (ash (ldb (byte 16 0) h) 16))))
 
@@ -431,8 +447,8 @@
   (cond ((= *wnd-host* s) 1)
         ((/= *wnd-host* +wnd-max+) (wnd-gap +wnd-g-show-host+ "win32: NtUserShowWindow: only host window 0 is made (the first top-level window shown)") 0)
         ((/= (wnd-parent-slot s) 0) 0)
-        (t (let ((r (host-win-open 0 (max 0 (- (aref *wn-right* s) (aref *wn-left* s)))
-                                   (max 0 (- (aref *wn-bottom* s) (aref *wn-top* s))) 0)))
+        (t (let ((r (host-win-open 0 (max 0 (wnd-width s))
+                                   (max 0 (wnd-height s)) 0)))
              (declare (type s32 r))
              (cond ((= r 0)
                     (setq *wnd-host* s)
@@ -449,11 +465,105 @@
   (setf (aref *wn-style* s) (logior (aref *wn-style* s) +wnd-ws-visible+))
   nil)
 
+;; [WINESRC] include/winuser.h (facts): the messages sent here, and the flags of a WINDOWPOS
+(defconstant +wm-create+ #x0001)
+(defconstant +wm-destroy+ #x0002)
+(defconstant +wm-move+ #x0003)
+(defconstant +wm-showwindow+ #x0018)
+(defconstant +wm-windowposchanged+ #x0047)
+(defconstant +wm-nccreate+ #x0081)
+(defconstant +wm-ncdestroy+ #x0082)
+(defconstant +wm-nccalcsize+ #x0083)
+(defconstant +wnd-swp-framechanged+ #x0020)
+(defconstant +wnd-swp-noclientsize+ #x0800)
+(defconstant +wnd-swp-noclientmove+ #x1000)
+(defconstant +wnd-pos-shown+ #x0043 "SWP_SHOWWINDOW | SWP_NOMOVE | SWP_NOSIZE: the client's size and place are told")
+(defconstant +wnd-pos-hidden+ #x1883 "SWP_HIDEWINDOW | SWP_NOMOVE | SWP_NOSIZE, no change of the client")
+
+(declaim (type (simple-array u32 (#.+wnd-max+)) *wn-tid*))
+(defparameter *wn-tid* (make-array +wnd-max+ :element-type 'u32 :initial-element 0) "the thread that made the window")
+
+(defun wnd-tell-size (s size move)
+  "WM_SIZE (SIZE 1) and WM_MOVE (MOVE 1) to window S with its client's size and place"
+  (declare (type u32 s size move))
+  (let ((h (wnd-handle s)) (w (wrap 32 (wnd-width s)))
+        (b (wrap 32 (wnd-height s))))
+    (declare (type u64 h) (type u32 w b))
+    (when (= size 1)
+      (ucb-send h #x0005 0 (logior (logand w #xFFFF) (ash (logand b #xFFFF) 16)) +ucb-plain+ +ucb-ignore+))
+    (when (= move 1)
+      (ucb-send h +wm-move+ 0 (logior (logand (wrap 32 (aref *wn-left* s)) #xFFFF)
+                                      (ash (logand (wrap 32 (aref *wn-top* s)) #xFFFF) 16))
+                +ucb-plain+ +ucb-ignore+))
+    nil))
+
+;; [WINESRC] dlls/win32u/defwnd.c, handle_window_pos_changed: DefWindowProc of WM_WINDOWPOSCHANGED
+(defun wnd-default-pos-changed (hwnd pos)
+  "WM_MOVE and WM_SIZE for the WINDOWPOS at POS, unless its flags say that the client has neither moved nor changed"
+  (declare (type u64 hwnd pos))
+  (let ((s (wnd-slot hwnd)))
+    (declare (type u32 s))
+    (when (and (/= s +wnd-max+) (/= pos 0))
+      (let ((flags (mem-read 32 (+ pos (* 2 (nt-fact-word-bytes)) 16) :le)))
+        (declare (type u32 flags))
+        (when (= (logand flags +wnd-swp-noclientmove+) 0) (wnd-tell-size s 0 1))
+        (when (= (logand flags +wnd-swp-noclientsize+) 0) (wnd-tell-size s 1 0))))
+    0))
+
+;; [WINESRC] dlls/win32u/message.c, send_window_message: in a system call, the procedure's result is the call's
+(defun wnd-send (hwnd msg wp lp)
+  "the message to HWND's procedure when the system call's body has returned, its result the system call's -> 0"
+  (declare (type u64 hwnd wp lp) (type u32 msg))
+  (cond ((= hwnd #xFFFF)                     ; HWND_BROADCAST: the top-level windows
+         (loop for i of-type u32 from 1 below +wnd-max+
+               do (when (and (= (aref *wn-used* i) 1) (= (aref *wn-parent* i) +wnd-desktop+))
+                    (ucb-send (wnd-handle i) msg wp lp +ucb-plain+ +ucb-ignore+)))
+         1)
+        ((= (wnd-slot hwnd) +wnd-max+) (wnd-err +wnd-err-invalid-window-handle+) 0)
+        (t (ucb-send hwnd msg wp lp +ucb-plain+ +ucb-result+) 0)))
+
+;; [WINESRC] include/ntuser.h, NtUserMessageCall codes; enum wm_char_mapping
+(defconstant +wnd-map-send+ 1)
+(defconstant +wnd-map-dispatch+ 4)
+(defconstant +wnd-map-call+ 5)
+
+(defun wnd-message-call (hwnd msg wp lp info type ansi)
+  "NtUserMessageCall ([WINESRC] dlls/win32u/message.c): TYPE says which of user32's calls it is, INFO what belongs to it"
+  (declare (type u64 hwnd wp lp info) (type u32 msg type ansi))
+  (let ((s (wnd-slot hwnd)))
+    (declare (type u32 s))
+    (cond
+      ((= type #x029E) (u32-def-wnd-proc hwnd msg wp lp ansi))                    ; DefWindowProc
+      ((= type #x02AB)                                                            ; CallWindowProc: INFO's func is the procedure
+       (let ((proc (nt-ptr info)))
+         (declare (type u64 proc))
+         (if (= proc 0) 0 (progn (ucb-proc-params info proc hwnd msg wp lp ansi +wnd-map-call+)
+                                 ;; no window's: the procedure takes what the caller gives
+                                 (mem-write 32 (+ info (nt-at :win-proc :ansi-dst)) ansi :le)
+                                 1))))
+      ((or (= type #x3001) (and (= type #x02B1) (/= info 0) (/= hwnd #xFFFF)))    ; GetDispatchParams; SendMessage
+       ;; user32.dll calls the procedure itself when it gets the parameters
+       (cond ((= hwnd 0) 0)
+             ((= s +wnd-max+) (wnd-err +wnd-err-invalid-window-handle+) 0)
+             ((= (aref *wn-proc* s) 0) 0)
+             (t (ucb-proc-params info (aref *wn-proc* s) hwnd msg wp lp ansi
+                                 (if (= type #x3001) +wnd-map-dispatch+ +wnd-map-send+))
+                (if (= type #x3001) 1 0))))
+      ((or (= type #x02B1) (= type #x02B7)) (wnd-send hwnd msg wp lp))            ; SendMessage, SendNotifyMessage
+      ((= type #x02B3)                                                            ; SendMessageTimeout: result last, set
+       (nt-set-ptr (+ info 8) 1)
+       (wnd-send hwnd msg wp lp))
+      ((or (= type #x0303) (= type #x0304) (= type #x3002)) 0)                    ; Wine's message traces
+      (t (say 2 "win32: NtUserMessageCall type " (hex type 4) " is not made: 0") 0))))
+
 ;; [WINESRC] dlls/win32u/window.c, show_window (SW_HIDE clears WS_VISIBLE)
 (defun wnd-hide (s)
   "window S hidden: its visible bit cleared; a host window stays shown (said: the window state has no hide)"
   (declare (type u32 s))
   (setf (aref *wn-style* s) (logand (aref *wn-style* s) (lognot +wnd-ws-visible+)))
+  (wnd-tell +wnd-g-show-proc+ "win32: NtUserShowWindow: the window proc is not called"
+    (ucb-send (wnd-handle s) +wm-showwindow+ 0 0 +ucb-plain+ +ucb-ignore+)
+    (ucb-send (wnd-handle s) +wm-windowposchanged+ 0 +wnd-pos-hidden+ +ucb-pos+ +ucb-ignore+))
   (when (= *wnd-host* s)
     (wnd-gap +wnd-g-hide+ "win32: NtUserShowWindow: the host window is not hidden (the window state has no hide)"))
   nil)
@@ -465,7 +575,8 @@
   (declare (type u32 s) (type s32 cmd))
   (let ((was (wnd-visible s)))
     (declare (type u32 was))
-    (cond ((or (= cmd +wnd-sw-showminimized+) (= cmd +wnd-sw-showmaximized+) (= cmd +wnd-sw-minimize+)
+    (cond ((= (aref *wn-parent* s) +wnd-message+) was)
+          ((or (= cmd +wnd-sw-showminimized+) (= cmd +wnd-sw-showmaximized+) (= cmd +wnd-sw-minimize+)
                (= cmd +wnd-sw-showminnoactive+) (= cmd +wnd-sw-forceminimize+))
            (wnd-gap +wnd-g-show-minmax+ "win32: NtUserShowWindow: the minimised and maximised states are not made")
            0)
@@ -476,8 +587,11 @@
                (= cmd +wnd-sw-showna+) (= cmd +wnd-sw-restore+) (= cmd +wnd-sw-showdefault+))
            (when (= was 0)
              (wnd-set-visible s)
-             (wnd-gap +wnd-g-show-proc+ "win32: NtUserShowWindow: the window proc is not called (no user callback yet)")
-             (wnd-host-open s))
+             (wnd-host-open s)
+             (u32-invalidate-rect (wnd-handle s) 0 1)
+             (wnd-tell +wnd-g-show-proc+ "win32: NtUserShowWindow: the window proc is not called"
+               (ucb-send (wnd-handle s) +wm-showwindow+ 1 0 +ucb-plain+ +ucb-ignore+)
+               (ucb-send (wnd-handle s) +wm-windowposchanged+ 0 +wnd-pos-shown+ +ucb-pos+ +ucb-ignore+)))
            was)
           (t was))))
 
@@ -543,7 +657,8 @@
           (if (= leaf +wnd-max+)
               (setq go 0)
               (progn
-                (wnd-gap +wnd-g-destroy-proc+ "win32: NtUserDestroyWindow: the window proc is not called (no user callback yet)")
+                (when (= *sys-in* 0)
+                  (wnd-gap +wnd-g-destroy-proc+ "win32: NtUserDestroyWindow: a child's window proc is not called"))
                 (wnd-free leaf))))))
     (wnd-free s)
     nil))
@@ -719,7 +834,7 @@
     (cond ((<= count 0) 0)
           ((= s +wnd-max+) 0)
           ((= s 0) (mem-write 16 text 0 :le) 0)
-          (t (let ((n (min (1- count) (aref *wn-text-len* s))))
+          (t (let ((n (min (- count 1) (aref *wn-text-len* s))))
                (declare (type s32 n))
                (dotimes (i n)
                  (mem-write 16 (+ text (* 2 i)) (aref *wn-text* (+ (* s +wnd-text-max+) i)) :le))
@@ -730,7 +845,7 @@
 ;; host window: no monitor model; said), packed w | h << 16
 (defun wnd-work-size ()
   (wnd-gap +wnd-g-create-work+ "win32: NtUserCreateWindowEx: the work area is host window 0's size, 0 with no host window (no monitor model)")
-  (if (= *wnd-host* +wnd-max+) 0 (host-win-get 0 win-size)))
+  (disp-size))
 
 ;; [WINESRC] dlls/win32u/window.c, is_default_coord (CW_USEDEFAULT and 8000h)
 (defun wnd-default-coord-p (v)
@@ -746,8 +861,8 @@
   (declare (type u32 w cls ex-style style ansi) (type u64 window-name parent menu class-instance instance)
            (type s32 x y cx cy))
   (let* ((child (= (logand style (logior +wnd-ws-popup+ +wnd-ws-child+)) +wnd-ws-child+))
-         (par (if (and (/= parent 0) child) parent +wnd-desktop+))
-         (own (if (and (/= parent 0) (not child)) parent 0))
+         (par (if (or (= parent +wnd-message+) (and (/= parent 0) child)) parent +wnd-desktop+))
+         (own (if (and (/= parent 0) (/= parent +wnd-message+) (not child)) parent 0))
          (sw +wnd-sw-show+)
          (xx x) (yy y) (cxx cx) (cyy cy)
          (minmax (logand style (logior +wnd-ws-maximize+ +wnd-ws-minimize+)))
@@ -761,7 +876,7 @@
                        (= (logand st2 (logior +wnd-ws-popup+ +wnd-ws-child+)) 0))
                   (logior ex1 +wnd-ws-ex-windowedge+)
                   ex1)))
-    (declare (type u32 par own minmax st1 st2 ex1 ex2) (type s32 sw xx yy cxx cyy))
+    (declare (type u64 par own) (type u32 minmax st1 st2 ex1 ex2) (type s32 sw xx yy cxx cyy))
     ;; the default coordinates (fix_cs_coordinates): a child or popup takes 0, an overlapped window the work area
     (if (/= (logand style (logior +wnd-ws-popup+ +wnd-ws-child+)) 0)
         (progn
@@ -799,7 +914,17 @@
     (dotimes (k +wnd-extra-max+) (setf (aref *wn-extra* (+ (* w +wnd-extra-max+) k)) 0))
     (setf (aref *wc-refs* cls) (+ (aref *wc-refs* cls) 1))
     (wnd-text-copy w window-name)
-    (wnd-gap +wnd-g-create-proc+ "win32: NtUserCreateWindowEx: the window proc is not called (no user callback yet)")
+    (setf (aref *wn-tid* w) *thr-current-id*)
+    ;; WM_NCCREATE may refuse the window and WM_CREATE too; a child's or popup's size is told now, another's at its
+    ;; first show (WIN_NEED_SIZE)
+    (when (= *sys-in* 1)
+      (let ((h (wnd-handle w)))
+        (declare (type u64 h))
+        (ucb-send h +wm-nccreate+ 0 0 +ucb-create+ +ucb-nccreate+)
+        (ucb-send h +wm-nccalcsize+ 0 0 +ucb-rect+ +ucb-ignore+)
+        (ucb-send h +wm-create+ 0 0 +ucb-create+ +ucb-oncreate+)
+        (when (/= (logand st2 (logior +wnd-ws-popup+ +wnd-ws-child+)) 0)
+          (wnd-tell-size w 1 1))))
     (wnd-gap +wnd-g-create-nc+ "win32: NtUserCreateWindowEx: the non-client area and the track sizes are not made (the client is the window)")
     (when (/= (logand style +wnd-ws-visible+) 0)
       (wnd-show-slot w sw))
@@ -816,11 +941,7 @@
          (w +wnd-max+))
     (declare (type u32 pslot cls w))
     (cond
-      ((= parent #xFFFFFFFFFFFFFFFD)
-       (wnd-gap +wnd-g-create-msg+ "win32: NtUserCreateWindowEx: message-only windows (HWND_MESSAGE) are not made")
-       (wnd-err +wnd-err-call-not-implemented+)
-       0)
-      ((and (/= parent 0) (= pslot +wnd-max+))
+      ((and (/= parent 0) (/= parent +wnd-message+) (= pslot +wnd-max+))
        (say 2 "win32: NtUserCreateWindowEx: the parent " (hex parent 16) " is not a window: ERROR_INVALID_WINDOW_HANDLE")
        (wnd-err +wnd-err-invalid-window-handle+)
        0)
@@ -854,6 +975,17 @@
           ((= s 0) (wnd-err +wnd-err-access-denied+) 0)
           (t (wnd-show-slot s cmd)))))
 
+;; WM_DESTROY or WM_NCDESTROY to S and the windows below it, in the order of the slots: S first, or last with LAST 1.
+;; *(Wine walks the tree; a window below S is mostly made after its parent, whose slot is then the lower one)*
+(defun wnd-tell-destroy (s msg last)
+  (declare (type u32 s msg last))
+  (when (= last 0) (ucb-send (wnd-handle s) msg 0 0 +ucb-plain+ +ucb-ignore+))
+  (loop for w of-type u32 from 1 below +wnd-max+
+        do (when (and (/= w s) (= (aref *wn-used* w) 1) (= (wnd-under w s) 1))
+             (ucb-send (wnd-handle w) msg 0 0 +ucb-plain+ +ucb-ignore+)))
+  (when (= last 1) (ucb-send (wnd-handle s) msg 0 0 +ucb-plain+ +ucb-ignore+))
+  nil)
+
 ;; [WINESRC] dlls/win32u/window.c, NtUserDestroyWindow (user_destroy_window: the children first; the desktop is refused)
 (defun wnd-destroy (hwnd)
   (declare (type u64 hwnd))
@@ -861,6 +993,14 @@
     (declare (type u32 s))
     (cond ((= s +wnd-max+) (wnd-err +wnd-err-invalid-window-handle+) 0)
           ((= s 0) (wnd-err +wnd-err-access-denied+) 0)
+          ((= *sys-in* 1)
+           ;; the windows from S down hear of it while they still are, WM_DESTROY the parents first and WM_NCDESTROY
+           ;; the children first (destroy_window, send_destroy_message); then S is freed with what is below it
+           (when (= (wnd-visible s) 1) (wnd-hide s))
+           (wnd-tell-destroy s +wm-destroy+ 0)
+           (wnd-tell-destroy s +wm-ncdestroy+ 1)
+           (when (= (ucb-free-window hwnd) 0) (wnd-destroy-tree s))
+           1)
           (t (wnd-destroy-tree s) 1))))
 
 ;; [WINESRC] dlls/win32u/window.c, NtUserSetWindowPos: the rectangle (SWP_NOMOVE, SWP_NOSIZE), the show and the hide
@@ -876,13 +1016,24 @@
                   (nosize (/= (logand flags +wnd-swp-nosize+) 0))
                   (left (if nomove (aref *wn-left* s) x))
                   (top (if nomove (aref *wn-top* s) y))
-                  (width (if nosize (- (aref *wn-right* s) (aref *wn-left* s)) cx))
-                  (height (if nosize (- (aref *wn-bottom* s) (aref *wn-top* s)) cy)))
+                  (width (if nosize (wnd-width s) cx))
+                  (height (if nosize (wnd-height s) cy)))
              (declare (type s32 left top width height))
              (when (= (logand flags +wnd-swp-nozorder+) 0)
                (wnd-gap +wnd-g-zorder+ "win32: NtUserSetWindowPos: the z order is not kept (no stacking model)"))
-             (wnd-rect-set s left top width height)
-             (wnd-gap +wnd-g-setpos-proc+ "win32: NtUserSetWindowPos: the window proc is not called (no user callback yet)")
+             (let ((moved (or (/= left (aref *wn-left* s)) (/= top (aref *wn-top* s))))
+                   (sized (or (/= width (wnd-width s))
+                              (/= height (wnd-height s)))))
+               (wnd-rect-set s left top width height)
+               (when sized (u32-invalidate-rect hwnd 0 1))
+               (when (or moved sized (/= (logand flags +wnd-swp-framechanged+) 0))
+                 (wnd-tell +wnd-g-setpos-proc+ "win32: NtUserSetWindowPos: the window proc is not called"
+                   (when (or sized (/= (logand flags +wnd-swp-framechanged+) 0))
+                     (ucb-send hwnd +wm-nccalcsize+ 0 0 +ucb-rect+ +ucb-ignore+))
+                   (ucb-send hwnd +wm-windowposchanged+ 0
+                             (logior (logand flags #xFFFF) (if moved 0 +wnd-swp-noclientmove+)
+                                     (if sized 0 +wnd-swp-noclientsize+))
+                             +ucb-pos+ +ucb-ignore+))))
              (wnd-host-want-size s)
              (when (/= (logand flags +wnd-swp-hidewindow+) 0) (wnd-hide s))
              (when (/= (logand flags +wnd-swp-showwindow+) 0) (wnd-show-slot s +wnd-sw-show+))
@@ -991,7 +1142,7 @@
                   (keep (logand nv (lognot (logior +wnd-ws-visible+ +wnd-ws-maximize+ +wnd-ws-minimize+))))
                   (vis (if (/= (logand nv +wnd-ws-visible+) 0) 1 0)))
              (declare (type u32 was old nv keep vis))
-             (wnd-gap +wnd-g-long-proc+ "win32: NtUserSetWindowLong: WM_STYLECHANGING and WM_STYLECHANGED are not sent (no user callback yet)")
+             (wnd-gap +wnd-g-long-proc+ "win32: NtUserSetWindowLong: WM_STYLECHANGING and WM_STYLECHANGED are not sent")
              (when (/= (logand nv (logior +wnd-ws-maximize+ +wnd-ws-minimize+)) 0)
                (wnd-gap +wnd-g-show-minmax+ "win32: NtUserShowWindow: the minimised and maximised states are not made"))
              ;; the visible bit keeps its state here; a change of it is a show or a hide
@@ -1003,7 +1154,7 @@
           ((= offset +wnd-gwl-exstyle+)
            (let ((old (aref *wn-exstyle* s)))
              (declare (type u32 old))
-             (wnd-gap +wnd-g-long-proc+ "win32: NtUserSetWindowLong: WM_STYLECHANGING and WM_STYLECHANGED are not sent (no user callback yet)")
+             (wnd-gap +wnd-g-long-proc+ "win32: NtUserSetWindowLong: WM_STYLECHANGING and WM_STYLECHANGED are not sent")
              (setf (aref *wn-exstyle* s)
                    (logior (logand (ldb (byte 32 0) newval) (lognot +wnd-ws-ex-topmost+))
                            (logand old +wnd-ws-ex-topmost+)))
@@ -1049,7 +1200,9 @@
            (wnd-err +wnd-err-invalid-window-handle+)
            0)
           ((= hwnd prev) prev)
-          (t (wnd-gap +wnd-g-focus-proc+ "win32: NtUserSetFocus: WM_KILLFOCUS and WM_SETFOCUS are not sent (no user callback yet)")
+          (t (wnd-tell +wnd-g-focus-proc+ "win32: NtUserSetFocus: WM_KILLFOCUS and WM_SETFOCUS are not sent"
+               (when (/= prev 0) (ucb-send prev +wm-killfocus+ hwnd 0 +ucb-plain+ +ucb-ignore+))
+               (when (/= hwnd 0) (ucb-send hwnd +wm-setfocus+ prev 0 +ucb-plain+ +ucb-ignore+)))
              (setq *wnd-focus* hwnd)
              prev))))
 
@@ -1064,7 +1217,10 @@
            0)
           ((and (/= hwnd 0) (= (logand (aref *wn-style* s) (logior +wnd-ws-popup+ +wnd-ws-child+)) +wnd-ws-child+))
            prev)
-          (t (wnd-gap +wnd-g-active-proc+ "win32: NtUserSetActiveWindow: WM_ACTIVATE is not sent (no user callback yet)")
+          ((= hwnd prev) prev)
+          (t (wnd-tell +wnd-g-active-proc+ "win32: NtUserSetActiveWindow: WM_ACTIVATE is not sent"
+               (when (/= prev 0) (ucb-send prev +wm-activate+ +wa-inactive+ hwnd +ucb-plain+ +ucb-ignore+))
+               (when (/= hwnd 0) (ucb-send hwnd +wm-activate+ +wa-active+ prev +ucb-plain+ +ucb-ignore+)))
              (setq *wnd-active* hwnd)
              prev))))
 
@@ -1075,8 +1231,9 @@
   (if (= (wnd-slot hwnd) +wnd-max+)
       0
       (progn
-        (wnd-gap +wnd-g-foreground+ "win32: NtUserSetForegroundWindow: the foreground lock is not checked and WM_ACTIVATE is not sent (no user callback yet)")
+        (wnd-gap +wnd-g-foreground+ "win32: NtUserSetForegroundWindow: the foreground lock is not checked")
         (setq *wnd-foreground* hwnd)
+        (when (= *sys-in* 1) (wnd-active-set hwnd))
         1)))
 
 ;;; ---- the DPI and the DPI awareness ([WINESRC] dlls/win32u/sysparams.c) --------------------------------------
@@ -1109,11 +1266,10 @@
          (badflags (/= (logand flags #x3FFE0000) 0))
          (gdi (/= (logand flags #x40000000) 0)))
     (declare (type u32 aw flags ver cdpi))
-    (case aw
-      (0 (if (or badflags (/= ver 1) (/= cdpi +wnd-dpi-default+)) 0 1))
-      (1 (if (or badflags gdi (/= ver 1) (and (/= dpi 0) (/= cdpi dpi))) 0 1))
-      (2 (if (or badflags gdi (and (/= ver 1) (/= ver 2)) (/= cdpi 0)) 0 1))
-      (t 0))))
+    (cond ((= aw 0) (if (or badflags (/= ver 1) (/= cdpi +wnd-dpi-default+)) 0 1))
+          ((= aw 1) (if (or badflags gdi (/= ver 1) (and (/= dpi 0) (/= cdpi dpi))) 0 1))
+          ((= aw 2) (if (or badflags gdi (and (/= ver 1) (/= ver 2)) (/= cdpi 0)) 0 1))
+          (t 0))))
 
 ;; [WINESRC] dlls/win32u/sysparams.c, NtUserSetProcessDpiAwarenessContext: a valid context, set once (else access denied)
 (defun wnd-dpi-process-set (ctx unknown)
@@ -1192,10 +1348,7 @@
 ;; are host window 0's logical size (no monitor model: said); -1 for an index not made here (the caller's)
 (defun wnd-sysmetric (index)
   (declare (type s32 index))
-  (case index
-    ((0 1)
-      (if (= *wnd-host* +wnd-max+)
-          (progn (wnd-gap +wnd-g-screen+ "win32: NtUserGetSystemMetrics: the screen is host window 0's size, 0 with no host window (no monitor model)") 0)
-          (let ((sz (host-win-get 0 win-size)))
-            (if (= index 0) (ldb (byte 16 0) sz) (ldb (byte 16 16) sz)))))
-    (t -1)))
+  (cond ((or (= index 0) (= index 1))
+         (let ((sz (disp-size)))
+           (if (= index 0) (ldb (byte 16 0) sz) (ldb (byte 16 16) sz))))
+        (t -1)))

@@ -31,6 +31,8 @@
   ;; the same file's struct exc_stack_layout: the addresses of the record and of the CONTEXT first, as the call's
   ;; arguments
   :exc (:size #x340 :pointers t :record #x8 :context #x58 :context-ex #x324 :align 64)
+  ;; the same file's struct callback_stack_layout; the arguments follow it
+  :callback (:size #x1C :pc 0 :id 4 :args 8 :len #xC :sp #x18 :align 4 :below 0)
   ;; include/wine/asm.h, __ASM_SYSCALL_FUNC for __i386__ (nt/syscall.lisp has the bytes). Windows' own stubs enter
   ;; the kernel by INT 2Eh or through KUSER_SHARED_DATA's SystemCall: not described
   :syscall (:stub :x86 :number 0)

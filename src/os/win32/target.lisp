@@ -20,6 +20,7 @@
 ;;;;     :context PLIST                the CONTEXT structure (below; nt/context.lisp)
 ;;;;     :start PLIST                  a thread's first CONTEXT (nt/start.lisp)
 ;;;;     :exc PLIST                    the stack KiUserExceptionDispatcher is given (nt/except.lisp)
+;;;;     :callback PLIST               the stack KiUserCallbackDispatcher is given (nt/ucb.lisp)
 ;;;;     :syscall PLIST | (:refused WHY)   the system calls (nt/syscall.lisp)
 ;;;;     :unwind (:kind K :entry N)    its .pdata: the format and an entry's bytes
 ;;;;     :cite (TEXT ...))             the sources of the whole; a fact from elsewhere says so beside it
@@ -246,6 +247,30 @@
 
 ;; STARTUPINFOW and STARTUPINFOA ([WINESRC] include/winbase.h: the size, three pointers, eight DWORDs, two
 ;; WORDs, a pointer, three HANDLEs)
+;; what win32u calls user32.dll with ([WINESRC] include/ntuser.h, struct win_proc_params and struct
+;; enum_display_monitor_params)
+(define-nt-struct :win-proc
+  (:func #x0 #x0)
+  (:hwnd #x4 #x8)
+  (:msg #x8 #x10)
+  (:wparam #xC #x18)
+  (:lparam #x10 #x20)
+  (:ansi #x14 #x28)
+  (:ansi-dst #x18 #x2C)
+  (:mapping #x1C #x30)
+  (:dpi-context #x20 #x34)
+  (:proc-a #x24 #x38)
+  (:proc-w #x28 #x40)
+  (:end #x2C #x48))
+
+(define-nt-struct :enum-monitor
+  (:proc #x0 #x0)
+  (:monitor #x4 #x8)
+  (:hdc #x8 #x10)
+  (:rect #xC #x18)
+  (:lparam #x1C #x28)
+  (:end #x20 #x30))
+
 (define-nt-struct :startup
   (:size #x0 #x0)
   (:std-input #x38 #x50)

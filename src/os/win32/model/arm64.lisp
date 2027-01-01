@@ -28,6 +28,8 @@
   :start (:routine #x8 :argument #x10 :below 0 :flags #x400017 :teb #x98 :set () :thunk-below 0)
   ;; the same file's struct exc_stack_layout: the two words at 450h are Sp and Pc again
   :exc (:size #x470 :context 0 :context-ex #x390 :record #x3B0 :sp-pc #x450 :align 16)
+  ;; the same file's struct callback_stack_layout; the arguments follow it, and KeUserModeCallback leaves 16 bytes
+  :callback (:size #x30 :args 0 :len 8 :id #xC :lr #x18 :sp #x20 :pc #x28 :align 16 :below 16)
   ;; include/wine/asm.h, __ASM_SYSCALL_FUNC for __aarch64__: the number in X8, the caller's return address in X9
   ;; (nt/syscall.lisp has the words). Windows' own stubs are SVC #N: not described
   :syscall (:stub :arm64 :number 8)

@@ -27,6 +27,8 @@
           :thunk-below 8)
   ;; the same file's struct exc_stack_layout; the machine frame is Rip, Cs, EFlags, Rsp, Ss
   :exc (:size #x5C0 :context 0 :context-ex #x4D0 :record #x4F0 :frame #x590 :align 64)
+  ;; the same file's struct callback_stack_layout, its machine frame as above; the arguments follow it
+  :callback (:size #x58 :args #x20 :len #x28 :id #x2C :pc #x30 :sp #x48 :align 16 :below 0)
   ;; include/wine/asm.h, __ASM_SYSCALL_FUNC (nt/syscall.lisp has the bytes)
   :syscall (:stub :x64 :number 0)
   ;; RUNTIME_FUNCTION: BeginAddress, EndAddress, UnwindData ([PECOFF], "The .pdata Section")

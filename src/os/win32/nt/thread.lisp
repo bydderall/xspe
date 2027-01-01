@@ -328,6 +328,7 @@
   (declare (type u32 i code))
   (setf (aref *thr-state* i) +thr-exited+ (aref *thr-exit* i) code)
   (sy-abandon-mutants (thread-id-of i))
+  (ucb-thread-end i)
   (thread-wake +wait-objects+ 0)
   (let ((live 0))
     (declare (type u32 live))

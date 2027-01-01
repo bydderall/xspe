@@ -10,13 +10,12 @@
 ;;;; The display is one monitor, handle 1, on the display device \\.\DISPLAY1, primary. Wine numbers the monitors from 1
 ;;;; (UlongToHandle(++monitor_count), sysparams.c): the handle is xspe's choice here. The monitor is host window 0's
 ;;;; logical size at the system DPI (win-size); GetPrimaryMonitorRect(0) gives the physical size (win-pixels), as Wine's
-;;;; raw rectangle. Before host window 0 opens the size is 0, the rule of WND-SYSMETRIC (nt/wnd.lisp). The work area is the
-;;;; whole screen: no taskbar is modelled (said). The monitor's enumeration needs the user callback
-;;;; (NtUserCallEnumDisplayMonitor through KeUserModeCallback): not made; see DISP-ENUM-MONITORS.
+;;;; raw rectangle. Before host window 0 opens it is 1024 by 768, the null driver's only mode (+DISP-SIZE-NONE+). The work
+;;;; area is the whole screen: no taskbar is modelled (said).
 ;;;;
 ;;;; The registry is not read: the SPI and the metrics take the defaults of Wine's entries (the UINT_ENTRY, TWIPS_ENTRY,
 ;;;; BOOL_ENTRY ... of sysparams.c), as init_entry gives them with no registry value (said once: +DISP-G-REGISTRY+).
-;;;; The fonts are GDI's: the metrics and the NONCLIENTMETRICS that need a font's text metrics are not made (said).
+;;;; The heights that Wine raises to a font's text height are the entries' own (no text metrics here).
 
 (in-package :os.win32)
 
@@ -26,11 +25,9 @@
 (defconstant +disp-g-dialog+ 0)          ; GetDialogBaseUnits: the character size is GDI's
 (defconstant +disp-g-input-time+ 1)      ; GetLastInputTime: the server's last input time is not kept here
 (defconstant +disp-g-displaychange+ 2)   ; DisplayModeChanged: no WM_DISPLAYCHANGE is sent (the display is static)
-(defconstant +disp-g-enum-callback+ 3)   ; EnumDisplayMonitors: the user callback is not made
 (defconstant +disp-g-enum-dc+ 4)         ; EnumDisplayMonitors with a DC: the DC's clip box is GDI's
 (defconstant +disp-g-screen+ 5)          ; no host window: the screen is 0
 (defconstant +disp-g-font+ 6)            ; metrics that need a font's text metrics
-(defconstant +disp-g-nonclient+ 7)       ; SPI_GETNONCLIENTMETRICS: the LOGFONTs are GDI's
 (defconstant +disp-g-dev-strings+ 8)     ; EnumDisplayDevices: the adapter string, DeviceID and DeviceKey
 (defconstant +disp-g-proc+ 9)            ; GetClassLongPtrA(GCLP_WNDPROC): the procedure is as stored
 (defconstant +disp-g-class-extra+ 10)    ; GetClassLongPtr: the class's extra bytes are not kept
@@ -146,10 +143,12 @@
 ;;; ---- the monitor: its size, its rectangles ------------------------------------------------------------------
 
 ;; [WINESRC] dlls/win32u/sysparams.c, monitor_get_rect (the logical size; no window: 0, said)
+(defconstant +disp-size-none+ (logior 1024 (ash 768 16)) "w | h << 16 with no host window: the null driver's mode")
 (defun disp-size ()
-  "host window 0's logical size as w | h << 16 (win-size), 0 before the window is open (said)"
+  "host window 0's logical size as w | h << 16 (win-size); +DISP-SIZE-NONE+ before the window is open (said)"
   (if (= *wnd-host* +wnd-max+)
-      (progn (disp-once +disp-g-screen+ "win32: no monitor model: the screen is host window 0's size, 0 before that window is open") 0)
+      (progn (disp-once +disp-g-screen+ "win32: no monitor model: the screen is host window 0's size, 1024 by 768 before that window is open")
+             +disp-size-none+)
       (host-win-get 0 win-size)))
 
 ;; [WINESRC] dlls/win32u/sysparams.c, monitor_get_rect (the monitor's logical width)
@@ -159,8 +158,8 @@
 
 ;; [WINESRC] dlls/win32u/sysparams.c, get_primary_monitor_rect(0): the raw (physical) size, no DPI mapping (win-pixels)
 (defun disp-pixels ()
-  "host window 0's size in pixels as w | h << 16, 0 before the window is open (no message: see DISP-SIZE)"
-  (if (= *wnd-host* +wnd-max+) 0 (host-win-get 0 win-pixels)))
+  "host window 0's size in pixels as w | h << 16, as DISP-SIZE before the window is open (no message: see there)"
+  (if (= *wnd-host* +wnd-max+) +disp-size-none+ (host-win-get 0 win-pixels)))
 
 ;; [WINESRC] dlls/win32u/sysparams.c, monitor_get_rect (the monitor's rectangle: 0, 0, its size)
 (defun disp-mon-rect-put (at)
@@ -253,10 +252,10 @@
 
 ;; [WINESRC] dlls/win32u/sysparams.c, NtUserEnumDisplayMonitors (the monitors that meet the rectangle are enumerated; with
 ;; none, TRUE; a callback that fails gives FALSE, the value Wine gives when KeUserModeCallback fails)
-(defun disp-enum-monitors (hdc rect)
-  "NtUserEnumDisplayMonitors(hdc, rect, proc): TRUE when no monitor meets the rectangle (or the rectangle is empty); the
-   callback is not made, so a monitor that meets it gives FALSE (said). A DC's clip box is GDI's: FALSE (said)"
-  (declare (type u64 hdc rect))
+(defun disp-enum-monitors (hdc rect proc lparam)
+  "NtUserEnumDisplayMonitors(hdc, rect, proc, lparam): TRUE when no monitor meets the rectangle (or the rectangle is
+   empty), else what the procedure gives for the monitor (UCB-MONITOR). A DC's clip box is GDI's: FALSE (said)"
+  (declare (type u64 hdc rect proc lparam))
   (cond
     ((/= hdc 0)
      (disp-once +disp-g-enum-dc+ "win32: EnumDisplayMonitors with a DC: the DC's clip box is GDI's (not read): FALSE")
@@ -264,16 +263,14 @@
     ((= rect 0)
      (if (= (disp-hits -2147483648 -2147483648 2147483647 2147483647) 0)
          1
-         (progn (disp-once +disp-g-enum-callback+ "win32: EnumDisplayMonitors: a monitor is enumerated, but the user callback (NtUserCallEnumDisplayMonitor) is not made: FALSE")
-                0)))
+         (ucb-monitor proc lparam)))
     (t
      (let ((l (disp-rect-field rect 0)) (tp (disp-rect-field rect 4))
            (r (disp-rect-field rect 8)) (b (disp-rect-field rect 12)))
        (declare (type s32 l tp r b))
        (cond ((or (<= r l) (<= b tp)) 1)
              ((= (disp-hits l tp r b) 0) 1)
-             (t (disp-once +disp-g-enum-callback+ "win32: EnumDisplayMonitors: a monitor is enumerated, but the user callback (NtUserCallEnumDisplayMonitor) is not made: FALSE")
-                0))))))
+             (t (ucb-monitor proc lparam)))))))
 
 ;; [WINESRC] dlls/win32u/sysparams.c, get_monitor_info (MONITORINFO: cbSize 40 or MONITORINFOEXW 104; the rectangles; the
 ;; flags PRIMARY; szDevice of the EX form; an unknown handle is ERROR_INVALID_MONITOR_HANDLE)
@@ -370,10 +367,47 @@
              1)))
 
 ;; [WINESRC] dlls/win32u/sysparams.c, NtUserSystemParametersInfo (the actions of the GET entries served; the others said)
-(defun disp-spi (action ptr)
+;; [WINESRC] dlls/win32u/sysparams.c, FONT_ENTRY, get_font_entry: the stock DEFAULT_GUI_FONT with the entry's weight, its
+;; height at DPI; LOGFONTW is 92 bytes, lfHeight 0, lfWeight 16, lfCharSet 23 (DEFAULT_CHARSET 1)
+(defun disp-logfont-put (at weight dpi)
+  (declare (type u64 at) (type u32 weight dpi))
+  (gdi-copy-lf (gdi-slot-of (gdi-stock 17)) at +gdi-lf-size+)
+  (let ((h (sext 32 (mem-read 32 at :le))))
+    (declare (type s32 h))
+    (mem-write 32 at (wrap 32 (if (< h 0) (- (disp-muldiv (- h) dpi (disp-sysdpi))) (disp-muldiv h dpi (disp-sysdpi)))) :le)
+    (mem-write 32 (+ at 16) weight :le)
+    (mem-write 8 (+ at 23) 1))
+  1)
+
+;; [WINESRC] dlls/win32u/sysparams.c, SPI_GETNONCLIENTMETRICS: NONCLIENTMETRICSW, its dimensions and its five fonts in
+;; their order; cbSize 504 has iPaddedBorderWidth (0) at the end
+(defun disp-nonclient-put (at dpi)
+  "SPI_GETNONCLIENTMETRICS at AT for DPI: TRUE, FALSE for a NULL pointer"
+  (declare (type u64 at) (type u32 dpi))
+  (if (= at 0)
+      0
+      (macrolet ((twips (&rest fields)
+                   `(progn ,@(loop for (off v low) in fields
+                                   collect `(mem-write 32 (+ at ,off) (max ,low (disp-twips ,v dpi)) :le))))
+                 (fonts (&rest fields)
+                   `(progn ,@(loop for (off weight) in fields collect `(disp-logfont-put (+ at ,off) ,weight dpi)))))
+        ;; the border, the scroll bar's width and height; the caption's, the small caption's, the menu's width and height
+        (twips (4 -15 1) (8 -240 8) (12 -240 8) (16 -270 8) (20 -270 0) (116 -225 0) (120 -225 0) (216 -270 0) (220 -270 0))
+        ;; the caption's, the small caption's, the menu's, the status bar's, the message box's
+        (fonts (24 700) (124 400) (224 400) (316 400) (408 400))
+        (when (= (mem-read 32 at :le) 504) (mem-write 32 (+ at 500) 0 :le))
+        1)))
+
+;; [WINESRC] dlls/win32u/sysparams.c, USERPREF_ENTRY: a bit of the UserPreferencesMask's default (user_prefs)
+(defconstant +disp-user-prefs+ #x1280000010)
+(defun disp-userpref-put (ptr offset mask)
+  (declare (type u64 ptr) (type u32 offset mask))
+  (disp-put-u32 ptr (if (/= (logand (ash +disp-user-prefs+ (- (* 8 offset))) mask) 0) 1 0)))
+
+(defun disp-spi (action ptr dpi)
   "NtUserSystemParametersInfo(action, ptr) for the GET actions whose entries have defaults here; a SET action, or an action
    not served, is said once and gives FALSE with ERROR_INVALID_SPI_VALUE (Wine's WINE_SPI_FIXME path)"
-  (declare (type u32 action) (type u64 ptr))
+  (declare (type u32 action dpi) (type u64 ptr))
   (disp-once +disp-g-registry+ "win32: the registry is not read: SystemParametersInfo and the metrics give the entries' defaults")
   (case action
     (1 (disp-put-u32 ptr 1))                                         ; SPI_GETBEEP: BEEP_ENTRY TRUE
@@ -387,19 +421,32 @@
     (25 (disp-put-u32 ptr 1))                                        ; SPI_GETICONTITLEWRAP: TRUE
     (27 (disp-put-u32 ptr 0))                                        ; SPI_GETMENUDROPALIGNMENT: 0
     (38 (disp-put-u32 ptr 0))                                        ; SPI_GETDRAGFULLWINDOWS: FALSE
-    (41 (if (= ptr 0)                                                ; SPI_GETNONCLIENTMETRICS: the fonts are GDI's
-            0
-            (progn (disp-once +disp-g-nonclient+ "win32: SystemParametersInfo: SPI_GETNONCLIENTMETRICS needs the LOGFONT entries (GDI, not made): FALSE")
-                   (wnd-err +wnd-err-call-not-implemented+)
-                   0)))
+    (31 (if (= ptr 0) 0 (disp-logfont-put ptr 400 dpi)))             ; SPI_GETICONTITLELOGFONT
+    (41 (disp-nonclient-put ptr dpi))                                ; SPI_GETNONCLIENTMETRICS
     (43 (disp-minimized-put ptr))                                    ; SPI_GETMINIMIZEDMETRICS
     (48 (disp-workarea-put ptr))                                     ; SPI_GETWORKAREA
     (56 (disp-put-u32 ptr 0))                                        ; SPI_GETSHOWSOUNDS: FALSE
+    (66 (if (or (= ptr 0) (/= (mem-read 32 ptr :le) (+ 8 (nt-fact-word-bytes))))   ; SPI_GETHIGHCONTRAST: none
+            0
+            (progn (mem-write 32 (+ ptr 4) 0 :le) (nt-set-ptr (+ ptr 8) 0) 1)))
     (74 (disp-put-u32 ptr (if (/= +disp-font-smoothing+ 0) 1 0)))    ; SPI_GETFONTSMOOTHING: the value is not 0
     (104 (disp-put-u32 ptr +disp-wheel-lines+))                      ; SPI_GETWHEELSCROLLLINES
+    (106 (disp-put-u32 ptr 400))                                     ; SPI_GETMENUSHOWDELAY
     (112 (disp-put-u32 ptr +disp-mouse-speed+))                      ; SPI_GETMOUSESPEED
     (114 (disp-put-u32 ptr 0))                                       ; SPI_GETSCREENSAVERRUNNING: FALSE
     (#x1000 (disp-put-u32 ptr 0))                                    ; SPI_GETACTIVEWINDOWTRACKING: 0
+    (#x1002 (disp-userpref-put ptr 0 #x02))                          ; SPI_GETMENUANIMATION
+    (#x1004 (disp-userpref-put ptr 0 #x04))                          ; SPI_GETCOMBOBOXANIMATION
+    (#x1006 (disp-userpref-put ptr 0 #x08))                          ; SPI_GETLISTBOXSMOOTHSCROLLING
+    (#x1008 (disp-userpref-put ptr 0 #x10))                          ; SPI_GETGRADIENTCAPTIONS
+    (#x100A (disp-userpref-put ptr 0 #x20))                          ; SPI_GETKEYBOARDCUES
+    (#x1012 (disp-userpref-put ptr 1 #x02))                          ; SPI_GETMENUFADE
+    (#x1016 (disp-userpref-put ptr 1 #x08))                          ; SPI_GETTOOLTIPANIMATION
+    (#x1018 (disp-userpref-put ptr 1 #x10))                          ; SPI_GETTOOLTIPFADE
+    (#x1022 (disp-userpref-put ptr 2 #x02))                          ; SPI_GETFLATMENU
+    (#x1024 (disp-userpref-put ptr 2 #x04))                          ; SPI_GETDROPSHADOW
+    (#x103E (disp-userpref-put ptr 3 #x80))                          ; SPI_GETUIEFFECTS
+    (#x1042 (disp-userpref-put ptr 4 #x02))                          ; SPI_GETCLIENTAREAANIMATION
     (#x2000 (disp-put-u32 ptr 0))                                    ; SPI_GETFOREGROUNDLOCKTIMEOUT: 0
     (#x2006 (disp-put-u32 ptr +disp-caret-width+))                   ; SPI_GETCARETWIDTH: 1
     (t (progn (disp-once (+ 256 (min action 255))
@@ -558,8 +605,8 @@
     (2 (disp-unserved 1 "NtUserCallOneParam" 2 "EnableThunkLock (the callback is not kept)"))
     (3 (disp-unserved 1 "NtUserCallOneParam" 3 "GetIconParam"))
     (4 (disp-unserved 1 "NtUserCallOneParam" 4 "GetMenuItemCount"))
-    (6 (disp-unserved 1 "NtUserCallOneParam" 6 "GetSysColor"))
-    (7 (disp-unserved 1 "NtUserCallOneParam" 7 "GetSysColorBrush (GDI)"))
+    (6 (u32-sys-color (sext 32 (wrap 32 arg))))
+    (7 (u32-sys-color-brush (sext 32 (wrap 32 arg))))
     (8 (disp-unserved 1 "NtUserCallOneParam" 8 "GetSysColorPen (GDI)"))
     (10 (disp-unserved 1 "NtUserCallOneParam" 10 "GetVirtualScreenRect (no case in Wine's switch)"))
     (11 (disp-unserved 1 "NtUserCallOneParam" 11 "SetKeyboardAutoRepeat"))

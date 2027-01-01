@@ -133,7 +133,10 @@
              (nt-case (:x64 (setf (gpr 1) (gpr 10))) (:arm64 (cpu-set-reg 30 (cpu-reg 9))) (t nil))
              ;; the stub's own return address is passed over
              (nt-case ((:x64 :x86) (cpu-set-sp (wrap 64 (+ (cpu-sp) (nt-fact-word-bytes))))) (t nil))
+             (setq *sys-in* 1)
              (hle-call (- fn 1))
+             (setq *sys-in* 0)
+             (ucb-begin)                 ; the program's procedures that the call has messages for (nt/ucb.lisp)
              (when (= *sys-trace* 1) (syscall-say n fn a1 a2 a3 a4)))
            ;; the stack pointer back, unless the body set the registers itself (NtContinue); a call that blocked is
            ;; made again from the thunk (thread.lisp), with the registers it came with. x86's stub pops the arguments

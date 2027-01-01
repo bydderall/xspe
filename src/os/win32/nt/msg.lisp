@@ -223,7 +223,63 @@
 
 ;; [WINESRC] dlls/win32u/message.c, put_message_in_queue (dest_tid: the queue a window's message goes to; xspe's choice
 ;; of the main thread for a window and for the input: the gap named in the header)
-(defun msg-main-tid () "the main thread's id (the window's and the input's thread)" (thread-id-of 0))
+(defun msg-main-tid ()
+  "the id of the thread that the input is for: the main window's, the main thread's with no window"
+  (msg-window-tid (wnd-main)))
+
+(defun msg-window-tid (hwnd)
+  "the id of the thread that made HWND, the main thread's for no window"
+  (declare (type u64 hwnd))
+  (let ((s (wnd-slot hwnd)))
+    (declare (type u32 s))
+    (if (or (= s +wnd-max+) (= s 0)) (thread-id-of 0) (aref *wn-tid* s))))
+
+;; [WINESRC] server/queue.c, get_message: after the input, a window to paint, then a timer that is due
+(defun msg-paint-slot (tid hwnd)
+  "the slot of a visible window of thread TID with a part to paint (HWND's, 0 any), +WND-MAX+ when none"
+  (declare (type u32 tid) (type u64 hwnd))
+  (let ((r +wnd-max+))
+    (declare (type u32 r))
+    (loop for s of-type u32 from 1 below +wnd-max+
+          do (when (and (= r +wnd-max+) (= (aref *wn-used* s) 1) (= (aref *u32-wnd-dirty* s) 1) (= (wnd-visible s) 1)
+                        (= (aref *wn-tid* s) tid) (or (= hwnd 0) (= hwnd (wnd-handle s))))
+               (setq r s)))
+    r))
+
+(defun msg-timer-due (tid hwnd)
+  "the index of a timer of thread TID that is due (HWND's, 0 any), +U32-TIMER-MAX+ when none"
+  (declare (type u32 tid) (type u64 hwnd))
+  (let ((r +u32-timer-max+) (now (msg-now-ms)))
+    (declare (type u32 r now))
+    (dotimes (i +u32-timer-max+)
+      (when (and (= r +u32-timer-max+) (= (aref *u32-tmr-used* i) 1) (= (aref *u32-tmr-tid* i) tid)
+                 (or (= hwnd 0) (= hwnd (aref *u32-tmr-hwnd* i)))
+                 (>= (sext 32 (wrap 32 (- now (aref *u32-tmr-next* i)))) 0))
+        (setq r i)))
+    r))
+
+(defun msg-made-p (tid)
+  "1 when a WM_PAINT or a WM_TIMER waits for thread TID"
+  (declare (type u32 tid))
+  (if (or (/= (msg-paint-slot tid 0) +wnd-max+) (/= (msg-timer-due tid 0) +u32-timer-max+)) 1 0))
+
+(defun msg-make (tid hwnd lo hi rm)
+  "WM_PAINT or WM_TIMER made for thread TID into *MSG-OUT* when the filter lets it -> 1, else 0. A window stays to paint
+   until it is validated; a timer's next time is set when its message is removed"
+  (declare (type u32 tid lo hi rm) (type u64 hwnd))
+  (let ((s (msg-paint-slot tid hwnd)) (i (msg-timer-due tid hwnd)) (any (and (= lo 0) (= hi 0))))
+    (declare (type u32 s i))
+    (setf (aref *msg-out* 4) (msg-now-ms) (aref *msg-out* 5) *msg-cx* (aref *msg-out* 6) *msg-cy*)
+    (cond ((and (/= s +wnd-max+) (or any (and (<= lo #x000F) (>= hi #x000F))))
+           (setf (aref *msg-out* 0) (wnd-handle s) (aref *msg-out* 1) #x000F (aref *msg-out* 2) 0 (aref *msg-out* 3) 0)
+           1)
+          ((and (/= i +u32-timer-max+) (or any (and (<= lo #x0113) (>= hi #x0113))))
+           (setf (aref *msg-out* 0) (aref *u32-tmr-hwnd* i) (aref *msg-out* 1) #x0113
+                 (aref *msg-out* 2) (aref *u32-tmr-id* i) (aref *msg-out* 3) (aref *u32-tmr-proc* i))
+           (when (= rm 1)
+             (setf (aref *u32-tmr-next* i) (wrap 32 (+ (msg-now-ms) (aref *u32-tmr-elapse* i)))))
+           1)
+          (t 0))))
 
 (defmacro msg-say-once (bit level &rest items)
   "say ITEMS at LEVEL the first time BIT is asked for (*MSG-SAID*)"
@@ -296,8 +352,7 @@
         (aref *msg-out* 6) *msg-cy*)
   nil)
 
-;; [WINESRC] dlls/win32u/message.c, peek_message (the order: posted, quit, input; a sent message and WM_PAINT and the
-;; timers are not made)
+;; [WINESRC] dlls/win32u/message.c, peek_message (the order: posted, quit, input, WM_PAINT, WM_TIMER)
 (defun msg-peek (hwnd lo hi rm)
   "the first message of the current thread that passes the filter (HWND, LO..HI), into *MSG-OUT*, and removed when
    REMOVE is 1 -> 1 found, 0 none"
@@ -317,7 +372,7 @@
                     (msg-take i)
                     (when (= rm 1) (msg-del i))
                     1)
-                   (t 0))))))
+                   (t (msg-make tid hwnd lo hi rm)))))))
 
 ;; [WINESRC] dlls/win32u/message.c, peek_message (the MSG the caller gets: the guest's layout of MSG, 48 bytes on x64)
 ;; [WINESRC] include/winuser.h, struct tagMSG (hwnd 0, message 8, wParam 16, lParam 24, time 32, pt 36)
@@ -590,7 +645,7 @@
          (msg-say-once +said-broadcast+ 0 "win32: NtUserPostMessage to HWND_BROADCAST is not made (no broadcast): FALSE")
          0)
         ((= hwnd 0) (msg-add 0 (msg-tid) 0 m wp lp (msg-now-ms) *msg-cx* *msg-cy*))
-        (t (msg-add 0 (msg-main-tid) hwnd m wp lp (msg-now-ms) *msg-cx* *msg-cy*))))
+        (t (msg-add 0 (msg-window-tid hwnd) hwnd m wp lp (msg-now-ms) *msg-cx* *msg-cy*))))
 
 ;; [WINESRC] dlls/win32u/message.c, NtUserPostThreadMessage (a thread that does not exist: FALSE)
 (defun msg-post-thread (thread m wp lp)
@@ -738,6 +793,8 @@
         (msg-pump)
         (when (and (< tix +max-threads+) (= (aref *msg-quit* tix) 1))
           (setq wake (logior wake +qs-postmessage+ +qs-allpostmessage+)))
+        (when (/= (msg-paint-slot tid 0) +wnd-max+) (setq wake (logior wake #x0020)))           ; QS_PAINT
+        (when (/= (msg-timer-due tid 0) +u32-timer-max+) (setq wake (logior wake #x0010)))      ; QS_TIMER
         (dotimes (i *msg-n*)
           (when (= (aref *msg-tid* i) tid)
             (if (= (aref *msg-kind* i) 0)
@@ -783,6 +840,7 @@
              (when (and (< tix +max-threads+) (= (aref *msg-quit* tix) 1)) (setq pending 1))
              (dotimes (i *msg-n*)
                (when (= (aref *msg-tid* i) tid) (setq pending 1)))
+             (when (= (msg-made-p tid) 1) (setq pending 1))
              (cond ((= pending 1)
                     (when (< tix +max-threads+) (setf (aref *msg-dl* tix) 0))
                     +wait-object-0+)
