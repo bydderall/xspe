@@ -833,6 +833,18 @@ static char *mangle_cname(const char *prefix, L sym)
 
 static int cbc_host_word_bits(void);
 
+/* a value is one register of 64 bits here: an integer past that is refused, never cut */
+static int iv_word_p(iv v) { return iv_negp(v) ? iv_fits_i64(v) : iv_length(v) <= 64; }
+
+static uint64_t iv_word(iv v, L form)
+{
+	char buf[280];
+	if (!iv_word_p(v))
+		ctil_error(form, "cbc: the integer %s has %d bits, and a value has at most 64 here",
+			   iv_to_str(v, 10, buf), iv_length(v) + iv_negp(v));
+	return iv_lo(v);
+}
+
 static int parse_int_type_spec(L spec, int *out_bits, int *out_sgn)
 {
 	if (SYMBOLP(spec) && SYM_HOME(spec) && NV_EQ(SYM_HOME(spec)->nv, NV(CORE))) {
@@ -854,9 +866,24 @@ static int parse_int_type_spec(L spec, int *out_bits, int *out_sgn)
 		if (!strcmp(n, "S64") || !strcmp(n, "FIXNUM")) { *out_bits = 64; *out_sgn = 1; return 1; }
 		return 0;
 	}
+	if (CONSP(spec) && SYMBOLP(CAR(spec)) && !strcmp(SYM_NAME(CAR(spec)), "OR")) {
+		L p;
+		int has_nil = 0, has_int = 0, b = 0, s = 0;
+		for (p = CDR(spec); CONSP(p); p = CDR(p)) {
+			if (CAR(p) == NIL || (SYMBOLP(CAR(p)) && !strcmp(SYM_NAME(CAR(p)), "NULL")))
+				has_nil = 1;
+			else if (parse_int_type_spec(CAR(p), &b, &s))
+				has_int = 1;
+		}
+		if (has_nil && has_int)
+			ctil_error(spec, "cbc: NIL or an integer: NIL and 0 are one word here");
+		return 0;
+	}
 	if (CONSP(spec) && SYMBOLP(CAR(spec)) && CONSP(CDR(spec)) && INTP(CAR(CDR(spec)))) {
 		const char *n = SYM_NAME(CAR(spec));
 		int64_t bits = (int64_t)iv_lo(INT_IV(CAR(CDR(spec))));
+		if (bits > 64 && (!strcmp(n, "UNSIGNED-BYTE") || !strcmp(n, "SIGNED-BYTE")))
+			ctil_error(spec, "cbc: a (%s %lld) has more than the 64 bits of a value here", n, (long long)bits);
 		if (bits < 1 || bits > 64)
 			return 0;
 		if (!strcmp(n, "UNSIGNED-BYTE")) { *out_bits = (int)bits; *out_sgn = 0; return 1; }
@@ -1732,7 +1759,7 @@ static uint64_t encode_const_datum(L el, int val_kind, L form, const char *ctx_n
 		if (KIND(el) == K_FLT)
 			return (uint64_t)f32_to_bits((float)FLT_V(el));
 		if (INTP(el))
-			return (uint64_t)f32_to_bits((float)(int64_t)iv_lo(INT_IV(el)));
+			return (uint64_t)f32_to_bits((float)(int64_t)iv_word(INT_IV(el), form));
 		if (el == NIL)
 			return 0;
 		ctil_error(form, "cbc: non-numeric initial f32 value in %s", ctx_name);
@@ -1741,13 +1768,13 @@ static uint64_t encode_const_datum(L el, int val_kind, L form, const char *ctx_n
 		if (KIND(el) == K_FLT)
 			return f64_to_bits(FLT_V(el));
 		if (INTP(el))
-			return f64_to_bits((double)(int64_t)iv_lo(INT_IV(el)));
+			return f64_to_bits((double)(int64_t)iv_word(INT_IV(el), form));
 		if (el == NIL)
 			return 0;
 		ctil_error(form, "cbc: non-numeric initial f64 value in %s", ctx_name);
 	}
 	if (INTP(el))
-		return iv_lo(INT_IV(el));
+		return iv_word(INT_IV(el), form);
 	if (KIND(el) == K_CHR)
 		return (uint64_t)(unsigned int)CHR_CODE(el);
 	if (el == T)
@@ -1916,11 +1943,11 @@ static int find_or_add_global(cbc_mod *m, L sym, L form)
 			initv = vk == VK_F64 ? f64_to_bits(FLT_V(val)) : (uint64_t)f32_to_bits((float)FLT_V(val));
 		} else if (INTP(val)) {
 			if (vk == VK_F64)
-				initv = f64_to_bits((double)(int64_t)iv_lo(INT_IV(val)));
+				initv = f64_to_bits((double)(int64_t)iv_word(INT_IV(val), form));
 			else if (vk == VK_F32)
-				initv = (uint64_t)f32_to_bits((float)(int64_t)iv_lo(INT_IV(val)));
+				initv = (uint64_t)f32_to_bits((float)(int64_t)iv_word(INT_IV(val), form));
 			else
-				initv = iv_lo(INT_IV(val));
+				initv = iv_word(INT_IV(val), form);
 		} else if (KIND(val) == K_CHR) {
 			initv = (uint64_t)(unsigned int)CHR_CODE(val);
 		} else if (val == T) {
@@ -2383,7 +2410,7 @@ static int parse_const_int_rec(L form, int64_t *out, int depth)
 		return 0;
 	if (INTP(form)) {
 		*out = (int64_t)iv_lo(INT_IV(form));
-		return 1;
+		return iv_word_p(INT_IV(form));
 	}
 	if (KIND(form) == K_CHR) {
 		*out = (int64_t)(unsigned int)CHR_CODE(form);
@@ -2394,7 +2421,7 @@ static int parse_const_int_rec(L form, int64_t *out, int depth)
 		L v = SYM_VALUE(form);
 		if (INTP(v)) {
 			*out = (int64_t)iv_lo(INT_IV(v));
-			return 1;
+			return iv_word_p(INT_IV(v));
 		}
 		if (KIND(v) == K_CHR) {
 			*out = (int64_t)(unsigned int)CHR_CODE(v);
@@ -4239,6 +4266,13 @@ static L query_struct_type(cbc_fn_ctx *fc, L expr)
 	return NIL;
 }
 
+/* NIL is the word 0 here, as the integer 0 is, and an integer is true in Lisp: a test of one is refused */
+static void refuse_int_test(cbc_fn_ctx *fc, L test, L form)
+{
+	if (test != NIL && test != T && query_int_info(fc, test, 0, NULL) >= 0)
+		ctil_error(form, "cbc: an integer as a condition: 0 is true in Lisp and NIL's word here");
+}
+
 static int compile_expr(cbc_fn_ctx *fc, L form, int dst, int depth)
 {
 	/* Self-evaluating atoms */
@@ -4251,7 +4285,7 @@ static int compile_expr(cbc_fn_ctx *fc, L form, int dst, int depth)
 		return VK_INT;
 	}
 	if (INTP(form)) {
-		emit_const64(fc->m, dst, iv_lo(INT_IV(form)));
+		emit_const64(fc->m, dst, iv_word(INT_IV(form), form));
 		return VK_INT;
 	}
 	if (KIND(form) == K_CHR) {
@@ -4285,7 +4319,7 @@ static int compile_expr(cbc_fn_ctx *fc, L form, int dst, int depth)
 		if ((SYM_FLAGS(form) & SF_CONST) && (SYM_FLAGS(form) & SF_BOUND)) {
 			L v = SYM_VALUE(form);
 			if (INTP(v)) {
-				emit_const64(fc->m, dst, iv_lo(INT_IV(v)));
+				emit_const64(fc->m, dst, iv_word(INT_IV(v), form));
 				return VK_INT;
 			}
 			if (KIND(v) == K_CHR) {
@@ -4601,7 +4635,7 @@ static int compile_expr(cbc_fn_ctx *fc, L form, int dst, int depth)
 			return VK_INT;
 		}
 		if (INTP(q)) {
-			emit_const64(fc->m, dst, iv_lo(INT_IV(q)));
+			emit_const64(fc->m, dst, iv_word(INT_IV(q), form));
 			return VK_INT;
 		}
 		if (KIND(q) == K_CHR) {
@@ -4870,6 +4904,7 @@ static int compile_expr(cbc_fn_ctx *fc, L form, int dst, int depth)
 		int kt, ke = VK_INT;
 		if (n != 2 && n != 3)
 			ctil_error(form, "cbc: malformed IF form");
+		refuse_int_test(fc, CAR(args), form);
 		compile_expr(fc, CAR(args), dst, depth);
 		emit_branch(fc, OP_BZ, dst, lbl_else);
 		kt = compile_expr(fc, CAR(CDR(args)), dst, depth);
@@ -5666,7 +5701,10 @@ static int compile_expr(cbc_fn_ctx *fc, L form, int dst, int depth)
 	}
 
 	if (sym_is_cl(op, "ZEROP") || sym_is_cl(op, "NOT") || sym_is_cl(op, "NULL")) {
-		int k = compile_expr(fc, CAR(args), dst, depth);
+		int k;
+		if (!sym_is_cl(op, "ZEROP"))
+			refuse_int_test(fc, CAR(args), form);
+		k = compile_expr(fc, CAR(args), dst, depth);
 		emit_const64(fc->m, REG_SCR0, 0);
 		if (sym_is_cl(op, "ZEROP") && k != VK_INT)
 			emit_word(fc->m, enc_dab(OP_FEQ, k == VK_F64 ? W64 : W32, dst, dst, REG_SCR0));

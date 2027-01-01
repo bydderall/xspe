@@ -133,7 +133,15 @@ set(_neg_cases
     "mix_eq_u64_s64|(defpackage :cbc.neg.u64d (:use :cl :core)) (in-package :cbc.neg.u64d) (defun bad (u s) (declare (type (unsigned-byte 64) u) (type (signed-byte 64) s)) (if (= u s) 1 0)) (define-entry main \"main\" () (bad #xFFFFFFFFFFFFFFFF -1))"
     "mix_floor_u64_s64|(defpackage :cbc.neg.u64e (:use :cl :core)) (in-package :cbc.neg.u64e) (defun bad (u s) (declare (type (unsigned-byte 64) u) (type (signed-byte 64) s)) (floor u s)) (define-entry main \"main\" () (bad #x8000000000000000 -2))"
     "mix_div_u64_s64|(defpackage :cbc.neg.u64f (:use :cl :core)) (in-package :cbc.neg.u64f) (defun bad (u s) (declare (type (unsigned-byte 64) u) (type (signed-byte 64) s)) (/ u s)) (define-entry main \"main\" () (bad #x8000000000000000 -2))"
-    "mix_min_u64_s64|(defpackage :cbc.neg.u64g (:use :cl :core)) (in-package :cbc.neg.u64g) (defun bad (u s) (declare (type (unsigned-byte 64) u) (type (signed-byte 64) s)) (min u s)) (define-entry main \"main\" () (bad #x8000000000000000 -1))")
+    "mix_min_u64_s64|(defpackage :cbc.neg.u64g (:use :cl :core)) (in-package :cbc.neg.u64g) (defun bad (u s) (declare (type (unsigned-byte 64) u) (type (signed-byte 64) s)) (min u s)) (define-entry main \"main\" () (bad #x8000000000000000 -1))"
+    # a value is 64 bits: an integer past them, and NIL where 0 is a value, have no word of their own
+    "wide_const|(defpackage :cbc.neg.wa (:use :cl :core)) (in-package :cbc.neg.wa) (define-entry main \"main\" () (if (= #x10000000000000005 5) 1 0))|has 65 bits"
+    "wide_neg|(defpackage :cbc.neg.wb (:use :cl :core)) (in-package :cbc.neg.wb) (define-entry main \"main\" () (if (= #x-8000000000000001 #x7FFFFFFFFFFFFFFF) 1 0))|has 65 bits"
+    "wide_global|(defpackage :cbc.neg.wc (:use :cl :core)) (in-package :cbc.neg.wc) (defvar *w* #x10000000000000005) (define-entry main \"main\" () (if (= *w* 5) 1 0))|has 65 bits"
+    "wide_type|(defpackage :cbc.neg.wd (:use :cl :core)) (in-package :cbc.neg.wd) (defun bad (x) (declare (type (unsigned-byte 128) x)) (ldb (byte 8 0) x)) (define-entry main \"main\" () (bad 5))|more than the 64 bits"
+    "int_if|(defpackage :cbc.neg.we (:use :cl :core)) (in-package :cbc.neg.we) (defun bad (x) (declare (type (unsigned-byte 32) x)) (if x 1 2)) (define-entry main \"main\" () (bad 0))|integer as a condition"
+    "int_not|(defpackage :cbc.neg.wf (:use :cl :core)) (in-package :cbc.neg.wf) (defun bad (x) (declare (type (unsigned-byte 32) x)) (if (not x) 1 2)) (define-entry main \"main\" () (bad 0))|integer as a condition"
+    "nil_or_int|(defpackage :cbc.neg.wg (:use :cl :core)) (in-package :cbc.neg.wg) (defun bad (x) (declare (type (or null (unsigned-byte 32)) x)) (if x 1 2)) (define-entry main \"main\" () (bad 0))|NIL or an integer")
 foreach(_case IN LISTS _neg_cases)
     string(REPLACE "|" ";" _parts "${_case}")
     list(GET _parts 0 _name)
@@ -149,5 +157,12 @@ foreach(_case IN LISTS _neg_cases)
     file(REMOVE "${_neg_src}" "${_neg_out}")
     if(_neg_rc EQUAL 0)
         message(FATAL_ERROR "ctil --cbc unexpectedly accepted negative test '${_name}':\n${_neg_stdout}\n${_neg_stderr}")
+    endif()
+    list(LENGTH _parts _n)
+    if(_n GREATER 2)
+        list(GET _parts 2 _why)
+        if(NOT "${_neg_stdout}${_neg_stderr}" MATCHES "${_why}")
+            message(FATAL_ERROR "ctil --cbc refused '${_name}' without saying '${_why}':\n${_neg_stdout}\n${_neg_stderr}")
+        endif()
     endif()
 endforeach()
