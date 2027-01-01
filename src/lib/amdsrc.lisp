@@ -29,7 +29,7 @@
            #:amd-src-fwidth #:amd-dst-fwidth #:amd-dst16-p #:amd-dst-mods
            #:+amd-src-32+ #:+amd-src-16+ #:*amd-families* #:gfmt
            #:+amd-vcc-lo+ #:+amd-vcc-hi+ #:+amd-exec-lo+ #:+amd-exec-hi+
-           #:+amd-src-vccz+ #:+amd-src-execz+ #:+amd-src-scc+ #:+amd-src-vgpr0+))
+           #:+amd-src-vccz+ #:+amd-src-execz+ #:+amd-src-scc+ #:+amd-src-literal+ #:+amd-src-vgpr0+))
 
 (in-package :lib.amdsrc)
 
@@ -42,6 +42,7 @@
   (defconstant +amd-src-vccz+ 251)
   (defconstant +amd-src-execz+ 252)
   (defconstant +amd-src-scc+ 253)
+  (defconstant +amd-src-literal+ 255)
   (defconstant +amd-src-vgpr0+ 256)
 
   (defparameter *amd-families*

@@ -13,8 +13,7 @@
             lib.amdsrc:+amd-src-scc+ lib.amdsrc:+amd-src-vgpr0+
             isa.rdna:rdna-sdwa-p isa.rdna:rdna-dpp-p isa.rdna:rdna-opsel-p
             isa.rdna:rdna-sdwa-src isa.rdna:rdna-sdwa-mods isa.rdna:rdna-sdwa-sdst isa.rdna:rdna-sdwa-ok
-            isa.rdna:rdna-smem-base isa.rdna:rdna-smem-dst isa.rdna:rdna-smem-offset
-            isa.rdna:rdna-vop3-clamp isa.rdna:rdna-mtbuf-fmt isa.rdna:rdna-vsharp-fmt isa.rdna:rdna-tsharp-size)))
+            isa.rdna:rdna-smem-offset isa.rdna:rdna-mtbuf-fmt isa.rdna:rdna-vsharp-fmt isa.rdna:rdna-tsharp-size)))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defparameter *guest-rdna-loaded* t)
@@ -24,6 +23,7 @@
           for sem = (isa.rdna:find-rdna-sem (first e))
           when (and sem (member (string-downcase (string (second e))) fmts :test #'string=))
             collect (list i (first e) (isa.rdna::rdnas-width sem) (isa.rdna::rdnas-body sem))))
+  (defun rdna-grv-fields (family) "((field lsb width) ...) of FAMILY" (isa.rdna:rdna-format-fields family))
   (defun rdna-grv-clamp-body (name) (isa.rdna::rdna-clamp-body name))
   (defun rdna-grv-mentions (form name)
     (cond ((symbolp form) (string= (symbol-name form) name))

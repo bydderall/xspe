@@ -133,16 +133,27 @@
 ;;; ---- the operand forms of its instructions ------------------------------------------------------------
 ;;; For the shader translator (src/isel/guest-rdna.lisp, amdgrv.lisp), whose family numbers are LIB.AMDSRC's (GFMT).
 
+(defmacro rdna-ext-field (fmt name word)
+  "RDNA-FIELD of the word of family FMT after an instruction; 0 on a table without FMT (gfx11 and gfx12 have no SDWA)"
+  (if (assoc fmt *rdna-formats* :test #'string=) `(rdna-field ,fmt ,name ,word) 0))
+
+(defmacro rdna-hi-field (fmt names hi)
+  "the field that family FMT has by one of NAMES, in its second dword HI"
+  (destructuring-bind (field lsb width) (some (lambda (n) (assoc n (rdna-format-fields fmt) :test #'string=)) names)
+    (declare (ignore field))
+    `(bit-field ,hi ,(- lsb 32) ,width)))
+
 (defun rdna-sdwa-p (f lo)
   "1 when the instruction (family F, first dword LO) is VOP1/VOP2/VOPC with SDWA's word"
   (declare (type u32 f lo))
   (if (and (or (= f (lib.amdsrc:gfmt vop1)) (= f (lib.amdsrc:gfmt vop2)) (= f (lib.amdsrc:gfmt vopc)))
-           (= (ldb (byte 9 0) lo) +src-sdwa+)) 1 0))
+           (= (rdna-field vop2 src0 lo) +src-sdwa+))
+      1 0))
 
 (defun rdna-dpp-p (f lo)
   "1 when the instruction is VOP1/VOP2/VOPC with a DPP word (not translated)"
   (declare (type u32 f lo))
-  (let ((s (ldb (byte 9 0) lo)))
+  (let ((s (rdna-field vop2 src0 lo)))
     (if (and (or (= f (lib.amdsrc:gfmt vop1)) (= f (lib.amdsrc:gfmt vop2)) (= f (lib.amdsrc:gfmt vopc)))
              (or (= s +src-dpp16+) (= s +src-dpp8+) (= s +src-dpp8fi+)))
         1 0)))
@@ -150,56 +161,63 @@
 (defun rdna-opsel-p (f lo)
   "1 when a VOP3A instruction selects the high half of a 16-bit operand, OP_SEL (not translated)"
   (declare (type u32 f lo))
-  (if (and (= f (lib.amdsrc:gfmt vop3a)) (/= (ldb (byte 4 11) lo) 0)) 1 0))
+  (if (and (= f (lib.amdsrc:gfmt vop3a)) (/= (rdna-field vop3a opsel lo) 0)) 1 0))
 
 (defun rdna-sdwa-src (f lo sd i)
   "source I's operand number (9 bits, 256 + a VGPR) of the instruction whose SDWA word is SD, #xFFFF for none"
-  (declare (type u32 f lo sd i))
+  (declare (type u32 f lo sd i) (ignorable sd))
   (cond ((= (rdna-sdwa-p f lo) 0) #xFFFF)
-        ((= i 0) (if (logbitp 23 sd) (ldb (byte 8 0) sd) (+ +src-vgpr0+ (ldb (byte 8 0) sd))))
-        ((= i 1) (if (logbitp 31 sd) (ldb (byte 8 9) lo) (+ +src-vgpr0+ (ldb (byte 8 9) lo))))
+        ((= i 0) (if (= (rdna-ext-field sdwa s0 sd) 1)
+                     (rdna-ext-field sdwa src0 sd) (+ +src-vgpr0+ (rdna-ext-field sdwa src0 sd))))
+        ((= i 1) (if (= (rdna-ext-field sdwa s1 sd) 1)
+                     (rdna-field vop2 vsrc1 lo) (+ +src-vgpr0+ (rdna-field vop2 vsrc1 lo))))
         (t #xFFFF)))
 
 (defun rdna-sdwa-mods (f lo sd i)
   "source I's modifiers in SDWA's word SD: 1 ABS, 2 NEG; #xFFFF without SDWA"
-  (declare (type u32 f lo sd i))
+  (declare (type u32 f lo sd i) (ignorable sd))
   (cond ((= (rdna-sdwa-p f lo) 0) #xFFFF)
-        ((= i 0) (logior (ldb (byte 1 21) sd) (ash (ldb (byte 1 20) sd) 1)))
-        (t (logior (ldb (byte 1 29) sd) (ash (ldb (byte 1 28) sd) 1)))))
+        ((= i 0) (logior (rdna-ext-field sdwa src0-abs sd) (ash (rdna-ext-field sdwa src0-neg sd) 1)))
+        (t (logior (rdna-ext-field sdwa src1-abs sd) (ash (rdna-ext-field sdwa src1-neg sd) 1)))))
 
 (defun rdna-sdwa-sdst (f lo sd)
-  "VOPC's destination pair with SDWA (SDST with SD, else VCC, 106); #xFFFF without SDWA"
-  (declare (type u32 f lo sd))
-  (if (= (rdna-sdwa-p f lo) 0) #xFFFF (if (logbitp 15 sd) (ldb (byte 7 8) sd) +src-vcc-lo+)))
+  "VOPC's destination pair with SDWA (SDST with SD, else VCC); #xFFFF without SDWA"
+  (declare (type u32 f lo sd) (ignorable sd))
+  (if (= (rdna-sdwa-p f lo) 0)
+      #xFFFF
+      (if (= (rdna-ext-field sdwab sd sd) 1) (rdna-ext-field sdwab sdst sd) +src-vcc-lo+)))
+
+(defconstant +sdwa-dword+ 6)            ; SRC0_SEL, SRC1_SEL and DST_SEL: the whole dword ([RDNA1ISA] 13.3.7)
 
 (defun rdna-sdwa-ok (f lo sd)
   "1 when the SDWA word SD selects whole dwords only, or there is none"
-  (declare (type u32 f lo sd))
+  (declare (type u32 f lo sd) (ignorable sd))
   (cond ((= (rdna-sdwa-p f lo) 0) 1)
-        ((or (/= (ldb (byte 3 16) sd) 6) (logbitp 19 sd)) 0)
-        ((and (/= f (lib.amdsrc:gfmt vop1)) (or (/= (ldb (byte 3 24) sd) 6) (logbitp 27 sd))) 0)
-        ((and (/= f (lib.amdsrc:gfmt vopc)) (or (/= (ldb (byte 3 8) sd) 6) (/= (ldb (byte 3 13) sd) 0))) 0)
+        ((or (/= (rdna-ext-field sdwa src0-sel sd) +sdwa-dword+) (= (rdna-ext-field sdwa src0-sext sd) 1)) 0)
+        ((and (/= f (lib.amdsrc:gfmt vop1))
+              (or (/= (rdna-ext-field sdwa src1-sel sd) +sdwa-dword+) (= (rdna-ext-field sdwa src1-sext sd) 1)))
+         0)
+        ((and (/= f (lib.amdsrc:gfmt vopc))
+              (or (/= (rdna-ext-field sdwa dst-sel sd) +sdwa-dword+) (/= (rdna-ext-field sdwa clmp sd) 0)
+                  (/= (rdna-ext-field sdwa omod sd) 0)))
+         0)
         (t 1)))
 
 ;;; ---- the fields it reads of the other families and of a descriptor -----------------------------------
 
-;; SMEM [RDNA1ISA] 13.2.1
-(defmacro rdna-smem-op (lo) `(ldb (byte 8 18) ,lo))
-(defmacro rdna-smem-base (lo) `(* 2 (ldb (byte 6 0) ,lo)))
-(defmacro rdna-smem-dst (lo) `(ldb (byte 7 6) ,lo))
+;; SMEM [RDNA1ISA] 13.2.1; gfx12 names the field IOFFSET, of 24 bits
+(defmacro rdna-smem-imm (hi)
+  (let ((width (third (or (assoc 'offset (rdna-format-fields 'smem) :test #'string=)
+                          (rdna-field-spec 'smem 'ioffset)))))
+    `(sext ,width (rdna-hi-field smem (offset ioffset) ,hi))))
 (defun rdna-smem-offset (hi sgpr)
   "the byte offset of the SMEM whose second dword is HI: OFFSET plus the SGPR SOFFSET (SGPR_NULL none)"
   (declare (type u32 hi) (type (simple-array (unsigned-byte 32) (128)) sgpr))
-  (let ((so (ldb (byte 7 25) hi)))
-    (wrap 32 (+ (sext 21 (ldb (byte 21 0) hi)) (if (= so +src-null+) 0 (aref sgpr so))))))
+  (let ((so (rdna-hi-field smem (soffset) hi)))
+    (wrap 32 (+ (rdna-smem-imm hi) (if (= so +src-null+) 0 (aref sgpr so))))))
 
-;; VOP3 [RDNA1ISA] 13.3.4
-(defmacro rdna-vop3-op (lo) `(ldb (byte 10 16) ,lo))
-(defmacro rdna-vop3-clamp (lo) `(ldb (byte 1 15) ,lo))
-
-;; MTBUF [RDNA1ISA] 13.6.1: OP [18:16] and HI OP_HI [21], FORMAT [25:19]
-(defmacro rdna-mtbuf-op (lo hi) `(logior (ldb (byte 3 16) ,lo) (ash (ldb (byte 1 21) ,hi) 3)))
-(defmacro rdna-mtbuf-fmt (lo) `(rdna-buf-fmt (ldb (byte 7 19) ,lo)))
+;; MTBUF's FORMAT [RDNA1ISA] 13.6.1, and a V#'s, word 3 [18:12]
+(defmacro rdna-mtbuf-fmt (lo) `(rdna-buf-fmt (rdna-field mtbuf format ,lo)))
 (defmacro rdna-vsharp-fmt (v3) `(rdna-buf-fmt (ldb (byte 7 12) ,v3)))
 
 ;; GCN's buffer pair (DATA_FORMAT [3:0], NUM_FORMAT [6:4]) of a FORMAT (src/isa/rdna/desc.lisp)

@@ -13,8 +13,7 @@
   (import '(lib.amdsrc:*amd-families* lib.amdsrc:gfmt lib.amdsrc:+amd-vcc-lo+ lib.amdsrc:+amd-vcc-hi+
             lib.amdsrc:+amd-exec-lo+ lib.amdsrc:+amd-exec-hi+ lib.amdsrc:+amd-src-vccz+ lib.amdsrc:+amd-src-execz+
             lib.amdsrc:+amd-src-scc+ lib.amdsrc:+amd-src-vgpr0+
-            isa.gcn:gcn-smem-base isa.gcn:gcn-smem-dst isa.gcn:gcn-smem-offset
-            isa.gcn:gcn-vop3-clamp isa.gcn:gcn-mtbuf-fmt isa.gcn:gcn-vsharp-fmt isa.gcn:gcn-tsharp-size)))
+            isa.gcn:gcn-smem-offset isa.gcn:gcn-mtbuf-fmt isa.gcn:gcn-vsharp-fmt isa.gcn:gcn-tsharp-size)))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defparameter *guest-gcn-loaded* t)
@@ -24,11 +23,12 @@
           for sem = (isa.gcn:find-gcn-sem (isa.gcn:gcno-name o))
           when (and sem (member (string-downcase (symbol-name (isa.gcn:gcno-format o))) fmts :test #'string=))
             collect (list (isa.gcn:gcno-index o) (isa.gcn:gcno-name o) (isa.gcn:gcns-width sem) (isa.gcn:gcns-body sem))))
-  (defun gcn-grv-format-index (name)
-    "the GCN format index of the shared family NAME (SMEM is GCN's SMRD), or nil"
-    (let* ((n (if (string= (symbol-name name) "SMEM") "SMRD" (symbol-name name)))
-           (f (find n isa.gcn::*gcn-formats* :key (lambda (f) (symbol-name (isa.gcn::gcnf-name f))) :test #'string=)))
-      (and f (isa.gcn::gcnf-index f)))))
+  (defun gcn-grv-format (name)
+    "the GCN format of the shared family NAME (SMEM is GCN's SMRD)"
+    (isa.gcn::find-gcn-format (if (string= (symbol-name name) "SMEM") 'smrd name)))
+  (defun gcn-grv-fields (name)
+    "((field lsb width) ...) of the shared family NAME"
+    (isa.gcn:gcnf-fields (gcn-grv-format name))))
 
 (defmacro define-gcn-afmt ()
   `(defun gcn-afmt (lo)
@@ -36,8 +36,7 @@
      (declare (type u32 lo))
      (case (isa.gcn::gcn-format-of lo)
        ,@(loop for f in *amd-families* for i from 0
-               for g = (gcn-grv-format-index f)
-               when g collect `(,g ,i))
+               collect `(,(isa.gcn::gcnf-index (gcn-grv-format f)) ,i))
        (otherwise 255))))
 (define-gcn-afmt)
 
@@ -47,17 +46,26 @@
                      when (and (string-equal (symbol-name (isa.gcn:gcno-format o)) "vop2") sem
                                (mentions-p (isa.gcn:gcns-body sem) '(isa.gcn::gcn-k)))
                        collect (isa.gcn:gcno-opcode o))))
+    ;; a source field of 255 in a format of one dword says so ([AMDCI] 6.2); a vector's second source is a VGPR (VSRC1)
     `(defun gcn-literal-of (lo)
        "1 when the instruction whose first dword is LO carries a 32-bit literal after it"
        (declare (type u32 lo))
-       (let ((f (gcn-afmt lo)) (s0 (ldb (byte 8 0) lo)) (s1 (ldb (byte 8 8) lo)) (v0 (ldb (byte 9 0) lo)))
-         (cond ((or (= f (gfmt vop2)) (= f (gfmt vop1)) (= f (gfmt vopc)))
-                (if (or (= v0 255) (and (= f (gfmt vop2)) (or ,@(mapcar (lambda (c) `(= (ldb (byte 6 25) lo) ,c)) k-ops))))
-                    1 0))
-               ((or (= f (gfmt sop2)) (= f (gfmt sopc))) (if (or (= s0 255) (= s1 255)) 1 0))
-               ((= f (gfmt sop1)) (if (= s0 255) 1 0))
-               ((= f (gfmt smrd)) (if (and (= (ldb (byte 1 8) lo) 0) (= (ldb (byte 8 0) lo) 255)) 1 0))
-               (t 0))))))
+       (case (isa.gcn::gcn-format-of lo)
+         ,@(loop for f in (isa.gcn:gcn-format-list)
+                 for name = (symbol-name (isa.gcn:gcnf-name f))
+                 for tests = (append (loop for (field lsb width) in (isa.gcn:gcnf-fields f)
+                                           when (member (symbol-name field) '("SRC0" "SSRC0" "SSRC1") :test #'string=)
+                                             collect `(= (ldb (byte ,width ,lsb) lo) lib.amdsrc:+amd-src-literal+))
+                                     (when (string= name "VOP2")
+                                       (mapcar (lambda (c) `(= (isa.gcn:gcn-field vop2 op lo) ,c)) k-ops)))
+                 when (and tests (= (isa.gcn:gcnf-width f) 32))
+                   collect `(,(isa.gcn::gcnf-index f) (if (or ,@tests) 1 0))
+                 when (string= name "SMRD")
+                   collect `(,(isa.gcn::gcnf-index f)
+                             (if (and (= (isa.gcn:gcn-field smrd imm lo) 0)
+                                      (= (isa.gcn:gcn-field smrd offset lo) lib.amdsrc:+amd-src-literal+))
+                                 1 0)))
+         (otherwise 0)))))
 (define-gcn-literal-of)
 
 (defun gcn-insn-dwords (lo)
