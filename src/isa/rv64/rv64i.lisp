@@ -189,6 +189,12 @@
 ;;; ---- memory ordering and environment ([RVUNPRIV] 2.7, 2.8) ----------------
 
 (defrv fence (:asm "fence" pred succ) (:doc "Memory Fence")
+  (:barrier ((:ll) :fields (:fm 0 :pred 2 :succ 2 :rs1 0 :rd 0) :cost 2 :ref "[RVUNPRIV] 2.7")
+            ((:ll :ls) :fields (:fm 0 :pred 2 :succ 3 :rs1 0 :rd 0) :cost 2 :ref "[RVUNPRIV] 2.7")
+            ((:ss) :fields (:fm 0 :pred 1 :succ 1 :rs1 0 :rd 0) :cost 2 :ref "[RVUNPRIV] 2.7")
+            ((:ls :ss) :fields (:fm 0 :pred 3 :succ 1 :rs1 0 :rd 0) :cost 2 :ref "[RVUNPRIV] 2.7")
+            ((:ll :ls :ss) :fields (:fm 8 :pred 3 :succ 3 :rs1 0 :rd 0) :cost 2 :ref "[RVUNPRIV] 2.7")
+            ((:ll :ls :ss :sl) :fields (:fm 0 :pred 3 :succ 3 :rs1 0 :rd 0) :cost 3 :ref "[RVUNPRIV] 2.7"))
   (progn nil))
 
 (defrv ecall (:asm "ecall") (:doc "Environment Call")

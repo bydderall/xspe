@@ -15,6 +15,8 @@
 ;;;;   :no-mask T when atomicity holds only with no write mask applied
 ;;;;   :prefix  optional prefix keyword required for the atomic guarantee (e.g. :lock)
 ;;;;   :cost    relative cost when no cost model is given (plain load/store 1, RMW/CAS 2, LL/SC 3)
+;;;;   :unaligned-atomic T when the instruction remains atomic on unaligned addresses (e.g. x86 LOCK RMW)
+;;;;   :unaligned-cost   relative cost when used on the unaligned sad path
 ;;;;   :ref     specification citation string (docs/refs.md)
 ;;;;
 ;;;; ATOMIC-STRATEGY derives how a host ISA implements a requested atomic access
@@ -22,6 +24,11 @@
 ;;;; inverted operand for :and), a plain single-copy load/store plus fence, a
 ;;;; same-width LL/SC pair, a wider-container subword LL/SC loop, or a
 ;;;; same-width CAS loop, together with the required ordering fields and fences.
+;;;; ATOMIC-ACCESS-PLAN combines DEFISA's memory-ordering model (:keeps), DEFINSN
+;;;; :barrier encodings and :atomic alignment preconditions into a complete lowering:
+;;;; statically proved aligned accesses emit the direct fast path (e.g. plain MOV on
+;;;; x86-64 TSO, lwz/stw + derived lwsync on PPC), while accesses without proved
+;;;; alignment emit an explicit alignment guard and unaligned sad path.
 
 (in-package :core)
 
@@ -78,7 +85,24 @@
       (:acq-rel (member have '(:acq-rel :seq-cst)))
       (:seq-cst (eq have :seq-cst))))
 
-  (defun atomic-order-fields (spec want-order)
+  (defun atomic-effective-order (isa spec)
+    "effective memory order of SPEC on ISA, combining SPEC's :order with DEFISA's :keeps
+     memory model on plain single-copy atomic loads and stores (e.g. TSO gives aligned loads
+     :acquire and aligned stores :release automatically)"
+    (let ((base (or (getf spec :order) :relaxed))
+          (op (getf spec :op)))
+      (if (and isa (member op '(:load :store)))
+          (let* ((keeps (order-mask (isa-memory-keeps isa)))
+                 (has-all (= keeps 15))
+                 (has-acq (= (logand keeps 3) 3))
+                 (has-rel (= (logand keeps 6) 6)))
+            (cond (has-all :seq-cst)
+                  ((and (eq op :load) has-acq (eq base :relaxed)) :acquire)
+                  ((and (eq op :store) has-rel (eq base :relaxed)) :release)
+                  (t base)))
+          base)))
+
+  (defun atomic-order-fields (spec want-order &optional isa)
     "-> (values ok field-plist) when SPEC can satisfy WANT-ORDER directly"
     (let ((fields (getf spec :fields)))
       (if fields
@@ -92,7 +116,7 @@
               (:release (if rk (values t (append (when ak (list ak 0)) (list rk 1))) (values nil nil)))
               (:acq-rel (if (and ak rk) (values t (list ak 1 rk 1)) (values nil nil)))
               (:seq-cst (if (and ak rk (getf spec :rcsc)) (values t (list ak 1 rk 1)) (values nil nil)))))
-          (let ((have (or (getf spec :order) :relaxed)))
+          (let ((have (atomic-effective-order isa spec)))
             (if (atomic-order-satisfies-p have want-order)
                 (values t nil)
                 (values nil nil))))))
@@ -110,7 +134,7 @@
                      (or (null req-align) (<= (atomic-spec-align spec) req-align))
                      (atomic-when-ok-p isa spec features)
                      (atomic-cond-ok-p spec masked))
-            (multiple-value-bind (ok fvals) (atomic-order-fields spec order)
+            (multiple-value-bind (ok fvals) (atomic-order-fields spec order isa)
               (when ok
                 (let ((c (if cost-fn (funcall cost-fn insn spec) (atomic-spec-cost spec))))
                   (push (list insn fvals c spec) out)))))))
@@ -212,6 +236,147 @@
           (atomic-cas-fallback isa width eff-align order features cost-fn masked)
         (when cas
           (list :kind :cas-loop :width width :insn cas :fields cas-f :spec cas-spec :fence fence)))))
+
+  (defun atomic-order-barriers (isa op order &key (features :model) cost-fn)
+    "derive (:before BARRIERS :after BARRIERS) for an atomic OP needing ORDER on ISA when
+     the underlying access instruction itself does not carry ORDER, using DEFISA :keeps and
+     DEFINSN :barrier encodings via ISA-BARRIER-COVER"
+    (let* ((keeps (order-mask (isa-memory-keeps isa)))
+           (tso-p (= (logand keeps 7) 7)))
+      (flet ((cov (need) (isa-barrier-cover isa need :features features :cost-fn cost-fn)))
+        (case op
+          (:load
+           (ecase order
+             (:relaxed (list :before nil :after nil))
+             (:acquire (list :before nil :after (cov :acquire)))
+             (:release (list :before (cov :release) :after nil))
+             (:acq-rel (list :before (cov :release) :after (cov :acquire)))
+             (:seq-cst (if tso-p
+                           ;; Under TSO (with trailing barrier/RMW on seq_cst stores), plain aligned loads keep seq_cst
+                           (list :before nil :after nil)
+                           (list :before (cov :seq-cst) :after (cov :acquire))))))
+          (:store
+           (ecase order
+             (:relaxed (list :before nil :after nil))
+             (:acquire (list :before nil :after (cov :acquire)))
+             (:release (list :before (cov :release) :after nil))
+             (:acq-rel (list :before (cov :release) :after (cov :acquire)))
+             (:seq-cst (if tso-p
+                           (list :before nil :after (cov :seq-cst))
+                           (list :before (cov :seq-cst) :after nil)))))
+          (t
+           (case order
+             ((nil :relaxed) (list :before nil :after nil))
+             (:before (list :before (cov :release) :after nil))
+             (:after (list :before nil :after (cov :acquire)))
+             (:both (list :before (cov :seq-cst) :after (cov :acquire)))
+             (:acquire (list :before nil :after (cov :acquire)))
+             (:release (list :before (cov :release) :after nil))
+             (:acq-rel (list :before (cov :release) :after (cov :acquire)))
+             (t (list :before (cov :seq-cst) :after (cov :acquire)))))))))
+
+  (defun atomic-strategy-align (strat)
+    "minimum byte alignment required for atomic strategy STRAT to hold without tearing or faulting"
+    (when strat
+      (let ((spec (getf strat :spec)))
+        (cond (spec (atomic-spec-align spec))
+              ((getf strat :width) (floor (getf strat :width) 8))
+              (t 1)))))
+
+  (defun atomic-unaligned-insns (isa &key op width (order :relaxed) (features :model) cost-fn masked)
+    "instructions of ISA declaring :unaligned-atomic T for OP at WIDTH, sorted by unaligned cost"
+    (let ((out nil))
+      (dolist (insn (isa-insn-list isa))
+        (let ((spec (insn-atomic insn)))
+          (when (and spec
+                     (getf spec :unaligned-atomic)
+                     (or (null op) (eq (getf spec :op) op))
+                     (or (null width) (eql (getf spec :width) width))
+                     (atomic-when-ok-p isa spec features)
+                     (atomic-cond-ok-p spec masked))
+            (multiple-value-bind (ok fvals) (atomic-order-fields spec order isa)
+              (when ok
+                (let ((c (if cost-fn
+                             (funcall cost-fn insn spec)
+                             (or (getf spec :unaligned-cost) (+ 100 (atomic-spec-cost spec))))))
+                  (push (list insn fvals c spec) out)))))))
+      (sort out (lambda (a b)
+                  (if (/= (third a) (third b))
+                      (< (third a) (third b))
+                      (< (insn-index (first a)) (insn-index (first b))))))))
+
+  (defun atomic-unaligned-strategy (isa &key op width (order :seq-cst) (features :model) cost-fn masked)
+    "derive the sad-path strategy for an unaligned atomic OP at WIDTH on ISA:
+       (:kind :hw-unaligned :op-kind KIND :insn I :fields F :spec S :barriers B)
+         when ISA declares an unaligned-safe hardware atomic instruction (e.g. x86 LOCK RMW / XCHG),
+       (:kind :lock-fallback :width W :order O :reason :no-unaligned-hw-atomic)
+         on strict-alignment ISAs where unaligned hardware atomics fault or tear"
+    (flet ((pick (want-op want-ord)
+             (first (atomic-unaligned-insns isa :op want-op :width width :order want-ord
+                                            :features features :cost-fn cost-fn :masked masked))))
+      ;; 1. Direct unaligned hardware atomic for OP
+      (let ((hit (pick op order)))
+        (when hit
+          (return-from atomic-unaligned-strategy
+            (list :kind :hw-unaligned :op-kind :direct :insn (first hit) :fields (second hit)
+                  :spec (fourth hit) :barriers '(:before nil :after nil)))))
+      ;; 2. Unaligned :store via unaligned locked :swap (e.g. x86 XCHG)
+      (when (eq op :store)
+        (let ((hit (pick :swap order)))
+          (when hit
+            (return-from atomic-unaligned-strategy
+              (list :kind :hw-unaligned :op-kind :swap-store :insn (first hit) :fields (second hit)
+                    :spec (fourth hit) :barriers '(:before nil :after nil))))))
+      ;; 3. Unaligned :load via unaligned locked :cas or :add-0 (e.g. x86 LOCK CMPXCHG / LOCK XADD)
+      (when (eq op :load)
+        (let ((hit (or (pick :cas order) (pick :add order))))
+          (when hit
+            (return-from atomic-unaligned-strategy
+              (list :kind :hw-unaligned :op-kind :rmw-load :insn (first hit) :fields (second hit)
+                    :spec (fourth hit) :barriers '(:before nil :after nil))))))
+      ;; 4. Any other RMW via unaligned locked :cas loop
+      (let ((hit (pick :cas order)))
+        (when hit
+          (return-from atomic-unaligned-strategy
+            (list :kind :hw-unaligned :op-kind :cas-loop :insn (first hit) :fields (second hit)
+                  :spec (fourth hit) :barriers '(:before nil :after nil)))))
+      ;; 5. Strict-alignment ISA (PPC, A64, RV64, m68k, x86 128-bit): explicit serialized lock fallback
+      (list :kind :lock-fallback :width width :order order :reason :no-unaligned-hw-atomic)))
+
+  (defun atomic-access-plan (isa &key op width (align :unknown) misaligned (order :seq-cst)
+                                      (features :model) cost-fn masked)
+    "derive an alignment-conditioned atomic lowering plan on ISA from DEFISA :keeps and DEFINSN
+     :atomic / :barrier facts:
+       - Statically proved aligned (ALIGN >= required alignment, e.g. atomic u32 with align 4):
+           (:mode :aligned :align-req A :fast FAST :sad nil)
+       - Unknown or smaller static alignment:
+           (:mode :guarded :align-req A :check (zerop (logand addr (1- A))) :fast FAST :sad SAD)
+       - Known misaligned (MISALIGNED true) or no aligned hardware atomic at WIDTH:
+           (:mode :unaligned :align-req A :fast nil :sad SAD)
+     FAST carries derived :barriers (:before ... :after ...) from ISA-BARRIER-COVER."
+    (let* ((nat-align (max 1 (floor width 8)))
+           (fast-raw (atomic-strategy isa :op op :width width :align nat-align :order order
+                                      :features features :cost-fn cost-fn :masked masked))
+           (req-align (if fast-raw (atomic-strategy-align fast-raw) nat-align))
+           (fast (when fast-raw
+                   (let* ((need-fence (getf fast-raw :fence))
+                          (bars (if need-fence
+                                    (atomic-order-barriers isa op need-fence :features features :cost-fn cost-fn)
+                                    '(:before nil :after nil))))
+                     (append fast-raw (list :barriers bars))))))
+      (cond
+        ((or misaligned (null fast))
+         (list :mode :unaligned :align-req req-align :fast nil
+               :sad (atomic-unaligned-strategy isa :op op :width width :order order
+                                               :features features :cost-fn cost-fn :masked masked)))
+        ((or (<= req-align 1) (and (integerp align) (>= align req-align)))
+         (list :mode :aligned :align-req req-align :fast fast :sad nil))
+        (t
+         (list :mode :guarded :align-req req-align
+               :check `(zerop (logand addr ,(1- req-align)))
+               :fast fast
+               :sad (atomic-unaligned-strategy isa :op op :width width :order order
+                                               :features features :cost-fn cost-fn :masked masked))))))
 
   ;;; ---- Host-neutral guarded CAS-MEM and DEFCALL lowering helpers (shared by isel & rec) ----
 

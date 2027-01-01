@@ -56,6 +56,22 @@
           `(logior ,(insn-match i) ,@(nreverse parts))
           (insn-match i))))
 
+  (defun isa-barrier-emit-forms (need &optional (if-missing :error))
+    "compile-time (values forms covered-p) covering memory-order NEED on the active host ISA,
+     derived from DEFISA :keeps and DEFINSN :barrier encodings via core:isa-barrier-cover"
+    (multiple-value-bind (cover ok) (isa-barrier-cover (rec-host-isa-sym) need :if-missing if-missing)
+      (values (loop for (insn fields) in cover
+                    collect `(rec-isa-word ,(apply #'rec-isa-pack-form (insn-name insn) fields)))
+              ok)))
+
+  (defun isa-acq-rel-fence-form ()
+    "compile-time form emitting an acquire/release barrier for the active host ISA derived from
+     DEFISA :keeps and DEFINSN :barrier, or NIL when hardware ordering already keeps :ll :ls :ss"
+    (let ((forms (isa-barrier-emit-forms :acq-rel)))
+      (cond ((null forms) nil)
+            ((null (cdr forms)) (first forms))
+            (t `(progn ,@forms)))))
+
   (defun isa-frame () (abi-frame-layout (host-abi) :extra-slots 0))
   (defun isa-call-frame () (abi-call-frame-layout (host-abi) 5))
   (defun isa-reg-args-p () (not (null (abi-args (host-abi) :int))))
@@ -822,12 +838,51 @@
                          (rec-isa-add +isa-ip0+ +isa-ip0+ +isa-ip2+))
   :jump-target (rec-isa-jump-reg +isa-ip0+))
 
-(define-rec-order :keeps (:ll :ls :ss :sl))
+(defmacro define-rec-isa-order ()
+  "derive REC-EMIT-ORDER directly from DEFISA :keeps and DEFINSN :barrier of the active host ISA"
+  (let* ((isa (rec-host-isa-sym))
+         (keeps (isa-memory-keeps isa))
+         (barriers (loop for (pairs cost insn fields) in (isa-order-barriers isa)
+                         collect (list pairs cost
+                                       `(rec-isa-word ,(apply #'rec-isa-pack-form (insn-name insn) fields))))))
+    (multiple-value-bind (_ full-ok) (order-cover 15 keeps barriers nil)
+      (declare (ignore _))
+      (if full-ok
+          `(define-rec-order :keeps ,keeps :barriers ,barriers)
+          `(defun rec-emit-order (mask)
+             "write the host's barriers for the pairs of accesses MASK orders"
+             (declare (type u8 mask))
+             (when (/= *guests-at-once* 0)
+               (case mask
+                 ,@(loop for m from 1 to 15
+                         for forms = (multiple-value-bind (f ok) (order-cover m keeps barriers nil)
+                                       (and ok f))
+                         when forms collect `(,m ,@(loop for f in forms append f)))
+                 (t nil)))
+             nil)))))
+(define-rec-isa-order)
 
-(defun rec-aot-atomic-p (op wc)
-  "fences (#x2A) handled inline; CAS/AMO refused by name until derived natively on generic hosts"
-  (declare (type u8 op wc) (ignore wc))
-  (= op #x2A))
+(defmacro define-rec-isa-aot-atomic ()
+  "derive CBC fence (#x2A) acceptance and emission from DEFISA :keeps and DEFINSN :barrier encodings"
+  (multiple-value-bind (f-full ok-full) (isa-barrier-emit-forms :seq-cst nil)
+    (multiple-value-bind (f-ar ok-ar) (isa-barrier-emit-forms :acq-rel nil)
+      (multiple-value-bind (f-ld ok-ld) (isa-barrier-emit-forms :acquire nil)
+        (let ((ok-wcs (append (when ok-full '(0)) (when ok-ar '(1)) (when ok-ld '(2)) '(3))))
+          `(progn
+             (defun rec-aot-atomic-p (op wc)
+               "CBC fences (#x2A) covered by host DEFISA :keeps + DEFINSN :barrier handled inline"
+               (declare (type u8 op wc))
+               (and (= op #x2A) (case wc (,ok-wcs t) (t nil))))
+
+             (defun rec-aot-emit-atomic (op wc rd ra rb)
+               (declare (type u8 op wc rd ra rb) (ignore rd ra rb))
+               (when (= op #x2A)
+                 (case wc
+                   ,@(when ok-full `((0 ,@f-full)))
+                   ,@(when ok-ar   `((1 ,@f-ar)))
+                   ,@(when ok-ld   `((2 ,@f-ld)))))
+               nil)))))))
+(define-rec-isa-aot-atomic)
 
 (defmacro define-rec-isa-aot-mem-be ()
   `(define-rec-aot-mem-be
@@ -838,10 +893,6 @@
      :fence ,(isa-acq-rel-fence-form)
      :membase-p (rec-membase-active-p)))
 (define-rec-isa-aot-mem-be)
-
-(defun rec-aot-emit-atomic (op wc rd ra rb)
-  (declare (type u8 op wc rd ra rb) (ignore op wc rd ra rb))
-  nil)
 
 (defun rec-aot-hcall-fp-arg (double v g)
   (declare (type u8 double v) (type u16 g) (ignore double v g))

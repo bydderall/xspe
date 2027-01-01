@@ -22,9 +22,13 @@
 ;;;; of those pairs before and after the body, in a build whose guest threads
 ;;;; run at once; the body as a tool reads it is the access alone.
 ;;;; (:atomic :op OP :width N [:align B] [:order ORD] [:fields ...] [:rcsc T]
-;;;; [:when FEAT] [:cost C] [:ref "..."]): the instruction's architectural
-;;;; single-copy atomicity or RMW guarantee (atomic.lisp), read by host
-;;;; selection without altering the instruction's body.
+;;;; [:when FEAT] [:cost C] [:unaligned-atomic T] [:unaligned-cost C] [:ref "..."]):
+;;;; the instruction's architectural single-copy atomicity or RMW guarantee
+;;;; (atomic.lisp), read by host selection without altering the instruction's body.
+;;;; (:barrier (PAIRS [:fields (...)] [:cost N] [:when FEAT] [:ref "..."]) ...):
+;;;; the memory-ordering barriers this instruction encodes (order.lisp), each
+;;;; entry naming the access pairs (:ll :ls :ss :sl) ordered by those constant
+;;;; field values, read by host barrier derivation without altering the body.
 ;;;;
 ;;;; A variable-length ISA (x86's prefixes, ModRM and immediates) describes
 ;;;; its instructions over a normalised word: (defisa x :width 8 :word 64
@@ -91,7 +95,9 @@
     fixed-bytes  ; encoded bytes per instruction, nil when unspecified
     word      ; the bits of the normalised word the encodings are over, nil: WIDTH (one unit is one instruction)
     encoder   ; a function (insn word) -> the units in memory, nil: the word's (ISA-ENCODE-UNITS)
-    definer)  ; a function (name encoding options body) -> DEFINSN's expansion for the ISA, nil: DEFINSN's own
+    definer   ; a function (name encoding options body) -> DEFINSN's expansion for the ISA, nil: DEFINSN's own
+    keeps     ; memory-order pairs (:ll :ls :ss :sl) preserved automatically on plain accesses (order.lisp)
+    keeps-declared) ; T when :keeps was explicitly given on DEFISA
 
   (defstruct (insn-info (:conc-name insn-))
     name isa encoding (mask 0) (match 0) fields asm doc index fn
@@ -474,19 +480,24 @@
      (setf (gethash ',state *specifiers*) ',specs)
      ',state))
 
-(defmacro defisa (name &key (width 32) (endian :big) state doc word encoder definer insn-bytes sizer)
+(defmacro defisa (name &key (width 32) (endian :big) state doc word encoder definer insn-bytes sizer (keeps nil keeps-p))
   "ISA NAME: WIDTH the bits of a unit in memory (an instruction word, or a byte), WORD the bits of its encodings'
    normalised word when they are not one unit's, ENCODER the function (insn word) -> units of such an ISA (the
    header), DEFINER the function (name encoding options body) -> the expansion of the ISA's DEFINSN, when the ISA
    defines its instructions through machinery of its own. INSN-BYTES gives a fixed encoded length in bytes or :variable.
-   For variable lengths SIZER names a function of the ISA, form and size-relevant operands."
+   For variable lengths SIZER names a function of the ISA, form and size-relevant operands. KEEPS lists the memory-order
+   pairs (:ll :ls :ss :sl) preserved automatically on plain memory accesses (TSO: (:ll :ls :ss); weak: ())."
   (when (and insn-bytes sizer) (error "DEFISA ~S: specify either :insn-bytes or :sizer" name))
   (unless (or (member insn-bytes '(nil :variable)) (and (integerp insn-bytes) (plusp insn-bytes)))
     (error "DEFISA ~S: :insn-bytes must be a positive integer or :variable" name))
+  (when keeps-p
+    (unless (and (listp keeps) (every (lambda (p) (member p '(:ll :ls :ss :sl))) keeps))
+      (error "DEFISA ~S: :keeps must be a list of :ll :ls :ss :sl, got ~S" name keeps)))
   `(eval-when (:compile-toplevel :load-toplevel :execute)
      (setf (gethash ',name *isas*)
            (make-isa-info :name ',name :width ,width :endian ,endian :state ',state :doc ,doc
-                          :fixed-bytes ,insn-bytes :sizer ',sizer :word ,word :encoder ',encoder :definer ',definer))
+                          :fixed-bytes ,insn-bytes :sizer ',sizer :word ,word :encoder ',encoder :definer ',definer
+                          :keeps ',keeps :keeps-declared ,(and keeps-p t)))
      ',name))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
@@ -506,7 +517,7 @@
                    (length options-and-body))))
         (return-from definsn
           (funcall definer name encoding (subseq options-and-body 0 n) (nthcdr n options-and-body))))))
-  (let ((asm nil) (doc nil) (features nil) (operands nil) (props nil) (order nil) (atomic nil) (body options-and-body))
+  (let ((asm nil) (doc nil) (features nil) (operands nil) (props nil) (order nil) (atomic nil) (barrier nil) (body options-and-body))
     (loop while (and (consp (car body)) (keywordp (caar body)))
           do (let ((opt (pop body)))
                (ecase (car opt)
@@ -516,6 +527,7 @@
                  (:props (setq props (cdr opt)))
                  (:order (setq order (cdr opt)))
                  (:atomic (setq atomic (cdr opt)))
+                 (:barrier (setq barrier (append barrier (cdr opt))))
                  ;; the instruction exists only when the ISA's model has these (model.lisp)
                  (:feature (setq features (append features (cdr opt)))))))
     (when (and features (not (model-has-all (isa-model isa) features)))
@@ -526,6 +538,7 @@
            (full-props (append (when features (list :feature features))
                                (when order (list :order order))
                                (when atomic (list :atomic atomic))
+                               (when barrier (list :barrier barrier))
                                props)))
       `(progn
          (eval-when (:compile-toplevel :load-toplevel :execute)

@@ -17,4 +17,4 @@
   :mmu :68851
   :cacr-mask #xF
   :features (:vbr :msp :t0 :caar :scaled :full-ext :mul64))
-(defisa m68020 :width 32 :endian :big :state m68k :doc "680x0, the model m68020")
+(defisa m68020 :width 32 :endian :big :state m68k :keeps (:ll :ls :ss :sl) :doc "680x0, the model m68020")

@@ -29,7 +29,7 @@
 
 (in-package :isa.a64)
 
-(defisa a64 :width 32 :insn-bytes 4 :endian :little :state a64
+(defisa a64 :width 32 :insn-bytes 4 :endian :little :state a64 :keeps ()
   :doc "AArch64 A64 at EL0: encodings from ScarletNX's a64.sail, docs/a64-from-sail.md")
 
 (defmacro define-a64-state (&rest slots)

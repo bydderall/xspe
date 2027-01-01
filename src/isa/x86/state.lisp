@@ -25,7 +25,7 @@
 ;; forms, a hand-written DEFX86) expands through X86-DEFINER to the form's
 ;; machinery (defx86.lisp)
 (defisa x86 :width 8 :endian :little :state x86 :doc "x86-64" :word 139 :encoder x86-insn-units
-  :sizer isa.x86::x86-form-size :definer x86-definer)
+  :sizer isa.x86::x86-form-size :definer x86-definer :keeps (:ll :ls :ss))
 
 ;; The vector registers the build's CPU has ([SDM] Vol. 1, 15.1 *(unverified: Vol. 1 is not pinned)*; Vol. 2A,
 ;; 2.7.1): sixteen, xmm0-xmm15 and their ymm upper halves; with AVX-512 (the model HOST's :avx512f, hostcpu.lisp,

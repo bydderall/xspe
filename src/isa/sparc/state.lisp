@@ -19,7 +19,7 @@
 (defconstant +sparc-maxtl+ 4)
 (defconstant +sparc-tlb-entries+ 64)
 
-(defisa sparc :width 32 :endian :big :state sparc
+(defisa sparc :width 32 :endian :big :state sparc :keeps (:ll :ls :ss)
   :doc "SPARC v7 / v8 (32-bit) and SPARC v9 (64-bit)")
 
 (defstruct (sparc (:conc-name sparc-))

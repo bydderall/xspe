@@ -18,4 +18,4 @@
   :mmu nil
   :cacr-mask 0
   :features (:odd-fault))
-(defisa m68000 :width 32 :endian :big :state m68k :doc "680x0, the model m68000")
+(defisa m68000 :width 32 :endian :big :state m68k :keeps (:ll :ls :ss :sl) :doc "680x0, the model m68000")

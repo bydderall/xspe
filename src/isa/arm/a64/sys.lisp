@@ -627,10 +627,13 @@
 ;; speculation barriers SSBB and PSSBB, here as all). ISB after a branch that hangs on a load keeps a later load after it
 ;; ([ARMARM] B2.3, a control dependency and an ISB); a later store is kept by the branch alone. One thread alone needs
 ;; none: in a build whose guest threads never run at once each is nothing
-(defmacro def-a64-barrier (name form)
-  `(defa64 ,name (:doc ,(string-downcase (symbol-name name))) ,(when (build-has :threads-host) form)))
+(defmacro def-a64-barrier (name form &rest opts)
+  `(defa64 ,name (:doc ,(string-downcase (symbol-name name))) ,@opts ,(when (build-has :threads-host) form)))
 (def-a64-barrier dmb
-  (case (logand crm 3) (1 (order-accesses :ll :ls)) (2 (order-accesses :ss)) (t (order-accesses :ll :ls :ss :sl))))
+  (case (logand crm 3) (1 (order-accesses :ll :ls)) (2 (order-accesses :ss)) (t (order-accesses :ll :ls :ss :sl)))
+  (:barrier ((:ll :ls) :fields (:crm 9) :cost 2 :ref "[ARMARM] B2.3")
+            ((:ss) :fields (:crm 10) :cost 2 :ref "[ARMARM] B2.3")
+            ((:ll :ls :ss :sl) :fields (:crm 11) :cost 3 :ref "[ARMARM] B2.3")))
 (def-a64-barrier dsb
   (case (logand crm 3) (1 (order-accesses :ll :ls)) (2 (order-accesses :ss)) (t (order-accesses :ll :ls :ss :sl))))
 (def-a64-barrier isb (order-accesses :ll))

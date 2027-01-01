@@ -9,7 +9,7 @@
 
 (in-package :isa.rv64)
 
-(defisa rv64 :width 32 :insn-bytes 4 :endian :little :state rv64
+(defisa rv64 :width 32 :insn-bytes 4 :endian :little :state rv64 :keeps ()
   :doc "RISC-V RV32G / RV64G / RV128G (I, M, A, F, D, Zicsr, Zifencei)")
 
 ;;; pending exceptions (rv64-exc)

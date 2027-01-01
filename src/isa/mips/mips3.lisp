@@ -284,6 +284,7 @@
 ;; / wait for the pipeline [EECORE] SYNC.stype. The interpreter completes
 ;; every access in program order, so both are no-ops (as PCSX2's SYNC()).
 (defmips sync (:asm "sync") (:doc "Synchronize Shared Memory (sync.l)")
+  (:barrier ((:ll :ls :ss :sl) :cost 4 :ref "[MIPSIV] SYNC"))
   nil)
 (defmips sync.p (:asm "sync.p") (:doc "Synchronize the Pipeline")
   nil)

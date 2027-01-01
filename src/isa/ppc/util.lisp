@@ -26,12 +26,12 @@
 
 (in-package :isa.ppc)
 
-(defisa ppu :width 32 :insn-bytes 4 :endian :big :state ppu
+(defisa ppu :width 32 :insn-bytes 4 :endian :big :state ppu :keeps ()
   :doc "PowerPC: 64-bit (PowerISA 2.02) with VMX, the model's variants (model/<name>.lisp)")
 (with-family-models (m ppc)
   (unless (eq (ppu-isa m) 'ppu)
     `(defisa ,(ppu-isa m) :width 32 :insn-bytes 4 :endian ,(if (eq (model-prop m :endian) :little) :little :big)
-       :state ppu :doc ,(format nil "PowerPC of the model ~(~A~)" m))))
+       :state ppu :keeps () :doc ,(format nil "PowerPC of the model ~(~A~)" m))))
 
 ;;; (defppu name (piece...) options-and-body...) is (definsn ppu name ...)
 ;;; with the encoding string built from pieces: a string is copied, a list

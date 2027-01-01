@@ -242,14 +242,17 @@
 ;; them in plain memory (the RSX's PUT and GET) they get the order of the stores alone. isync lets no later instruction start before the branch in front of it is decided,
 ;; so that a load the branch hangs on comes before what follows: the acquire of a lock. One thread alone needs none, and
 ;; in a build whose guest threads never run at once they are no instruction (ORDER-ACCESSES)
-(defmacro def-barrier (name pieces asm doc form)
-  `(defppu ,name ,pieces (:asm ,asm) (:doc ,doc) ,@(when (build-has :threads-host) (list form))))
-(def-barrier sync ((31 6) "..... ..... ....." (598 10) ".") "sync" "Synchronize"
-  (case (ldb (byte 2 21) insn)
+(defmacro def-barrier (name pieces asm doc form &rest opts)
+  `(defppu ,name ,pieces (:asm ,asm) (:doc ,doc) ,@opts ,@(when (build-has :threads-host) (list form))))
+(def-barrier sync ((31 6) "... l:2 ..... ....." (598 10) ".") "sync" "Synchronize"
+  (case l
     (1 (order-accesses :ll :ls :ss))
-    (t (order-accesses :ll :ls :ss :sl))))
+    (t (order-accesses :ll :ls :ss :sl)))
+  (:barrier ((:ll :ls :ss) :fields (:l 1) :cost 3 :ref "[PPCISA] Book II 1.7.1")
+            ((:ll :ls :ss :sl) :fields (:l 0) :cost 9 :ref "[PPCISA] Book II 1.7.1")))
 (def-barrier eieio ((31 6) "..... ..... ....." (854 10) ".") "eieio" "Enforce In-order Execution of I/O"
-  (order-accesses :ss))
+  (order-accesses :ss)
+  (:barrier ((:ss) :cost 2 :ref "[PPCISA] Book II 1.7.1")))
 (def-barrier isync ((19 6) "..... ..... ....." (150 10) ".") "isync" "Instruction Synchronize"
   (order-accesses :ll :ls))
 

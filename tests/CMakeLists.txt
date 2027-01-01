@@ -1847,6 +1847,13 @@ xspe_eval_test(core_reglanes ${XSPE_CORE} ${XSPE_X86} ${XSPE_A64_EL0} ${xspe_tes
 xspe_rv64_files(core_atomic_rv64 rv64g)
 xspe_ppc_files(core_atomic_ppc cell OFF ppc64le)
 xspe_eval_test(core_atomic ${XSPE_CORE} ${XSPE_X86} ${core_atomic_ppc} ${XSPE_A64_A78C} ${core_atomic_rv64} ${xspe_tests}/core/atomic.lisp)
+# DEFISA :keeps + DEFINSN :barrier derivation and alignment-conditioned atomic plans + unaligned sad paths
+xspe_m68k_files(core_atomic_order_m68k m68020)
+xspe_sparc_files(core_atomic_order_sparc sparcv9)
+xspe_mips_files(core_atomic_order_mips r5900 OFF)
+xspe_eval_test(core_atomic_order ${XSPE_CORE} ${XSPE_X86} ${core_atomic_order_m68k} ${core_atomic_order_sparc}
+    ${core_atomic_ppc} ${XSPE_A64_A78C} ${core_atomic_rv64} ${core_atomic_order_mips}
+    ${xspe_tests}/core/atomic_order.lisp)
 # ABI relocation facts and DEFINSN-derived patchers across A64, RV64, PPC64 and x86-64 ELF tables
 xspe_rv64_files(core_reloc_rv64 rv64g)
 xspe_eval_test(core_reloc ${XSPE_CORE} ${XSPE_X86} ${XSPE_PPC} ${XSPE_A64_EL0} ${core_reloc_rv64} ${xspe_tests}/core/reloc.lisp)

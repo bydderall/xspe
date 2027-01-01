@@ -339,6 +339,10 @@ BODY sees A = (rget rs1), B = op2, and RD."
         (rset rd v)))))
 
 (defsparc membar (:asm "membar" cmask mmask) (:doc "Memory Barrier (v9)")
+  (:barrier ((:ll :ls) :fields (:cmask 0 :mmask 3) :cost 2 :ref "[SPARCv9] 8.4.3")
+            ((:ls :ss) :fields (:cmask 0 :mmask 10) :cost 2 :ref "[SPARCv9] 8.4.3")
+            ((:ll :ls :ss) :fields (:cmask 0 :mmask 11) :cost 3 :ref "[SPARCv9] 8.4.3")
+            ((:ll :ls :ss :sl) :fields (:cmask 0 :mmask 15) :cost 4 :ref "[SPARCv9] 8.4.3"))
   (declare (ignore cmask mmask))
   nil)
 

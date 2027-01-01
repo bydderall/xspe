@@ -37,11 +37,12 @@
                               (error "~S is no pair of accesses: an order is of ~{~S~^ ~}" p
                                      (mapcar #'car *order-pairs*))))))))
 
-  (defun order-cover (need keeps barriers)
+  (defun order-cover (need keeps barriers &optional (if-missing :error))
     "the cheapest of BARRIERS ((pairs cost . what) ...) that together order each pair of the mask NEED which the host
-     does not keep (KEEPS, a list of pairs), as a list of their WHAT; nil when it keeps them all"
+     does not keep (KEEPS, a list of pairs), as a list of their WHAT; nil when it keeps them all.
+     Returns (values whats covered-p); when uncovered, errors if IF-MISSING is :error else returns (values nil nil)"
     (let ((want (logandc2 need (order-mask keeps))) (best nil) (price nil))
-      (when (= want 0) (return-from order-cover nil))
+      (when (= want 0) (return-from order-cover (values nil t)))
       (dotimes (set (ash 1 (length barriers)))
         (let ((got 0) (cost 0) (whats nil))
           (loop for (pairs c . what) in barriers for i from 0
@@ -49,9 +50,11 @@
                   do (setq got (logior got (order-mask pairs)) cost (+ cost c)) (push what whats))
           (when (and (= (logandc2 want got) 0) (or (null price) (< cost price)))
             (setq best (nreverse whats) price cost))))
-      (or best
-          (error "no barrier of the host orders ~{~S~^ ~}: it has ~{~S~^, ~}"
-                 (loop for (p . b) in *order-pairs* when (logtest b want) collect p) (mapcar #'car barriers))))))
+      (cond (best (values best t))
+            ((eq if-missing :error)
+             (error "no barrier of the host orders ~{~S~^ ~}: it has ~{~S~^, ~}"
+                    (loop for (p . b) in *order-pairs* when (logtest b want) collect p) (mapcar #'car barriers)))
+            (t (values nil nil))))))
 
 ;; the accesses before this one and after it stay in order for the pairs of the mask ORDER, for every other thread; no
 ;; compiler moves one over it. The reference runs one thread
@@ -73,4 +76,92 @@
     "the masks of the barriers INSN's own order asks for before and after its access; 0 and 0 when it has none, and in a
      build whose guest threads never run at once"
     (destructuring-bind (&optional before after) (and (build-has :threads-host) (getf (insn-props insn) :order))
-      (values (order-mask before) (order-mask after)))))
+      (values (order-mask before) (order-mask after))))
+
+  (defun order-need-mask (need)
+    "normalize NEED (an integer mask 0..15, a list of :ll/:ls/:ss/:sl pairs, or a C11 memory-order keyword)
+     to a 4-bit order mask"
+    (cond ((integerp need) (logand need 15))
+          ((listp need) (order-mask need))
+          (t (ecase need
+               (:relaxed 0)
+               (:acquire (order-mask '(:ll :ls)))
+               (:release (order-mask '(:ls :ss)))
+               (:acq-rel (order-mask '(:ll :ls :ss)))
+               (:seq-cst (order-mask '(:ll :ls :ss :sl)))))))
+
+  (defun insn-barriers (insn)
+    "the list of :barrier specs declared on INSN, or nil"
+    (getf (insn-props insn) :barrier))
+
+  (defun validate-barrier-entries (isa name entries)
+    (unless (and (consp entries) (every #'consp entries))
+      (error "barrier declaration on ~S/~S: expected non-empty list of (pairs &key fields cost when ref), got ~S"
+             isa name entries))
+    (dolist (e entries)
+      (let* ((pairs (first e))
+             (plist (rest e))
+             (cost (getf plist :cost 4))
+             (ref (getf plist :ref)))
+        (unless (and (consp pairs) (/= (order-mask pairs) 0))
+          (error "barrier declaration on ~S/~S: empty or invalid pair list ~S" isa name pairs))
+        (unless (and (integerp cost) (plusp cost))
+          (error "barrier declaration on ~S/~S: :cost must be a positive integer, got ~S" isa name cost))
+        (unless (stringp ref)
+          (error "barrier declaration on ~S/~S: string :ref citation is required, got ~S" isa name e)))))
+
+  (defun declare-insn-barrier (isa name entries)
+    "attach architectural :barrier specs ENTRIES to instruction NAME of ISA"
+    (let ((insn (find-insn isa name)))
+      (validate-barrier-entries isa name entries)
+      (setf (getf (insn-props insn) :barrier) entries)))
+
+  (defun barrier-when-ok-p (isa spec features)
+    "true when barrier SPEC's :when feature requirement holds under FEATURES"
+    (let ((need (getf spec :when)))
+      (if (null need)
+          t
+          (let ((reqs (if (listp need) need (list need))))
+            (cond ((eq features :model)
+                   (let ((m (isa-model isa nil)))
+                     (and m (model-has-all m reqs))))
+                  ((eq features :all) t)
+                  (t (every (lambda (f) (member f features)) reqs)))))))
+
+  (defun isa-memory-keeps (isa)
+    "the list of memory-order pairs (:ll :ls :ss :sl) preserved automatically by ISA on plain memory accesses:
+     DEFISA's :keeps when declared, else () when ISA declares any :barrier instruction, else strongly ordered"
+    (let ((info (find-isa isa)))
+      (cond ((isa-keeps-declared info) (isa-keeps info))
+            ((some #'insn-barriers (isa-insn-list isa)) nil)
+            (t '(:ll :ls :ss :sl)))))
+
+  (defun isa-order-barriers (isa &key (features :model) cost-fn)
+    "all barrier encodings declared on DEFINSNs of ISA as ((pairs cost insn fields spec) ...),
+     sorted by ascending cost then instruction index"
+    (let ((out nil))
+      (dolist (insn (isa-insn-list isa))
+        (dolist (entry (insn-barriers insn))
+          (let* ((pairs (first entry))
+                 (plist (rest entry)))
+            (when (barrier-when-ok-p isa plist features)
+              (let ((c (if cost-fn
+                           (funcall cost-fn insn plist)
+                           (or (getf plist :cost) 4))))
+                (push (list pairs c insn (getf plist :fields) plist) out))))))
+      (sort (nreverse out)
+            (lambda (a b)
+              (cond ((/= (second a) (second b)) (< (second a) (second b)))
+                    ((/= (logcount (order-mask (first a))) (logcount (order-mask (first b))))
+                     (< (logcount (order-mask (first a))) (logcount (order-mask (first b)))))
+                    (t (< (insn-index (third a)) (insn-index (third b)))))))))
+
+  (defun isa-barrier-cover (isa need &key (features :model) cost-fn (if-missing :error))
+    "derive the cheapest list of (insn fields spec) barrier encodings on ISA covering NEED
+     (an order mask, pair list, or C11 order keyword) beyond (isa-memory-keeps isa); NIL when
+     hardware ordering already satisfies NEED. Returns (values cover covered-p)."
+    (let ((mask (order-need-mask need)))
+      (when (= mask 0) (return-from isa-barrier-cover (values nil t)))
+      (order-cover mask (isa-memory-keeps isa)
+                   (isa-order-barriers isa :features features :cost-fn cost-fn)
+                   if-missing))))

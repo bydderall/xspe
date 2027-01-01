@@ -506,9 +506,13 @@
     (branch-to (pc-rel (ash (sext 16 offset) 2)))))
 
 (defmips synciobdma (:only :octeon) (:asm "synciobdma") (:doc "Synchronize IOBDMA") nil)
-(defmips syncw      (:only :octeon) (:asm "syncw")      (:doc "Order Writes")       nil)
+(defmips syncw      (:only :octeon) (:asm "syncw")      (:doc "Order Writes")
+  (:barrier ((:ss) :cost 2 :ref "[MIPS64] SYNCW"))
+  nil)
 (defmips syncws     (:only :octeon) (:asm "syncws")     (:doc "Order Writes S")     nil)
-(defmips syncs      (:only :octeon) (:asm "syncs")      (:doc "Order Loads/Stores") nil)
+(defmips syncs      (:only :octeon) (:asm "syncs")      (:doc "Order Loads/Stores")
+  (:barrier ((:ll :ls :ss :sl) :cost 4 :ref "[MIPS64] SYNCS"))
+  nil)
 
 ;;; ---- Octeon+ (IOCTP) Atomic Store-Add ----
 
