@@ -106,6 +106,9 @@ if(XSPE_SOC)
     xspe_eval_test(nx_xusb_sysctr ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64} ${XSPE_HORIZON} ${nx_t_machine}
         ${XSPE_DEV} ${XSPE_GIC} ${XSPE_I2C} ${XSPE_SPI} ${XSPE_SERIAL} ${XSPE_BT} ${XSPE_JOYCON} ${XSPE_GPIO} ${XSPE_FB} ${XSPE_BLK} ${XSPE_SDCARD} ${XSPE_SDHCI} ${XSPE_HDA} ${XSPE_TEGRA}
         ${XSPE_SOC} ${CMAKE_CURRENT_LIST_DIR}/xusb_sysctr.lisp)
+    xspe_eval_test(nx_pcie_sleep ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64} ${XSPE_HORIZON} ${nx_t_machine}
+        ${XSPE_DEV} ${XSPE_GIC} ${XSPE_I2C} ${XSPE_SPI} ${XSPE_SERIAL} ${XSPE_BT} ${XSPE_JOYCON} ${XSPE_GPIO} ${XSPE_FB} ${XSPE_BLK} ${XSPE_SDCARD} ${XSPE_SDHCI} ${XSPE_HDA} ${XSPE_TEGRA}
+        ${XSPE_SOC} ${CMAKE_CURRENT_LIST_DIR}/pcie_sleep.lisp)
     xspe_eval_test(nx_unmapped ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64} ${XSPE_HORIZON} ${nx_t_machine}
         ${XSPE_DEV} ${XSPE_GIC} ${XSPE_I2C} ${XSPE_SPI} ${XSPE_SERIAL} ${XSPE_BT} ${XSPE_JOYCON} ${XSPE_GPIO} ${XSPE_FB} ${XSPE_BLK} ${XSPE_SDCARD} ${XSPE_SDHCI} ${XSPE_HDA} ${XSPE_TEGRA}
         ${XSPE_SOC} ${CMAKE_CURRENT_LIST_DIR}/unmapped.lisp)

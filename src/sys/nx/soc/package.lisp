@@ -30,6 +30,6 @@
     #:*soc-wait-hint* #:soc-wait-quiet #:soc-ram-fetch-word #:soc-ram-fetch-half
     #:soc-ram-fetch-direct-p #:soc-ram-changed #:soc-ram-replaced
     #:*ape-master* #:*amisc* #:*amc* #:*adma* #:*agic* #:*adsp-gic* #:*adsp-scu* #:*pl310* #:*aram*
-    #:ape-lines #:ape-adsp-wfi #:ape-read32 #:ape-read32-lines #:ape-write32 #:aram-read32 #:aram-write32 #:*xusb* #:*hda* #:*hda-ipfs*
+    #:ape-lines #:ape-adsp-wfi #:ape-read32 #:ape-read32-lines #:ape-write32 #:aram-read32 #:aram-write32 #:*xusb* #:*pcie* #:*hda* #:*hda-ipfs*
     #:*host1x* #:soc-clock-read #:soc-gpu-reset #:soc-gpu-advance #:soc-gpu-next-us #:soc-gpu-loaded #:soc-gpu-rest #:soc-gpu-settle #:soc-gpu-iova #:soc-gpu-region-digest
     #:*rail-want* #:soc-reset #:soc-insert-sd #:soc-insert-emmc #:soc-emmc-window #:soc-share-emmc #:soc-advance #:soc-read32 #:soc-write32 #:soc-read64 #:soc-write64 #:soc-read #:soc-write))

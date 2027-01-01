@@ -5,6 +5,8 @@
 ;;;; mode): physical addresses ([HEKATE] bdk/soc/t210.h; the T210 TRM
 ;;;; "Address Map", not read here: *unverified* beyond that use):
 ;;;;
+;;;;   0100_0000h  PCIe: RP0 (+0), RP1 (+1000h), PADS (+3000h), AFI (+3800h)
+;;;;               ([LINUXPCIE] tegra210.dtsi)
 ;;;;   4000_0000h  IRAM, 256 KiB             8000_0000h  DRAM
 ;;;;   5000_0000h  host1x (its 14 channels, the sync points in the first one's window)
 ;;;;   7C01_0000h  TZRAM, 64 KiB (the secure monitor's; [AMS]
@@ -166,6 +168,7 @@
 (def-soc-devs tegra-host1x make-tegra-host1x *host1x*)
 (def-soc-devs tegra-dfll   make-tegra-dfll   *dfll*)
 (def-soc-devs tegra-xusb   make-tegra-xusb   *xusb*)
+(def-soc-devs tegra-pcie   make-tegra-pcie   *pcie*)
 (def-soc-devs hda          make-hda          *hda*)
 (def-soc-devs tegra-gpio   make-tegra-gpio   *gpio*)
 (def-soc-devs tegra-i2c    make-tegra-i2c    *i2c1* *i2c2* *i2c3* *i2c4* *i2c5* *i2c6*)
@@ -440,6 +443,7 @@
   (tdsi-reset *dsi*)
   (tdfll-reset *dfll*)
   (txusb-reset *xusb*)
+  (tpcie-reset *pcie*)
   ;; the one codec is SOR1's (HDMI and DisplayPort): address 3, NVIDIA 0029h ([LINUXHDA] patch_hdmi.c; the address
   ;; as Linux's log of a Tegra names it, "last cmd=0x300f0001", *unverified*)
   (setf (hda-cad *hda*) 3 (hda-codec-id *hda*) #x10DE0029)
@@ -1206,6 +1210,14 @@
     (dev-clear-bits *pmc* #x30 #x100))
   nil)
 
+(defun pmc-clamp-cmd-mask (w)
+  "map PMC_REMOVE_CLAMPING_CMD (034h) bits to PMC_CLAMP_STATUS (02Ch): bits 3 (PCIE) and 4 (VDEC) are
+   swapped on Tegra20 through Tegra210 ([LINUXPMC] __tegra_powergate_remove_clamping)"
+  (declare (type u32 w))
+  (logior (logand w #xFFFFFFE7)
+          (if (logbitp 4 w) #x08 0)
+          (if (logbitp 3 w) #x10 0)))
+
 (defun pmc-dpd-req (off)
   (declare (type u32 off))
   (let* ((req (dev-reg *pmc* off))
@@ -1236,7 +1248,7 @@
 (defdevreg t210-pmc pwrgate-toggle #x30 :place (dev-reg *pmc* #x30) :read (logand (dev-reg *pmc* #x30) (lognot #x100))
   :write ((when (logbitp 8 (dev-reg *pmc* #x30)) (pmc-pwrgate-toggle))))
 (defdevreg t210-pmc remove-clamping #x34 :place (dev-reg *pmc* #x34) :read (logand (dev-reg *pmc* #x34) (lognot #x100))
-  :write ((dev-clear-bits *pmc* #x2C (dev-reg *pmc* #x34))
+  :write ((dev-clear-bits *pmc* #x2C (pmc-clamp-cmd-mask (dev-reg *pmc* #x34)))
           (setf (dev-reg *pmc* #x34) 0)))
 (defdevreg t210-pmc pwrgate-status #x38 :access :ro :read (dev-reg *pmc* #x38))
 ;; IO_DPD_REQ, IO_DPD2_REQ and their STATUS registers
@@ -2055,10 +2067,13 @@
 
 (declaim (inline soc-device-p))
 (defun soc-device-p (pa)
-  "true for the devices' space, 5000_0000h-7FFF_FFFFh less TZRAM: below are the boot ROM and IRAM, above DRAM"
+  "true for the devices' space: 5000_0000h-7FFF_FFFFh less TZRAM, and the PCIe controller (0100_0000h-0100_1FFFh,
+   0100_3000h-0100_3FFFh)"
   (declare (type u64 pa))
-  (and (>= pa #x50000000) (< pa #x80000000)
-       (not (and (>= pa +tzram+) (< pa (+ +tzram+ +tzram-size+))))))
+  (or (and (>= pa #x50000000) (< pa #x80000000)
+           (not (and (>= pa +tzram+) (< pa (+ +tzram+ +tzram-size+)))))
+      (and (>= pa #x01000000) (< pa #x01002000))
+      (and (>= pa #x01003000) (< pa #x01004000))))
 
 (declaim (inline soc-write-tells-p))
 (defun soc-write-tells-p (pa)
@@ -2189,11 +2204,10 @@
 (defun soc-read32 (pa)
   "the aligned word at physical PA"
   (declare (type u64 pa))
-  (when-guest-profile
-    (when (or (< pa #x50000000) (>= pa #x80000000)) (guest-prof-note-ram-read pa)))
-  ;; nearly every access is the cores' to memory, of which nothing is noted
-  (if (or (< pa #x50000000) (>= pa #x80000000))
-      (soc-bus-read32 pa)
+  ;; nearly every access is the cores' to DRAM or IRAM, of which nothing is noted
+  (if (or (>= pa #x80000000) (and (>= pa #x40000000) (< pa #x50000000)))
+      (progn (when-guest-profile (guest-prof-note-ram-read pa))
+             (soc-bus-read32 pa))
       (let ((v (soc-read32-at pa)))
         (when (soc-device-p pa) (soc-note pa v 0))
         v)))
@@ -2349,6 +2363,18 @@
      :when (= *soc-irom-loaded* 1)
      :read (soc-irom-vector off)
      :write :ignored)
+  (pcie-rp0 #x01000000 #x1000
+     :read (tpcie-rp-read *pcie* 0 off)
+     :write (tpcie-rp-write *pcie* 0 off v mask))
+  (pcie-rp1 #x01001000 #x1000
+     :read (tpcie-rp-read *pcie* 1 off)
+     :write (tpcie-rp-write *pcie* 1 off v mask))
+  (pcie-pads #x01003000 #x800
+     :read (tpcie-pads-read *pcie* off)
+     :write (tpcie-pads-write *pcie* off v mask))
+  (pcie-afi #x01003800 #x800
+     :read (tpcie-afi-read *pcie* off)
+     :write (tpcie-afi-write *pcie* off v mask))
   (iram #x40000000 #x40000
      :ram #x40000000
      :wide t

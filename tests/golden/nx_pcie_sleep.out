@@ -1,0 +1,17 @@
+ok PCIE partition (PARTID 3) powered on
+ok port 0 AFI_PCIE_PME turn-off sees ack and clears after
+ok port 1 AFI_PCIE_PME turn-off sees ack and clears after
+ok PMC IO_DPD_STATUS asserts pex-bias, pex-clk1, pex-clk2
+ok PCIE power-gated off and clamped in PMC_CLAMP_STATUS bit 3
+ok PCIE ungated and REMOVE_CLAMPING bit 4 clears CLAMP_STATUS bit 3
+ok REMOVE_CLAMPING bit 3 clears CLAMP_STATUS bit 4 (VDEC swap)
+ok PLLE_MISC reports PLLE_LOCK (bit 11)
+ok PMC IO_DPD_STATUS clears pex pads on resume
+ok PADS_PLL_CTL locks (LOCKDET bit 8)
+ok RP0 and RP1 expose T210 PCIe RC IDs and report link down
+ok PCIe window updates *soc-touch-gen* and *soc-last-read*
+ok PCIe suspend/resume has zero unmapped accesses
+nx soc: nothing at 01002000: reads 0, writes dropped
+ok 0100_2000h gap reads 0 and counts as unmapped
+nx_pcie_sleep: all passed
+[exit 0]
