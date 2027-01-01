@@ -20,6 +20,8 @@
          "the DLLs --dll-dir overrides: \"all\" (the default) or file names split by \",\" (kernel32.dll,ucrtbase.dll); a name \"-NAME\" keeps that DLL virtual (all,-d3d12.dll,-dxgi.dll)")
   (:path "--nls-dir" os.win32::*opt-nls-dir* "DIR"
          "the directory of Wine's .nls files (share/wine/nls), read by NtInitializeNlsFiles and NtGetNlsSectionPtr")
+  (:path "--fonts-dir" os.win32::*opt-fonts-dir* "DIR"
+         "the directory of the TrueType fonts, the program's C:\\windows\\Fonts (share/wine/fonts)")
   (:path "--wine-debug" os.win32::*opt-wine-debug* "CHANNELS"
          "the debug channels of Wine's DLLs, as its WINEDEBUG: [class][+-]channel split by \",\" (trace+seh,+relay,fixme-all)"))
 
@@ -43,6 +45,7 @@
     (when (= r fmt-ok)
       (say 0 "win32: entry " (hex (aref *mod-entry* 0) 8) " of " (udec *mod-count*) " modules; imports: "
            (udec *link-module*) " from modules, " (udec *link-hle*) " virtual, " (udec *link-unknown*) " unknown")
+      (os.win32::font-ensure)
       (if (os.win32::wine-ntdll-p) (os.win32::wine-start) (os.win32::w32-start)))
     r))
 

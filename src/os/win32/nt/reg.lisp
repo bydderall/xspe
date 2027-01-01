@@ -212,6 +212,13 @@
   ("Machine\\Software\\Microsoft\\Windows NT\\CurrentVersion" "EditionID" :sz "Professional")
   ("Machine\\Software\\Microsoft\\Windows NT\\CurrentVersion" "InstallationType" :sz "Client")
   ("Machine\\Software\\Microsoft\\Windows NT\\CurrentVersion" "SystemRoot" :sz "C:\\windows")
+  ;; [WINE1118] loader/wine.inf.in, %FontSubStr%, and dlls/win32u/font.c, nls_update_font_list (MS Shell Dlg's: there a
+  ;; bitmap font, MS Sans Serif, which is not read; Windows' own is Microsoft Sans Serif, Tahoma's kin)
+  ("Machine\\Software\\Microsoft\\Windows NT\\CurrentVersion\\FontSubstitutes" "MS Shell Dlg" :sz "Tahoma")
+  ("Machine\\Software\\Microsoft\\Windows NT\\CurrentVersion\\FontSubstitutes" "MS Shell Dlg 2" :sz "Tahoma")
+  ("Machine\\Software\\Microsoft\\Windows NT\\CurrentVersion\\FontSubstitutes" "Helv" :sz "MS Sans Serif")
+  ("Machine\\Software\\Microsoft\\Windows NT\\CurrentVersion\\FontSubstitutes" "Helvetica" :sz "Arial")
+  ("Machine\\Software\\Microsoft\\Windows NT\\CurrentVersion\\FontSubstitutes" "Times" :sz "Times New Roman")
   ;; [WINESRC] loader/wine.inf.in, HKLM,%CurrentVersion% (lines 345, 348): the directories are *(unverified)*
   ("Machine\\Software\\Microsoft\\Windows\\CurrentVersion" "ProgramFilesDir" :sz "C:\\Program Files")
   ("Machine\\Software\\Microsoft\\Windows\\CurrentVersion" "CommonFilesDir" :sz "C:\\Program Files\\Common Files")

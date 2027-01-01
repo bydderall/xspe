@@ -471,6 +471,13 @@
          (or (u8-lit-ci s1 e1 "users") (u8-lit-ci s1 e1 "programdata")
              (and (u8-lit-ci s1 e1 "windows") (u8-lit-ci s2 e2 "temp"))))))
 
+(defun fonts-name-p (p n8)
+  "the name of the C: drive from P of +FS-U8+ on is the fonts' directory, or in it (font.lisp)"
+  (declare (type u32 p n8))
+  (let* ((s1 (u8-skip-seps p n8)) (e1 (u8-comp-end s1 n8)) (s2 (u8-skip-seps e1 n8)) (e2 (u8-comp-end s2 n8)))
+    (declare (type u32 s1 e1 s2 e2))
+    (and (u8-lit-ci s1 e1 "windows") (u8-lit-ci s2 e2 "fonts"))))
+
 (defun nt-path-to-host (wbuf wlen dst)
   "the NT path of WLEN bytes of UTF-16 at WBUF as a host path, UTF-8, at DST -> its length (*NT-FOUND* and
    *NT-DIR* tell the last component's state; *NT-RO* 1 for a --dll-dir file). -1 a directory on the way is
@@ -492,6 +499,11 @@
                           (cond ((vol-name-p p n8)
                                  (guest-move dst *vol-path* *vol-len*)
                                  (setq r (nt-walk dst p n8 *vol-len*)))
+                                ((fonts-name-p p n8)
+                                 (let ((root (font-dir dst)) (rest (u8-comp-end (u8-skip-seps (u8-comp-end (u8-skip-seps p n8) n8) n8) n8)))
+                                   (declare (type u32 root rest))
+                                   (setq *nt-ro* 1)
+                                   (setq r (nt-walk dst rest n8 root))))
                                 ((>= dn 0) (setq r (nt-dll-find dst dn n8)))
                                 ((= *prog-dir-len* 0) (setq r -2))
                                 (t

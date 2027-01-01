@@ -14,13 +14,14 @@
     (incf *h-bad*)
     (format t "FAIL: ~A: ~S, not ~S~%" what got want)))
 
-;; what the area's reset (dispatch.lisp) asks of the files that are not loaded: system calls, windows, messages, Direct3D
+;; what the area's reset (dispatch.lisp) asks of the files that are not loaded: system calls, windows, messages, fonts, Direct3D
 (defun syscall-reset () nil)
 (defun wine-ntdll-p () nil)
 (defun wnd-reset () nil)
 (defun msg-reset () nil)
 (defun disp-reset () nil)
 (defun d3-reset () nil)
+(defun font-reset () nil)
 (defvar *crt-stub-said* 0)
 (defvar *sh32-stub-said* 0)
 (defvar *wgl-stub-said* 0)

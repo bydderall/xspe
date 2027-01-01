@@ -3,6 +3,9 @@
 
 (in-package :os.win32)
 
+;;; nt/font.lisp's, which is not loaded: no directory of fonts
+(defun font-dir (dst) (declare (type u64 dst) (ignore dst)) 0)
+
 (declaim (type u32 *cjh-fail*))
 (defparameter *cjh-fail* 0)
 

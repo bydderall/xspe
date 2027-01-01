@@ -664,6 +664,9 @@
              (topdown (if (< h 0) 1 0))
              (hbmp (g32-bmp-create w h planes bpp 0 topdown 1)))
         (declare (type u32 bisz planes bpp topdown) (type s32 w h) (type u64 hbmp))
+        (when (and (/= hbmp 0) (= (aref *g32-bmp-bits* (gdi-slot-of hbmp)) 0)) ; no room for its pixels: no section
+          (g32-delete-object hbmp)
+          (setq hbmp 0))
         (when (and (/= hbmp 0) (/= bits-out 0))
           (mem-write 64 bits-out (aref *g32-bmp-bits* (gdi-slot-of hbmp)) :le))
         hbmp)))
