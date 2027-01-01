@@ -1180,7 +1180,7 @@
                  (arm-run (and (find-package :os.horizon.kernel) (find-symbol "OS-RUN-ARM" :os.horizon.kernel)))
                  (stack-sync (and (find-package :os.horizon.kernel) (find-symbol "OS-STACK-SYNC" :os.horizon.kernel)))
                  (ios  (and (find-package :sys.ios) (find-symbol "IOS-STEPS" :sys.ios))))
-             (unless (or name ios)
+             (unless (or name ios (find-package :os.linux))
                (error "the A64 recompiler runs Horizon's threads (OS-RUN of src/os/horizon/kernel/thread.lisp) or a ~
                        machine step hook (src/rec/<machine>.lisp), and this build has neither (services off?): ~
                        -DXSPE_MACHINE_INTERP=ON interprets"))

@@ -5552,6 +5552,13 @@
          ;; the family's own parts, by its name: each instruction's own entry, and its line of the summary
          (own (find-symbol (format nil "DEFINE-~A-REC-STEPS" (symbol-name state)) :rec))
          (say (find-symbol (format nil "REC-SAY-~A-CODE" (symbol-name state)) :rec)))
+    ;; A guest with its own complete run loop stops at the exception or
+    ;; instruction budget. The machine handles the exception before resuming.
+    (when (and (eq entries :guest) run (not step))
+      (return-from define-rec-machine
+        `(defun ,steps (cpu left)
+           (declare (type ,state cpu) (type u64 left))
+           (,run cpu #xffffffffffffffff (min left #xffffffff)))))
     ;; A decoded guest already supplies its entries, fetch and code cache.
     ;; Return at the first instruction its machine must handle (including traps).
     (when (and (eq entries :guest) (getf ctrl :decoded))
