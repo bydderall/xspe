@@ -26,10 +26,11 @@
 (let ((p *present*) (c *vkgfx*) (g (make-gfx)) (vs (make-si-walk)) (ps (make-si-walk)))
   (setf (pr-upload p) #x180 (pr-upload-size p) 4096 (pr-upload-chunk p) 4096
         (pr-upload-buffer p) 123 (aref (pr-upload-buffers p) 0) 123
-        (vgx-cs-count c) 1 (vgx-cs-table-free c) 1 (vgx-cs-epoch c) *present-vk-slot-epoch*
-        (vgx-cs-base c) #x100 (vgx-cs-end c) #x180
-        (aref (vgx-cs-address c) 0) #x2000 (aref (vgx-cs-size c) 0) 64
         (aref (pc-cs-buf-off (vgx-pc c)) 0) #x40 (aref (si-walk-addr ps) 0) #x3000)
+  (present-completed-buffers c p #x100 1
+                             (make-array 32 :element-type 'u64 :initial-element #x2000)
+                             (make-array 32 :element-type 'u32 :initial-element 64)
+                             (make-array 32 :element-type 'u8 :initial-element 1))
   (format t "first ~D ~D ~D ~D ~D~%" (si-stage p vs ps) *si-bind* *si-copies*
           (aref (si-walk-table vs) 0) (aref (si-walk-table ps) 0))
   (format t "second ~D ~D ~D~%" (si-stage p vs ps) *si-bind* *si-copies*)

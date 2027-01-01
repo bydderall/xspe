@@ -555,6 +555,21 @@
                ,tex-image-form))
            (setq ,mask (logior ,mask (ash 1 ,u-var))))))))
 
+(defun present-completed-buffers (c p base n addresses sizes written)
+  "Remember only the ranges written by this dispatch after its readback."
+  (declare (type vkgfx c) (type present p) (type u32 base n)
+           (type (simple-array u64 (32)) addresses) (type (simple-array u32 (32)) sizes)
+           (type (simple-array u8 (32)) written))
+  (when (<= n (length (vgx-cs-size c)))
+    (dotimes (i n)
+      (setf (aref (vgx-cs-address c) i) (aref addresses i)
+            (aref (vgx-cs-size c) i) (if (= (aref written i) 0) 0 (aref sizes i)))
+      (when (> (aref (vgx-cs-size c) i) 0)
+        (setf (vgx-cs-count c) n (vgx-cs-table-free c) 1
+              (vgx-cs-base c) base (vgx-cs-end c) (pr-upload p)
+              (vgx-cs-epoch c) *present-vk-slot-epoch*))))
+  nil)
+
 (defun present-completed-input (c p address bytes align)
   "Absolute upload offset of an unchanged, covered compute result, or all ones."
   (declare (type vkgfx c) (type present p) (type u64 address) (type u32 bytes align))
@@ -576,6 +591,7 @@
   "Bind native indices only. Rewritten topologies use the ordinary expansion."
   (declare (type vkgfx c) (type gfx g) (type present p) (type vk-arena a)
            (type u64 cb) (type u32 count instances))
+  (when (= (vgx-cs-count c) 0) (return-from present-completed-indices 0))
   (let* ((ty (gfx-ref g index type))
          (elem (cond ((= ty (gfx-code index-type uint16)) 2)
                      ((= ty (gfx-code index-type uint32)) 4) (t 0)))
@@ -812,16 +828,7 @@
                   ,on-writeback)
                  ;; PRESENT-READBACK-COMPUTE-BUFFERS waited iff a buffer was
                  ;; written. Only then may a draw replace the dispatch table.
-                 (let ((nr ,nbuf))
-                   (declare (type u32 nr))
-                   (when (<= nr (length (vgx-cs-size ,cv)))
-                     (dotimes (i nr)
-                       (setf (aref (vgx-cs-address ,cv) i) (aref ,buf-addr i)
-                             (aref (vgx-cs-size ,cv) i) (if (= (aref ,buf-wr i) 0) 0 (aref ,buf-bytes i)))
-                       (when (> (aref (vgx-cs-size ,cv) i) 0)
-                         (setf (vgx-cs-count ,cv) nr (vgx-cs-table-free ,cv) 1
-                               (vgx-cs-base ,cv) (- ,data 1) (vgx-cs-end ,cv) (pr-upload ,p-var)
-                               (vgx-cs-epoch ,cv) *present-vk-slot-epoch*)))))
+                 (present-completed-buffers ,cv ,p-var (- ,data 1) ,nbuf ,buf-addr ,buf-bytes ,buf-wr)
                  ,@(when on-dispatched `(,on-dispatched)))))))
        nil)))
 
