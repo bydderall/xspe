@@ -1,0 +1,42 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# A program has the decoders that it opens (src/lib/media/backend.lisp, *ml-codecs*): media_used.lisp opens JPEG by its
+# constant, and its object has no function and no table of another decoder; the same with the codec behind a variable
+# has them all.
+# cmake -DCTIL=... [-DCTIL_OPTS=@...] -DCC=... -DNM=... "-DLISP=<core and lib>" -DSRC=<source> -DOUT=<dir> -P media_used.cmake
+cmake_minimum_required(VERSION 3.28)
+file(REMOVE_RECURSE ${OUT})
+file(MAKE_DIRECTORY ${OUT})
+file(READ ${CMAKE_CURRENT_LIST_DIR}/media_used.lisp text)
+string(REPLACE "(media-lisp-open media-jpeg)" "(media-lisp-open (the u32 *any-codec*))" any "${text}")
+string(REPLACE "(defun main ()" "(declaim (type u32 *any-codec*))\n(defparameter *any-codec* 4)\n(defun main ()\n  (setq *any-codec* (+ *any-codec* 1))" any "${any}")
+file(WRITE ${OUT}/one.lisp "${text}")
+file(WRITE ${OUT}/any.lisp "${any}")
+foreach(which one any)
+    execute_process(COMMAND ${CTIL} ${CTIL_OPTS} --emit ${OUT}/${which}.c ${LISP} ${OUT}/${which}.lisp
+        OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc)
+    if(NOT rc EQUAL 0)
+        message(FATAL_ERROR "ctil: ${which}.lisp (${rc}):\n${out}${err}")
+    endif()
+    execute_process(COMMAND ${CC} -O2 -w -c -I ${SRC}/tools/ctil/resolute/common -I ${SRC}/tools/ctil/resolute/unix
+        -o ${OUT}/${which}.o ${OUT}/${which}.c ERROR_VARIABLE err RESULT_VARIABLE rc)
+    if(NOT rc EQUAL 0)
+        message(FATAL_ERROR "${CC}: ${which}.c (${rc}):\n${err}")
+    endif()
+    execute_process(COMMAND ${NM} -S ${OUT}/${which}.o OUTPUT_VARIABLE names_${which} COMMAND_ERROR_IS_FATAL ANY)
+endforeach()
+set(others "h264_|vp8_|vp9_|vid_|aac_|atrac3|atrac9|mp3_")
+string(REGEX MATCHALL "[^\n]*(${others})[^\n]*" found "${names_one}")
+if(found)
+    list(LENGTH found n)
+    list(SUBLIST found 0 20 found)
+    list(JOIN found "\n" found)
+    message(FATAL_ERROR "a program that opens JPEG alone has ${n} names of other decoders:\n${found}")
+endif()
+foreach(name jpeg h264_ vp9_ aac_)
+    if(NOT names_any MATCHES "${name}")
+        message(FATAL_ERROR "a program that opens any codec has no name with ${name}: this test looks for the wrong names")
+    endif()
+endforeach()
+if(NOT names_one MATCHES "jpeg")
+    message(FATAL_ERROR "the program has no JPEG decoder")
+endif()
