@@ -36,19 +36,7 @@
   (sched-in ev-scanline +line-cycles+)
   nil)
 
-(defun amiga-step (cpu)
-  (declare (type m68k cpu))
-  (isa.m68k::m68000-step cpu)
-  (setq *insns* (wrap 64 (+ *insns* 1)))
-  (when (= (m68k-stop cpu) 1)
-    (ami-cycles (max +bus-clocks+ (- *next-event* *now*))))
-  nil)
-
-(declaim (notinline amiga-step-block))
-(defun amiga-step-block (cpu)
-  "One instruction unless the host supplies the block runner."
-  (declare (type m68k cpu))
-  (amiga-step cpu))
+(define-cpu-loop m68000 amiga-step :map ami-map)
 
 (defun amiga-run ()
   "run until a frame ends, a limit is reached, or the 68000 halts/refuses"

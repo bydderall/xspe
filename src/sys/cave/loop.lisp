@@ -14,19 +14,7 @@
   (isa.m68k::m68000-reset *cpu*)
   nil)
 
-(defun cave-step (cpu)
-  (declare (type m68k cpu))
-  (isa.m68k::m68000-step cpu)
-  (setq *insns* (wrap 64 (+ *insns* 1)))
-  (when (= (m68k-stop cpu) 1)
-    (cave-cycles (max +bus-clocks+ (- *next-event* *now*))))
-  nil)
-
-(declaim (notinline cave-step-block))
-(defun cave-step-block (cpu)
-  "one step (redefined by src/rec/cave.lisp to run a recompiled block)"
-  (declare (type m68k cpu))
-  (cave-step cpu))
+(define-cpu-loop m68000 cave-step :map cave)
 
 (defun cave-run ()
   (let ((cpu *cpu*))

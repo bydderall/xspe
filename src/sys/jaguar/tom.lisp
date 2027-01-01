@@ -41,9 +41,7 @@
 ;;; The registers and the CLUT, 16 bits each. $3000-$3FFF is the GPU's SRAM and no register (the bus map below).
 ;;; A 32-bit register is two, the high word first (but OLP's).
 (defdevice tom :size #x10000 :width 16)
-(defdevreg tom memcon1 #x0000 :var *memcon1* :reset #x1861 ; bit 0 ROMHI=1 after boot (0 when Boot ROM overlays $000000)
-  :write ((when (and (= *boot-loaded* 1) (/= (logand old 1) (logand v 1)))
-            (setq *code-overflow* 1))))
+(defdevreg tom memcon1 #x0000 :var *memcon1* :reset #x1861) ; bit 0 ROMHI=1 after boot (0 when Boot ROM overlays $000000)
 (defdevreg tom memcon2 #x0002 :var *memcon2* :reset #x35CC)
 (defdevreg tom hc      #x0004 :var *hc*)
 (defdevreg tom vc      #x0006 :var *vc*)

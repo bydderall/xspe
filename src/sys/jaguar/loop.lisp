@@ -33,19 +33,7 @@
   (sched-in ev-scanline +line-cycles+)
   nil)
 
-(defun jaguar-step (cpu)
-  (declare (type m68k cpu))
-  (isa.m68k::m68000-step cpu)
-  (setq *insns* (wrap 64 (+ *insns* 1)))
-  (when (= (m68k-stop cpu) 1)
-    (jag-cycles (max +bus-clocks+ (- *next-event* *now*))))
-  nil)
-
-(declaim (notinline jaguar-step-block))
-(defun jaguar-step-block (cpu)
-  "One instruction unless the host supplies the block runner."
-  (declare (type m68k cpu))
-  (jaguar-step cpu))
+(define-cpu-loop m68000 jaguar-step :map jag-map)
 
 (defun jaguar-run ()
   "Run until a frame ends, a limit is reached, or the 68000 halts/refuses."

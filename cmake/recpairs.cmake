@@ -281,6 +281,23 @@ function(xspe_rec_machine_auto_regmap out gen_dir machine host)
     set(${out} "${_list}" PARENT_SCOPE)
 endfunction()
 
+# xspe_rec_cpu_loop(OUT GEN_DIR ROOT MACHINE)  OUT with the machine's half of its recompiler, src/rec/cpuloop.lisp and the
+# one form that reads the machine's DEFINE-CPU-LOOP, where a file of src/sys/<machine> has one; else as it is
+function(xspe_rec_cpu_loop out gen_dir root machine)
+    file(GLOB _files "${root}/src/sys/${machine}/*.lisp")
+    foreach(_f ${_files})
+        file(STRINGS "${_f}" _loop REGEX "^\\(define-cpu-loop " LIMIT_COUNT 1)
+        if(_loop)
+            file(STRINGS "${_f}" _pkg REGEX "^\\(in-package " LIMIT_COUNT 1)
+            string(REGEX REPLACE "^\\(in-package ([^)]+)\\).*" "\\1" _pkg "${_pkg}")
+            set(_path "${gen_dir}/${machine}loop.lisp")
+            xspe_rec_write_if_changed("${_path}" "(in-package :rec)\n(define-rec-cpu-loop ${_pkg})\n")
+            set(${out} ${${out}} "${root}/src/rec/cpuloop.lisp" "${_path}" PARENT_SCOPE)
+            return()
+        endif()
+    endforeach()
+endfunction()
+
 function(xspe_rec_auto_guest out gen_dir guest host)
     set(_path "${gen_dir}/${guest}${host}.lisp")
     xspe_rec_write_if_changed("${_path}" "(in-package :rec)\n(define-rec-auto-guest :${guest} :${host})\n")

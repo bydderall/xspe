@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # The Sega Mega Drive / Genesis (src/sys/md/README.md): its CPU is a 68000 (src/isa/m68k as a guest, the model
-# m68000), run in recompiled blocks on x86-64 (src/rec/m68kx86.lisp, md.lisp; --interp or -DXSPE_MACHINE_INTERP=ON
+# m68000), run in recompiled blocks on x86-64 (src/rec/cpuloop.lisp; --interp or -DXSPE_MACHINE_INTERP=ON
 # interprets it), every access of it through the machine's memory map (the m68k-bus switch, src/isa/m68k/bus.lisp,
 # src/sys/md/mem.lisp), which moves the clock and the VDP's lines. The Z80 (src/isa/z80) runs interpreted.
 #

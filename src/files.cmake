@@ -313,6 +313,8 @@ set(XSPE_STEPS ${CMAKE_CURRENT_LIST_DIR}/core/step.lisp ${CMAKE_CURRENT_LIST_DIR
     ${CMAKE_CURRENT_LIST_DIR}/core/crypto/crcstep.lisp ${CMAKE_CURRENT_LIST_DIR}/core/crypto/adlerstep.lisp)
 # a machine's memory, bus and pipeline access costs, declared once (core/accesscost.lisp): no plan search reads it
 set(XSPE_CORE_ACCESSCOST ${CMAKE_CURRENT_LIST_DIR}/core/accesscost.lisp)
+# a processor in its machine's loop, declared once (core/cpuloop.lisp): no plan search reads it
+set(XSPE_CORE_CPULOOP ${CMAKE_CURRENT_LIST_DIR}/core/cpuloop.lisp)
 # declarative SAT-proved flag-condition derivation for rec branch fusion (core/flagcc.lisp): no plan search reads it
 set(XSPE_CORE_FLAGCC ${CMAKE_CURRENT_LIST_DIR}/core/flagcc.lisp)
 # a stack machine's writes read as stack slots, and byte-stack tiles (core/stackexp.lisp): the stack hosts of
@@ -649,7 +651,7 @@ foreach(area ${xspe_areas})
         endif()
         set(before ${XSPE_LISP})
         include(${CMAKE_CURRENT_LIST_DIR}/${area}/files.cmake)
-        xspe_area_added(added before XSPE_LISP ${XSPE_CORE_ACCESSCOST} ${XSPE_CORE_FLAGCC} ${XSPE_CORE_DEVREG} ${XSPE_CORE_DOD} ${XSPE_CORE_PATHNAME} ${XSPE_CORE_BUSMAP} ${XSPE_CORE_COMMANDS} ${XSPE_CORE_ERRATA} ${XSPE_CORE_UNIT}
+        xspe_area_added(added before XSPE_LISP ${XSPE_CORE_ACCESSCOST} ${XSPE_CORE_CPULOOP} ${XSPE_CORE_FLAGCC} ${XSPE_CORE_DEVREG} ${XSPE_CORE_DOD} ${XSPE_CORE_PATHNAME} ${XSPE_CORE_BUSMAP} ${XSPE_CORE_COMMANDS} ${XSPE_CORE_ERRATA} ${XSPE_CORE_UNIT}
             ${XSPE_DEV_GPU_NVGPU_GMMUFMT})
         list(REMOVE_DUPLICATES XSPE_LISP)
         # a nested area whose short name collides with an ISA (dev/audio/spu beside isa/spu),

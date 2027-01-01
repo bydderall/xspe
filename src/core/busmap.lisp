@@ -132,6 +132,9 @@
 ;;;; bus.lisp): the lines are then (NAME BASE SIZE :read FN :write FN [:share S]) or (NAME BASE SIZE :ram t), the
 ;;;; flat memory under its own address, and where no line answers, that memory (or :default).
 ;;;;
+;;;; A recompiler asks a map two things more, from its lines alone (DEFINE-BUSMAP-CODE, BUSMAP-CODE-STATE at this file's end):
+;;;; how far the memory goes on that instructions may be read from, and which places of the machine that rests on.
+;;;;
 ;;;; The functions are made in PREFIX's own package. A name that CORE has already (S16, a type) is refused: call it S16-MAP.
 ;;;;
 ;;;; This file is no plan search's: a machine that has a map loads XSPE_CORE_BUSMAP before it (src/files.cmake).
@@ -139,7 +142,7 @@
 (in-package :core)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (export '(defbusmap find-busmap busmap-edges))
+  (export '(defbusmap find-busmap busmap-edges define-busmap-code busmap-code-state))
 
   (defparameter *bus-top* #xFFFFFFFF "the last address of the map that is being made")
   (defparameter *bus-masked* nil "does a write of the map that is being made have a mask (:lanes t)?")
@@ -1003,3 +1006,103 @@ the 32 data lines, LINES, and V the access's part of them; without, LINES is V i
                                               :sizes sizes :width width
                                               :aligned aligned :open open :default default :stop stop :access access
                                               :peek peek :rom-p rom-p :there there :flat flat :fetch fetch :masked lanes)))))
+
+;;; ---- where instructions are read from, for a recompiler --------------------------------------------------------
+;;; (define-busmap-code NAME MAP PACKAGE N): (NAME a), how many bytes from A on lie in one line of memory whose
+;;; instructions, N bits at the least, may be kept translated: a ROM, or the RAM whose writes PACKAGE hears of
+;;; (DEFINE-CODE-WATCH) at one of its views; 0 for any other memory and for a device. A is the processor's address, as
+;;; wide as it gives it; the map's mask is taken here. A line that decodes single bytes (:lane, :decode inside a range) or
+;;; lies where a :window says is none, and ends the memory before it.
+;;;
+;;; (busmap-code-state MAP PACKAGE N): the places, forms of 32 bits at the most, that the answer and the memory behind it
+;;; rest on: a bank, an overlay's bit, a ROM's size. Where one changed, what was translated may be another's.
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun bus-code-watch (package)
+    (let ((watch (cdr (assoc (package-name (or (find-package package) (error "no package ~S" package)))
+                             *code-watches* :test #'string=))))
+      (unless (getf watch :bytes) (error "~S declares no code memory with :base and :bytes (DEFINE-CODE-WATCH)" package))
+      watch))
+
+  (defun bus-code-line-p (line watch)
+    "is LINE memory that code is read from: a ROM, or some of WATCH's RAM?"
+    (and (bl-memory line) (not (bl line :wide)) (not (bl-test line)) (not (bl line :window)) (bl line :fetch t)
+         (or (bl line :rom)
+             (let ((base (getf watch :base)))
+               (and (< (bl-lo line) (+ base (getf watch :bytes))) (< base (bl-hi line)))))
+         t))
+
+  (defun bus-code-chain (chain hi watch)
+    "the bytes from A on, below HI, by the lines of CHAIN"
+    (if (null chain)
+        0
+        (let* ((l (first chain)) (when (bl l :when))
+               (next (if (bl-always-p l :read) 0 (bus-code-chain (rest chain) hi watch))))
+          (cond ((bl l :window)
+                 (destructuring-bind (base len) (bl l :window)
+                   `(let ((from ,base) (rest ,next))
+                      (declare (type u32 from rest))
+                      (if ,(or when t)
+                          (cond ((< a from) (min rest (- from a)))
+                                ((< (- a from) ,len) 0)
+                                (t rest))
+                          rest))))
+                ((not (bus-code-line-p l watch))
+                 ;; what its :limit leaves over is not followed: no code there
+                 (if when `(if ,when 0 ,next) 0))
+                (t
+                 (let* ((limit (bl l :limit)) (wraps (bl l :wraps)) (mirror (bl l :mirror))
+                        (ends `((- ,hi a) ,@(when mirror `((- ,mirror off)))
+                                ,@(when wraps '((if (< pos size) (- size pos) 0))) ,@(when limit '((- limit pos)))))
+                        (body (reduce (lambda (x y) `(min ,x ,y)) ends)))
+                   (when (bl l :ram)
+                     (let ((base (getf watch :base)) (bytes (getf watch :bytes)))
+                       (setq body `(if (or ,@(loop for v in (getf watch :views)
+                                                   collect `(< (wrap 32 (- given ,(logior v base))) ,bytes)))
+                                       (min ,body (- ,(+ base bytes) a))
+                                       0))))
+                   (when limit (setq body `(let ((limit ,limit)) (declare (type u32 limit)) (if (< pos limit) ,body ,next))))
+                   (setq body `(let* ((off ,(bl-off l)) (at ,(if (bl l :from) `(+ ,(bl l :from) off) 'off))
+                                      ,@(when wraps `((size ,wraps)))
+                                      (pos ,(if wraps '(if (and (> size 0) (>= at size)) (mod at size) at) 'at)))
+                                 (declare (type u32 off at pos ,@(when wraps '(size))) (ignorable off pos))
+                                 ,body))
+                   (if when `(if ,when ,body ,next) body)))))))
+
+  (defun bus-code-segments (map watch n)
+    (destructuring-bind (prefix options lines) (find-busmap map)
+      (let* ((bits (getf options :bits 32)) (space (ash 1 bits)))
+        (when (or (> bits 32) (getf options :state)) (error "DEFINE-BUSMAP-CODE: ~S has ~D address bits, or :state" map bits))
+        (let* ((all (bus-lines-of (mapcar (lambda (l) (parse-bus-line prefix bits l)) (bus-rows prefix lines)) n))
+               (on (find-if (lambda (l) (and (bl l :map) (busmap-has-p (bl l :map) '(:ram :rom)))) all)))
+          (when on (error "DEFINE-BUSMAP-CODE: ~S of ~S goes on to ~S, which has memory: not followed" (bl-name on) map (bl on :map)))
+          (values (bus-segments all space :read)
+                  (getf options :mask (1- space))
+                  (loop for s in (bus-segments all space :read)
+                        when (some (lambda (l) (bus-code-line-p l watch)) (third s)) append (third s)))))))
+
+  (defun bus-code-places (form)
+    "the places that FORM reads: a variable by its name, an element of an array"
+    (cond ((and form (symbolp form))
+           (let ((n (symbol-name form))) (and (> (length n) 2) (char= (char n 0) #\*) (not (constantp form)) (list form))))
+          ((atom form) nil)
+          ((eq (first form) 'aref) (if (known-number (third form)) (list form) (append (list form) (bus-code-places (third form)))))
+          (t (mapcan #'bus-code-places (copy-list (rest form))))))
+
+  (defun busmap-code-state (map package n)
+    (let ((lines (nth-value 2 (bus-code-segments map (bus-code-watch package) n))))
+      (remove-duplicates
+       (loop for l in lines
+             append (loop for key in '(:when :from :limit :wraps) append (bus-code-places (bl l key)))
+             append (mapcan #'bus-code-places (copy-list (bl l :window))))
+       :test #'equal :from-end t))))
+
+(defmacro define-busmap-code (name map package n)
+  (let ((watch (bus-code-watch package)))
+    (multiple-value-bind (segments mask) (bus-code-segments map watch n)
+      `(defun ,name (given)
+         "the bytes from this address on that instructions may be read from and kept translated (DEFINE-BUSMAP-CODE)"
+         (declare (type u32 given))
+         (let ((a (logand given ,mask)))
+           (declare (type u32 a))
+           ,(bus-tree segments (lambda (s) (bus-code-chain (third s) (second s) watch))))))))

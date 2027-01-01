@@ -54,24 +54,8 @@
             (m68k-sr *cpu*) #x2300)))
   nil)
 
-(defun st-step (cpu)
-  (declare (type m68k cpu))
-  (isa.m68k::m68000-step cpu)
-  (setq *insns* (wrap 64 (+ *insns* 1)))
-  ;; While STOP waits for an interrupt, advance to the end of the current scanline
-  (when (= (m68k-stop cpu) 1)
-    (let ((rem (if (< *line-cycle* +cycles-per-line+)
-                   (- +cycles-per-line+ *line-cycle*)
-                   +bus-clocks+)))
-      (declare (type u32 rem))
-      (st-cycles rem)))
-  nil)
-
-(declaim (notinline st-step-block))
-(defun st-step-block (cpu)
-  "One instruction unless the host supplies the block runner."
-  (declare (type m68k cpu))
-  (st-step cpu))
+(define-cpu-loop m68000 st-step :map st-map
+  :now *line-cycle* :next-event (st-next-event))
 
 (defun st-run ()
   "run until a frame ends, a limit is reached, or the 68000 halts/refuses"

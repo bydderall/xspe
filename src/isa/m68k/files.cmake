@@ -19,7 +19,7 @@ function(xspe_m68k_files var models)
     # every read, write, fetch and interrupt acknowledge then goes through functions it defines again (bus.lisp,
     # before any body expands)
     if(ARGC GREATER 2 AND ARGV2)
-        list(APPEND l ${d}/bus.lisp)
+        list(APPEND l ${XSPE_CORE_CPULOOP} ${d}/bus.lisp)
     endif()
     list(APPEND l ${d}/defm68k.lisp ${d}/gen/opcodes.lisp ${d}/cfenc.lisp ${d}/ea.lisp
         ${d}/mmu.lisp ${d}/alu.lisp ${d}/move.lisp ${d}/shift.lisp ${d}/bits.lisp ${d}/bcd.lisp

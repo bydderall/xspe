@@ -16,19 +16,7 @@
   (isa.m68k::m68000-reset *cpu*)
   nil)
 
-(defun cps1-step (cpu)
-  (declare (type m68k cpu))
-  (isa.m68k::m68000-step cpu)
-  (setq *insns* (wrap 64 (+ *insns* 1)))
-  (when (= (m68k-stop cpu) 1)
-    (cps-cycles (max +bus-clocks+ (- *next-event* *now*))))
-  nil)
-
-(declaim (notinline cps1-step-block))
-(defun cps1-step-block (cpu)
-  "one step (redefined by src/rec/cps1.lisp to run a recompiled block)"
-  (declare (type m68k cpu))
-  (cps1-step cpu))
+(define-cpu-loop m68000 cps1-step :map cps-map)
 
 (defun cps1-run ()
   (let ((cpu *cpu*))

@@ -554,7 +554,7 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
     set_tests_properties(rec_i386_x86 PROPERTIES LABELS golden ${xspe_rec_props})
     xspe_ctil_opts(TESTS rec_i386_x86 OPTS --workers ${xspe_rec_workers})
 endif()
-# The MD machine's 68000 recompiled onto x86-64 (src/rec/m68k.lisp, md.lisp) against its
+# The MD machine's 68000 recompiled onto x86-64 (src/rec/cpuloop.lisp) against its
 # interpreter on the machine itself (src/sys/md), in an MD build on an x86-64 host: random programs
 # and Work RAM self-modifying code run with *REC-ENABLED* 0 and 1 must end in the exact same state and cycle
 if(XSPE_MACHINE STREQUAL "md" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
@@ -564,9 +564,11 @@ if(XSPE_MACHINE STREQUAL "md" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64
         list(APPEND rec_m68k_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
     endforeach()
     xspe_rec_auto_regmap(rec_m68k_lisp "${rec_auto_gen}" m68k x86)
-    foreach(f hosts emit emitcore ../isa/x86/shortwords emitx86 vec space known gen merge genx86 block guest m68k md)
+    foreach(f hosts emit emitcore ../isa/x86/shortwords emitx86 vec space known gen merge genx86 block guest)
         list(APPEND rec_m68k_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
     endforeach()
+    xspe_rec_auto_guest(rec_m68k_lisp "${rec_auto_gen}" m68k x86)
+    xspe_rec_cpu_loop(rec_m68k_lisp "${rec_auto_gen}" "${PROJECT_SOURCE_DIR}" md)
     add_test(NAME rec_m68000_md
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/rec_m68000_md.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
             -DACCEPT=${XSPE_ACCEPT}
@@ -586,7 +588,7 @@ if(XSPE_MACHINE STREQUAL "md" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64
         ${rec_second_z80} ${CMAKE_CURRENT_LIST_DIR}/z80diff.lisp --package-alias-clear
         ${CMAKE_CURRENT_LIST_DIR}/recsecond.lisp)
 endif()
-# The arcade boards' 68000 recompiled onto x86-64 (src/rec/m68k.lisp, <board>.lisp) against the
+# The arcade boards' 68000 recompiled onto x86-64 (src/rec/cpuloop.lisp) against the
 # interpreter on each board itself: random mixed programs, Work RAM self-modifying code, and banked
 # ROM switching (on Neo Geo) run with *REC-ENABLED* 0 and 1 must end in the exact same state and cycle
 if(XSPE_MACHINE MATCHES "^(cave|cps1|neogeo|segas16|taitof2|toaplan1)$"
@@ -614,9 +616,11 @@ if(XSPE_MACHINE MATCHES "^(cave|cps1|neogeo|segas16|taitof2|toaplan1)$"
         list(APPEND rec_arc_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
     endforeach()
     xspe_rec_auto_regmap(rec_arc_lisp "${rec_auto_gen}" m68k x86)
-    foreach(f hosts emit emitcore ../isa/x86/shortwords emitx86 vec space known gen merge genx86 block guest m68k ${XSPE_MACHINE})
+    foreach(f hosts emit emitcore ../isa/x86/shortwords emitx86 vec space known gen merge genx86 block guest)
         list(APPEND rec_arc_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
     endforeach()
+    xspe_rec_auto_guest(rec_arc_lisp "${rec_auto_gen}" m68k x86)
+    xspe_rec_cpu_loop(rec_arc_lisp "${rec_auto_gen}" "${PROJECT_SOURCE_DIR}" ${XSPE_MACHINE})
     xspe_lower_test(rec_m68000_${XSPE_MACHINE} ${rec_arc_lisp} ${CMAKE_CURRENT_LIST_DIR}/m68karcade.lisp)
     set_tests_properties(lower_rec_m68000_${XSPE_MACHINE} PROPERTIES ${xspe_rec_props})
     xspe_ctil_opts(TESTS lower_rec_m68000_${XSPE_MACHINE} OPTS --workers ${xspe_rec_workers})

@@ -1,0 +1,89 @@
+;;;; cpuloop.lisp - a processor in its machine's loop, declared once: when it sleeps, one step of it, what a step costs.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; An ISA says when its processor runs no instruction, or one at a time:
+;;;;
+;;;;   (defhalt STATE :place PLACE :asleep N [:alone (FORM ...)])
+;;;;       PLACE of the state is 0 while it runs and N while it waits for an interrupt; anything else is a stop that the
+;;;;       machine looks at. While a FORM of CPU is not 0 each instruction is a step of the interpreter (a trace bit)
+;;;;
+;;;; A machine whose time goes from event to event says which processor it steps, in its own package:
+;;;;
+;;;;   (define-cpu-loop ISA STEP :map MAP [:block NAME] [:now FORM] [:next-event FORM] [:insns PLACE] [:insn-limit PLACE])
+;;;;       MAP is the bus that the processor is on (DEFBUSMAP). NOW, NEXT-EVENT (*now*, *next-event*: DEFINE-EVENT-SLOTS),
+;;;;       INSNS and INSN-LIMIT (*insns*, *insn-limit*; no limit: 0) are the machine's own. What time an instruction takes
+;;;;       is the package's DEFINE-ACCESS-COSTS :fixed, declared before. It makes
+;;;;
+;;;;         (STEP cpu)        one instruction of the interpreter, counted; asleep, the clock goes on to the next event
+;;;;         (STEP-BLOCK cpu)  what the machine's loop calls: here the same. NAME is another name for it
+;;;;
+;;;;       and records the declaration, from which a recompiler makes STEP-BLOCK again (src/rec/cpuloop.lisp,
+;;;;       DEFINE-REC-CPU-LOOP), with where code lies from MAP (DEFINE-BUSMAP-CODE, busmap.lisp).
+;;;;
+;;;; No plan search reads this file: an ISA or machine that declares one names XSPE_CORE_CPULOOP (src/files.cmake).
+
+(in-package :core)
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (export '(defhalt find-halt halt-place halt-asleep-form halt-alone-forms define-cpu-loop find-cpu-loop))
+
+  (defvar *halts* nil "((state . plist) ...): DEFHALT's")
+  (defvar *cpu-loops* nil "((package-name . plist) ...): DEFINE-CPU-LOOP's")
+
+  (defun cpu-form (form cpu)
+    "FORM, an ISA's or a machine's, with its variable CPU as CPU"
+    (cond ((null form) nil)
+          ((symbolp form) (if (and (not (keywordp form)) (string= (symbol-name form) "CPU")) cpu form))
+          ((consp form) (cons (cpu-form (car form) cpu) (cpu-form (cdr form) cpu)))
+          (t form)))
+
+  (defun find-halt (state)
+    (or (cdr (assoc state *halts*)) (error "~S does not say when it sleeps (DEFHALT)" state)))
+
+  (defun halt-place (state cpu) (cpu-form (getf (find-halt state) :place) cpu))
+
+  (defun halt-asleep-form (state cpu)
+    "does STATE in the variable CPU wait for an interrupt?"
+    `(= ,(halt-place state cpu) ,(getf (find-halt state) :asleep)))
+
+  (defun halt-alone-forms (state cpu)
+    "the forms that are all 0 while the instructions of STATE in the variable CPU need no step each"
+    (cons (halt-place state cpu) (cpu-form (getf (find-halt state) :alone) cpu)))
+
+  (defun find-cpu-loop (machine)
+    "the DEFINE-CPU-LOOP of MACHINE, a package or its name, or nil"
+    (cdr (assoc (package-name (or (find-package machine) (error "no package ~S" machine))) *cpu-loops* :test #'string=)))
+
+  (defun isa-step-function (isa)
+    "the interpreter's step of ISA (DEFINE-EXECUTOR's name for it)"
+    (let ((name (format nil "~A-STEP" (symbol-name isa))))
+      (or (find-symbol name (symbol-package isa)) (error "~S has no ~A" isa name)))))
+
+(defmacro defhalt (state &key place (asleep 1) alone)
+  (unless place (error "DEFHALT ~S: no :place" state))
+  `(eval-when (:compile-toplevel :load-toplevel :execute)
+     (setq *halts* (acons ',state '(:place ,place :asleep ,asleep :alone ,alone) (remove ',state *halts* :key #'car)))
+     ',state))
+
+(defmacro define-cpu-loop (isa step &key map (block (intern (format nil "~A-BLOCK" (symbol-name step)) (symbol-package step)))
+                                         (now (intern "*NOW*" *package*)) (next-event (intern "*NEXT-EVENT*" *package*))
+                                         (insns (intern "*INSNS*" *package*)) (insn-limit (intern "*INSN-LIMIT*" *package*)))
+  (let* ((state (isa-state (find-isa isa))) (key (package-name *package*)))
+    (find-busmap map)
+    `(progn
+       (eval-when (:compile-toplevel :load-toplevel :execute)
+         (setq *cpu-loops* (acons ,key '(:isa ,isa :step ,step :block ,block :map ,map :now ,now :next-event ,next-event
+                                         :insns ,insns :insn-limit ,insn-limit)
+                                  (remove ,key *cpu-loops* :key #'car :test #'string=))))
+       (defun ,step (cpu)
+         "one instruction of the interpreter; asleep, the clock goes on to the next event"
+         (declare (type ,state cpu))
+         (,(isa-step-function isa) cpu)
+         (setq ,insns (wrap 64 (+ ,insns 1)))
+         (when ,(halt-asleep-form state 'cpu) (access-cost-idle ,key ,now ,next-event))
+         nil)
+       (declaim (notinline ,block))
+       (defun ,block (cpu)
+         "one instruction, or a recompiled block where the kit has a recompiler (which defines this again)"
+         (declare (type ,state cpu))
+         (,step cpu)))))

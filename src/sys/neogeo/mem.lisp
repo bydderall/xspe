@@ -100,12 +100,9 @@
 ;;; ---- the 68000's bus -------------------------------------------------------------------------------
 
 (defun prom-bank-write (v)
-  "2FFFF0h-2FFFFFh written with V: the MiB that 200000h shows; the recompiler's blocks go with the old one"
+  "2FFFF0h-2FFFFFh written with V: the MiB that 200000h shows"
   (declare (type u8 v))
-  (let ((nb (logand v 7)))
-    (declare (type u8 nb))
-    (when (/= nb *prom-bank*)
-      (setq *prom-bank* nb *code-overflow* 1)))
+  (setq *prom-bank* (logand v 7))
   nil)
 
 (defun open-bus (bytes)
@@ -137,9 +134,9 @@
   (rtc-ctl   (:decode #xFE00FF #x380051) :access :wo :write (rtc-write v))
   (noshadow  (:decode #xFE001F #x3A0001) :write (lspc-set-shadow 0))
   (shadow    (:decode #xFE001F #x3A0011) :write (lspc-set-shadow 1))
-  (swpbios   (:decode #xFE001F #x3A0003) :write (setq *bios-vectors* 1 *code-overflow* 1)
+  (swpbios   (:decode #xFE001F #x3A0003) :write (setq *bios-vectors* 1)
              :when (and (> *bios-size* 0) (/= *bios-vectors* 1)))
-  (swprom    (:decode #xFE001F #x3A0013) :write (setq *bios-vectors* 0 *code-overflow* 1) :when (/= *bios-vectors* 0))
+  (swprom    (:decode #xFE001F #x3A0013) :write (setq *bios-vectors* 0) :when (/= *bios-vectors* 0))
   (brdfix    (:decode #xFE001F #x3A000B) :write (setq *use-brd-fix* 1))
   (crtfix    (:decode #xFE001F #x3A001B) :write (setq *use-brd-fix* 0))
   (sramlock  (:decode #xFE001F #x3A000D) :write (setq *sram-unlocked* 0))

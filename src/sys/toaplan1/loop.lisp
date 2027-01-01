@@ -15,19 +15,7 @@
   (isa.m68k::m68000-reset *cpu*)
   nil)
 
-(defun tp1-step (cpu)
-  (declare (type m68k cpu))
-  (isa.m68k::m68000-step cpu)
-  (setq *insns* (wrap 64 (+ *insns* 1)))
-  (when (= (m68k-stop cpu) 1)
-    (tp1-cycles (max +bus-clocks+ (- *next-event* *now*))))
-  nil)
-
-(declaim (notinline tp1-step-block))
-(defun tp1-step-block (cpu)
-  "one step (redefined by src/rec/toaplan1.lisp to run a recompiled block)"
-  (declare (type m68k cpu))
-  (tp1-step cpu))
+(define-cpu-loop m68000 tp1-step :map tp1)
 
 (defun tp1-run ()
   (let ((cpu *cpu*))

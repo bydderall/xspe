@@ -51,3 +51,7 @@
 (defun m68k-bus-iack (level ivec)
   (declare (type (unsigned-byte 8) level) (type (unsigned-byte 16) ivec) (ignore level))
   ivec)
+
+;; STOP waits for an interrupt (1), a double fault halts and what is not described is refused (more); with SR's T1 each
+;; instruction ends in a trace exception [MC68000UM, 6.3.8]
+(defhalt m68k :place (m68k-stop cpu) :alone ((ldb (byte 1 15) (m68k-sr cpu))))

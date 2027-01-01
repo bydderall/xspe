@@ -15,19 +15,7 @@
   (isa.m68k::m68000-reset *cpu*)
   nil)
 
-(defun neogeo-step (cpu)
-  (declare (type m68k cpu))
-  (isa.m68k::m68000-step cpu)
-  (setq *insns* (wrap 64 (+ *insns* 1)))
-  (when (= (m68k-stop cpu) 1)
-    (ng-cycles (max +bus-clocks+ (- *next-event* *now*))))
-  nil)
-
-(declaim (notinline neogeo-step-block))
-(defun neogeo-step-block (cpu)
-  "one step (redefined by src/rec/neogeo.lisp to run a recompiled block)"
-  (declare (type m68k cpu))
-  (neogeo-step cpu))
+(define-cpu-loop m68000 neogeo-step :map ng)
 
 (defun neogeo-run ()
   "run until a frame completes, an instruction/frame limit is reached, or the 68000 faults"

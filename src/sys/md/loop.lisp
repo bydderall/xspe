@@ -11,20 +11,7 @@
 
 (in-package :sys.md)
 
-(defun md-step (cpu)
-  (declare (type m68k cpu))
-  (isa.m68k::m68000-step cpu)
-  (setq *insns* (wrap 64 (+ *insns* 1)))
-  ;; STOP waits: the clock goes on to the next event
-  (when (= (m68k-stop cpu) 1)
-    (md-cycles (max +bus-clocks+ (- *next-event* *now*))))
-  nil)
-
-(declaim (notinline md-step-block))
-(defun md-step-block (cpu)
-  "one step (redefined by src/rec/md.lisp to run a recompiled block)"
-  (declare (type m68k cpu))
-  (md-step cpu))
+(define-cpu-loop m68000 md-step :map md)
 
 (defun md-run ()
   "run until a frame ends or a limit stops it"
