@@ -303,7 +303,7 @@ int main(int argc, char **argv)
 	}
 
 #ifndef CTIL_ONE_THREAD
-	/* kit_stress DIR KIT: concurrent kit != 0 puts/gets exercising trim + pending_trim drain */
+	/* kit_stress DIR KIT: concurrent kit != 0 puts/gets exercising trim + pending drain */
 	if (strcmp(mode, "kit_stress") == 0) {
 		enum { NTHREADS = 8, NITERS = 16 };
 		uint64_t kit = strtoull(argv[3], NULL, 16);
@@ -344,6 +344,20 @@ int main(int argc, char **argv)
 			assert(CTIL_N(host_blobcache_kit_put)(strtoull(argv[i], NULL, 16), klo, khi, payload, (uint32_t)sizeof payload) == 1);
 		return 0;
 	}
+
+#ifndef CTIL_ONE_THREAD
+	/* drop_late ROOT KIT: another thread's trim runs when the kit asks for its one drop of the older kits */
+	if (strcmp(mode, "drop_late") == 0) {
+		char kit_dir[BLOBCACHE_PATH_CAP];
+		snprintf(kit_dir, sizeof kit_dir, "%s/%s", argv[2], argv[3]);
+		blobcache_maint.running = 1;
+		blobcache_maint_start(argv[2], kit_dir, argv[3], 1, 0);
+		blobcache_maint_start(NULL, kit_dir, NULL, 0, 1);
+		blobcache_maint_worker_body();
+		assert(!blobcache_maint.running);
+		return 0;
+	}
+#endif
 
 	/* kit DIR KIT: what a kit does with one shader, found or made */
 	if (strcmp(mode, "kit") == 0) {
@@ -833,6 +847,18 @@ def main() -> int:
             r = subprocess.run([cap_exe, "kit_open", lru_dir, f"{0x20:016x}", "99"], capture_output=True, text=True)
             assert r.returncode == 0 and "opened 64" in r.stdout, r.stdout + r.stderr
             assert os.stat(sym_target).st_mtime == 1000, "symlink target mtime must not be touched"
+
+        # a drop that is asked for while a trim runs waits for its turn: the older kit over the cap goes
+        late_dir = os.path.join(td, "drop_late")
+        for k, n in ((0x10, 14), (0x20, 1)):
+            os.makedirs(os.path.join(late_dir, f"{k:016x}"))
+            with open(os.path.join(late_dir, f"{k:016x}", "used"), "w", encoding="utf-8") as f:
+                f.write("\n")
+            for idx in range(n):
+                with open(os.path.join(late_dir, f"{k:016x}", f"fedcba9876543210_{idx + 1:016x}.bin"), "wb") as f:
+                    f.write(b"Y" * 128)
+        r = subprocess.run([cap_exe, "drop_late", late_dir, f"{0x20:016x}"], capture_output=True, text=True)
+        assert r.returncode == 0 and os.listdir(late_dir) == [f"{0x20:016x}"], (r.stdout + r.stderr, os.listdir(late_dir))
 
         # 5d. Concurrent kit != 0 trim stress (8 threads x 16 puts = 128 puts, MAX_FILES=12, TRIM_STEP=4)
         stress_dir = os.path.join(td, "kit_stress")

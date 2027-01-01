@@ -242,11 +242,10 @@
      to a Lisp integer type. Without WIDTH, return UWORD/SWORD so lowering resolves the active --word-bits
      or DEFINE-HOST-WORD-BITS regardless of load order; with an explicit WIDTH (DEFHOST-32/-64), pin to
      WIDTH bits. Fixed types pass through."
-    (cond ((or (eq spec :uword) (eq spec :addr) (eq spec :count) (eq spec :time) (eq spec 'uword))
-           (if width `(unsigned-byte ,width) 'uword))
-          ((or (eq spec :sword) (eq spec :scount) (eq spec 'sword))
-           (if width `(signed-byte ,width) 'sword))
-          (t spec))))
+    (case spec
+      ((:uword :addr :count :time uword) (if width `(unsigned-byte ,width) 'uword))
+      ((:sword :scount sword) (if width `(signed-byte ,width) 'sword))
+      (t spec))))
 
 ;; (define-host-word-bits N): declare the native host ABI word width in bits (8..64) for native-width
 ;; DEFHOST/DEFOS-CALL declarations (e.g. 64 on x86-64/A64, 32 on i486/DOS, 24 on S/370, 16 on 6502, 60 on CDC).

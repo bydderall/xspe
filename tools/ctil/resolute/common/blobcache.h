@@ -686,9 +686,8 @@ typedef struct {
 	int running;
 	int has_thr;
 	int exiting;
-	int pending_trim;
-	char pending_dir[BLOBCACHE_PATH_CAP];
 	blobcache_maint_job job;
+	blobcache_maint_job pending; /* asked for while JOB runs; both parts zero: nothing */
 } blobcache_maint_ctrl;
 
 static blobcache_maint_ctrl blobcache_maint = {
@@ -749,16 +748,13 @@ static inline void blobcache_maint_worker_body(void)
 	for (;;) {
 		blobcache_maint_run(&job);
 		blobcache_maint_lock();
-		if (!blobcache_maint.pending_trim) {
+		if (!blobcache_maint.pending.do_drop && !blobcache_maint.pending.do_trim) {
 			blobcache_maint.running = 0;
 			blobcache_maint_unlock();
 			break;
 		}
-		memset(&job, 0, sizeof job);
-		snprintf(job.dir, sizeof job.dir, "%s", blobcache_maint.pending_dir);
-		job.do_trim = 1;
-		blobcache_maint.pending_trim = 0;
-		blobcache_maint.pending_dir[0] = '\0';
+		job = blobcache_maint.pending;
+		memset(&blobcache_maint.pending, 0, sizeof blobcache_maint.pending);
 		blobcache_maint_unlock();
 	}
 }
@@ -859,10 +855,16 @@ static inline void blobcache_maint_start(const char *root, const char *dir, cons
 			return;
 		}
 		if (blobcache_maint.running) {
-			if (do_trim && dir && dir[0]) {
-				blobcache_maint.pending_trim = 1;
-				snprintf(blobcache_maint.pending_dir, sizeof blobcache_maint.pending_dir, "%s", dir);
+			/* a process asks once for the drop: one that comes during another thread's trim waits, as a trim does */
+			if (do_drop) {
+				blobcache_maint.pending.do_drop = 1;
+				snprintf(blobcache_maint.pending.root, sizeof blobcache_maint.pending.root, "%s", root ? root : "");
+				snprintf(blobcache_maint.pending.name, sizeof blobcache_maint.pending.name, "%s", name ? name : "");
 			}
+			if (do_trim && dir && dir[0])
+				blobcache_maint.pending.do_trim = 1;
+			if (dir && dir[0])
+				snprintf(blobcache_maint.pending.dir, sizeof blobcache_maint.pending.dir, "%s", dir);
 			blobcache_maint_unlock();
 			return;
 		}

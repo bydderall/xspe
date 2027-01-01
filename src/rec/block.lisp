@@ -1888,11 +1888,12 @@
 (defun rec-reset-for (cause)
   "every block dropped for CAUSE (rec-full-cause), counted with its numbers"
   (declare (type u8 cause))
-  (cond ((= cause 1) (setq *rec-resets-region* (+ *rec-resets-region* 1) *rec-reset-used* (host-code-used)))
-        ((= cause 2) (setq *rec-resets-table* (+ *rec-resets-table* 1) *rec-reset-held* *rec-held*))
-        ((= cause 4) (setq *rec-resets-cells* (+ *rec-resets-cells* 1)))
-        ((= cause 5) (setq *rec-resets-fault-map* (+ *rec-resets-fault-map* 1) *rec-reset-mapped* *rec-held*))
-        (t (setq *rec-resets-local* (+ *rec-resets-local* 1))))
+  (case cause
+    (1 (setq *rec-resets-region* (+ *rec-resets-region* 1) *rec-reset-used* (host-code-used)))
+    (2 (setq *rec-resets-table* (+ *rec-resets-table* 1) *rec-reset-held* *rec-held*))
+    (4 (setq *rec-resets-cells* (+ *rec-resets-cells* 1)))
+    (5 (setq *rec-resets-fault-map* (+ *rec-resets-fault-map* 1) *rec-reset-mapped* *rec-held*))
+    (t (setq *rec-resets-local* (+ *rec-resets-local* 1))))
   (setq *rec-resets* (+ *rec-resets* 1))
   (rec-reset))
 
@@ -1940,7 +1941,7 @@
   (declare (type u32 len) (type u8 local))
   (let ((c (rec-full-cause len local)))
     (declare (type u8 c))
-    (if (= c 0) nil (progn (setq *rec-room-cause* c) t))))
+    (unless (= c 0) (setq *rec-room-cause* c) t)))
 
 (defmacro rec-room-owned (cause)
   "in a kit with two, a recompiler that does not own the region stops the run that brings it to REC-ROOM for want of
@@ -2871,31 +2872,31 @@
                (key-hi (aref *rec-plq-keyhi* i)))
           (declare (type u32 cell) (type u8 fl ntargets ways attach) (type u64 t0 t1 key-hi))
           (when (< cell clim)
-            (cond
-              ((= ntargets 1)
-               (unless (= t0 0)
-                 (let ((s0 (rec-prelink-slot (rec-key-beside key-hi t0))))
-                   (declare (type u32 s0))
-                   (when (/= s0 +code-full+)
+            (case ntargets
+              (1
+                (unless (= t0 0)
+                  (let ((s0 (rec-prelink-slot (rec-key-beside key-hi t0))))
+                    (declare (type u32 s0))
+                    (when (/= s0 +code-full+)
+                      (rec-prelink-bind cell s0 t0 attach)
+                      (setq patched (1+ patched))))))
+              (2
+                (let ((s0 (if (= t0 0) +code-full+ (rec-prelink-slot (rec-key-beside key-hi t0))))
+                      (s1 (if (= t1 0) +code-full+ (rec-prelink-slot (rec-key-beside key-hi t1)))))
+                  (declare (type u32 s0 s1))
+                  (cond
+                    ((and (/= s0 +code-full+) (/= s1 +code-full+))
                      (rec-prelink-bind cell s0 t0 attach)
-                     (setq patched (1+ patched))))))
-              ((= ntargets 2)
-               (let ((s0 (if (= t0 0) +code-full+ (rec-prelink-slot (rec-key-beside key-hi t0))))
-                     (s1 (if (= t1 0) +code-full+ (rec-prelink-slot (rec-key-beside key-hi t1)))))
-                 (declare (type u32 s0 s1))
-                 (cond
-                   ((and (/= s0 +code-full+) (/= s1 +code-full+))
-                    (rec-prelink-bind cell s0 t0 attach)
-                    (setq patched (1+ patched))
-                    (when (and (= ways 2) (< (1+ cell) clim))
-                      (rec-prelink-bind (1+ cell) s1 t1 attach)
-                      (setq patched (1+ patched))))
-                   ((/= s0 +code-full+)
-                    (rec-prelink-bind cell s0 t0 attach)
-                    (setq patched (1+ patched)))
-                   ((/= s1 +code-full+)
-                    (rec-prelink-bind cell s1 t1 attach)
-                    (setq patched (1+ patched)))))))))))
+                     (setq patched (1+ patched))
+                     (when (and (= ways 2) (< (1+ cell) clim))
+                       (rec-prelink-bind (1+ cell) s1 t1 attach)
+                       (setq patched (1+ patched))))
+                    ((/= s0 +code-full+)
+                     (rec-prelink-bind cell s0 t0 attach)
+                     (setq patched (1+ patched)))
+                    ((/= s1 +code-full+)
+                     (rec-prelink-bind cell s1 t1 attach)
+                     (setq patched (1+ patched)))))))))))
     (setq *rec-prelink-qn* 0
           *rec-prelink-resolved* (wrap 64 (+ *rec-prelink-resolved* patched)))
     patched))
@@ -3421,13 +3422,11 @@
          (w (or (cdr (assoc (package-name pkg) *code-watches* :test #'string=))
                 (error "define-rec-lines-at: ~S declares no code memory (DEFINE-CODE-WATCH)" machine)))
          (prev (assoc (package-name pkg) *rec-lines-at* :test #'string=)))
-    (if (and prev (eq (cdr prev) host))
-        nil
-        (progn
-          (push (cons (package-name pkg) host) *rec-lines-at*)
-          `(defhost ,host ((lines (simple-array u8 (,(ash (getf w :bytes) (- (getf w :line-shift))))))) u64
-             (declare (ignore lines))
-             0)))))
+    (unless (and prev (eq (cdr prev) host))
+      (push (cons (package-name pkg) host) *rec-lines-at*)
+      `(defhost ,host ((lines (simple-array u8 (,(ash (getf w :bytes) (- (getf w :line-shift))))))) u64
+         (declare (ignore lines))
+         0))))
 
 ;;; (define-rec-code-check MACHINE STATE): REC-CODE-CHECK and *REC-DROPPED* for a guest whose machine declared
 ;;; the memory it runs code from with core's DEFINE-CODE-WATCH in its package MACHINE (src/core/mem.lisp). From
