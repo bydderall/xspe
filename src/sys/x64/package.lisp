@@ -31,7 +31,7 @@
     #:cpu-fx-save #:cpu-fx-load #:cpu-fp-save #:cpu-fp-load #:cpu-fsave #:cpu-fload
     #:cpu-mxcsr #:cpu-set-mxcsr #:cpu-fsw #:cpu-fcw #:cpu-vec #:cpu-set-vec #:cpu-fpcr #:cpu-set-fpcr
     #:cpu-fpsr #:cpu-set-fpsr #:cpu-fsbase #:cpu-set-fsbase #:cpu-vec-high #:cpu-set-vec-high
-    #:cpu-return-address #:cpu-caller-sp #:cpu-leave #:cpu-call-frame #:cpu-arg #:*cpu-callee-pop*
+    #:cpu-return-address #:cpu-caller-sp #:cpu-leave #:cpu-call-frame #:cpu-arg #:*cpu-callee-pop* #:cpu-fetch-ok
     ;; the PE32+ loader (pe.lisp)
     #:*hle-todo-calls* #:*hle-unknown-calls* #:*link-hle* #:*link-module* #:*link-unknown* #:*mod-base*
     #:*mod-count* #:*mod-entry* #:*mod-exc* #:*mod-exc-size* #:*mod-flags* #:*mod-key* #:*mod-name*

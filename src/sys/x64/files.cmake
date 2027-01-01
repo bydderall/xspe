@@ -5,8 +5,15 @@
 if(NOT XSPE_X64_PARAMS)
     message(FATAL_ERROR "src/sys/x64: the machine sets no XSPE_X64_PARAMS")
 endif()
+# The CPU: x86-64 (cpu.lisp), or the file the machine names in XSPE_X64_CPU (cpu-i386.lisp, cpu-a64.lisp), which has
+# the run loop of cpurun.lisp after it.
+if(XSPE_X64_CPU AND NOT XSPE_X64_CPU STREQUAL "cpu.lisp")
+    set(xspe_x64_cpu ${CMAKE_CURRENT_LIST_DIR}/${XSPE_X64_CPU} ${CMAKE_CURRENT_LIST_DIR}/cpurun.lisp)
+else()
+    set(xspe_x64_cpu ${CMAKE_CURRENT_LIST_DIR}/cpu.lisp)
+endif()
 list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
     ${XSPE_X64_PARAMS}
-    ${CMAKE_CURRENT_LIST_DIR}/cpu.lisp
+    ${xspe_x64_cpu}
     ${CMAKE_CURRENT_LIST_DIR}/pe.lisp)

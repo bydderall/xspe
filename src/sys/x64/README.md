@@ -13,6 +13,9 @@ through its OS layer (the Xbox Series X|S, `src/sys/xsx`, through `src/os/xbox`)
   guest function with four integer arguments in the ABI's registers, the home space for
   `:win64`, run until it returns), `cpu-clear`, the trail of the last addresses, the stop
   report.
+- `cpu-i386.lisp`, `cpu-a64.lisp`: an IA-32 (`src/isa/x86/ia32`) or AArch64 (`src/isa/arm/a64`) state under those
+  same names, and `cpurun.lisp`, the run loop, thunks and guest calls over either (`XSPE_X64_CPU`; Windows' 32-bit
+  and arm64 targets);
 - the end of `cpu.lisp`: the CPU by names no ISA owns (`cpu-pc`, `cpu-sp`, `cpu-arg`, `cpu-teb`, `cpu-leave`, ...),
   for an operating system layer that runs on more than one CPU (`src/os/win32`)
 - `pe.lisp`: the PE loader of the Xbox Series X|S and Windows (src/sys/win32): PE32+ images of x86-64, or what the
