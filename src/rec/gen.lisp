@@ -7489,6 +7489,8 @@
   (*rec-pos* u32) (*rec-dirty* u64) (*rec-vdirty* u32) (*rec-npool* u32) (*rec-nfix* u32) (*rec-scold-n* u32)
   (*rec-tcold-n* u32) (*rec-fp-cur-word* u32)
   (*rec-aot-nrel* u32)
+  ;; the addresses of this run that the code holds (kept.lisp): one that was taken back is in no code
+  (*rec-blk-host-addr* u32) (*rec-blk-place-n* u32)
   (*rec-store-pending* u8)
   ;; which instruction the known lanes are good for: not for the one behind this, which the glue interprets
   (*rec-vknown-at* u32)

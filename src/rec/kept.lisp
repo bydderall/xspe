@@ -330,9 +330,10 @@
   nil)
 
 (defun rec-places-there-p ()
-  "does each address noted still lie where it was written? Code that was moved since is not kept"
+  "does each address noted still lie where it was written, within the block? Code that was moved since is not kept"
   (dotimes (i *rec-blk-place-n* t)
-    (unless (= (rec-code-address (aref *rec-blk-place-at* i) (rec-cell-imm-bytes)) (aref *rec-entry-tab* (aref *rec-blk-place-slot* i)))
+    (unless (and (<= (+ (aref *rec-blk-place-at* i) (rec-cell-imm-bytes)) *rec-pos*)
+                 (= (rec-code-address (aref *rec-blk-place-at* i) (rec-cell-imm-bytes)) (aref *rec-entry-tab* (aref *rec-blk-place-slot* i))))
       (return nil))))
 
 (defun rec-kept-take (pc ctx)

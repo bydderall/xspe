@@ -555,6 +555,7 @@
     "assign or return the slot of the place NAME"
     (or (cdr (assoc name *rec-ct-place-slots*))
         (let ((idx (- +rec-entry-tab-cap+ 1 (length *rec-ct-place-slots*))))
+          (when (< idx *rec-ct-entry-next*) (error "rec-ct-place-slot: no slot left in *REC-ENTRY-TAB* for ~S" name))
           (push (cons name idx) *rec-ct-place-slots*)
           idx)))
 
