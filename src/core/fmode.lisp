@@ -2022,7 +2022,10 @@
     (let ((sign (ash 1 63)))
       (loop while (and (consp v) (or (and (eq (car v) 'fneg) (eq (second v) :f64)) (eq (car v) 'wrap)
                                      (and (eq (car v) 'logxor) (member sign (cdr v)))))
-            do (setq v (if (member (car v) '(fneg wrap)) (third v) (if (eql (second v) sign) (third v) (second v)))))
+            do (setq v (cond
+                         ((member (car v) '(fneg wrap)) (third v))
+                         ((eql (second v) sign) (third v))
+                         (t (second v)))))
       v))
 
   (defvar *fp-nearest* t
@@ -2531,9 +2534,10 @@
                              (dolist (cl (cdr e))
                                (when (consp cl)
                                  (let* ((test (first cl))
-                                        (cond-expr (if (eq test t)
-                                                       (if prev-false `(and ,@prev-false) t)
-                                                       (if prev-false `(and ,@prev-false ,test) test))))
+                                        (cond-expr (cond
+                                                     ((eq test t) (if prev-false `(and ,@prev-false) t))
+                                                     (prev-false `(and ,@prev-false ,test))
+                                                     (t test))))
                                    (unless (eq test t) (walk test env shadowed sym-macros))
                                    (when (or (eq cond-expr t) (satisfiable-p cond-expr env))
                                      (dolist (sub (cdr cl)) (walk sub env shadowed sym-macros)))

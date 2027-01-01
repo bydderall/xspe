@@ -889,9 +889,10 @@
               (let ((inex (or (and (eq fmt :f64) (= at 2) (fexact-exact-inexact op at))
                               (let* ((up (fexact-in-mode op at :rup)) (down (fexact-in-mode op at :rdn)))
                                 `(and (/= ,up ,down) (not (and (fzero-p ,fmt ,up) (fzero-p ,fmt ,down))))))))
-                (if (eq (car test) '/=)
-                    inex
-                    (if (and (consp inex) (eq (car inex) 'not)) (second inex) `(not ,inex))))))))))
+                (cond
+                  ((eq (car test) '/=) inex)
+                  ((and (consp inex) (eq (car inex) 'not)) (second inex))
+                  (t `(not ,inex))))))))))
 
   (defun fexact-class-test (class fmt x)
     "X, a binary32 or binary64 pattern, of CLASS (:nan, :snan, :inf, :zero, or :exp0: a zero or a denormal),

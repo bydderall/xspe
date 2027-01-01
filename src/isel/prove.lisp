@@ -300,17 +300,18 @@
 
   (defun lit-xor-form (l)
     "Return (const . sorted-even-lits) for AIG literal L."
-    (cond ((= l 0) (cons 0 nil))
-          ((= l 1) (cons 1 nil))
-          (t (let ((e (gethash l *prove-xor-forms*)))
-               (if e
-                   e
-                   (let ((ne (gethash (logxor l 1) *prove-xor-forms*)))
-                     (if ne
-                         (cons (logxor (car ne) 1) (cdr ne))
-                         (if (= (logand l 1) 1)
-                             (list 1 (logxor l 1))
-                             (list 0 l)))))))))
+    (case l
+      (0 (cons 0 nil))
+      (1 (cons 1 nil))
+      (t
+        (let ((e (gethash l *prove-xor-forms*)))
+          (if e
+              e
+              (let ((ne (gethash (logxor l 1) *prove-xor-forms*)))
+                (cond
+                  (ne (cons (logxor (car ne) 1) (cdr ne)))
+                  ((= (logand l 1) 1) (list 1 (logxor l 1)))
+                  (t (list 0 l)))))))))
 
   (defun merge-xor-lits (xs ys)
     "Symmetric difference (XOR) of two strictly ascending literal lists."
@@ -1016,7 +1017,10 @@
         ((eq op '1+) (bv-add (blast (car args) env need) (bv-const 1) 0 need))
         ((eq op '1-) (bv-sub (blast (car args) env need) (bv-const 1) need))
         ((member op '(logand logior logxor))
-         (let* ((fn (cond ((eq op 'logand) #'aig-and) ((eq op 'logior) #'aig-or) (t #'lit-aig-xor)))
+         (let* ((fn (case op
+                      (logand #'aig-and)
+                      (logior #'aig-or)
+                      (t #'lit-aig-xor)))
                 (vs (blast-args args env need))
                 (r (bv-const (if (eq op 'logand) -1 0))))
            (dolist (v vs) (setq r (bv-logic fn r v need)))
@@ -1237,14 +1241,16 @@
                    (let ((shifted (svref c (1+ i)))
                          (pbit (bv-bit vp i)))
                      (setf (svref c i)
-                           (cond ((eql pbit 0) shifted)
-                                 ((eql pbit 1) (lit-aig-xor shifted fb))
-                                 (t (lit-aig-xor shifted (aig-and fb pbit)))))))
+                           (case pbit
+                             (0 shifted)
+                             (1 (lit-aig-xor shifted fb))
+                             (t (lit-aig-xor shifted (aig-and fb pbit)))))))
                  (let ((p31 (bv-bit vp 31)))
                    (setf (svref c 31)
-                         (cond ((eql p31 0) 0)
-                               ((eql p31 1) fb)
-                               (t (aig-and fb p31)))))))
+                         (case p31
+                           (0 0)
+                           (1 fb)
+                           (t (aig-and fb p31)))))))
              (let ((res (bv-unsigned c)))
                (if need (bv-low res need) res)))))
         ;; a word of a guest's global array of N-bit words (SM53's constant banks): a space of its own,
@@ -1751,7 +1757,8 @@
                                           ,(ldb (byte (float-width from) 0) k) :tiny ,tiny))))
                (fp-bv-fcvt fmt from rm (blast (fifth args) env (float-width from)) :flags t :tiny tiny))))
         ((and w (or (and (eq op 'fcvt-to-int) (= (length args) 6)) (and (eq op 'int-to-f) (= (length args) 4))))
-         (if *prove-run*
+         (cond
+           (*prove-run*
              (let* ((rm (prove-rounding-mode (third args) env))
                     (rc (if (integerp rm) rm (and rm (bv-constant rm))))
                     (vals (mapcar (lambda (a)
@@ -1763,10 +1770,9 @@
                (unless kw (throw 'prove-run "a conversion rounding mode that is no constant"))
                (bv-const (if (eq op 'fcvt-to-int)
                              (eval `(fflags fcvt-to-int ,fmt ,kw ,(ldb (byte w 0) (first vals)) ,(second vals) ,(third vals)))
-                             (eval `(fflags int-to-f ,fmt ,kw ,(first vals))))))
-             (if (eq op 'fcvt-to-int)
-                 (blast-fcvt-to-int args env w t)
-                 (blast-int-to-f-flags x env))))
+                             (eval `(fflags int-to-f ,fmt ,kw ,(first vals)))))))
+           ((eq op 'fcvt-to-int) (blast-fcvt-to-int args env w t))
+           (t (blast-int-to-f-flags x env))))
         (t nil))))
 
   (defun blast-fround-int (x env w)

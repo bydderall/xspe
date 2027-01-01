@@ -316,11 +316,11 @@
                          (when (every (lambda (o) (member o nan-ops :test #'equal)) active-sn)
                            (if (null active-sn)
                                (list tail)
-                               (let ((sn-expr (if (= (length active-sn) (length sn-ops))
-                                                  (second nan-arm)
-                                                  (if (cdr active-sn)
-                                                      `(or ,@(mapcar (lambda (o) `(fsnan-p ,sn-fmt ,o)) active-sn))
-                                                      `(fsnan-p ,sn-fmt ,(first active-sn))))))
+                               (let ((sn-expr (cond
+                                                ((= (length active-sn) (length sn-ops)) (second nan-arm))
+                                                ((cdr active-sn)
+                                                  `(or ,@(mapcar (lambda (o) `(fsnan-p ,sn-fmt ,o)) active-sn)))
+                                                (t `(fsnan-p ,sn-fmt ,(first active-sn))))))
                                  (list (if (eql tail 0) `(b2i ,sn-expr) `(logior ,tail (b2i ,sn-expr)))))))))))))))))))
 
   ;; ---- the cover: a flags word from a host's flag tile -------------------------------------------------

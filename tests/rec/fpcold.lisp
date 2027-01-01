@@ -73,8 +73,11 @@
   (setf (aref *fc-n* kind) (wrap 64 (+ (aref *fc-n* kind) 1)))
   (when (<= (aref *fc-n* kind) 4)
     (host-write-string "WRONG ") (host-write-string name)
-    (host-write-string (cond ((= kind 3) ", the state") ((= kind 4) ", an exact zero interpreted")
-                             ((= kind 5) ", an ordinary result interpreted") (t ", a loop's steps and those it may take")))
+    (host-write-string (case kind
+                         (3 ", the state")
+                         (4 ", an exact zero interpreted")
+                         (5 ", an ordinary result interpreted")
+                         (t ", a loop's steps and those it may take")))
     (host-write-string ": ") (host-write-hex a 16) (host-write-string " ") (host-write-hex b 16) (host-write-string " ") (host-write-hex c 16)
     (host-write-string " FPSCR ") (host-write-hex fpscr 8)
     (host-write-string ": FPSCR ") (host-write-hex (ppu-fpscr *fc-a*) 8) (host-write-string " and ") (host-write-hex (ppu-fpscr *fc-b*) 8)
