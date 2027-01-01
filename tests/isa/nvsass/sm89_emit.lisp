@@ -65,6 +65,19 @@
       (chk "sched-loaded-word-waits" (sm89-ctrl-wait-mask (word 3)) 3)
       (chk "sched-stg-rd-bar" (sm89-ctrl-rd-bar (word 4)) 1)
       (chk "sched-stored-word-overwritten-waits" (sm89-ctrl-wait-mask (word 5)) 2)
+      (sass-reset)
+      (sass-isetp 0 5 0 6 +sass-rz+)
+      (sass-isetp-imm 1 2 0 7 0)
+      (sass-plop3 0 0 1 #xC0)
+      (chk "branch-isetp" (sm89-ctrl-stall (word 0)) 13)
+      (chk "branch-isetp-imm" (sm89-ctrl-stall (word 1)) 13)
+      (chk "branch-plop3" (sm89-ctrl-stall (word 2)) 13)
+      (sass-reset)
+      ;; At depth 16 a lane-local if still has to wait for the else arm's pending load.
+      (let ((idx (sass-if-open 16)))
+        (sass-if-close idx *sass-pc* 16 3)
+        (chk "deep-if-wait" (sm89-ctrl-wait-mask (word 0)) 3)
+        (chk "deep-if-size" *sass-pc* 1))
       (sass-reset))
 
     ;; Static-subset sm89-module + sm89-emit128 little-endian byte emission

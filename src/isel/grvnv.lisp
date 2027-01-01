@@ -28,7 +28,7 @@
             isa.nvsass:sass-ex2 isa.nvsass:sass-frnd isa.nvsass:sass-f2f isa.nvsass:sass-f2i isa.nvsass:sass-i2f
             isa.nvsass:sass-dadd isa.nvsass:sass-dmul isa.nvsass:sass-dfma isa.nvsass:sass-ldg isa.nvsass:sass-stg
             isa.nvsass:sass-atomg isa.nvsass:sass-barrier isa.nvsass:sass-exit isa.nvsass:sass-scope-open
-            isa.nvsass:sass-scope-close isa.nvsass:sass-branch isa.nvsass:sass-patch-scope
+            isa.nvsass:sass-if-open isa.nvsass:sass-if-close isa.nvsass:sass-branch
             isa.nvsass:sass-patch-branch isa.nvsass:sass-loop-close isa.nvsass:sass-dwords isa.nvsass:sass-word
             isa.nvsass:sass-add64 isa.nvsass:sass-sub64 isa.nvsass:sass-add64-u32 isa.nvsass:sass-mul64
             isa.nvsass:sass-shift64 isa.nvsass:sass-copy isa.nvsass:sass-pred-to-reg isa.nvsass:sass-pred-copy
@@ -144,7 +144,7 @@
        :ra-scratch-regs +nvg-scratch-regs+ :ra-pred-scratch +sass-p0+ :ra-pair-align 2
        :ra-copy sass-copy :ra-pred-copy sass-pred-copy :ra-reg-to-pred sass-reg-to-pred
        :ra-pred-to-reg sass-pred-to-reg :ra-const-to-reg sass-mov-i :ra-const-to-pred sass-const-to-pred
-       :ra-optimize t
+       :ra-optimize t :loop-division ,(isa.nvsass:nvsass-model-case ((:sm60 :sm61) 0) (t 1))
        :ra-prolog (()
          (dotimes (b 8)
            (when (/= (logand *grv-ra-used-bind* (ash 1 b)) 0)
@@ -170,16 +170,12 @@
        :gamma-vars ((gp 0) (gbar 0) (idx-open 0) (idx-bra-else 0) (idx-bra-join 0) (lbl-else 0))
        :gamma-then ((pv)
          (when (= *sass-why* 0)
-           (setq gbar *nvg-bar-depth*)
-           (if (>= gbar +sass-max-scope+)
-               (sass-refuse 4)
-               (progn
-                 (setq gp (nvg-as-pred pv +sass-p0+))
-                 (incf *nvg-bar-depth*)
-                 (let ((wt (sass-flush)))
-                   (declare (type u32 wt))
-                   (setq idx-open (sass-scope-open 0)
-                         idx-bra-else (sass-branch wt 15)))))))
+           (setq gbar *nvg-bar-depth* gp (nvg-as-pred pv +sass-p0+))
+           (let ((wt (sass-flush)))
+             (declare (type u32 wt))
+             (setq idx-open (sass-if-open gbar))
+             (unless (= idx-open #xFFFFFFFF) (incf *nvg-bar-depth*))
+             (setq idx-bra-else (sass-branch wt 15)))))
        :gamma-else ((pv)
          (nvg-flush-moves)
          (when (= *sass-why* 0)
@@ -192,8 +188,7 @@
          (when (= *sass-why* 0)
            (let ((wtj (sass-flush)) (lbl-join *sass-pc*))
              (declare (type u32 wtj lbl-join))
-             (sass-scope-close gbar wtj)
-             (sass-patch-scope idx-open lbl-join gbar)
+             (sass-if-close idx-open lbl-join gbar wtj)
              (sass-patch-branch idx-bra-else lbl-else gp 1)
              (sass-patch-branch idx-bra-join lbl-join +sass-pt+ 0)))
          (when (> *nvg-bar-depth* gbar) (decf *nvg-bar-depth*)))
@@ -261,16 +256,13 @@
 
 (defun nvg-emit-plop3-2 (x rd a0 a1 lut)
   (declare (type u32 x rd a0 a1 lut))
-  (let* ((pa (nvg-as-pred (grv-arg-of x a0) +sass-p0+)) (pb-node (grv-ra-node-of (grv-arg-of x a1)))
-         (need-save (and (= pa +sass-p0+) (= (aref *grv-ra-pred* pb-node) #xFF))) (pd (nvg-bool-target-pred x)))
-    (declare (type u32 pa pb-node pd))
-    (when need-save (sass-pred-to-reg 4 pa))
-    (let ((pb (nvg-as-pred pb-node (if need-save 0 +sass-p0+))))
-      (declare (type u32 pb))
-      (if need-save
-          (progn (sass-pred-to-reg 2 pb) (sass-lop3 2 4 2 +sass-rz+ lut)
-                 (if (/= (aref *grv-ra-pred* x) #xFF) (sass-isetp pd 5 0 2 +sass-rz+) (sass-mov-r rd 2)))
-          (progn (sass-plop3 pd pa pb lut) (nvg-finish-bool x pd)))))
+  (let ((a (grv-ra-node-of (grv-arg-of x a0))) (b (grv-ra-node-of (grv-arg-of x a1))) (pd (nvg-bool-target-pred x)))
+    (declare (type u32 a b pd))
+    ;; Two materialisations would share P0 and clobber the saved operand in R4.
+    (if (and (= (aref *grv-ra-pred* a) #xFF) (= (aref *grv-ra-pred* b) #xFF))
+        (progn (sass-lop3 2 (nvg-bool-in-gpr a 2) (nvg-bool-in-gpr b 3) +sass-rz+ lut)
+               (if (/= (aref *grv-ra-pred* x) #xFF) (sass-isetp pd 5 0 2 +sass-rz+) (sass-mov-r rd 2)))
+        (progn (sass-plop3 pd (nvg-as-pred a +sass-p0+) (nvg-as-pred b +sass-p0+) lut) (nvg-finish-bool x pd))))
   1)
 
 (defun nvg-emit-simple-op (x k)

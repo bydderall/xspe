@@ -11,7 +11,7 @@
             sass-shf sass-isetp sass-isetp-imm sass-sel sass-plop3 sass-popc sass-flo
             sass-fadd sass-fmul sass-ffma sass-fmnmx sass-fsetp sass-dsetp sass-mufu sass-sincos sass-ex2 sass-frnd
             sass-f2f sass-f2i sass-i2f sass-dadd sass-dmul sass-dfma sass-ldg sass-stg sass-atomg sass-barrier sass-exit
-            sass-scope-open sass-scope-close sass-branch sass-patch-scope sass-patch-branch sass-loop-close
+            sass-scope-open sass-scope-close sass-if-open sass-if-close sass-branch sass-patch-scope sass-patch-branch sass-loop-close
             sass-dwords sass-word)
           :isa.nvsass)
 
@@ -113,10 +113,14 @@
   "SHF of the pair RC:RA by RB: RIGHT, DTYPE (2 S32, 3 U32), the HI word of the result, W the count modulo 32."
   `(sass-shf-raw ,rd ,ra ,rb ,rc ,right ,dtype ,hi ,w))
 
+;; BRA can consume the predicate immediately, including on a theta back edge.
+;; On GA102 a dependent branch at 12 cycles still sees the previous predicate.
+(defconstant +sass-pred-stall+ 13)
+
 (defun sass-isetp-raw (pd cmp signed ra rb ex plo)
   (declare (type u32 pd cmp signed ra rb ex plo))
   (let ((wt (sass-wait-regs ra rb +sass-rz+ 0 0 0 0 +sass-rz+ 0 plo pd)))
-    (sm89-op isetp-rr (0 7 7 pd cmp 0 signed ex 0 plo rb ra 0 +sass-pt+) 8 7 7 wt)))
+    (sm89-op isetp-rr (0 7 7 pd cmp 0 signed ex 0 plo rb ra 0 +sass-pt+) +sass-pred-stall+ 7 7 wt)))
 
 (defmacro sass-isetp (pd cmp signed ra rb &key (ex 0) (plo 7))
   "PD = RA CMP RB (1 lt, 2 eq, 3 le, 5 ne). EX compares high words, PLO the compare of the low ones."
@@ -125,7 +129,7 @@
 (defun sass-isetp-imm (pd cmp signed ra imm32)
   (declare (type u32 pd cmp signed ra imm32))
   (let ((wt (sass-wait-regs ra +sass-rz+ +sass-rz+ 0 0 0 0 +sass-rz+ 0 7 pd)))
-    (sm89-op isetp-ir (0 7 7 pd cmp 0 signed 0 0 7 (wrap 32 imm32) ra 0 +sass-pt+) 8 7 7 wt)))
+    (sm89-op isetp-ir (0 7 7 pd cmp 0 signed 0 0 7 (wrap 32 imm32) ra 0 +sass-pt+) +sass-pred-stall+ 7 7 wt)))
 
 (defun sass-sel (rd ra rb pred-s)
   "RD = PRED-S ? RA : RB"
@@ -143,7 +147,7 @@
     (declare (type u32 lo hi wt))
     (when (= (sass-pred-waits-p pb) 1)
       (setq wt (sass-flush)))
-    (sm89-op plop3 (0 pa 7 pd 0 pb hi 0 7 0 lo 0 0 +sass-pt+) 6 7 7 wt)))
+    (sm89-op plop3 (0 pa 7 pd 0 pb hi 0 7 0 lo 0 0 +sass-pt+) +sass-pred-stall+ 7 7 wt)))
 
 (defun sass-popc (rd rb)
   (declare (type u32 rd rb))
@@ -176,7 +180,7 @@
   "PD = RA CMP RB (1 lt, 2 eq, 3 le, 5 ne, all ordered)"
   (declare (type u32 pd cmp ra rb))
   (let ((wt (sass-wait-regs ra rb +sass-rz+ 0 0 0 0 +sass-rz+ 0 7 pd)))
-    (sm89-op fsetp-rr (0 7 7 pd 0 cmp 0 0 0 0 0 rb ra 0 +sass-pt+) 8 7 7 wt)))
+    (sm89-op fsetp-rr (0 7 7 pd 0 cmp 0 0 0 0 0 rb ra 0 +sass-pt+) +sass-pred-stall+ 7 7 wt)))
 
 (defun sass-dsetp (pd cmp ra rb)
   (declare (type u32 pd cmp ra rb))
@@ -316,6 +320,20 @@
     (declare (type u64 rel30))
     (sass-keep-ctrl idx (sm89-enc-lo/bssy 0 +sass-pt+ rel30 bar 0 +sass-pt+)
                     (sm89-enc-hi/bssy 0 +sass-pt+ rel30 bar 0 +sass-pt+))))
+
+;; On independent-thread targets the arms need no warp operation at the join.
+;; Keep explicit reconvergence for the outer four scopes and reserve the rest
+;; for loops. Even an unscoped join must drain the else arm's pending accesses.
+(defun sass-if-open (bar)
+  (declare (type u32 bar))
+  (if (< bar 4) (sass-scope-open 0) #xFFFFFFFF))
+
+(defun sass-if-close (idx join bar wt)
+  (declare (type u32 idx join bar wt))
+  (if (= idx #xFFFFFFFF)
+      (when (/= wt 0) (sm89-op nop (0 +sass-pt+) 6 7 7 wt))
+      (progn (sass-scope-close bar wt) (sass-patch-scope idx join bar)))
+  0)
 
 (defun sass-patch-branch (idx target-idx pp pp-not)
   "The branch at IDX goes to TARGET-IDX where PP (or its negation) holds."

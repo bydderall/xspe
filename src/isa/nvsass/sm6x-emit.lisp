@@ -17,7 +17,7 @@
             sass-shf sass-isetp sass-isetp-imm sass-sel sass-plop3 sass-popc sass-flo
             sass-fadd sass-fmul sass-ffma sass-fmnmx sass-fsetp sass-dsetp sass-mufu sass-sincos sass-ex2 sass-frnd
             sass-f2f sass-f2i sass-i2f sass-dadd sass-dmul sass-dfma sass-ldg sass-stg sass-atomg sass-barrier sass-exit
-            sass-scope-open sass-scope-close sass-branch sass-patch-scope sass-patch-branch sass-loop-close
+            sass-scope-open sass-scope-close sass-if-open sass-if-close sass-branch sass-patch-scope sass-patch-branch sass-loop-close
             sass-dwords sass-word)
           :isa.nvsass)
 
@@ -371,6 +371,16 @@
   (declare (type u32 idx close-idx bar) (ignore bar))
   (setf (aref *sass-code-lo* idx) (sm6x-w ssy :target (sass-rel24 idx (1+ close-idx))))
   0)
+
+;; Pascal needs a stack entry for each divergent branch.
+(defun sass-if-open (bar)
+  (declare (type u32 bar))
+  (if (< bar +sass-max-scope+) (sass-scope-open 0) (progn (sass-refuse 4) #xFFFFFFFF)))
+
+(defun sass-if-close (idx join bar wt)
+  (declare (type u32 idx join bar wt))
+  (sass-scope-close bar wt)
+  (sass-patch-scope idx join bar))
 
 (defun sass-patch-branch (idx target-idx pp pp-not)
   "The branch at IDX goes to TARGET-IDX where PP (or its negation) holds."

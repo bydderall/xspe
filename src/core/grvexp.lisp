@@ -191,9 +191,43 @@
 
 (defparameter *grvx-q* 0 "GRVX-UDIVREM's quotient")
 
+(declaim (type u32 *grvx-loop-division*))
+(defvar *grvx-loop-division* 0 "Use a theta for restoring division on structured targets with limited code space.")
+
+;; At round i the remainder is at most the prefix of A consumed so far. Before the last shift
+;; that prefix has at most width - 1 bits, so bringing down one more bit cannot overflow.
+(defmacro define-grvx-div-loop (name width)
+  (let ((ty (if (= width 64) '+grv-u64+ '+grv-u32+))
+        (const (if (= width 64) 'grv-const64 'gx)))
+    (flet ((op (k) (if (= width 64) (concatenate 'string k "64") k)))
+      `(defun ,name (a b)
+         (declare (type u32 a b))
+         (let* ((zero (,const 0)) (one (,const 1)) (start (gx ,(- width 1)))
+                (body (grv-theta-open 3))
+                (i (grv-arg body 0 +grv-u32+)) (r (grv-arg body 1 ,ty)) (q (grv-arg body 2 ,ty))
+                (bit (grv ,(op "and") (grv ,(op "shr") a i) one))
+                (next (grv ,(op "or") (grv ,(op "shl") r (gx 1)) bit))
+                (ge (grv ,(op "ule") b next))
+                (rn (grv ,(op "select") ge (grv ,(op "sub") next b) next))
+                (qn (grv ,(op "or") (grv ,(op "shl") q (gx 1)) (grv ,(op "select") ge one zero))))
+           (declare (type u32 zero one start body i r q bit next ge rn qn))
+           (grv-stage 0 (grv "sub" i (gx 1))) (grv-stage 1 rn) (grv-stage 2 qn)
+           (grv-stage 3 (grv "ne" i (gx 0)))
+           (grv-region-close body 4)
+           (grv-stage 0 start) (grv-stage 1 zero) (grv-stage 2 zero)
+           (let ((th (grv-theta body 3)))
+             (declare (type u32 th))
+             (setq *grvx-q* (grv-out th 2 ,ty))
+             (grv-out th 1 ,ty)))))))
+
+(define-grvx-div-loop grvx-div-loop32 32)
+(define-grvx-div-loop grvx-div-loop64 64)
+
 (defun grvx-udivrem (a b)
   "the quotient (*GRVX-Q*) and the remainder of A / B, unsigned, by restoring division -> the remainder"
   (declare (type u32 a b))
+  (when (and (/= *grvx-loop-division* 0) (not (and (grv-const-p a) (grv-const-p b))))
+    (return-from grvx-udivrem (grvx-div-loop32 a b)))
   (let ((r (gx 0)) (q (gx 0)) (one (gx 1)) (zero (gx 0)))
     (declare (type u32 r q one zero))
     (loop for i from 31 downto 0
@@ -261,6 +295,8 @@
 (defun grvx-udivrem64 (a b)
   "the quotient (*GRVX-Q*) and the remainder of 64-bit A / B, unsigned, by restoring division -> the remainder"
   (declare (type u32 a b))
+  (when (and (/= *grvx-loop-division* 0) (not (and (grv-const-p a) (grv-const-p b))))
+    (return-from grvx-udivrem64 (grvx-div-loop64 a b)))
   (let ((r (grv-const64 0)) (q (grv-const64 0))
         (one64 (grv-const64 1)) (zero64 (grv-const64 0)) (one32 (gx 1)))
     (declare (type u32 r q one64 zero64 one32))

@@ -481,7 +481,7 @@
                  wide64 count-insns
                  ;; plan switch & expansion
                  (define-expand-table t) (populate-plans t) (plan-return-one t)
-                 expand-table expand-slot kind-fn emit-fn
+                 expand-table expand-slot kind-fn emit-fn (loop-division 0)
                  ;; refusal / status (omit for generated *<PREFIX>-WHY* / <SHORT>-REFUSE)
                  why-var why-kind-var refuse-fn (refuse-arity 2)
                  (unknown-refuse 1) (wide-refuse 2) (stage-refuse 2)
@@ -748,8 +748,8 @@
                    (when (/= *grv-full* 0) (return-from ,compile-fn (progn ,(refuse-call 4 0) 0)))
                    ,@(if ra-optimize
                          `((grv-p-optimize)
-                           (when (/= (grv-expand-graph ,exp-var ,exp-slot 1) 0) (grv-p-optimize)))
-                         `((grv-expand-graph ,exp-var ,exp-slot)))
+                           (when (/= (grv-expand-graph ,exp-var ,exp-slot 1 ,loop-division) 0) (grv-p-optimize)))
+                         `((grv-expand-graph ,exp-var ,exp-slot 0 ,loop-division)))
                    (when (/= *grv-full* 0) (return-from ,compile-fn (progn ,(refuse-call 4 0) 0)))
                    (grv-uniform)
                    (grv-dead)
@@ -771,7 +771,7 @@
                    "Lower the current core:grv graph (roots set) -> output size, or 0 on refusal."
                    ,@(when own-why
                        `((setq ,wvar 0 ,wkvar 0 ,bytes-var 0 ,@(when count-insns `(,insns-var 0)))))
-                   (grv-expand-graph ,exp-var ,exp-slot)
+                   (grv-expand-graph ,exp-var ,exp-slot 0 ,loop-division)
                    (when (/= *grv-full* 0) ,(refuse-call 4 0) (return-from ,compile-fn 0))
                    (grv-dead)
                    ,(when begin (hook begin))
