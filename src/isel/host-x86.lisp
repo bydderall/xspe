@@ -856,39 +856,17 @@
       (push (list (car entry) :carry-forms 'x86-carry-forms) *isel-host-entries*)))
 
   (defun x86-carry-forms (key)
-    "host-neutral form-set descriptor of DEFX86 mode KEY (:x86 or :i386) for carrysh.lisp, or nil if unloaded"
-    (let* ((i386 (eq key :i386))
-           (fl (if i386
-                   (let ((p (find-package "ISA.I386")))
-                     (and p (find-symbol "I386-FORM-LIST" p) (funcall (find-symbol "I386-FORM-LIST" p))))
-                   (or (and (fboundp 'isa.x86:x86-form-list) (isa.x86:x86-form-list))
-                       (let ((v (find-symbol "*X86-FORM-LIST*" :isa.x86)))
-                         (and v (boundp v) (reverse (symbol-value v))))))))
+    "host-neutral form-set descriptor of DEFX86 mode KEY (:x86 or :i386) for carrysh.lisp, or nil where it has no form"
+    (let* ((mode (isa.x86:x86-mode key)) (fl (isa.x86:x86-form-list mode)))
       (when fl
-        (let* ((gpr-w (if i386 32 64))
-               (gpr-roles (if i386 '(:reg :rm :opreg :fixed) '(:reg :rm :vvvv :opreg :fixed)))
-               (gpr-widths (if i386 '(8 16 32) '(8 16 32 64)))
+        (let* ((unpriced (and (eq key :x86)
+                              (let ((cm (and (boundp '*cost-cpu*) (find-cost-model *cost-cpu*))))
+                                (not (and cm (eq (costm-isa cm) :x86))))))
                (usable-fn
-                (if i386
-                    (let* ((p (find-package "ISA.I386"))
-                           (im (find-symbol "I386-FORM-IN-MODEL-P" p))
-                           (cl (find-symbol "I386-FORM-CLASS" p)))
-                      (lambda (f) (and (funcall im f) (funcall cl f) t)))
-                    (let ((hp (find-symbol "X86-FORM-HOST-P" :isa.x86))
-                          (cu (find-symbol "X86-FORM-COST-UNITS" :isa.x86)))
-                      (lambda (f)
-                        (let ((cm (and (boundp '*cost-cpu*) (find-cost-model *cost-cpu*))))
-                          (and (or (not (and hp (fboundp hp))) (funcall hp f))
-                               (or (null cm) (not (eq (costm-isa cm) :x86))
-                                   (and cu (fboundp cu) (funcall cu (isa.x86:x86f-name f))))
-                               t))))))
+                ;; under no cost model of the ISA (a test's), what the build CPU runs
+                (lambda (f) (if unpriced (isa.x86:x86-form-host-p f) (x86-mode-usable-p f mode))))
                (okind-fn
-                (lambda (o)
-                  (destructuring-bind (name role class width access &rest opts) o
-                    (declare (ignore name access))
-                    (cond ((and (eq class 'isa.x86::gpr) (member width gpr-widths) (member role gpr-roles)) :i64)
-                          ((and (eq class 'isa.x86::imm) (<= width 32))
-                           (list :imm width (if (member :sext opts) :sext :zext)))))))
+                (lambda (o) (let ((k (x86-mode-operand-kind o mode))) (and (or (eq k :i64) (consp k)) k))))
                (usable (remove-if-not (lambda (f)
                                         (and (null (isa.x86:x86f-unread f))
                                              (not (isa.x86:x86f-float f))
@@ -901,12 +879,12 @@
                     (and (not (x86-weakly-ordered-p f))
                          (every (lambda (o) (and (funcall okind-fn o) (not (eq (second o) :fixed)))) ops)
                          (notany (lambda (o) (eq (third o) 'isa.x86::mem)) ops))))))
-          (list :gpr-width gpr-w
+          (list :gpr-width (isa.x86::x86-mode-width mode)
                 :cache-key (list key (length fl) (isa.x86:x86f-name (first fl)))
                 :flag-names *x86-flag-names*
                 :carry-flag "CF"
                 :overflow-flag "OF"
-                :implicit-gprs (if i386 '("EAX" "ECX" "EDX" "EBX" "ESP" "EBP" "ESI" "EDI") *x86-implicit-gprs*)
+                :implicit-gprs (if (eq key :x86) *x86-implicit-gprs* (mapcar #'symbol-name (isa.x86::x86-mode-gprs mode)))
                 :forms usable
                 :name #'isa.x86:x86f-name
                 :body #'isa.x86:x86f-body
