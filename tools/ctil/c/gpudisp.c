@@ -2980,7 +2980,7 @@ CTIL_NV_DLLIMPORT void *NV_WINAPI CreateEventW(void *, int, int, const void *);
 CTIL_NV_DLLIMPORT uint32_t NV_WINAPI WaitForSingleObject(void *, uint32_t);
 CTIL_NV_DLLIMPORT int NV_WINAPI CloseHandle(void *);
 
-#define NV_BLOB_MAGIC UINT32_C(0x534D3839) /* "SM89" */
+#define NV_BLOB_MAGIC (CTIL_NV_SM == 86u ? UINT32_C(0x534D3836) : UINT32_C(0x534D3839))
 #define NV_KERN_CACHE_CAP 64u
 #define NV_RING_ENTRIES 1024u
 #define NV_RING_BO_BYTES UINT32_C(0x20000)
@@ -3386,9 +3386,13 @@ static uint32_t g_nv_slot_luid_lo[CTIL_GPU_SLOTS_MAX];
 static int32_t g_nv_slot_luid_hi[CTIL_GPU_SLOTS_MAX];
 static struct nv_slot_dev g_nv_devs[CTIL_GPU_SLOTS_MAX];
 
-/* SM89 compute ALU calibration probe generated via src/isel/grvnv.lisp:
+#ifdef CTIL_NV_PCI_TABLE
+#include "nvprobe.h"
+#else
+#define CTIL_NV_SM 89u
+/* Standalone SM89 compute ALU calibration probe generated via src/isel/grvnv.lisp:
  * binding 0 = uint32_t dst[], param 0 = iters, param 1 = n_items, wg_size = 64. */
-static const uint32_t nv_sm89_probe[] = {
+static const uint32_t nv_probe[] = {
 	UINT32_C(0x534D3839), 18u, UINT32_C(0x00067A02), UINT32_C(0x00000000), UINT32_C(0x00000F00), UINT32_C(0x000E1E00), UINT32_C(0x00077A02), UINT32_C(0x00000100),
 	UINT32_C(0x00000F00), UINT32_C(0x000E1E00), UINT32_C(0x00087919), UINT32_C(0x00000000), UINT32_C(0x00002100), UINT32_C(0x000E1E00), UINT32_C(0x00097919), UINT32_C(0x00000000),
 	UINT32_C(0x00002500), UINT32_C(0x000E1E00), UINT32_C(0x000A7A02), UINT32_C(0x00001000), UINT32_C(0x00000F00), UINT32_C(0x000E1E00), UINT32_C(0x000B7A02), UINT32_C(0x00001100),
@@ -3414,6 +3418,7 @@ static const uint32_t nv_sm89_probe[] = {
 	UINT32_C(0x03800000), UINT32_C(0x000FCC00), UINT32_C(0x00007941), UINT32_C(0x00000000), UINT32_C(0x03800000), UINT32_C(0x000FDE00), UINT32_C(0x0000794D), UINT32_C(0x00000000),
 	UINT32_C(0x03800000), UINT32_C(0x000FDE00)
 };
+#endif
 
 static uint64_t nv_align_up(uint64_t v, uint64_t a)
 {
@@ -3708,13 +3713,20 @@ static void nv_atexit(void)
 static const struct nv_layout *nv_query_umdriver(uint32_t h_adapter, uint32_t device, uint32_t *sm, uint32_t *drv)
 {
 	size_t s;
-	uint8_t *buf = (uint8_t *)calloc(1, nv_layouts[0].query);
+	uint32_t max_query = 0;
+	uint8_t *buf;
+	for (s = 0; s < sizeof nv_layouts / sizeof nv_layouts[0]; s++)
+		if (nv_layouts[s].query > max_query)
+			max_query = nv_layouts[s].query;
+	buf = (uint8_t *)calloc(1, max_query);
 	if (!buf)
 		return NULL;
 	for (s = 0; s < sizeof nv_layouts / sizeof nv_layouts[0]; s++) {
 		const struct nv_layout *layout = &nv_layouts[s];
 		uint32_t sz = layout->query;
 		struct nv_wddm_qai q;
+		if (sz < 0xF0u || layout->version_offset > sz - 4u || layout->context < 0xC78u)
+			continue;
 		memset(buf, 0, sz);
 		*(uint32_t *)(buf + 0) = UINT32_C(0x4E564441);
 		*(uint32_t *)(buf + 4) = UINT32_C(0x00010004);
@@ -3737,7 +3749,7 @@ static const struct nv_layout *nv_query_umdriver(uint32_t h_adapter, uint32_t de
 			if ((arch & ~15u) == 0x170u && nv_pci_sm(device) == 86u)
 				*sm = 86u;
 #endif
-			return *sm ? layout : NULL;
+			return *sm == CTIL_NV_SM ? layout : NULL;
 		}
 	}
 	free(buf);
@@ -3985,6 +3997,8 @@ static int nv_launch_qmd_wait(struct nv_slot_dev *nd, uint64_t prog_va, uint32_t
 	int32_t st;
 	uint64_t got;
 
+	if (nd->layout->submit < 0x84u || nd->layout->submit > sizeof sub_pdd)
+		return 0;
 	if (regs > 255u)
 		regs = 255u;
 	memset(qmd, 0, 256u);
@@ -4220,8 +4234,8 @@ static uint32_t ctil_probe_nv(uint32_t slot_index, struct ctil_gpu_probe *out, u
 		uint64_t shader_va;
 		uint64_t samples[PROBE_RUNS];
 		uint64_t launch_fs = 0, wg_fs = 0, op_fs = 0, lane_fs = 0, stage_mbps = 0, copy_mbps = 0;
-		uint32_t gprs = nv_sm89_probe[1];
-		uint32_t dwords = (uint32_t)(sizeof nv_sm89_probe / sizeof nv_sm89_probe[0]) - 2u;
+		uint32_t gprs = nv_probe[1];
+		uint32_t dwords = (uint32_t)(sizeof nv_probe / sizeof nv_probe[0]) - 2u;
 		uint32_t r, i;
 		const uint32_t n_wgs = 64u;
 		const uint32_t n_items = n_wgs * 64u;
@@ -4237,7 +4251,7 @@ static uint32_t ctil_probe_nv(uint32_t slot_index, struct ctil_gpu_probe *out, u
 			continue;
 		if (!nv_ensure_ssbo_locked(nd, s, (uint64_t)big_wgs * 64u * 4u, 0))
 			continue;
-		shader_va = nv_get_shader_va_locked(nd, nv_sm89_probe + 2u, dwords);
+		shader_va = nv_get_shader_va_locked(nd, nv_probe + 2u, dwords);
 		if (!shader_va)
 			continue;
 

@@ -10,6 +10,11 @@
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
 
+  (defun %sidl-spec-pairs (spec)
+    "Extract clean (hi . lo) integer pairs from a SIDL field SPEC."
+    (loop for tail on (if (every #'integerp spec) spec (remove-if-not #'integerp spec)) by #'cddr
+          collect (cons (first tail) (second tail))))
+
   (defstruct (nvsass-sidl-entry (:conc-name sidl-))
     (arch nil :type symbol)
     (class-name "" :type string)

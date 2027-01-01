@@ -478,6 +478,43 @@ set(kernplan_i915_plans ${CMAKE_CURRENT_BINARY_DIR}/grvi915pl.lisp)
 set(kernplan_i915_extra
     ${kernplan_i915_rt}
     ${PROJECT_SOURCE_DIR}/src/isel/i915.lisp)
+# Use the proved SM89 tiles for both models. Only the runtime encoders and
+# the probe are retargeted. Bind one ABI to d3dkmt_nv per compiler build.
+set(kernplan_nv_rt ${kernplan_sm89_rt})
+if(WIN32)
+    set(nv_model sm89)
+    if(XSPE_CTIL_GPU_DEVICES MATCHES "^10[dD][eE]:([0-9a-fA-F]+)$")
+        math(EXPR nv_device "0x${CMAKE_MATCH_1}")
+        xspe_nvrm_sm_for(nv_sm nv_why 4318 ${nv_device} ${PROJECT_SOURCE_DIR})
+        if(nv_sm STREQUAL "86")
+            set(nv_model sm86)
+        endif()
+    elseif(XSPE_GPU STREQUAL "d3dkmt_nv" AND XSPE_NVSASS_MODEL STREQUAL "sm86")
+        set(nv_model sm86)
+    endif()
+    if(nv_model STREQUAL "sm86")
+        set(nv_dir ${PROJECT_SOURCE_DIR}/src/isa/nvsass)
+        list(TRANSFORM kernplan_nv_rt REPLACE "/model/sm89[.]lisp$" "/model/sm86.lisp")
+        list(FIND kernplan_nv_rt ${nv_dir}/sm89-enc64.lisp enc)
+        list(INSERT kernplan_nv_rt ${enc} ${nv_dir}/sidl.lisp ${nv_dir}/gen/sidl-sm86.lisp
+            ${nv_dir}/gen/sidl-sm89.lisp ${nv_dir}/retarget.lisp)
+    endif()
+    # btil is available before CTIL's GPU runtime. The probe uses the same
+    # encoder as the kernels it prices, without depending on CTIL's plans.
+    set(nv_probe_src ${XSPE_GRV_LISP})
+    list(FILTER nv_probe_src INCLUDE REGEX "/src/core/")
+    list(FIND nv_probe_src ${PROJECT_SOURCE_DIR}/src/core/kmd.lisp end_core)
+    math(EXPR core_count "${end_core} + 1")
+    list(SUBLIST nv_probe_src 0 ${core_count} nv_probe_src)
+    list(APPEND nv_probe_src ${kernplan_nv_rt} ${CMAKE_CURRENT_SOURCE_DIR}/src/nvprobe.lisp)
+    set(nv_probe ${CMAKE_CURRENT_BINARY_DIR}/nvprobe.h)
+    add_custom_command(OUTPUT ${nv_probe}
+        COMMAND ${CMAKE_COMMAND} -DBTIL=$<TARGET_FILE:btil> "-DSOURCES=${nv_probe_src}" -DOUT=${nv_probe}
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/nvprobe.cmake
+        DEPENDS btil ${nv_probe_src} ${CMAKE_CURRENT_SOURCE_DIR}/nvprobe.cmake
+        COMMENT "ctil: ${nv_model} calibration probe" VERBATIM)
+    set_property(SOURCE ${ctil_c}/gpudisp.c APPEND PROPERTY OBJECT_DEPENDS ${nv_probe})
+endif()
 set(kernplan_nv_plans ${CMAKE_CURRENT_BINARY_DIR}/grvnvpl.lisp)
 set(kernplan_nv_extra
     ${kernplan_sm89_rt}
@@ -561,7 +598,7 @@ set(ctil_engine_lisp_kernplan
     ${PROJECT_SOURCE_DIR}/src/isel/rdnaforms.lisp
     ${PROJECT_SOURCE_DIR}/src/isel/grvrdna.lisp
     ${kernplan_rdna_plans}
-    ${kernplan_sm89_rt}
+    ${kernplan_nv_rt}
     ${PROJECT_SOURCE_DIR}/src/isel/grvnv.lisp
     ${kernplan_nv_plans}
     ${kernplan_adreno_rt}

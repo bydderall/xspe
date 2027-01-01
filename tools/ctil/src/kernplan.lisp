@@ -2,7 +2,7 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; Replaces the interim fixed-target grvkern path (#2497): one declarative target table (*KERN-TARGETS*) drives
-;;;; all proved core:grv -> host compute backends (SPIR-V "vk", RDNA2 "amdgpu", SM89 "d3dkmt_nv", Adreno ir3
+;;;; all proved core:grv -> host compute backends (SPIR-V "vk", RDNA2 "amdgpu", SM86/89 "d3dkmt_nv", Adreno ir3
 ;;;; "adreno", and Intel Gen9 EU "i915") behind a single uniform C ABI (engine KERNPLAN, stage 2->3).
 ;;;; Shared RVSDG graph-building state and entries live in tools/ctil/src/kernbase.lisp.
 ;;;;
@@ -94,7 +94,7 @@
                (krnp-g last-nwords) (+ n 2))
          (return-from kern-compile-target (+ n 2)))
        0))
-    ;; 2: "d3dkmt_nv" — raw SM89 Ada SASS (2-word header: 'SM89', gpr-count)
+    ;; 2: "d3dkmt_nv" — raw SASS (model tag and register count)
     (2
      (let ((n (grvsm89-compile-static))
            (w (grvsm89-why-code)))
@@ -103,7 +103,7 @@
              (krnp-g last-why-kind) 0)
        (when (and (> n 0) (= w 0))
          (setf (krnp-g last-nhdr) 2
-               (krnp-g last-hdr0) #x534D3839
+               (krnp-g last-hdr0) (isa.nvsass:nvsass-model-case (:sm86 #x534D3836) (:sm89 #x534D3839))
                (krnp-g last-hdr1) (grvsm89-gpr-count)
                (krnp-g last-nwords) (+ n 2))
          (return-from kern-compile-target (+ n 2)))

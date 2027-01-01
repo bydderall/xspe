@@ -74,11 +74,6 @@
           :wait-mask (bit-field word 116 6)
           :reuse (bit-field word 122 4)))
 
-  (defun %sidl-spec-pairs (spec)
-    "Extract clean (hi . lo) integer pairs from a SIDL field SPEC."
-    (loop for tail on (if (every #'integerp spec) spec (remove-if-not #'integerp spec)) by #'cddr
-          collect (cons (first tail) (second tail))))
-
   (defun %sidl-field-spans (entry)
     "Collect field sub-ranges of ENTRY as ((hi lo token) ...) sorted MSB-first by hi."
     (let ((spans nil))

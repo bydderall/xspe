@@ -1099,9 +1099,11 @@ builder in `tools/ctil/src/kernbase.lisp`, lower from the arch-neutral RVSDG cor
   6-body-dword `PKT3_ACQUIRE_MEM` `[MESADEV]`, 4-VGPR / 8-SGPR `COMPUTE_PGM_RSRC1` granules, no
   `COMPUTE_PGM_RSRC3`, reusing `grvrdnapl.lisp`).
 * **`"d3dkmt_nv"` (`src/isel/grvnv.lisp`):** raw Windows NVIDIA D3DKMT compute on
-  SM86 (GA10x) and SM89 (Ada). The bootstrap compiler uses the common instructions of the two models
-  (`grvsm89-compile-static`). The queue uses the card's SASS version in QMD 03_00. The driver query selects
-  the context and submission sizes [NV610-WDDM].
+  SM86 (GA10x) and SM89 (Ada). On Windows a single NVIDIA PCI ID in `XSPE_CTIL_GPU_DEVICES` selects
+  the model. Otherwise `XSPE_GPU=d3dkmt_nv` with `XSPE_NVSASS_MODEL=sm86` selects GA10x and the
+  default is Ada. The kernel planner and the calibration probe use the same encoder. The queue checks
+  the adapter and the kernel tag against that model before submitting a QMD 03_00. The driver query
+  selects the context and submission sizes [NV610-WDDM].
 * **`"adreno"` (`src/isel/grvadreno.lisp`):** raw Qualcomm Adreno ir3 compute, compiled via SAT-proved ir3 tiles.
 * **`"i915"` (`src/isel/grvi915.lisp`):** raw Intel Gen9 EU SIMD16 compute, compiled via SAT-proved EU tiles.
 
