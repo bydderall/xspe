@@ -12,11 +12,10 @@
       (return-from main nil))
     (when (= (present-nv-gpu) 0)
       (present-close)
-      (host-write-string "SKIP: no NVIDIA WDDM adapter or NVC9C0 exec")
+      (host-write-string "SKIP: no NVIDIA WDDM adapter or compute channel")
       (host-newline)
       (return-from main nil))
-    ;; the kernels are one encoding's: SM89's, or Blackwell's from SM100 on
-    (when (/= (if (>= hostisa.nvrm:*nvrm-sass-sm* 100) 1 0) (if (>= (present-grv-hw-sm) 100) 1 0))
+    (when (/= hostisa.nvrm:*nvrm-sass-sm* (present-grv-hw-sm))
       (present-close)
       (host-write-string "SKIP: the kernels are not this card's encoding")
       (host-newline)

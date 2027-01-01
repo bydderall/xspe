@@ -1049,6 +1049,14 @@ they belong to.
   `src/common/abi/src/lib.rs`, `tools/live_wire_probe/src/main.rs`):
   `src/hostisa/d3dkmt/` and `tools/ctil/resolute/{d3dkmt,d3dkmt_nv}/`.
 
+- **[NV610-WDDM]** Local measurements on a GeForce RTX 3080 Ti (GA102, PCI `10de:2208`), Windows x64,
+  NVIDIA 610.88. A local program called `cuDevicePrimaryCtxRetain`, `cuMemsetD32` and `cuCtxSynchronize`.
+  The D3DKMT calls gave the sizes of the private query (`0xC5A8`) and virtual context (`0xC80`).
+  The query gave the family `0x170` at `0xEC` and driver 61088 at `0xB470`. The submission header
+  gave `0x118` at `0x0C` and flags `0x10` at `0x110`. XSPE submitted that header alone and checked
+  the fence and the results in `d3dkmt_nv_sem`, `d3dkmt_nv_grv_sm86_hw` and `d3dkmt_nv_present_grv_sm86_hw`.
+  These sizes depend on the driver.
+
 ### Host: NVIDIA RM / Linux /dev/nvidia* (src/hostisa/nvrm, tools/ctil/resolute/nvrm)
 
 - **[NVRM-ABI]** NVIDIA. *open-gpu-kernel-modules*,
@@ -7854,6 +7862,7 @@ read 2026-12-12; no licence stated.
   `src/hostisa/window/win_raw.lisp`, `src/hostisa/gpu/dx12.lisp`).
 - **[W32-D3DKMT]** Windows Driver Kit (`d3dkmthk.h`, cross-checked against
   Windows SDK `10.0.26100.0\shared\d3dkmthk.h` on 2026-12-25):
+  `KMTQAITYPE_ADAPTERTYPE` (15) and `D3DKMT_ADAPTERTYPE.IndirectDisplayDevice` (bit 6),
   `D3DKMTOpenAdapterFromGdiDisplayName`, `D3DKMTOpenAdapterFromHdc`,
   `D3DKMTWaitForVerticalBlankEvent` (`D3DKMT_WAITFORVERTICALBLANKEVENT`, 12 B:
   `hAdapter`, `hDevice`, `VidPnSourceId`), `D3DKMTGetScanLine`

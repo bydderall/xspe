@@ -1,4 +1,4 @@
-;;;; sm89-enc64.lisp - Static-subset u64-pair runtime encoders for SM89 instructions.
+;;;; sm89-enc64.lisp - Static-subset u64-pair runtime encoders for the selected 128-bit SASS model.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; Generates (sm89-enc-lo/<NAME> fields...) -> u64 (bits 0..63) and
@@ -26,10 +26,10 @@
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun %sm89-enc64-place (match mask fields)
     "Where this build's encoding MATCH/MASK with FIELDS goes: (values base segments widened), the segments runs
-(name value-bit width word-bit). SM89's own places, or a later SM's where the build's model is one (retarget.lisp);
+(name value-bit width word-bit). SM89's own places, or another SM's where the build's model is one (retarget.lisp);
 NIL when that SM does not have the instruction."
     (let ((arch (and (fboundp 'nvsass-retarget) (nvsass-sidl-arch))))
-      (if (and arch (not (member arch '(:sm86 :sm89))))
+      (if (and arch (not (eq arch :sm89)))
           (nvsass-retarget match mask fields arch)
           (values match (mapcar (lambda (f) (list (first f) 0 (third f) (second f))) fields) nil)))))
 

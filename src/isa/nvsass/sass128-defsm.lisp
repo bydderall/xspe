@@ -166,3 +166,5 @@
   `(define-sass128-defsm ,(%sass128-sym (nvsass-sem-isa))))
 
 (define-sass128-defsm-for-model)
+;; Keep the emitter's operand schema separate from SM86's own DEFINSN table.
+(nvsass-model-case (:sm86 (define-sass128-defsm sm89)))

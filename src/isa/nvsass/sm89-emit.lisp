@@ -251,9 +251,9 @@
 
 ;;; ---- Memory and synchronisation (an address is the pair RA:RA + 1) ----------------
 
-;; SM120 reads and writes through a descriptor, in URZ (the form that ran on a card); SM89 without one
+;; SM120 reads and writes through a descriptor, in URZ (the form that ran on a card); SM86 and SM89 without one
 (defmacro sass-memdesc ()
-  (if (fboundp 'nvsass-retarget) 1 0))
+  (nvsass-model-case ((:sm86 :sm89) 0) (t 1)))
 
 (defun sass-ldg (rd ra)
   (declare (type u32 rd ra))

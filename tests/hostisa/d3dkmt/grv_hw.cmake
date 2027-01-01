@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Compiles GRV RVSDG shaders via GRVSM89, emits C with grv_hw.lisp against d3dkmt + d3dkmt_nv resolutes,
-# and verifies live RTX 4090 GPU hardware execution.
+# and checks the result on a card that matches the selected SASS model.
 #
 # cmake -DCTIL=... -DCTIL_OPTS=... -DCTIL_GEN_OPTS=... -DCC=... -DRT=<resolute dir> "-DGEN_INPUT=..." "-DINPUT=..." -DOUT=<dir> [-DPREFIX=...] -P grv_hw.cmake
 cmake_minimum_required(VERSION 3.28)

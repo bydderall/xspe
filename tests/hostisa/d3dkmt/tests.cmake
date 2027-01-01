@@ -54,8 +54,8 @@ add_test(NAME d3dkmt_nv_present_hw
         "-DINPUT=${XSPE_CORE};${XSPE_HOSTISA_D3DKMT_NV};${XSPE_PRESENT_D3DKMT_NV};${PROJECT_SOURCE_DIR}/src/core/gfx/noraster.lisp;${d3dkmt_t}/present_hw.lisp"
         -DOUT=${CMAKE_CURRENT_BINARY_DIR}/d3dkmt_nv_present_hw -P ${d3dkmt_t}/present_hw.cmake)
 set_tests_properties(d3dkmt_nv_present_hw PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
-# the grv kernels compiled for SM89 and, at DocumentSASS's places, for SM120; each skips on the other's card
-foreach(sm 89 120)
+# Each live test loads one model and runs only on a matching adapter.
+foreach(sm 86 89 120)
     if(sm EQUAL 89)
         set(name d3dkmt_nv_grv_hw)
     else()
@@ -70,8 +70,8 @@ foreach(sm 89 120)
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/${name} -P ${d3dkmt_t}/grv_hw.cmake)
     set_tests_properties(${name} PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
 endforeach()
-# the presenter's own dispatch of them (nvgrv), at both encodings
-foreach(sm 89 120)
+# the presenter's own dispatch of them (nvgrv), on each model
+foreach(sm 86 89 120)
     if(sm EQUAL 89)
         set(name d3dkmt_nv_present_grv_hw)
     else()

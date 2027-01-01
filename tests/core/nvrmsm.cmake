@@ -21,6 +21,7 @@ check(4318 7425 61)    # 10de:1d01 GP108, GT 1030: Pascal, sm61
 check(4318 7298 61)    # 10de:1c82 GP107, GTX 1050 Ti: Pascal, sm61
 check(4318 7815 75)    # 10de:1e87 TU104, RTX 2080 Rev. A
 check(4318 8708 86)    # 10de:2204 GA102, RTX 3090
+check(4318 8712 86)    # 10de:2208 GA102, RTX 3080 Ti
 check(4318 9860 89)    # 10de:2684 AD102, RTX 4090
 check(4318 8320 "")    # 10de:2080 GA100: sm80, not in the table
 check(4318 65535 "")   # 10de:ffff: not in gpus.lisp

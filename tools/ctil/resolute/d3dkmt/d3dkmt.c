@@ -627,6 +627,18 @@ uint32_t CTIL_N(host_d3dkmt_open)(uint32_t vendor_id)
 		memset(&ids, 0, sizeof ids);
 		memset(&q, 0, sizeof q);
 		q.h_adapter = h;
+		/* [W32-D3DKMT] An indirect display can report the PCI IDs of its render GPU
+		 * but cannot open its RM client. Keep explicit --d3dkmt-adapter numbering. */
+		if (want_idx < 0 && vendor_id != 0u) {
+			uint32_t type = 0;
+			q.type = 15u; /* KMTQAITYPE_ADAPTERTYPE */
+			q.p_private_driver_data = (uint64_t)(uintptr_t)&type;
+			q.private_driver_data_size = (uint32_t)sizeof type;
+			if (p_query_adapter_info(&q) == 0 && (type & 0x40u)) { /* IndirectDisplayDevice */
+				close_one_adapter(h);
+				continue;
+			}
+		}
 		q.type = 31u; /* KMTQAITYPE_PHYSICALADAPTERDEVICEIDS */
 		q.p_private_driver_data = (uint64_t)(uintptr_t)&ids;
 		q.private_driver_data_size = (uint32_t)sizeof ids;

@@ -1,10 +1,10 @@
-;;;; grv_hw.lisp - Live hardware dispatch verification (SM89, SM120) for GRVSM89-compiled RVSDG shaders.
+;;;; grv_hw.lisp - Live hardware dispatch verification (SM86, SM89, SM120) for GRVSM89-compiled RVSDG shaders.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (in-package :hostisa.d3dkmt.nv)
 
 (defun grv-hw-launch (ex g fid cmd-off prog-gpu cb0-gpu qmd-cpu qmd-gpu qsem-cpu qsem-gpu bx gprs)
-  "Configure QMD3 at QMD-CPU, launch compute grid (1,1,1)x(BX,1,1) and wait for FID."
+  "Configure the card's QMD at QMD-CPU, launch compute grid (1,1,1)x(BX,1,1) and wait for FID."
   (declare (type d3dkmt-nv-exec ex) (type d3dkmt-nv g) (type u64 fid prog-gpu cb0-gpu qmd-cpu qmd-gpu qsem-cpu qsem-gpu)
            (type u32 cmd-off bx gprs))
   (host-d3dkmt-arg-clear)
@@ -14,6 +14,7 @@
   (host-d3dkmt-arg-clear)
   (let ((bytes (d3dkmt-nv-grid-qmd (d3dnv-sm g) prog-gpu bx gprs cb0-gpu 256 1 qsem-gpu #xC0DE4090)))
     (declare (type u32 bytes))
+    (when (= bytes 0) (return-from grv-hw-launch 0))
     (host-d3dkmt-write-mem qmd-cpu 0 bytes))
   (host-d3dkmt-arg-clear)
   (let* ((n (d3dkmt-nv-grid-pb (d3dnv-sm g) qmd-gpu (d3dnvx-hw-fence-gpu-va ex) fid))
@@ -47,9 +48,14 @@
       (host-newline)
       (return-from main nil))
     (d3dkmt-nv-query-umdriverprivate g)
-    ;; the kernels are one encoding's: SM89's, or Blackwell's from SM100 on
-    (when (/= (if (>= (d3dnv-sm g) 100) 1 0) (if (>= (grv-hw-sm) 100) 1 0))
-      (host-write-string "SKIP: the kernels are not this card's encoding")
+    (host-write-string "d3dkmt_nv_grv_hw: ")
+    (host-write-hex (d3dnv-vendor g) 4) (host-write-string ":") (host-write-hex (d3dnv-device g) 4)
+    (host-write-string " adapter ") (d3dkmt-nv-say-sm (d3dnv-sm g))
+    (host-write-string " kernel ") (d3dkmt-nv-say-sm (grv-hw-sm))
+    (host-write-string " compute ") (host-write-hex (d3dkmt-nv-grid-class (d3dnv-sm g)) 4)
+    (host-newline)
+    (when (or (/= (d3dnv-sm g) (grv-hw-sm)) (= (d3dkmt-nv-grid-class (d3dnv-sm g)) 0))
+      (host-write-string "SKIP: no matching compute class and SASS model")
       (host-newline)
       (d3dkmt-nv-close g)
       (return-from main nil))

@@ -120,6 +120,14 @@ foreach(_m ${xspe_nvsass_models})
     if(_m STREQUAL "sm60" OR _m STREQUAL "sm61")
         list(APPEND _files ${_xspe_nvsass_pascal_emit})
     endif()
+    if(_m STREQUAL "sm86")
+        # The guest Sail table omits fields the emitter writes (e.g. LDG's memory order).
+        # Use the shared emitter's operands at this model's DocumentSASS field positions.
+        list(APPEND _files ${CMAKE_CURRENT_LIST_DIR}/gen/sm89-enc.lisp ${CMAKE_CURRENT_LIST_DIR}/gen/sidl-sm89.lisp
+            ${CMAKE_CURRENT_LIST_DIR}/retarget.lisp ${CMAKE_CURRENT_LIST_DIR}/sm89-enc64.lisp
+            ${CMAKE_CURRENT_LIST_DIR}/sasssch.lisp ${CMAKE_CURRENT_LIST_DIR}/sm89-emit.lisp
+            ${CMAKE_CURRENT_LIST_DIR}/sassseq.lisp)
+    endif()
     if(_m MATCHES "^sm12[01]")
         list(APPEND _files ${CMAKE_CURRENT_LIST_DIR}/gen/sidl-sm89.lisp ${CMAKE_CURRENT_LIST_DIR}/retarget.lisp
             ${CMAKE_CURRENT_LIST_DIR}/sm89-enc.lisp ${CMAKE_CURRENT_LIST_DIR}/sm89-enc64.lisp

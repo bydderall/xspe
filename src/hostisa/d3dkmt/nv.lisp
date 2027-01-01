@@ -132,6 +132,13 @@
       ("IOCTL_NV_ADMIN_ENUM_ADAPTERS" #x08DE0004)
       ("IOCTL_NV_ADMIN_ESCAPE" #x08DE0008)
       ;; KMTQAITYPE_UMDRIVERPRIVATE layout constants
+      ;; [NV610-WDDM] 610.88 has a distinct query, compute context and submit header.
+      ("UMDRIVERPRIVATE_SIZE_610" #xC5A8)
+      ("UMDRIVERPRIVATE_OFF_DRV_VER_610" #xB470)
+      ("NV_CTX_BYTES_610" #xC80)
+      ("NV_SUBMIT_BYTES_610" #x118)
+      ("NV_CTX_BYTES_621" #xC84)
+      ("NV_SUBMIT_BYTES_621" #x180)
       ("UMDRIVERPRIVATE_SIZE_621" #xCDF8)
       ("UMDRIVERPRIVATE_SIZE_582" #xC115)
       ("UMDRIVERPRIVATE_COMPACT_SIZE" #x040D)
@@ -405,13 +412,13 @@
 
 (defvar *d3dkmt-nv-ref-device* #x2684)
 (defvar *d3dkmt-nv-ref-arch* #x0190)
+(defvar *d3dkmt-nv-ref-private-size* #xCDF8)
 
 (defun nv-ref-query-adapter-info (hadapter qai-type off size)
   (declare (ignore hadapter))
   (cond
     ((and (= qai-type 0)
-          (or (= size (d3dkmt-nv-const "UMDRIVERPRIVATE_SIZE_621"))
-              (= size (d3dkmt-nv-const "UMDRIVERPRIVATE_SIZE_582"))))
+          (= size *d3dkmt-nv-ref-private-size*))
      (d3dkmt-ref-set (+ off #x00) 4 (d3dkmt-nv-const "NVL_ESC_SIGNATURE"))
      (d3dkmt-ref-set (+ off #x04) 4 (d3dkmt-nv-const "UMDRIVERPRIVATE_VERSION_1_4"))
      (d3dkmt-ref-set (+ off #x08) 4 size)
@@ -420,6 +427,8 @@
      (d3dkmt-ref-set (+ off (d3dkmt-nv-const "UMDRIVERPRIVATE_OFF_PCI_VEN_DEV_ID")) 4
                      (logior (ash *d3dkmt-nv-ref-device* 16) #x10DE))
      (d3dkmt-ref-set (+ off (d3dkmt-nv-const "UMDRIVERPRIVATE_OFF_ARCH_ID")) 4 *d3dkmt-nv-ref-arch*)
+     (when (= size (d3dkmt-nv-const "UMDRIVERPRIVATE_SIZE_610"))
+       (d3dkmt-ref-set (+ off (d3dkmt-nv-const "UMDRIVERPRIVATE_OFF_DRV_VER_610")) 4 61088))
      (when (= size (d3dkmt-nv-const "UMDRIVERPRIVATE_SIZE_621"))
        (d3dkmt-ref-set (+ off (d3dkmt-nv-const "UMDRIVERPRIVATE_OFF_DRV_VER_621")) 4 62147))
      (setq *d3dkmt-ref-status* 0) 0)
@@ -480,9 +489,10 @@
 (defun nv-ref-exec-hwq (hhw-queue fence-id cmd-va cmd-len pdd-off pdd-size)
   "Evaluated reference GPU command processor: validate NVDA SubmitCommandToHwQueue and execute GPFIFO pushbuffer."
   (declare (ignore cmd-va fence-id))
-  (when (or (= cmd-len 0) (< pdd-size #x180)
+  (when (or (= cmd-len 0) (not (member pdd-size '(#x118 #x180)))
+            (/= (d3dkmt-ref-get (+ pdd-off #x0C) 4) pdd-size)
             (/= (d3dkmt-ref-get pdd-off 4) (d3dkmt-nv-const "NVDA_SIGNATURE"))
-            (/= (d3dkmt-ref-get (+ pdd-off #x178) 4) #x10))
+            (/= (d3dkmt-ref-get (+ pdd-off (- pdd-size 8)) 4) #x10))
     (return-from nv-ref-exec-hwq (sext 32 #xC000000D)))
   (let* ((hwq (find hhw-queue *d3dkmt-ref-hwqs* :key #'first :test #'=))
          (ring-va (if hwq (third hwq) 0))
@@ -555,9 +565,10 @@
         (setf (third fe) fence-id))))
   0)
 
-(defun d3dkmt-nv-ref-enable (&optional (arch-id #x0190) (device-id #x2684))
+(defun d3dkmt-nv-ref-enable (&optional (arch-id #x0190) (device-id #x2684) (private-size #xCDF8))
   "Evaluated tests: point the shared WDDM reference kernel at a simulated NVIDIA card."
   (setq *d3dkmt-nv-ref-arch* arch-id
+        *d3dkmt-nv-ref-private-size* private-size
         *d3dkmt-nv-ref-device* device-id
         *d3dkmt-ref-mode* :nv
         *d3dkmt-ref-vendor* (d3dkmt-const "PCI_VENDOR_NVIDIA")
@@ -577,6 +588,7 @@
 
 (defstruct (d3dkmt-nv (:conc-name d3dnv-))
   (adapter (make-d3dkmt-adapter) :type d3dkmt-adapter)
+  (private-size 0 :type u32)
   (arch-id 0 :type u32)
   (impl-id 0 :type u32)
   (sm 0 :type u32)
@@ -638,12 +650,17 @@
   (d3dkmt-query-adapter-info (d3dnv-adapter g) (d3dkmt-const "KMTQAITYPE_UMDRIVERPRIVATE") 0 sz))
 
 (defun d3dkmt-nv-query-umdriverprivate (g)
-  "Query KMTQAITYPE_UMDRIVERPRIVATE (0xCDF8 bytes, fallback 0xC115) -> NTSTATUS; records arch-id, sm, drv-ver."
+  "Query the supported UMDRIVERPRIVATE layouts. Keep the accepted size for context creation and submission."
   (declare (type d3dkmt-nv g))
+  ;; A reused device must not keep an earlier adapter's SM after a failed query.
+  (setf (d3dnv-private-size g) 0 (d3dnv-arch-id g) 0 (d3dnv-impl-id g) 0 (d3dnv-sm g) 0 (d3dnv-drv-ver g) 0)
   (let ((sz (d3dkmt-nv-const "UMDRIVERPRIVATE_SIZE_621"))
         (nt 0))
     (declare (type u32 sz) (type s32 nt))
     (setq nt (d3dkmt-nv-query-umdriverprivate-size g sz))
+    (when (/= nt 0)
+      (setq sz (d3dkmt-nv-const "UMDRIVERPRIVATE_SIZE_610")
+            nt (d3dkmt-nv-query-umdriverprivate-size g sz)))
     (when (/= nt 0)
       (setq sz (d3dkmt-nv-const "UMDRIVERPRIVATE_SIZE_582")
             nt (d3dkmt-nv-query-umdriverprivate-size g sz)))
@@ -651,10 +668,17 @@
       (let* ((arch (host-d3dkmt-arg-get32 (d3dkmt-nv-const "UMDRIVERPRIVATE_OFF_ARCH_ID")))
              (sm (d3dkmt-nv-arch-sm-code arch 0)))
         (declare (type u32 arch sm))
-        (setf (d3dnv-arch-id g) arch
-              (d3dnv-sm g) sm))
-      (when (>= sz (+ (d3dkmt-nv-const "UMDRIVERPRIVATE_OFF_DRV_VER_621") 4))
-        (setf (d3dnv-drv-ver g) (host-d3dkmt-arg-get32 (d3dkmt-nv-const "UMDRIVERPRIVATE_OFF_DRV_VER_621")))))
+        (setf (d3dnv-private-size g) sz (d3dnv-arch-id g) arch (d3dnv-sm g) sm)
+        ;; [NV610-WDDM] The private query can give the family alone (#x170), without MC's implementation.
+        ;; Only a known GA10x PCI row can distinguish it from GA100. Leave other families to the arch query.
+        (when (and (= arch (d3dkmt-nv-const "NV_ARCH_AMPERE"))
+                   (= (d3dnv-vendor g) (d3dkmt-const "PCI_VENDOR_NVIDIA"))
+                   (= (d3dkmt-nv-pci-sm (d3dnv-device g)) 86))
+          (setf (d3dnv-sm g) 86)))
+      (cond ((= sz (d3dkmt-nv-const "UMDRIVERPRIVATE_SIZE_610"))
+             (setf (d3dnv-drv-ver g) (host-d3dkmt-arg-get32 (d3dkmt-nv-const "UMDRIVERPRIVATE_OFF_DRV_VER_610"))))
+            ((= sz (d3dkmt-nv-const "UMDRIVERPRIVATE_SIZE_621"))
+             (setf (d3dnv-drv-ver g) (host-d3dkmt-arg-get32 (d3dkmt-nv-const "UMDRIVERPRIVATE_OFF_DRV_VER_621"))))))
     nt))
 
 (defun d3dkmt-nv-query-adapter-info-kmd (g)
@@ -889,6 +913,7 @@
   (ring-gpu-va 0 :type u64)
   (ring-bytes 0 :type u32)
   (ring-put 0 :type u32)
+  (submit-bytes 0 :type u32)
   (hcmd-alloc 0 :type u32)
   (cmd-cpu-va 0 :type u64)
   (cmd-gpu-va 0 :type u64)
@@ -928,11 +953,12 @@
   (hostisa.nvrm:nvrm-set-bits-body host-d3dkmt-arg-get32 host-d3dkmt-arg-set32
                                    arg-off lo-bit hi-bit val))
 
-(defun d3dkmt-nv-qmd3-init (arg-off prog-gpu-va gx gy gz bx by bz gpr-count)
-  "Populate a 256-byte NVC9C0 QMD v3.00 descriptor in d3dkmt_arg at ARG-OFF -> 256 (bytes)."
-  (declare (type u32 arg-off gx gy gz bx by bz gpr-count) (type u64 prog-gpu-va))
-  (hostisa.nvrm:nvrm-qmd3-init-body host-d3dkmt-arg-get32 host-d3dkmt-arg-set32
-                                    arg-off (d3dkmt-nv-const "ADA_COMPUTE_A")
+(defun d3dkmt-nv-qmd3-init (arg-off prog-gpu-va gx gy gz bx by bz gpr-count
+                           &optional (cls (d3dkmt-nv-const "ADA_COMPUTE_A")))
+  "Populate the QMD 03_00 of compute class CLS (Ampere or Ada), or return 0 without writing."
+  (declare (type u32 arg-off cls gx gy gz bx by bz gpr-count) (type u64 prog-gpu-va))
+  (unless (= (hostisa.nvrm:nvrm-qmd-major-for-class cls) 3) (return-from d3dkmt-nv-qmd3-init 0))
+  (hostisa.nvrm:nvrm-qmd3-init-body host-d3dkmt-arg-get32 host-d3dkmt-arg-set32 arg-off cls
                                     prog-gpu-va gx gy gz bx by bz gpr-count))
 
 (defun d3dkmt-nv-qmd3-set-cbuf (arg-off slot cb-gpu-va cb-bytes)
@@ -987,43 +1013,44 @@
 
 (hostisa.nvrm:define-nvrm-sm89-builders d3dkmt-nv-sm89 host-d3dkmt-arg-get32 host-d3dkmt-arg-set32)
 
-;;; ---- One grid of one CTA, for the card's SM: QMD 03_00 (Ada, 0xC9C0) or 05_00 (Blackwell, 0xCEC0) -----------
+;;; ---- One CTA on a QMD 03_00 (Ampere, Ada) or 05_00 (Blackwell) channel ----------------------------
+
+(defun d3dkmt-nv-grid-class (sm)
+  "The compute class for a single-grid launch, or 0 for an unsupported descriptor."
+  (declare (type u32 sm))
+  (let ((cls (hostisa.nvrm:nvrm-compute-class-for-sm sm)))
+    (declare (type u32 cls))
+    (case (hostisa.nvrm:nvrm-qmd-major-for-class cls)
+      ((3 5) cls)
+      (otherwise 0))))
 
 (defun d3dkmt-nv-grid-qmd (sm prog-gpu-va bx gpr-count cb-gpu-va cb-bytes barriers sem-gpu-va payload)
-  "The launch descriptor at byte 0 of d3dkmt_arg for SM: one CTA of BX threads of the program at PROG-GPU-VA,
-constant buffer 0 of CB-BYTES at CB-GPU-VA, BARRIERS, and PAYLOAD released at SEM-GPU-VA after it -> its bytes."
+  "Write the card's QMD, constant buffer and completion release at byte 0 -> bytes, or 0 without writing."
   (declare (type u32 sm bx gpr-count cb-bytes barriers payload) (type u64 prog-gpu-va cb-gpu-va sem-gpu-va))
-  (cond
-    ((>= sm 100)
-     (hostisa.nvrm:nvrm-qmd5-init-body host-d3dkmt-arg-get32 host-d3dkmt-arg-set32 0 prog-gpu-va 1 1 1 bx 1 1 gpr-count)
-     (hostisa.nvrm:nvrm-qmd5-set-cbuf-body host-d3dkmt-arg-get32 host-d3dkmt-arg-set32 0 0 cb-gpu-va cb-bytes)
-     (hostisa.nvrm:nvrm-qmd5-set-shared-body host-d3dkmt-arg-get32 host-d3dkmt-arg-set32 0 0 barriers)
-     (hostisa.nvrm:nvrm-qmd5-set-release-body host-d3dkmt-arg-get32 host-d3dkmt-arg-set32 0 sem-gpu-va payload)
-     384)
-    (t
-     (d3dkmt-nv-qmd3-init 0 prog-gpu-va 1 1 1 bx 1 1 gpr-count)
-     (d3dkmt-nv-qmd3-set-cbuf 0 0 cb-gpu-va cb-bytes)
-     (d3dkmt-nv-qmd3-set-shared 0 0 barriers)
-     (d3dkmt-nv-qmd3-set-release0 0 sem-gpu-va payload)
-     256)))
+  (let ((cls (d3dkmt-nv-grid-class sm)))
+    (declare (type u32 cls))
+    (when (= cls 0) (return-from d3dkmt-nv-grid-qmd 0))
+    (let ((bytes (hostisa.nvrm:nvrm-qmd-init-class-body host-d3dkmt-arg-get32 host-d3dkmt-arg-set32
+                                                          0 cls prog-gpu-va 1 1 1 bx 1 1 gpr-count)))
+      (declare (type u32 bytes))
+      (hostisa.nvrm:nvrm-qmd-set-cbuf-class-body host-d3dkmt-arg-get32 host-d3dkmt-arg-set32
+                                                  0 cls 0 cb-gpu-va cb-bytes)
+      (hostisa.nvrm:nvrm-qmd-set-shared-class-body host-d3dkmt-arg-get32 host-d3dkmt-arg-set32 0 cls 0 barriers)
+      (hostisa.nvrm:nvrm-qmd-set-release-class-body host-d3dkmt-arg-get32 host-d3dkmt-arg-set32
+                                                     0 cls 0 sem-gpu-va payload)
+      bytes)))
 
 (defun d3dkmt-nv-grid-pb (sm qmd-gpu-va fence-gpu-va fence)
-  "The push buffer at byte 0 of d3dkmt_arg for SM: the compute state, the launch of the descriptor at QMD-GPU-VA
-and the queue's release of FENCE at FENCE-GPU-VA -> its bytes."
+  "Write the matching compute state, launch and queue release at byte 0 -> bytes, or 0 without writing."
   (declare (type u32 sm) (type u64 qmd-gpu-va fence-gpu-va fence))
-  (cond
-    ((>= sm 100)
-     (let ((n (hostisa.nvrm:nvrm-pb-emit-compute-init-class-body host-d3dkmt-arg-set32 0 #xCEC0)))
-       (declare (type u32 n))
-       (incf n (hostisa.nvrm:nvrm-pb-emit-qmd-launch-class-body host-d3dkmt-arg-set32 n qmd-gpu-va #xCEC0))
-       (incf n (hostisa.nvrm:nvrm-pb-emit-sem-release-class-body host-d3dkmt-arg-set32 n fence-gpu-va (wrap 32 fence)
-                                                                 #xCEC0))
-       n))
-    (t
-     (d3dkmt-nv-pb-emit-compute-init 0)
-     (d3dkmt-nv-pb-emit-qmd-launch 24 qmd-gpu-va)
-     (d3dkmt-nv-pb-emit-sem-release 48 fence-gpu-va fence)
-     68)))
+  (let ((cls (d3dkmt-nv-grid-class sm)))
+    (declare (type u32 cls))
+    (when (= cls 0) (return-from d3dkmt-nv-grid-pb 0))
+    (let ((n (hostisa.nvrm:nvrm-pb-emit-compute-init-class-body host-d3dkmt-arg-set32 0 cls)))
+      (declare (type u32 n))
+      (incf n (hostisa.nvrm:nvrm-pb-emit-qmd-launch-class-body host-d3dkmt-arg-set32 n qmd-gpu-va cls))
+      (incf n (hostisa.nvrm:nvrm-pb-emit-sem-release-class-body host-d3dkmt-arg-set32 n fence-gpu-va (wrap 32 fence) cls))
+      n)))
 
 (defun d3dkmt-nv-free-mapped-alloc (a halloc cpu-va gpu-va size-bytes)
   "Unmap GPU VA, unlock and destroy an NVDX allocation created via CreateAllocation2 + Lock2."
@@ -1138,10 +1165,15 @@ Writes (halloc:u32, pad:u32, cpu_va:u64, gpu_va:u64) at OUT-OFF (24 bytes)."
     (return-from d3dkmt-nv-exec-open 0))
   (d3dkmt-nv-exec-close e g)
   (let ((a (d3dnv-adapter g))
+        (ctx-size (if (= (d3dnv-private-size g) (d3dkmt-nv-const "UMDRIVERPRIVATE_SIZE_610"))
+                      (d3dkmt-nv-const "NV_CTX_BYTES_610") (d3dkmt-nv-const "NV_CTX_BYTES_621")))
         (ring-sz #x20000)
         (pb-sz (* (max 32 (wrap 32 (ash (+ (wrap 64 cmd-bytes) 4095) -12))) 4096))
         (st 0))
-    (declare (type u32 ring-sz pb-sz) (type s32 st))
+    (declare (type u32 ctx-size ring-sz pb-sz) (type s32 st))
+    (setf (d3dnvx-submit-bytes e)
+          (if (= (d3dnv-private-size g) (d3dkmt-nv-const "UMDRIVERPRIVATE_SIZE_610"))
+              (d3dkmt-nv-const "NV_SUBMIT_BYTES_610") (d3dkmt-nv-const "NV_SUBMIT_BYTES_621")))
     (setq st (d3dkmt-create-paging-queue a 0 0 0))
     (when (/= st 0) (d3dkmt-nv-exec-close e g) (return-from d3dkmt-nv-exec-open 0))
     (setf (d3dnvx-hpaging-queue e) (d3dkmt-get 0 "d3dkmt_createpagingqueue" "hpaging_queue")
@@ -1183,7 +1215,7 @@ Writes (halloc:u32, pad:u32, cpu_va:u64, gpu_va:u64) at OUT-OFF (24 bytes)."
     (host-d3dkmt-arg-clear)
     (host-d3dkmt-arg-set32 #x000 (d3dkmt-nv-const "NVDA_SIGNATURE"))
     (host-d3dkmt-arg-set32 #x004 #x00010000)
-    (host-d3dkmt-arg-set32 #x008 #x00000C84)
+    (host-d3dkmt-arg-set32 #x008 ctx-size)
     (host-d3dkmt-arg-set32 #x00C (d3dkmt-nv-const "NVXX_SUBSIG"))
     (host-d3dkmt-arg-set32 #x010 5)
     (host-d3dkmt-arg-set32 #x018 3)
@@ -1203,7 +1235,7 @@ Writes (halloc:u32, pad:u32, cpu_va:u64, gpu_va:u64) at OUT-OFF (24 bytes)."
           (hc 0))
       (declare (type u32 ctx-flags hc))
       (setq hc (d3dkmt-create-context-virtual-hint a 0 1 ctx-flags
-                                                   (d3dkmt-const "D3DKMT_CLIENTHINT_CUDA") 0 #x0C84))
+                                                   (d3dkmt-const "D3DKMT_CLIENTHINT_CUDA") 0 ctx-size))
       (when (= hc 0) (d3dkmt-nv-exec-close e g) (return-from d3dkmt-nv-exec-open 0))
       (setf (d3dnvx-hcontext e) hc))
     ;; Hardware queue with NVDA/NV** GPFIFO ring descriptor
@@ -1287,16 +1319,16 @@ Writes (halloc:u32, pad:u32, cpu_va:u64, gpu_va:u64) at OUT-OFF (24 bytes)."
       (host-d3dkmt-write-mem (+ (d3dnvx-ring-cpu-va e) (wrap 64 (* slot1 8))) 0 8)
       (setf (d3dnvx-ring-put e) put
             (d3dnvx-progress-id e) fid)
-      ;; NVDA SubmitCommandToHwQueue descriptor verified on nvlddmkm 621.01
+      ;; NVDA SubmitCommandToHwQueue [NV610-WDDM]. Flags occupy the penultimate word of the header.
       (host-d3dkmt-arg-clear)
       (host-d3dkmt-arg-set32 #x000 (d3dkmt-nv-const "NVDA_SIGNATURE"))
       (host-d3dkmt-arg-set32 #x004 #x00010000)
-      (host-d3dkmt-arg-set32 #x00C #x00000180)
+      (host-d3dkmt-arg-set32 #x00C (d3dnvx-submit-bytes e))
       (host-d3dkmt-arg-set32 #x010 #x00000020)
       (host-d3dkmt-arg-set32 #x014 2)
       (host-d3dkmt-arg-set32 #x078 put)
-      (host-d3dkmt-arg-set32 #x178 #x00000010)
-      (d3dkmt-submit-command-to-hw-queue (d3dnvx-hhw-queue e) fid pb-gpu 1 0 #x180))))
+      (host-d3dkmt-arg-set32 (- (d3dnvx-submit-bytes e) 8) #x00000010)
+      (d3dkmt-submit-command-to-hw-queue (d3dnvx-hhw-queue e) fid pb-gpu 1 0 (d3dnvx-submit-bytes e)))))
 
 (defun d3dkmt-nv-exec-submit-hwq (e cmd-bytes)
   "Submit CMD-BYTES at offset 0 of E's mapped pushbuffer via D3DKMTSubmitCommandToHwQueue -> NTSTATUS."

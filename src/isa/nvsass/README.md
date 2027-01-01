@@ -28,6 +28,16 @@ The run-time emitters are one interface over two encodings: `sasssch.lisp` keeps
 
 `sidl-isa.lisp` bridges those SIDL tables into the unified `core:defisa` (`nvsass-sidl`), 64 bits wide for `sm60`/`sm61` and 128 bits for `sm75..sm121f` (`sm53` has its own encoding path), exposing scheduling control-word helpers (`nvsass-ctrl-pack`, `nvsass-set-ctrl`, `nvsass-ctrl-unpack`), `nvsass-sidl-bitstring`, `define-nvsass-sidl-isa`, `nvsass-encode`, and `nvsass-disassemble`.
 
+## Ampere host code
+
+The SM86 build keeps its own instruction definitions for the interpreter and the register checks.
+The host emitter uses the SM89 operand names and places each field with the SM86 DocumentSASS table
+(`retarget.lisp`). SM86 global loads and stores use no memory descriptor.
+
+On Windows, select `-DXSPE_GPU=d3dkmt_nv -DXSPE_NVSASS_MODEL=sm86`. The tests `d3dkmt_nv_grv_sm86_hw`
+and `d3dkmt_nv_present_grv_sm86_hw` compare results on the card with CPU results. Each test checks
+the adapter SM against the model that generated the kernel before it submits the work.
+
 ## Blackwell's encodings (`retarget.lisp`)
 
 A `sm120*` or `sm121*` build runs SM89's instruction bodies and its run-time emitter at DocumentSASS's SM120
