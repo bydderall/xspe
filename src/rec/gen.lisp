@@ -4192,12 +4192,21 @@
                                   (if (and (consp e) (eq (car e) 'wrap) (= (length e) 3) (integerp (second e)) (>= (second e) 32))
                                       (strip-wrap32 (third e))
                                       e))
-                                (step-temps (p)
-                                  "extra :i64 scratch regs needed to evaluate P given LIVE-DEFS already pinned in regs"
+                                (always-in-p (root p)
+                                  "does ROOT's code compute P whatever its static choices take?"
+                                  (and (consp root)
+                                       (or (eq root p)
+                                           (and (eq (car root) :op) (some (lambda (c) (always-in-p c p)) (cddddr root))))))
+                                (step-temps (p &optional own)
+                                  "extra :i64 scratch regs needed to evaluate P given LIVE-DEFS already pinned in regs: one that
+                                   no write before W has computed is worked out here (OWN: P is that one), beside its own"
                                   (cond
                                     ((null p) 0)
                                     ((null live-defs) (plan-temps p :i64))
-                                    ((find p live-defs :key #'cdar :test #'eq) 0)
+                                    ((and (not own) (find p live-defs :key #'cdar :test #'eq))
+                                     (if (loop for pw in order until (eq pw w) thereis (always-in-p (cdr pw) p))
+                                         0
+                                         (max 0 (1- (step-temps p t)))))
                                     ((eq (car p) :leaf) 1)
                                     ((eq (car p) :static) (max (step-temps (third p)) (step-temps (fourth p))))
                                     ((and (eq (car p) :op) (eq (third p) :i64))
