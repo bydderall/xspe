@@ -7179,7 +7179,9 @@ documents, read for facts.
   evaluation stack transitions, arithmetic/overflow semantics, branches (`ShortInlineBrTarget`,
   `InlineBrTarget`, `switch`), indirect memory, arrays, objects/fields, and frame calls;
   crosschecked against .NET `System.Reflection.Emit.OpCodes` metadata (`src/isa/cil`,
-  host stack tiles in `src/isel/cil.lisp`).
+  host stack tiles in `src/isel/cil.lisp`). Partition II (Metadata Definition and
+  Semantics): the tables (II.22), signatures (II.23.2), the physical layout (II.24) and
+  the PE extensions (II.25) (`src/lib/cli.lisp`, `src/os/win32/cil`).
 
 ### Adapteva Epiphany (src/isa/epiphany, tools/isagen/epiphany.lisp)
 

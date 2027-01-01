@@ -228,6 +228,20 @@
     #:wmod-i-module-len #:wmod-i-name #:wmod-i-name-len #:wmod-i-kind #:wmod-i-d0 #:wmod-i-d1 #:wmod-i-d2
     #:wmod-table-size #:wmod-mem-size #:wmod-global-size #:wmod-export-size #:wmod-code-size
     #:wmod-func #:wmod-table #:wmod-mem #:wmod-global
+    ;; CLI images (cli.lisp; the guest structs COR20 and VTFIXUP go by name)
+    #:+cor-ilonly+ #:+cor-32bit-required+ #:+cor-native-entry+ #:+cor-32bit-preferred+ #:+vtf-32bit+ #:+vtf-64bit+
+    #:+vtf-from-unmanaged+ #:+vtf-most-derived+ #:+cli-magic+ #:+cli-tables+ #:+cli-no-table+ #:+cli-columns+
+    #:+cli-ix-base+ #:+cli-ix-isize+ #:+cli-ix-cor+ #:+cli-ix-strings+ #:+cli-ix-us+ #:+cli-ix-blob+ #:+cli-ix-guid+
+    #:+cli-ix-tab+ #:+cli-ix-heaps+ #:+cli-ix-sorted+ #:+cli-ix-rows+ #:+cli-ix-cols+ #:+cli-ix-size+ #:cli-word
+    #:cli-set-word #:cli-row-count #:cli-rows #:cli-cell #:cli-ref #:cli-coded-table #:cli-tag #:cli-row #:cli-token
+    #:cli-coded-of #:*cli-at* #:*cli-end* #:*cli-bad* #:*cli-len* #:cli-sig-open #:cli-sig-byte #:cli-sig-peek
+    #:cli-sig-u #:cli-sig-s #:cli-sig-u32 #:+et-cmod-reqd+ #:+et-cmod-opt+ #:+et-internal+ #:+et-sentinel+
+    #:+et-pinned+ #:+sig-conv+ #:+sig-default+ #:+sig-c+ #:+sig-stdcall+ #:+sig-thiscall+ #:+sig-fastcall+
+    #:+sig-vararg+ #:+sig-field+ #:+sig-local+ #:+sig-property+ #:+sig-unmanaged+ #:+sig-methodspec+ #:+sig-generic+
+    #:+sig-hasthis+ #:+sig-explicitthis+ #:cli-sig-skip-method #:cli-sig-skip #:cli-string #:cli-heap-blob #:cli-blob
+    #:cli-user-string #:cli-find #:cli-member #:cli-range-end #:cli-owner-of #:cli-rva #:cli-parse #:*cli-code*
+    #:*cli-code-size* #:*cli-max-stack* #:*cli-locals* #:*cli-init-locals* #:*cli-eh-count* #:+cli-clause+ #:cli-body
+    #:cli-eh-copy #:cli-widen-headers
     ;; Java class files (jclass.lisp)
     #:jclass-magic #:jclass-parse #:*jclass-end* #:jclass-cp-offset #:jclass-utf8= #:ju8 #:ju16 #:ju32
     #:jclass-ix-minor #:jclass-ix-major #:jclass-ix-cpcount #:jclass-ix-access #:jclass-ix-this #:jclass-ix-super
