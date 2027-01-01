@@ -192,3 +192,4 @@ Modes: `hle` (`-DXSPE_MODE`).
 | `--dll-dir DIRS` | none | directories of real PE32+ DLLs (split by `:`) that take the place of the virtual DLLs of their names |
 | `--dll-override NAMES` | all | the DLLs `--dll-dir` overrides: `all` or file names split by `,` (`kernel32.dll,ucrtbase.dll`) |
 | `--nls-dir DIR` | `/usr/share/wine/nls` | the directory of Wine's `.nls` files (`share/wine/nls`), read by `NtInitializeNlsFiles` and `NtGetNlsSectionPtr` |
+| `--wine-debug CHANNELS` | fixme and err | the debug channels of Wine's DLLs, as its `WINEDEBUG`: `[class][+-]channel` split by `,` (`trace+seh,fixme-all`) |

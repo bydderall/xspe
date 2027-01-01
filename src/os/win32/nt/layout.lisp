@@ -37,8 +37,8 @@
 (defconstant +tls-slots+ #x2000)            ; the slot array's offset in the block (8 bytes an index)
 (defconstant +tls-blocks+ #x3000)           ; the TLS blocks' offset in the block
 (defconstant +peb-base+ #x14400000)
-(defconstant +params-base+ #x14401000)
-(defconstant +pstr-base+ #x14402000)        ; the parameters' strings
+(defconstant +params-base+ #x14403000)       ; after the pages of Wine's debug channels (process.lisp, DEBUG-CHANNELS)
+(defconstant +pstr-base+ #x14404000)        ; the parameters' strings
 (defconstant +pstr-end+ #x14410000)
 (defconstant +buf-base+ (+ +kdata-base+ #x100000))
 (defconstant +kuser-base+ #x7FFE0000)

@@ -27,10 +27,11 @@
 
 (in-package :os.win32)
 
-(declaim (type u32 *opt-dll-dir* *opt-dll-override* *opt-args* *prog-path* *prog-len* *prog-dir-len*))
+(declaim (type u32 *opt-dll-dir* *opt-dll-override* *opt-args* *opt-wine-debug* *prog-path* *prog-len* *prog-dir-len*))
 (defparameter *opt-dll-dir* #xFFFFFFFF)       ; --dll-dir: the argument's index, #xFFFFFFFF none
 (defparameter *opt-dll-override* #xFFFFFFFF)  ; --dll-override
 (defparameter *opt-args* #xFFFFFFFF)          ; --args
+(defparameter *opt-wine-debug* #xFFFFFFFF)    ; --wine-debug
 (defparameter *prog-path* 0)                  ; the executable's host path (+buf-base+)
 (defparameter *prog-len* 0)
 (defparameter *prog-dir-len* 0)               ; its directory's length, the last slash's index
@@ -277,6 +278,93 @@
                         "USERPROFILE=C:\\users\\user" "windir=C:\\windows")
              collect `(progn (setq ,at (+ ,at (put-literal ,at ,v))) (mem-write 8 ,at 0) (setq ,at (+ ,at 1))))))
 
+;;; Wine's ntdll and every DLL of it ask for a debug channel's classes in a table the loader leaves at the PEB plus two
+;;; pages (64-bit) or one (32-bit): entries of 16 bytes, a byte of classes and a name of 15, sorted by name; the entry with
+;;; no name ends it and has the classes of every other channel ([WINE1118] dlls/ntdll/thread.c, init_options;
+;;; include/wine/debug.h, __wine_debug_channel).
+
+(defconstant +dbg-entry+ 16)
+(defconstant +dbg-max+ 255 "the entries of a page, less the last")
+(defconstant +dbg-default+ #b0011 "fixme (bit 0) and err (bit 1); warn is bit 2, trace bit 3")
+
+(defun debug-table () (+ +peb-base+ (* #x1000 (floor (nt-fact-word-bytes) 4))))
+
+(defmacro guest-literal-p (ea n text)
+  "the N bytes at EA are TEXT"
+  (let ((a (gensym "A")))
+    `(let ((,a ,ea))
+       (declare (type u64 ,a))
+       (and (= ,n ,(length text))
+            ,@(loop for c across text for k from 0 collect `(= (mem-read 8 (+ ,a ,k)) ,(char-code c)))))))
+
+(defun debug-class (ea n)
+  "the class of the N bytes at EA as a bit, 0 when it is none"
+  (declare (type u64 ea) (type u32 n))
+  (cond ((guest-literal-p ea n "fixme") 1)
+        ((guest-literal-p ea n "err") 2)
+        ((guest-literal-p ea n "warn") 4)
+        ((guest-literal-p ea n "trace") 8)
+        (t 0)))
+
+(defun debug-name-order (a b n)
+  "the order of the entry name at A and the N bytes at B: -1, 0 or 1"
+  (declare (type u64 a b) (type u32 n))
+  (dotimes (i (- +dbg-entry+ 1) 0)
+    (let ((x (mem-read 8 (+ a i))) (y (if (< i n) (mem-read 8 (+ b i)) 0)))
+      (declare (type u32 x y))
+      (cond ((< x y) (return -1))
+            ((> x y) (return 1))
+            ((= x 0) (return 0))))))
+
+(defun debug-channel (count name n clear set)
+  "the channel of the N bytes at NAME with the classes CLEAR off and SET on, in the table of COUNT entries -> the count"
+  (declare (type u64 name) (type u32 count n clear set))
+  (let ((table (debug-table)) (at 0))
+    (declare (type u64 table) (type u32 at))
+    (loop while (and (< at count) (< (debug-name-order (+ table (* at +dbg-entry+) 1) name n) 0)) do (incf at))
+    (let ((e (+ table (* at +dbg-entry+))))
+      (declare (type u64 e))
+      (cond ((and (< at count) (= (debug-name-order (+ e 1) name n) 0)))
+            ((>= count +dbg-max+) (return-from debug-channel count))
+            (t ;; the entries after it, the last with the default, go one up
+               (loop for i of-type u32 from count downto at
+                     do (let ((from (+ table (* i +dbg-entry+))))
+                          (declare (type u64 from))
+                          (dotimes (k 4) (mem-write 32 (+ from +dbg-entry+ (* 4 k)) (mem-read 32 (+ from (* 4 k)) :le) :le))))
+               (guest-zero e +dbg-entry+)
+               (mem-write 8 e (mem-read 8 (+ table (* (+ count 1) +dbg-entry+))))
+               (guest-move (+ e 1) name n)
+               (incf count)))
+      (mem-write 8 e (logior (logandc2 (mem-read 8 e) clear) set)))
+    count))
+
+(defun debug-channels (text len)
+  "the table made of the LEN bytes at TEXT, in the form of Wine's WINEDEBUG: [class]+channel or [class]-channel, split by
+   commas; no class means all four, the channel `all' every channel that is not named -> the channels named"
+  (declare (type u64 text) (type u32 len))
+  (let ((count 0) (i 0) (table (debug-table)))
+    (declare (type u32 count i) (type u64 table))
+    (guest-zero table (* (+ +dbg-max+ 1) +dbg-entry+))
+    (mem-write 8 table +dbg-default+)
+    (loop while (< i len)
+          do (let ((end i) (sign i))
+               (declare (type u32 end sign))
+               (loop while (and (< end len) (/= (mem-read 8 (+ text end)) 44)) do (incf end))
+               (loop while (and (< sign end) (/= (mem-read 8 (+ text sign)) 43) (/= (mem-read 8 (+ text sign)) 45))
+                     do (incf sign))
+               (let* ((name (+ sign 1)) (n (if (< name end) (- end name) 0))
+                      (class (if (= sign i) #b1111 (debug-class (+ text i) (- sign i)))))
+                 (declare (type u32 name n class))
+                 (when (and (> n 0) (< n (- +dbg-entry+ 1)) (/= class 0))
+                   (let* ((on (= (mem-read 8 (+ text sign)) 43)) (set (if on class 0)) (clear (if on 0 class)))
+                     (declare (type u32 set clear))
+                     (if (guest-literal-p (+ text name) n "all")
+                         (let ((e (+ table (* count +dbg-entry+))))
+                           (mem-write 8 e (logior (logandc2 (mem-read 8 e) clear) set)))
+                         (setq count (debug-channel count (+ text name) n clear set))))))
+               (setq i (+ end 1))))
+    count))
+
 (defun w32-process-init ()
   "the PEB and the process parameters"
   (guest-zero +peb-base+ (- +pstr-end+ +peb-base+))
@@ -307,6 +395,8 @@
         (let ((a (host-arg *opt-args* (+ c k 1) 3000)))
           (when (> a 0) (mem-write 8 (+ c k) 32) (setq k (wrap 32 (+ k 1 a))))))
       (ustr-set (+ p (nt-at :params :command-line)) (pstr-widen c k) (* 2 k)))
+    (let ((n (if (= *opt-wine-debug* #xFFFFFFFF) 0 (host-arg *opt-wine-debug* tmp 3000))))
+      (debug-channels tmp (wrap 32 (max n 0))))
     ;; the environment: a NUL after each variable and one after them all
     (volume-open)
     (let ((e tmp))

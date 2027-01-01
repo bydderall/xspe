@@ -329,6 +329,20 @@
         (t-check "LoadLibrary attach 0 is dep.dll" (first order) dep-base)
         (t-check "LoadLibrary attach 1 is top.dll" (second order) top-base)))))
 
+;; Wine's debug channels (process.lisp, DEBUG-CHANNELS): sorted, the last without a name and with the default
+(let* ((text #x241800) (table (+ +peb-base+ #x2000))
+       (n (debug-channels text (let ((s "trace+seh,err-module,+relay,nonsense+x,fixme-all,warn+seh"))
+                                 (t-put-narrow text s) (length s)))))
+  (flet ((entry (i)
+           (list (mem-read 8 (+ table (* 16 i)))
+                 (coerce (loop for k from 1 below 16 for c = (mem-read 8 (+ table (* 16 i) k))
+                               until (= c 0) collect (code-char c)) 'string))))
+    (t-check "the debug channels" n 3)
+    (loop for i from 0 for want in '((1 "module") (15 "relay") (15 "seh") (2 ""))
+          do (t-check "a channel's classes" (first (entry i)) (first want))
+             (t-check "a channel's name" (if (string= (second (entry i)) (second want)) 1 0) 1)))
+  (t-check "the channels do not reach the parameters" (if (<= (+ table #x1000) +params-base+) 1 0) 1))
+
 (if (= *t-fail* 0)
     (format t "PASS: win32 5176 files/vm/wnd/ldr~%")
     (format t "~D failed~%" *t-fail*))
