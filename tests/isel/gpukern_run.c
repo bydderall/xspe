@@ -40,7 +40,7 @@ void kit_host_par_for(ctil_par_fn fn, void *ctx, uint32_t n)
 	ctil_engine_par_for(fn, ctx, n);
 }
 
-static int has_viable_vk_compute(void)
+static int has_viable_compute(void)
 {
 	struct ctil_gpu_slot slots[CTIL_GPU_SLOTS_MAX];
 	struct ctil_gpu_probe probes[CTIL_GPU_SLOTS_MAX];
@@ -70,11 +70,17 @@ static int gpu_ran(const char *what)
 {
 	struct ctil_gpu_stats st;
 	ctil_gpu_get_stats(&st);
-	if (st.gpu_dispatches == 0 || st.cpu_fallbacks != 0 || st.trap_fallbacks != 0) {
-		fprintf(stderr, "FAIL: %s: the GPU run made gpu=%llu fb=%llu traps=%llu\n", what,
+	if (st.gpu_dispatches == 0 || st.cpu_fallbacks || st.trap_fallbacks || st.cpu_priced_skips || st.long_fallbacks) {
+		fprintf(stderr, "FAIL: %s: the GPU run made gpu=%llu fb=%llu traps=%llu priced=%llu long=%llu\n", what,
 		        (unsigned long long)st.gpu_dispatches, (unsigned long long)st.cpu_fallbacks,
-		        (unsigned long long)st.trap_fallbacks);
+		        (unsigned long long)st.trap_fallbacks, (unsigned long long)st.cpu_priced_skips,
+		        (unsigned long long)st.long_fallbacks);
 		return 0;
+	}
+	static int reported;
+	if (!reported) {
+		printf("GPU slot %u backend %s\n", st.last_slot, st.last_backend ? st.last_backend : "unknown");
+		reported = 1;
 	}
 	return 1;
 }
@@ -383,6 +389,8 @@ static int calibrate(const char *path, const uint32_t *hn, uint32_t nhn, const u
 	}
 	ctil_gpu_force_slot(UINT32_MAX);
 	ctil_gpu_set_dispatch_log(NULL);
+	if (!gpu_ran("calibration"))
+		return 1;
 	device(0);
 	if (g_cal_lost) {
 		fprintf(stderr, "FAIL: calibrate: more than %d kernels, %u dispatches not kept\n", CAL_KERNELS, g_cal_lost);
@@ -422,8 +430,8 @@ int main(int argc, char **argv)
 	};
 	uint32_t i, j, hits = 0, sk_hits = 0, nh = 0, ns = 0, parts;
 	uint64_t props = 0;
-	if (!has_viable_vk_compute()) {
-		printf("SKIP: no Vulkan compute device\n");
+	if (!has_viable_compute()) {
+		printf("SKIP: no configured compute device\n");
 		return 0;
 	}
 	if (argc == 3 && !strcmp(argv[1], "--calibrate"))
