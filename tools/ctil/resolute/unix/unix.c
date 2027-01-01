@@ -6989,13 +6989,36 @@ static void code_fault_capture(const void *uc_raw)
 
 static void code_chain_zero_total(void);
 
+/* what a C function pointer to the code at CODE holds: its address, but under PowerPC's ELFv1 the address of a descriptor
+ * ([PPC64ELF] 3.2.5: entry, TOC, environment), which D becomes for the length of the call. Translated code reads neither
+ * of the last two: it loads a callee's TOC from the callee's own descriptor (src/rec/emitppc.lisp) */
+struct code_callee {
+	const void *entry;
+	uintptr_t toc, env;
+};
+static inline const void *code_callee(struct code_callee *d, const void *code)
+{
+#if defined(__powerpc64__) && (!defined(_CALL_ELF) || _CALL_ELF != 2)
+	const void *at = d;
+	d->entry = code;
+	d->toc = d->env = 0;
+	/* the call reads D, which the compiler does not know: it would drop the three stores */
+	__asm__ volatile("" : "+r"(at) : : "memory");
+	return at;
+#else
+	(void)d;
+	return code;
+#endif
+}
+
 /* a block: uint32_t block(state *cpu, uint8_t *mem) -> instructions run;
  * the same for every guest, whose state type its Lisp declaration gives */
 static uint32_t code_run(uint32_t entry, void *cpu, uint8_t *mem)
 {
 	uint32_t ran;
 	uint32_t (*fn)(void *, uint8_t *);
-	void *p = code_base + entry;
+	struct code_callee callee;
+	const void *p = code_callee(&callee, code_base + entry);
 	memcpy(&fn, &p, sizeof fn);
 	if (__atomic_load_n(&fastmem_enabled, __ATOMIC_ACQUIRE)) {
 		volatile int prev_armed = fastmem_armed;
@@ -7037,7 +7060,8 @@ uint32_t CTIL_N(host_code_run_upto)(uint32_t entry, void *cpu, uint32_t fit)
 {
 	uint32_t ran;
 	uint32_t (*fn)(void *, uint8_t *, uint32_t);
-	void *p = code_base + entry;
+	struct code_callee callee;
+	const void *p = code_callee(&callee, code_base + entry);
 	memcpy(&fn, &p, sizeof fn);
 	code_inside++;
 	ran = fn(cpu, CTIL_N(mem), fit);
@@ -7102,7 +7126,8 @@ uint32_t CTIL_N(host_code_epoch_grv)(void) { return __atomic_load_n(&code_resets
 uint32_t CTIL_N(host_code_run_grv)(uint32_t entry, uint32_t *frame, const uint32_t *banks, uint32_t resume)
 {
 	uint32_t (*fn)(uint32_t *, const uint32_t *, uint32_t);
-	void *p = code_base + entry;
+	struct code_callee callee;
+	const void *p = code_callee(&callee, code_base + entry);
 	memcpy(&fn, &p, sizeof fn);
 	return fn(frame, banks, resume);
 }
@@ -7135,7 +7160,8 @@ uint32_t CTIL_N(host_code_run_mem)(uint32_t entry, uint32_t ea, uint32_t blocks,
 		return 0;
 	{
 		void (*fn)(uint8_t *, uint32_t, const uint8_t *, uint8_t *);
-		void *cp = code_base + entry;
+		struct code_callee callee;
+		const void *cp = code_callee(&callee, code_base + entry);
 		memcpy(&fn, &cp, sizeof fn);
 		fn(p, blocks, rk, iv);
 	}
@@ -7158,7 +7184,8 @@ uint32_t CTIL_N(host_code_run_wmem)(uint32_t entry, uint64_t ea, uint32_t blocks
 		return 0;
 	{
 		void (*fn)(uint8_t *, uint32_t, const uint8_t *, uint8_t *);
-		void *cp = code_base + entry;
+		struct code_callee callee;
+		const void *cp = code_callee(&callee, code_base + entry);
 		memcpy(&fn, &cp, sizeof fn);
 		fn(p, blocks, rk, iv);
 	}
@@ -7190,7 +7217,8 @@ uint32_t CTIL_N(host_code_run_spans)(uint32_t entry, uint32_t src_ea, uint32_t s
 	}
 	{
 		void (*fn)(const uint8_t *, uint8_t *, const uint8_t *, const uint8_t *, uint64_t *);
-		void *cp = code_base + entry;
+		struct code_callee callee;
+		const void *cp = code_callee(&callee, code_base + entry);
 		memcpy(&fn, &cp, sizeof fn);
 		fn(ps, pd, pa, tbl, state);
 	}
@@ -7418,7 +7446,8 @@ static uint32_t code_run_chain(uint32_t entry, void *cpu, uint32_t left, uint8_t
 {
 	uint32_t ran;
 	uint32_t (*fn)(void *, uint8_t *, void *);
-	void *p = code_base + entry;
+	struct code_callee callee;
+	const void *p = code_callee(&callee, code_base + entry);
 	if (__builtin_expect(!code_runner, 0))
 		code_runner_register();
 	code_chain.total = 0;
