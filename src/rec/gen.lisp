@@ -3217,6 +3217,13 @@
                            ((/= (second known) branch) (return-from share-reader-tests :never)))))))
       tests))
 
+  (defun same-place-p (from path)
+    "does a reader at PATH come whenever the definition at FROM does, as far as the plans say? A write that is left out
+     whole where nothing reads its flags (:WHOLE) is no choice of theirs: SHARED-TEMPS counts its readers as they come,
+     so its last one frees the value too. Where it is left out the value stays to the instruction's end, with fewer held"
+    (flet ((place (x) (loop while (and x (eq (third (first (first x))) :whole)) do (pop x)) x))
+      (eq (place from) (place path))))
+
   (defun share-hold (share path)
     "the number of a new definition at PATH, for the form that holds its value and for SHARE-READ"
     (let ((n (getf (cdr share) :held 0)))
@@ -3421,7 +3428,7 @@
                             (setq last-repeat nil)
                             r))
                          (def
-                          (when (not (equal (second def) path)) (setf (fourth def) nil))
+                          (unless (same-place-p (second def) path) (setf (fourth def) nil))
                           (when (fourth def)
                             (decf (fourth def))
                             (when (= (fourth def) 0)
@@ -3477,7 +3484,7 @@
                                              (or (null (second d)) (loop for x on path thereis (eq x (second d)))))
                                            kdefs))))
                    (when def
-                     (when (not (equal (second def) path)) (setf (fourth def) nil))
+                     (unless (same-place-p (second def) path) (setf (fourth def) nil))
                      (when (fourth def)
                        (decf (fourth def))
                        (when (= (fourth def) 0)
@@ -4439,7 +4446,7 @@
                                             (sv (gensym "SV")) (nd (gensym "OR"))
                                             (shv (and (not sh-int) (gensym "SH")))
                                             (all-sub (reduce #'combine-mask-forms subterms :key #'car :initial-value 0))
-                                            (fpath (cons (list (list :static `(not (rec-field-dead-p ,off-form ,all-m))) 1) cur-path))
+                                            (fpath (cons (list (list :static `(not (rec-field-dead-p ,off-form ,all-m)) :whole) 1) cur-path))
                                             (sub-forms nil))
                                          (push (cons sv 'u8) vars)
                                          (push (cons nd 'u8) vars)
@@ -4490,7 +4497,7 @@
                                     ;; original fused plan when all live; combined mask-clear + live terms when partial!
                                     (case3-ok
                                      (setq decomposed-temps (max decomposed-temps (max 0 (- case3-peak base-temps))))
-                                     (let* ((fpath (cons (list (list :static `(not (rec-field-dead-p ,off-form ,all-m))) 1) cur-path))
+                                     (let* ((fpath (cons (list (list :static `(not (rec-field-dead-p ,off-form ,all-m)) :whole) 1) cur-path))
                                             (step-forms nil))
                                        (multiple-value-bind (full-tf full-tr) (gen-sub leaf-plan fpath)
                                          (dolist (st steps)
@@ -4526,7 +4533,7 @@
                                                        ,@(nreverse step-forms)))))))))
                                     ;; Single-step RMW or :spill / scratch-tight fallback (0 extra temps, all-or-nothing)
                                     (t
-                                     (let ((tpath (cons (list (list :static `(not (rec-field-dead-p ,off-form ,all-m))) 1) cur-path)))
+                                     (let ((tpath (cons (list (list :static `(not (rec-field-dead-p ,off-form ,all-m)) :whole) 1) cur-path)))
                                        (multiple-value-bind (tf tr) (gen-sub leaf-plan tpath)
                                          (list `(if (rec-field-dead-p ,off-form ,all-m)
                                                     (setq *rec-field-dead* (+ *rec-field-dead* 1))
