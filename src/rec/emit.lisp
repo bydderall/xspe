@@ -852,6 +852,13 @@
         *rec-blk-direct-jmp2* +code-full+ *rec-blk-direct-miss2* 0 *rec-blk-direct-cmp2* +code-full+)
   nil)
 
+;; a kept block (kept.lisp) calls by the entry table what the host's first translation writes for all: until that is
+;; there, none is taken
+(declaim (notinline rec-host-ready-p))
+(defun rec-host-ready-p ()
+  "is what the host's blocks share written? (a host whose first block writes it redefines this: emitppc.lisp)"
+  t)
+
 (declaim (notinline rec-probe-stub-ensure rec-probe-stub-ensure-locked
                     rec-lcode-probe-stub-ensure rec-lcode-probe-stub-ensure-locked))
 (defun rec-probe-stub-ensure-locked ()

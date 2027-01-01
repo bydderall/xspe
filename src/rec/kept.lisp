@@ -214,6 +214,7 @@
   0)
 (host-does :blobcache host-blobcache-kit-put-beside)
 
+(declaim (notinline rec-kept-part-out)) ; a test redefines it: nothing of it goes to the disk
 (defun rec-kept-part-out (part)
   "PART, as long as its head says, to the disk, on a host thread of its own -> is it on its way?"
   (declare (type u32 part))
@@ -322,7 +323,7 @@
   (declare (type u64 pc ctx))
   (setq *rec-kept-state* 0 *rec-kept-same* 0)
   (when (or (= +rec-kept-never+ 1) (= *rec-kept-on* 0) (= *rec-aot* 1)
-            (/= (logior *rec-mode-check* *rec-stack-check* *rec-call-hook-on*) 0))
+            (/= (logior *rec-mode-check* *rec-stack-check* *rec-call-hook-on*) 0) (not (rec-host-ready-p)))
     (return-from rec-kept-take nil))
   (rec-kept-first)
   (let ((h (rec-kept-home pc ctx)) (other 0))

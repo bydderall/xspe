@@ -992,7 +992,7 @@
   `(defun rec-emit-zero-wait-note (addr pos scratch)
      "record a zero-wait load at block index POS in the u32[2] at ADDR: z[0] += 1, z[1] = chain->total + POS + 1"
      (declare (type u64 addr) (type u32 pos) (type u8 scratch))
-     ,(or load-addr '(rec-mov-imm scratch addr))
+     ,(or load-addr '(rec-emit-host-addr scratch addr))
      ,inc-count
      (,chain-pos-fn ,pos-reg (1+ pos))
      ,store-pos

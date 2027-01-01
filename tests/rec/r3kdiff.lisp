@@ -363,6 +363,11 @@
   (setq *rec-kept-used* +rec-kept-head+ *rec-kept-n* 0 *rec-kept-dirty* 0)
   nil)
 
+(defun rec-kept-part-out (part)
+  "the test's records stay in memory"
+  (declare (type u32 part) (ignore part))
+  nil)
+
 (defun kept-programs (what)
   "the programs in the modes that the block kept and the block made may differ in, from blocks that are WHAT"
   (declare (type string what))
@@ -399,6 +404,10 @@
     (host-newline))
   (setq *rec-kept-on* 0)
   nil)
+
+(defmacro test-kept-unless-bytes ()
+  "rec_bytes_r3000a hashes what the emitters write: blocks kept and made again are the same lines once more"
+  (unless (boundp '*bytes-at*) '(test-kept)))
 
 (define-entry main "main" ()
   ;; The decoded NOP must have an entry of its own, even on a model with slot state.
@@ -455,6 +464,6 @@
     (return-from main 1))
   (unless (= (check-gte) 0)
     (return-from main 1))
-  (test-kept))
+  (test-kept-unless-bytes))
 
 #-ctil (main)

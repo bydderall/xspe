@@ -601,7 +601,8 @@ tells every word that it reads (`rec-kept-word`).
   byte. A difference is something that the key forgot. Run it on a guest's whole boot before giving the guest `:kept`.
 
 `--kept-translations` turns it on and off on every machine with a recompiler. It is on by default on the machines of
-`*kept-checked*` (`src/run/machine.lisp`), whose check over a whole run showed no difference.
+`*kept-checked*` (`src/run/machine.lisp`), whose check over a whole run showed no difference, and only on the hosts it
+ran on, x86-64 so far.
 
 ### Code in a guest's own memory
 
