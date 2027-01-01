@@ -69,6 +69,19 @@
 (t-want "the second's name" (aref *unk-name* 1) #x4010A2)
 (t-want "the tables' end is left" (mem-read 32 #x401078 :le) 0)
 
+;; an image without a relocation directory has nothing to relocate and is loaded anywhere (one of a DLL of data alone);
+;; one whose header says that its relocations were stripped is refused away from its own base
+(defun without-relocs (flags)
+  (make-image #x14C #x10B)
+  (put 2 #x56 flags) (put 4 (+ #x58 #x60 40) 0) (put 4 (+ #x58 #x64 40) 0)
+  (lib:ref-host-file-put "/t/a.exe" (copy-seq *img*)))
+(without-relocs #x102)
+(t-want "an image with nothing to relocate" (load-it) 0)
+(t-want "its base" (aref *mod-base* 0) #x400000)
+(t-want "its words as they were" (mem-read 32 #x401000 :le) #x10001010)
+(without-relocs #x103)
+(t-want "an image with its relocations stripped" (load-it) lib:fmt-e-unsupported)
+
 ;; an x86-64 image, and a PE32+ header in an x86 one, are refused
 (make-image #x8664 #x10B)
 (t-want "another CPU's image" (load-it) lib:fmt-e-unsupported)

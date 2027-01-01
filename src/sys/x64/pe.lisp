@@ -17,8 +17,9 @@
 ;;;; ImageBase is above 4 GiB as a rule), copies its headers and sections,
 ;;;; zeroes the rest of SizeOfImage, and applies its base relocations
 ;;;; (DIR64 10, HIGHLOW 3, ABSOLUTE 0 a pad) for the difference -> the
-;;;; module's index, or a negative fmt code. An image with no relocations
-;;;; is placed only at its own base, when that is in the range.
+;;;; module's index, or a negative fmt code. An image whose header says its
+;;;; relocations were stripped is placed only at its own base, when that is
+;;;; in the range; one that merely has none is placed anywhere.
 ;;;;
 ;;;; (pe-link m) binds module M's imports: the import directory, and the
 ;;;; delay-load directory eagerly (as Blackwall does: [BLACKWALL]
@@ -361,9 +362,9 @@
         coff
         (let* ((c (+ f coff)) (opt (+ c (guest-sizeof coff-header))) (m *mod-count*)
                (own (pe-ptr (+ opt +pe-opt-base+))) (isize (align-up (guest-ref pe64-opt image-size opt) #x10000))
-               (stripped (or (/= (logand (guest-ref coff-header flags c) 1) 0)
-                             (<= (mem-read 32 (+ opt +pe-opt-ndirs+) :le) +dir-reloc+)
-                             (= (mem-read 32 (+ opt +pe-opt-dirs+ (* 8 +dir-reloc+) 4) :le) 0)))
+               ;; IMAGE_FILE_RELOCS_STRIPPED alone keeps an image at its base: one without the flag and without a
+               ;; relocation directory has nothing to relocate, and is loaded anywhere ([PECOFF], "Characteristics")
+               (stripped (/= (logand (guest-ref coff-header flags c) 1) 0))
                (base (if stripped own *mod-next*)))
           (declare (type u64 own isize base))
           (cond ((or (< base *mod-next*) (> (+ base isize) +image-end+))
@@ -386,7 +387,7 @@
                        (aref *mod-opt* m) (+ base (- opt f))
                        (aref *mod-flags* m) (guest-ref coff-header flags c)
                        (aref *mod-entry* m) (if (= (guest-ref pe64-opt entry opt) 0) 0 (+ base (guest-ref pe64-opt entry opt))))
-                 (let ((r (if (or stripped (= base own))
+                 (let ((r (if (or stripped (= base own) (<= (mem-read 32 (+ (aref *mod-opt* m) +pe-opt-ndirs+) :le) +dir-reloc+))
                               fmt-ok
                               (pe-relocate base (wrap 64 (- base own)) (dir-rva m +dir-reloc+) (dir-size m +dir-reloc+)))))
                    ;; a relocated view's header names its own base ([WINESRC] dlls/ntdll/unix/virtual.c,
