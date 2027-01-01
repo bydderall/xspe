@@ -151,8 +151,7 @@ static cv pass_special(fctx *c, L form, int want, int *handled)
 	nview nv = SYM_NV(op);
 	if (NV_EQ(nv, NV(IF))) {
 		L tf = car(a), f, nf;
-		int is_pos = 0, inv = 0;
-		if (seq_is_find_pos(tf, &is_pos, &inv) && (f = seq_find_pos_bool_memo(c, tf, is_pos, inv)) != ABSENT) {
+		if ((f = pass_seq_find_pos_bool(c, tf)) != ABSENT) {
 			nf = copy_loc(cons(op, cons(f, cdr(a))), form);
 			lowered_as(form, nf);
 			return lw_if(c, nf, want);
@@ -161,7 +160,7 @@ static cv pass_special(fctx *c, L form, int want, int *handled)
 	if (NV_EQ(nv, NV(LET)) || NV_EQ(nv, NV(LET_star))) {
 		L f = NV_EQ(nv, NV(LET_star)) ? pass_let(c, form) : ABSENT; /* tools/ctil/src/passvmap.lisp */
 		if (f == ABSENT)
-			f = seq_let_fuse_rewrite(c, form);
+			f = pass_seq_let(c, form); /* tools/ctil/src/passseq.lisp */
 		if (f != ABSENT) {
 			lowered_as(form, f);
 			return lw_tail(c, f, want);
@@ -202,7 +201,7 @@ static cv pass_macro(fctx *c, L form, int want, int *handled)
 		if (r == ABSENT && ctil_opt.recognise)
 			r = rg_rewrite(c, form, plan_entry("PLNG-BEGIN") != NULL);
 	} else if (NV_EQ(nv, NV(OR)) && SYM_HOME(op) == pkg_cl)
-		r = seq_or_rewrite(c, form); /* (OR (POSITION-IF/FIND-IF ...) fallback): a loop with a value for a miss */
+		r = pass_seq_or(c, form); /* (OR (POSITION-IF/FIND-IF ...) fallback): tools/ctil/src/passseq.lisp */
 	if (r != ABSENT) {
 		lowered_as(form, r);
 		return lw_tail(c, r, want);
@@ -226,9 +225,8 @@ static cv pass_function(fctx *c, L form, int want, int *handled)
 	L op = CAR(form), a = CDR(form);
 	nview nv = SYM_NV(op);
 	cv r;
-	int is_pos = 0, inv = 0;
-	if ((NV_EQ(nv, NV(NOT)) || NV_EQ(nv, NV(NULL))) && seq_is_find_pos(car(a), &is_pos, &inv)) {
-		L f = seq_find_pos_bool_memo(c, car(a), is_pos, inv);
+	if (NV_EQ(nv, NV(NOT)) || NV_EQ(nv, NV(NULL))) {
+		L f = pass_seq_find_pos_bool(c, car(a));
 		if (f != ABSENT) {
 			cv x = lw(c, f, 1);
 			return CV(fmt("(!(%s))", x.e), lt_k(LT_BOOL));

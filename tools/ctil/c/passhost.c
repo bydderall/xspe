@@ -37,8 +37,14 @@ uint32_t pasc_host_sym_flags(uint32_t h) { return SYMBOLP(h) ? SYM_FLAGS(h) : 0;
 uint32_t pasc_host_sym_fn(uint32_t h) { return SYM_FN(h); }
 uint32_t pasc_host_sym_value(uint32_t h) { return SYM_VALUE(h); }
 uint32_t pasc_host_sym_keyword_p(uint32_t h) { return is_keyword(h) != 0; }
+uint32_t pasc_host_sym_cl_p(uint32_t h) { return SYMBOLP(h) && SYM_HOME(h) == pkg_cl; }
+uint32_t pasc_host_sym_core_p(uint32_t h)
+{
+	return SYMBOLP(h) && SYM_HOME(h) && NV_EQ(SYM_HOME(h)->nv, NV(CORE));
+}
 uint32_t pasc_host_fn_params(uint32_t h) { return FN_PARAMS(h); }
 uint32_t pasc_host_fn_body(uint32_t h) { return FN_BODY(h); }
+uint32_t pasc_host_fn_env(uint32_t h) { return FN_ENV(h); }
 uint32_t pasc_host_fn_fenv(uint32_t h) { return FN_FENV(h); }
 
 /* ---- names: the position in names.h's pool ---- */
@@ -153,6 +159,33 @@ uint32_t pasc_host_ieee_dir_sym(void)
 	return s_ieee_dir;
 }
 uint32_t pasc_host_hp_eval(uint32_t form) { return eval(form, NIL, NIL); }
+uint32_t pasc_host_indep_leaf_p(uint32_t form, uint32_t fenv, uint32_t depth)
+{
+	return indep_leaf(form, fenv, (int)depth) != 0;
+}
+uint32_t pasc_host_body_assigns_p(uint32_t forms, uint32_t sym, uint32_t fenv)
+{
+	return body_assigns_list(forms, sym, fenv, 0) != 0;
+}
+
+/* Error message builder for passes in Lisp */
+static sbuf pass_err_buf;
+void pasc_host_err_u64(uint64_t w, uint32_t n)
+{
+	uint32_t i;
+	for (i = 0; i < n && i < 8u; i++) {
+		char c = (char)((w >> (i * 8u)) & 0xFFu);
+		sb_addn(&pass_err_buf, &c, 1);
+	}
+}
+void pasc_host_err_sym(uint32_t sym) { sb_add(&pass_err_buf, SYMBOLP(sym) ? SYM_NAME(sym) : "?"); }
+void pasc_host_err_die(uint32_t form)
+{
+	char *msg = pass_err_buf.p ? sb_take(&pass_err_buf) : "";
+	pass_err_buf.p = NULL;
+	pass_err_buf.n = pass_err_buf.cap = 0;
+	ctil_error(form, "%s", msg);
+}
 
 /* the builtins that change or make something, or reach outside: a call of one has an effect (a fresh
    object's identity is one: two maps that shared it would share it) */
@@ -358,3 +391,7 @@ L pass_assign_parts(int nparts, uint64_t part0_bytes, L specs)
 	uint64_t a[CTIL_ENGINE_ARGS] = {(uint64_t)nparts, mk_int64(p0), specs};
 	return pass_run(NULL, "PAS-PARTS", a, ABSENT);
 }
+L pass_seq_let(fctx *c, L form) { return pass_rewrite(c, "PAS-SEQ-LET", form); }
+L pass_seq_or(fctx *c, L form) { return pass_rewrite(c, "PAS-SEQ-OR", form); }
+L pass_seq_find_pos_bool(fctx *c, L expr) { return pass_rewrite(c, "PAS-SEQ-FIND-BOOL", expr); }
+L pass_seq_op(fctx *c, L form) { return pass_rewrite(c, "PAS-SEQ-OP", form); }

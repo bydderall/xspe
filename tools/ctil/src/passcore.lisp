@@ -66,4 +66,28 @@
   (declare (type u32 nparts part0-bytes specs))
   (assign-kit-parts nparts part0-bytes specs))
 
+(define-engine-entry passcore pas-seq-let "seq_let" (form)
+  "LET/LET* with single-use pure sequence-view bindings fused, or ABSENT"
+  (declare (type u32 form))
+  (pass-names-ready)
+  (seq-let-fuse-rewrite form))
+
+(define-engine-entry passcore pas-seq-or "seq_or" (form)
+  "(OR (POSITION-IF/FIND-IF ...) fallback) lowered as a fused loop, or ABSENT"
+  (declare (type u32 form))
+  (pass-names-ready)
+  (seq-or-rewrite form))
+
+(define-engine-entry passcore pas-seq-find-bool "seq_find_bool" (expr)
+  "boolean-context FIND-IF/POSITION-IF lowered as a fused loop, or ABSENT"
+  (declare (type u32 expr))
+  (pass-names-ready)
+  (seq-find-pos-bool-memo expr))
+
+(define-engine-entry passcore pas-seq-op "seq_op" (form)
+  "fused sequence consumer (MAP-INTO, MAP, REDUCE, COUNT-IF, SOME, EVERY, NREVERSE, SCAN-INTO), or ABSENT"
+  (declare (type u32 form))
+  (pass-names-ready)
+  (seq-op-rewrite form))
+
 #+ctil (%engine 'passcore)

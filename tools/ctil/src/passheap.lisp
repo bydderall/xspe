@@ -24,6 +24,7 @@
 (defconstant +sf-const+ 2)
 (defconstant +sf-bound+ 4)
 (defconstant +sf-fbound+ 8)
+(defconstant +sf-macro+ 16)
 (defconstant +sf-specop+ 32)
 
 ;;; ---- cells and symbols --------------------------------------------------------------------------
@@ -48,8 +49,11 @@
 (defhost sym-fn ((h u32)) u32)
 (defhost sym-value ((h u32)) u32)
 (defhost sym-keyword-p ((h u32)) u32)
+(defhost sym-cl-p ((h u32)) u32)
+(defhost sym-core-p ((h u32)) u32)
 (defhost fn-params ((h u32)) u32)
 (defhost fn-body ((h u32)) u32)
+(defhost fn-env ((h u32)) u32)
 (defhost fn-fenv ((h u32)) u32)
 (defhost prim-name ((h u32)) u32)
 (defhost nm-byte ((b u32)) nil)
@@ -87,6 +91,12 @@
 (defhost paged-memo-put ((op u32) (val u32)) nil)
 (defhost ieee-dir-sym () u32)
 (defhost hp-eval ((form u32)) u32)
+(defhost indep-leaf-p ((form u32) (fenv u32) (depth u32)) u32)
+(defhost body-assigns-p ((forms u32) (sym u32) (fenv u32)) u32)
+;; error message builder ending in ctil_error(form, ...)
+(defhost err-u64 ((w u64) (n u32)) nil)
+(defhost err-sym ((sym u32)) nil)
+(defhost err-die ((form u32)) nil)
 (defhost effect-prim-p ((fn u32)) u32)
 (defhost byte-array-size ((form u32) (static u32)) u64)
 (defhost struct-parent ((name u32)) u32)
@@ -117,13 +127,21 @@
       "FADD" "FSUB" "FMUL" "FFMA" "FDIV" "FSQRT" "FCVT"
       ":F32" ":F64" ":RNE" ":RNA" ":RTZ" ":RUP" ":RDN" ":TINY" ":BEFORE" ":AFTER" ":CLOCK"
       "WAIT-FOR" "WAIT-UNTIL" "WAIT-WEAK-P" "FIND-WAIT" "*CTIL-LOCK-FREE-HOSTS*"
+      "REVERSE" "SUBSEQ" "MAP" "MAP-INTO" "REDUCE" "REMOVE-IF-NOT" "REMOVE-IF" "COUNT-IF" "COUNT-IF-NOT"
+      "SOME" "EVERY" "FIND-IF" "FIND-IF-NOT" "POSITION-IF" "POSITION-IF-NOT" "NREVERSE" "IDENTITY" "SPECIAL"
+      "DO" "DO*" "DOLIST" "CASE" "COND" "ECASE" "CCASE" "OR" "LOOP" "SCAN-INTO" "INDEPENDENT"
+      "&OPTIONAL" "&KEY" "&REST" "&AUX" "&ALLOW-OTHER-KEYS" "&BODY" "&WHOLE"
+      "%SEQ-BOUNDS" "%SEQ-NO-ALIAS" "%SEQ-TRAP"
+      ":KEY" ":START" ":END" ":FROM-END" ":INITIAL-VALUE" ":INCLUSIVE" ":LANES"
       ;; the names of gensyms
-      "A" "B" "C" "DONE" "E" "J" "K" "N" "O" "P" "R" "REM" "RM" "SHARED" "START" "W" "LSP-BLK" "LSP-K" "LSP-N" "LSP-S")
+      "A" "B" "C" "DONE" "E" "J" "K" "N" "O" "P" "R" "REM" "RM" "SHARED" "START" "W" "LSP-BLK" "LSP-K" "LSP-N" "LSP-S"
+      "SA" "SB" "SC" "SD" "SDL" "SE" "SL" "SM" "SN" "SO" "SS" "SI" "NS" "NE" "NL" "FE" "F0"
+      "RA" "RI" "RH" "CC" "CI" "QN" "QI" "QB" "FI" "FB" "FP" "FF" "FA" "NR" "NN" "NH" "NI" "NJ" "NT")
     "every string that NM and CLS take")
   (defun pass-name-index (s)
     (or (position s *pass-names* :test #'string=) (error "~S is not in *PASS-NAMES*" s))))
 
-(defconstant +pn-max+ 192)
+(defconstant +pn-max+ 384)
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defconstant +pn-text+ (reduce #'+ *pass-names* :key (lambda (s) (+ (length s) 1))) "bytes of the names, a 0 after each"))
 (defmacro pass-name-text ()
@@ -167,6 +185,15 @@
 (defun h-symbolp (h) (declare (type u32 h)) (= (h-kind h) +k-sym+))
 (defun h-intp (h) (declare (type u32 h)) (= (h-kind h) +k-int+))
 (defun kw-is (x name) (declare (type u32 x name)) (and (h-symbolp x) (= (sym-name x) name)))
+
+(defmacro err-str (s)
+  "append constant ASCII text S to the error buffer in 8-byte chunks"
+  `(progn
+     ,@(loop for i from 0 below (length s) by 8
+             for chunk = (subseq s i (min (+ i 8) (length s)))
+             for w = (loop for j from 0 below (length chunk)
+                           sum (ash (char-code (char chunk j)) (* j 8)))
+             collect `(err-u64 ,w ,(length chunk)))))
 
 (defun hp-empty ()
   "NIL as a value: a constant argument makes the lowering write a function once more for it"

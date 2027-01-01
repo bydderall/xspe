@@ -147,23 +147,6 @@ typedef struct pfacts {
 	uint32_t n[PF_CLASSES][PF_DEPTHS];
 	uint32_t wmax; /* the widest value met, in bits (64 at most) */
 } pfacts;
-typedef struct seq_stage {
-	int kind;
-	L fn;  /* transform (MAP) or predicate (KEEP/DROP) */
-	L key; /* optional :key for KEEP/DROP, else ABSENT */
-} seq_stage;
-typedef struct seq_view {
-	L base_expr; /* original base expression (for alias checks) */
-	L base_sym;  /* symbol holding base array (bound once in pre_binds if non-symbol) */
-	L start_sym; /* ABSENT if unsliced; else symbol holding physical start */
-	L end_sym;   /* ABSENT if unsliced; else symbol holding physical end */
-	L len_sym;   /* ABSENT if unsliced; else symbol holding logical slice length */
-	L pre_binds; /* LET* bindings in reverse order (base, bounds, checks, helper args) */
-	int rev;     /* 0 = forward, 1 = backward */
-	int has_slice;
-	int nstages;
-	seq_stage stages[16];
-} seq_view;
 /* ---- independent loops: workers and lanes (docs/ctil.md, "Independent loops") ---------------------------
  *
  * (dotimes (i n) (declare (independent)) body): the description says that no iteration reads what another
@@ -341,12 +324,10 @@ int vf_pure(L form, L fenv, L bound, int depth);
 L pass_let(fctx *c, L form);
 int64_t seq_i64_of(L x, L form);
 int seq_cl_op(L x, nview nv);
-int seq_is_view_form(fctx *c, L expr, L fenv, int depth);
-int seq_parse_view(fctx *c, L expr, L fenv, seq_view *v, int emit_binds, int depth);
-L seq_let_fuse_rewrite(fctx *c, L form);
-int seq_is_find_pos(L x, int *is_pos, int *invert);
-L seq_or_rewrite(fctx *c, L form);
-L seq_find_pos_bool_memo(fctx *c, L expr, int is_pos, int invert);
+L pass_seq_let(fctx *c, L form);
+L pass_seq_or(fctx *c, L form);
+L pass_seq_find_pos_bool(fctx *c, L expr);
+L pass_seq_op(fctx *c, L form);
 cv lw_seq_prim(fctx *c, L form, int want, int *handled);
 L pass_promo(fctx *c, L form);
 const struct ctil_engine_entry *plan_entry(const char *name);

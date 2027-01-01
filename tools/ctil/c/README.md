@@ -28,7 +28,7 @@ links these files. `passes.c` gives each form to the pass that takes it. `passes
 | `passhost.c` | The other side of `../src/passheap.lisp`: the reader's objects for the passes in Lisp |
 | `paged.c` | Per-page call tables and `%PAGED-SCOPE` C lowering (the rewrite and exit walk are in `passpaged.lisp`) |
 | `recog.c` | Independent loops recognised from the code |
-| `seqviews.c` | Sequence views as fused loops |
+| `seqviews.c` | `%SEQ-TRAP`, `%SEQ-NO-ALIAS`, `%SEQ-BOUNDS` C lowering (sequence view fusion is in `passseq.lisp`) |
 | `text.c` | The console's text |
 
 These passes are Lisp, in the engine `passcore` (`../src/passcore.lisp`):
@@ -43,6 +43,7 @@ These passes are Lisp, in the engine `passcore` (`../src/passcore.lisp`):
 | `passpaged.lisp` | `DEFINE-PAGED` loop scopes and non-local exit analysis |
 | `passfloat.lisp` | Directed-rounding and `FFLAGS` `%IEEE-DIR` form rewriting |
 | `passwait.lisp` | Weak `WAIT-FOR` start hoisting |
+| `passseq.lisp` | Sequence views (`REVERSE`, `SUBSEQ`, `MAP`, `REMOVE-IF*`) and fused consumers (`MAP-INTO`, `REDUCE`, `COUNT-IF*`, `SOME`, `EVERY`, `FIND-IF*`, `POSITION-IF*`, `NREVERSE`, `SCAN-INTO`) |
 
 A ctil without engines has none of them: its loops and lane maps are lowered as they are written, and no
 form counts as free of effects there.

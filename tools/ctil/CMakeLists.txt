@@ -259,6 +259,7 @@ set(ctil_engine_lisp_passcore
     ${CMAKE_CURRENT_SOURCE_DIR}/src/passpart.lisp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/passfloat.lisp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/passwait.lisp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/passseq.lisp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/passcore.lisp)
 # ctil in Lisp (tools/ctil/src): its heap, its reader into it and its printer
 set(ctil_engine_lisp_ctilcore
