@@ -566,7 +566,10 @@
       `(progn
          (eval-when (:compile-toplevel :load-toplevel :execute)
            (let ((hit (assoc ',name *vnets*)))
-             (if hit (setf (cdr hit) ',spec) (push (cons ',name ',spec) *vnets*))))
+             (if hit (setf (cdr hit) ',spec) (push (cons ',name ',spec) *vnets*))
+             ;; each has a place of its own in the tables of host sockets
+             (when (> (length *vnets*) +vnet-max-hosts+)
+               (error "DEFVNET ~S: more than ~D networks (+VNET-MAX-HOSTS+)" ',name +vnet-max-hosts+))))
          ,@(when has-card
              `((declaim (type vnet-card ,card-var))
                (defparameter ,card-var (make-vnet-card))))
