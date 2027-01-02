@@ -53,9 +53,10 @@
 ;; no lines of code of a recompiler (DEFINE-CODE-WATCH); version 7 holds HID2 in its own CPU state slot; version 8 has
 ;; EXI memory card slots and their events; version 9 holds the RVZ staging buffer's address and size; version 10 holds the
 ;; declarative JAudio DSP HLE state and expanded 64-entry DSP mailbox FIFO; version 11 marks the kept copies by 32 bytes
-;; (FL-HOST-PAGES); version 12 holds the write-gather pipe's fill as a byte array.
+;; (FL-HOST-PAGES); version 12 holds the write-gather pipe's fill as a byte array; version 13 adds usb-dev's kind, port
+;; and per-endpoint halt fields.
 (define-state :packages (:sys.gc :sys.wii.lle) :variables (*state-version*))
-(defconstant gc-state-version 12)
+(defconstant gc-state-version 13)
 
 (defmacro wii-apply-lang ()
   (let ((sym (find-symbol "*WII-SYSCONF-LANGUAGE*" "SYS.GC")))

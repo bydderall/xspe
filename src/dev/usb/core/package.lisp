@@ -18,7 +18,7 @@
     #:usb-hc-visits #:usb-hc-frame-left
     ;; Shared DMA, interrupt, root-hub port, visit-budget & periodic-timer helpers
     #:usb-hc-set-memory #:usb-hc-set-wide-memory #:usb-hc-wide-stored
-    #:usb-hc-rd8 #:usb-hc-wr8 #:usb-hc-rd32 #:usb-hc-wr32 #:usb-hc-rd64 #:usb-hc-reg64
+    #:usb-hc-rd8 #:usb-hc-wr8 #:usb-hc-rd32 #:usb-hc-wr32 #:usb-hc-rd64 #:usb-hc-reg64 #:usb-hc-range-ok-p
     #:usb-hc-line #:usb-port-index #:usb-hc-visit-p
     #:usb-hc-to-event #:usb-hc-advance-loop
     ;; Shared USB 1.1 HID Boot Keyboard device (hidkbd.lisp)
@@ -27,7 +27,11 @@
     #:usb-hid-kbd-reset #:usb-hid-kbd-setup
     #:usb-hid-kbd-ep0-rem #:usb-hid-kbd-ep0-take #:usb-hid-kbd-ep0-status-in
     #:usb-hid-kbd-poll #:usb-hid-kbd-report-byte
-    ;; a device that a machine describes (usbdev.lisp)
-    #:usb-dev #:make-usb-dev #:usb-dev-addr #:usb-dev-cfg #:usb-dev-lo #:usb-dev-hi #:usb-dev-stall #:+usb-nak+
-    #:usb-dev-describe #:usb-dev-asked #:usb-dev-told #:usb-dev-in #:usb-dev-out
+    ;; declarative USB devices & static dispatch (usbdev.lisp)
+    #:usb-dev #:make-usb-dev #:usb-dev-kind #:usb-dev-port #:usb-dev-addr #:usb-dev-new-addr #:usb-dev-cfg
+    #:usb-dev-lo #:usb-dev-hi #:usb-dev-n #:usb-dev-at #:usb-dev-stall #:usb-dev-halted #:usb-dev-buf
+    #:+usb-nak+ #:+usb-stall+ #:+usb-end+
+    #:defusb-device #:define-usb-devices #:usb-device-id
+    #:usb-dev-call-describe #:usb-dev-call-asked #:usb-dev-call-told #:usb-dev-call-in #:usb-dev-call-out
+    #:usb-dev-set-halt #:usb-dev-clear-halt #:usb-dev-halted-p
     #:usb-dev-put #:usb-dev-reset #:usb-dev-setup #:usb-dev-ep0-left #:usb-dev-ep0-take #:usb-dev-ep0-done))

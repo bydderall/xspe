@@ -51,12 +51,13 @@
 ;; changing the byte layout of *ee*, *iop*, *vu0*, and *vu1*
 ;; Version 2: isa.mips:mips splits vf into vflo/vfhi (32x64 each) and widens vacc to u128 (16-byte aligned;
 ;; fields before vflo and from rspvr onward keep their exact offsets, so PS1/PSP/N64 are unaffected)
+;; Version 3: dev.usb.core:usb-dev adds kind, port and per-endpoint halt fields (embedded in *usb*)
 (define-state :packages (:sys.ps2)
               :variables (*state-version*)
               :except (sys.ps2::*iop-blocks*
                        ;; the pictures whose hashes the device layer makes later (show.lisp): the run's, not the machine's
                        sys.ps2::*gs-hash-pics* sys.ps2::*gs-hash-sizes* sys.ps2::*gs-hash-head* sys.ps2::*gs-hash-n*))
-(defconstant ps2-state-version 2)
+(defconstant ps2-state-version 3)
 
 ;; the run's language option: not the machine's state
 (define-run-variables sys.ps2::*console-language*)

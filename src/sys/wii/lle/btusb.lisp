@@ -13,7 +13,7 @@
 
 (defmacro bt-bytes (d &rest bytes) `(progn ,@(loop for b in bytes collect `(dev.usb.core:usb-dev-put ,d ,b))))
 
-(defun dev.usb.core:usb-dev-describe (d type index)
+(defun bt-usb-describe (d type index)
   (declare (type dev.usb.core:usb-dev d) (type u32 type index) (ignore index))
   (case type
     (1 (bt-bytes d 18 1 #x10 #x01 #xE0 1 1 64 #x7E #x05 #x05 #x03 0 0 0 0 0 1))
@@ -24,19 +24,26 @@
        (bt-bytes d 7 5 #x02 2 64 0 1)))
   nil)
 
-(defun dev.usb.core:usb-dev-told (d lo hi a n)
+(defun bt-usb-told (d lo hi a n)
   "a command, at the physical address A"
-  (declare (type dev.usb.core:usb-dev d) (type u32 lo hi a n) (ignore d hi))
-  (when (and (= (logand lo #xFFFF) #x0020) (/= n 0)) (bt-handle-hci-cmd a n))
+  (declare (type dev.usb.core:usb-dev d) (type u32 lo hi n) (type u64 a) (ignore d hi))
+  (when (and (= (logand lo #xFFFF) #x0020) (/= n 0)) (bt-handle-hci-cmd (wrap 32 a) n))
   nil)
 
-(defun dev.usb.core:usb-dev-in (d ep a max)
-  (declare (type dev.usb.core:usb-dev d) (type u32 ep a max) (ignore d))
-  (cond ((and (= ep 1) (/= *bt-evt-count* 0)) (bt-evt-pop-to-guest a max))
-        ((and (= ep 2) (/= *bt-acl-count* 0)) (bt-acl-pop-to-guest a max))
+(defun bt-usb-in (d ep a max)
+  (declare (type dev.usb.core:usb-dev d) (type u32 ep max) (type u64 a) (ignore d))
+  (cond ((and (= ep 1) (/= *bt-evt-count* 0)) (bt-evt-pop-to-guest (wrap 32 a) max))
+        ((and (= ep 2) (/= *bt-acl-count* 0)) (bt-acl-pop-to-guest (wrap 32 a) max))
         (t dev.usb.core:+usb-nak+)))
 
-(defun dev.usb.core:usb-dev-out (d ep a n)
-  (declare (type dev.usb.core:usb-dev d) (type u32 ep a n) (ignore d))
-  (when (= ep 2) (bt-handle-acl-out a n))
+(defun bt-usb-out (d ep a n)
+  (declare (type dev.usb.core:usb-dev d) (type u32 ep n) (type u64 a) (ignore d))
+  (when (= ep 2) (bt-handle-acl-out (wrap 32 a) n))
   1)
+
+(dev.usb.core:defusb-device wii-bt
+  :describe bt-usb-describe
+  :told bt-usb-told
+  :in bt-usb-in
+  :out bt-usb-out)
+(dev.usb.core:define-usb-devices wii-bt)

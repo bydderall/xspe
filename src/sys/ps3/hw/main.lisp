@@ -37,17 +37,20 @@
 (defun machine-image-optional-p () t)
 (defun machine-options-check () 0)
 
-(define-state :packages (:sys.ps3.hw) :variables (*frames* *next-frame* dev.storage.blk:*blk-disks*)
+(define-state :packages (:sys.ps3.hw) :variables (*frames* *next-frame* *state-version* dev.storage.blk:*blk-disks*)
   :except (sys.ps3.hw::*pc-now* sys.ps3.hw::*hw-lock-held* sys.ps3.hw::*now* sys.ps3.hw::*slice-i*
            sys.ps3.hw::*hw-mmio-written* sys.ps3.hw::*hw-rec-page-pa*
            sys.ps3.hw::*smp-on* sys.ps3.hw::*smp-started* sys.ps3.hw::*smp-done* sys.ps3.hw::*smp-stop-req*
            sys.ps3.hw::*smp-parked* sys.ps3.hw::*smp-epoch* sys.ps3.hw::*smp-slice-n* sys.ps3.hw::*smp-rc*
            sys.ps3.hw::*hw-flush-due* sys.ps3.hw::*hw-runs-at*))
+(defconstant ps3-hw-state-version 1) ; 1: dev.usb.core:usb-dev kind, port and per-endpoint halt fields
 
 ;; the disks' files are the run's and not the state's: a state made with others is refused (src/dev/storage/blk)
-(defun machine-before-save () (dev.storage.blk:blk-state-note) nil)
-(defun machine-before-load () (dev.storage.blk:blk-state-forget) nil)
-(defun machine-state-check (r) (declare (type (signed-byte 32) r)) (dev.storage.blk:blk-state-check r))
+(defun machine-before-save () (dev.storage.blk:blk-state-note) (setq *state-version* ps3-hw-state-version) nil)
+(defun machine-before-load () (dev.storage.blk:blk-state-forget) (setq *state-version* 0) nil)
+(defun machine-state-check (r)
+  (declare (type (signed-byte 32) r))
+  (dev.storage.blk:blk-state-check (state-version-check r ps3-hw-state-version)))
 
 (defun apply-options () (setq *fmt-verbose* (min *opt-log* 3)))
 

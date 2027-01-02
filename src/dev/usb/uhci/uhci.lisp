@@ -92,10 +92,12 @@
   (setf (uhci-kbd-port u) port)
   nil)
 
-(defun uhci-attach-dev (u port)
-  "Attach machine-defined USB-DEV to root-hub PORT (0, 1, or 2 to detach); effective on reset."
-  (declare (type uhci u) (type u32 port))
-  (setf (uhci-dev-port u) port)
+(defun uhci-attach-dev (u port &optional (device 1))
+  "Attach declarative USB device DEVICE (1-based ID from DEFINE-USB-DEVICES) to root-hub PORT (0, 1, or 2 to detach); effective on reset."
+  (declare (type uhci u) (type u32 port device))
+  (setf (uhci-dev-port u) port
+        (usb-dev-kind (uhci-device u)) (if (< port 2) device 0)
+        (usb-dev-port (uhci-device u)) (if (< port 2) port 0))
   nil)
 
 (defun uhci-running-p (u)
@@ -309,23 +311,29 @@
             (uhci-complete-td u td cs n 0))
           1)
          (t                               ; OUT
-          (when (> maxlen 0) (usb-dev-told d (usb-dev-lo d) (usb-dev-hi d) (wrap 32 bpa) maxlen))
-          (uhci-complete-td u td cs maxlen 0)
+          (when (> maxlen 0) (usb-dev-call-told d (usb-dev-lo d) (usb-dev-hi d) bpa maxlen))
+          (if (= (usb-dev-stall d) 1)
+              (uhci-complete-td u td cs 0 +td-cs-stalled+)
+              (uhci-complete-td u td cs maxlen 0))
           1)))
       ((= pid +uhci-pid-in+)
-       (let ((n (usb-dev-in d en (wrap 32 bpa) maxlen)))
+       (let ((n (if (usb-dev-halted-p d en 1) +usb-stall+ (usb-dev-call-in d en bpa maxlen))))
          (declare (type u32 n))
-         (if (= n +usb-nak+)
-             0
-             (progn
-               (when (and (< n maxlen) (logbitp 29 cs))
-                 (setf (uhci-cmd-sts u) (logior (uhci-cmd-sts u) +sts-usbint+)))
-               (uhci-complete-td u td cs n 0)
-               1))))
+         (cond ((= n +usb-nak+) 0)
+               ((= n +usb-stall+) (uhci-complete-td u td cs 0 +td-cs-stalled+) 1)
+               (t
+                (let ((got (logand n (lognot +usb-end+))))
+                  (declare (type u32 got))
+                  (when (and (< got maxlen) (logbitp 29 cs))
+                    (setf (uhci-cmd-sts u) (logior (uhci-cmd-sts u) +sts-usbint+)))
+                  (uhci-complete-td u td cs got 0))
+                1))))
       ((= pid +uhci-pid-out+)
-       (if (= (usb-dev-out d en (wrap 32 bpa) maxlen) 1)
-           (progn (uhci-complete-td u td cs maxlen 0) 1)
-           0))
+       (let ((r (if (usb-dev-halted-p d en 0) +usb-stall+ (usb-dev-call-out d en bpa maxlen))))
+         (declare (type u32 r))
+         (cond ((= r +usb-stall+) (uhci-complete-td u td cs 0 +td-cs-stalled+) 1)
+               ((= r 1) (uhci-complete-td u td cs maxlen 0) 1)
+               (t 0))))
       (t 2))))
 
 (defun uhci-exec-td (u td)

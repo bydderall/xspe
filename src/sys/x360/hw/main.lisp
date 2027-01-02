@@ -26,7 +26,7 @@
 (defun machine-image-optional-p () t)
 (defun machine-options-check () 0)
 
-(define-state :packages (:sys.x360.hw) :variables (*frames* *next-frame*)
+(define-state :packages (:sys.x360.hw) :variables (*frames* *next-frame* *state-version*)
   :except (sys.x360.hw::*pc-now* sys.x360.hw::*now* sys.x360.hw::*slice-i*
            sys.x360.hw::*wmem-reserved*
            sys.x360.hw::*nand-fd* sys.x360.hw::*nand-stage-buf*
@@ -35,6 +35,7 @@
            sys.x360.hw::*opt-1bl* sys.x360.hw::*opt-nand* sys.x360.hw::*opt-fuses*
            sys.x360.hw::*opt-hdd* sys.x360.hw::*opt-odd* sys.x360.hw::*opt-elf*
            sys.x360.hw::*boot-stage*))
+(define-state-version 1) ; 1: dev.usb.core:usb-dev kind, port and per-endpoint halt fields
 
 (defun apply-options ()
   (setq *fmt-verbose* (min *opt-log* 3))

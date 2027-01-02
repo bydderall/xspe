@@ -63,18 +63,29 @@
 (defvar *own-told* nil)
 (defvar *own-says* 0)
 (defvar *own-took* nil)
-(defun usb-dev-describe (d type index)
-  (declare (ignore index))
-  (when (= type 1) (dotimes (i 5) (usb-dev-put d (+ i 1)))))
-(defun usb-dev-told (d lo hi a n)
-  (declare (ignore d hi))
-  (setq *own-told* (list lo a n (usb-hc-rd8 *o* a) (usb-hc-rd8 *o* (+ a (- n 1))))))
-(defun usb-dev-in (d ep a max)
-  (declare (ignore d ep))
+(defun ohci-own-describe (d type index)
+  (declare (type usb-dev d) (type u32 type index) (ignore index))
+  (when (= type 1) (dotimes (i 5) (usb-dev-put d (+ i 1))))
+  nil)
+(defun ohci-own-told (d lo hi a n)
+  (declare (type usb-dev d) (type u32 lo hi n) (type u64 a) (ignore d hi))
+  (setq *own-told* (list lo a n (usb-hc-rd8 *o* a) (usb-hc-rd8 *o* (+ a (- n 1)))))
+  nil)
+(defun ohci-own-in (d ep a max)
+  (declare (type usb-dev d) (type u32 ep max) (type u64 a) (ignore d ep))
   (if (= *own-says* 0)
       +usb-nak+
       (let ((n (min max *own-says*))) (dotimes (i n) (usb-hc-wr8 *o* (+ a i) (+ #xA0 i))) (setq *own-says* 0) n)))
-(defun usb-dev-out (d ep a n) (declare (ignore d)) (setq *own-took* (list ep a n)) 1)
+(defun ohci-own-out (d ep a n)
+  (declare (type usb-dev d) (type u32 ep n) (type u64 a) (ignore d))
+  (setq *own-took* (list ep a n))
+  1)
+(defusb-device ohci-own
+  :describe ohci-own-describe
+  :told ohci-own-told
+  :in ohci-own-in
+  :out ohci-own-out)
+(define-usb-devices ohci-own)
 
 (defun ohci-main ()
   (ohci-set-ports *o* 2)

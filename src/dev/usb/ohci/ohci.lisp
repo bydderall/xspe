@@ -222,11 +222,13 @@
   (setf (ohci-kbd-port o) port)
   nil)
 
-(defun ohci-attach-dev (o port)
-  "the machine's own device (OHCI-DEVICE, src/dev/usb/core/usbdev.lisp) on PORT, or 15 for none; there from the next OHCI-RESET
-   on, as a part that is built in: a driver may ask the devices only once, when it first looks at the ports"
-  (declare (type ohci o) (type u32 port))
-  (setf (ohci-dev-port o) port)
+(defun ohci-attach-dev (o port &optional (device 1))
+  "attach declarative USB device DEVICE (1-based ID from DEFINE-USB-DEVICES) on PORT, or 15 for none; there from the next
+   OHCI-RESET on, as a part that is built in: a driver may ask the devices only once, when it first looks at the ports"
+  (declare (type ohci o) (type u32 port device))
+  (setf (ohci-dev-port o) port
+        (usb-dev-kind (ohci-device o)) (if (< port 15) device 0)
+        (usb-dev-port (ohci-device o)) (if (< port 15) port 0))
   nil)
 
 ;;; ---- memory, as the controller masters it: little-endian words ------------------------------
@@ -585,17 +587,26 @@
                       (when (= len 0) (usb-dev-ep0-done d))
                       (retire-ok o ed td w (if (< n len) (+ cbp n) 0) (logxor tog (packets n mps)))
                       1))
-                   (t (when (/= len 0) (usb-dev-told d (usb-dev-lo d) (usb-dev-hi d) cbp len))
-                      (retire-ok o ed td w 0 (logxor tog (packets len mps)))
+                   (t (when (/= len 0) (usb-dev-call-told d (usb-dev-lo d) (usb-dev-hi d) cbp len))
+                      (if (= (usb-dev-stall d) 1)
+                          (retire-stall o ed td w)
+                          (retire-ok o ed td w 0 (logxor tog (packets len mps))))
                       1)))
             ((= dp 2)
-             (let ((n (usb-dev-in d en cbp len)))
+             (let ((n (if (usb-dev-halted-p d en 1) +usb-stall+ (usb-dev-call-in d en cbp len))))
                (declare (type u32 n))
-               (if (= n +usb-nak+)
-                   0
-                   (progn (retire-ok o ed td w (if (< n len) (+ cbp n) 0) (logxor tog (packets n mps))) 1))))
-            ((= (usb-dev-out d en cbp len) 1) (retire-ok o ed td w 0 (logxor tog (packets len mps))) 1)
-            (t 0))))))
+               (cond ((= n +usb-nak+) 0)
+                     ((= n +usb-stall+) (retire-stall o ed td w) 1)
+                     (t (let ((got (logand n (lognot +usb-end+))))
+                          (declare (type u32 got))
+                          (retire-ok o ed td w (if (< got len) (+ cbp got) 0) (logxor tog (packets got mps))))
+                        1))))
+            (t
+             (let ((r (if (usb-dev-halted-p d en 0) +usb-stall+ (usb-dev-call-out d en cbp len))))
+               (declare (type u32 r))
+               (cond ((= r +usb-stall+) (retire-stall o ed td w) 1)
+                     ((= r 1) (retire-ok o ed td w 0 (logxor tog (packets len mps))) 1)
+                     (t 0)))))))))
 
 (defun service-general (o ed flags head periodic)
   "the transaction of ED's first general TD: routed to any attached device, else DEVICENOTRESPONDING ([OHCI] 4.3.1.3.6.1)"
