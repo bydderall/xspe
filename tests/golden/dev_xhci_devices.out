@@ -26,9 +26,10 @@ ok XHCI-WAKE touches only wake marks: no event before next microframe; xhci-to-e
 ok 4.10.1.1 XHCI-WAKE runs Bulk IN at next microframe: Short Packet (10 of 16, residual 6)
 ok dev-beta (port 1) Bulk IN NAK sleeps
 ok dev-beta (port 1) Bulk IN after XHCI-WAKE: 8 bytes B0h..B7h
-ok 4.10.1.1, 6.4.4.2 Interrupt IN chained short packet + Event Data TRB: ED=1, 6 bytes transferred, skipped middle TRB
-ok 4.10.1.1 chained Bulk IN exact TRB boundary (+USB-END+) with Event Data: 1 :in call, 8B, TRB2 skipped
+ok 4.10.1.1, 6.4.4.2 Intr IN chained short + Event Data: short (res 2) + ED (6B)
+ok 4.10.1.1 chained Bulk IN +USB-END+ + Event Data: short (res 0) + ED (8B), 1 :in
 ok 4.10.1.1 chained Bulk IN exact TRB boundary (+USB-END+) without Event Data: Short Packet residual=8, 1 :in call
+ok 4.10.1.1.2 chained Bulk IN short (ISP=1 TRB1, IOC=1 TRB2): two Short events (res 3)
 ok 4.10.1 chained Bulk OUT exact TRB boundaries + ZLP: 3 :out calls (8,8,0), 16B delivered in order
 ok Bulk OUT NAK sleeps at stuck TRB
 ok 4.6.9 Stop Endpoint on sleeping Bulk OUT: Stopped-Len-Inv Transfer Event + Command Success, EP State=Stopped(3)

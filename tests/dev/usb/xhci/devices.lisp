@@ -531,34 +531,41 @@
   (setq *alpha-irq-len* 6)
   (zero #x9800 16)
   ;; Chained TD: Normal (8B, CH=1, ISP=1) -> Normal (8B, CH=1) -> Event Data (0xCAFEBABE, IOC=1)
-  (tr-push 3 #x9800 0 8 (logior (ash +trb-normal+ 10) #x14))       ; CH=1 | ISP=1
-  (tr-push 3 #x9820 0 8 (logior (ash +trb-normal+ 10) #x10))       ; CH=1 (must be skipped!)
-  (tr-push 3 #xCAFEBABE #x00000001 0 (logior (ash +trb-event-data+ 10) #x20)) ; Event Data, IOC=1
-  (ring-ep 1 5)
-  (tick-uframe)
-  (let ((ev (pop-ev)))
-    (check "4.10.1.1, 6.4.4.2 Interrupt IN chained short packet + Event Data TRB: ED=1, 6 bytes transferred, skipped middle TRB"
-           (list (ev-cc ev) (ev-len ev) (ldb (byte 1 2) (fourth ev)) (first ev) (second ev)
-                 (m32 #x9800) (m32 #x9820) (logand (m32 (+ #x6000 (* 32 5) 8)) #xFFFFFFF0))
-           (list +cc-short-packet+ 6 1 #xCAFEBABE 1 #xC3C2C1C0 0 (tr-cur-addr 3))))
+  ;; [XHCI] 4.10.1.1: ISP=1 on short TRB AND IOC=1 on Event Data TRB yields TWO Short Packet events.
+  (let ((t1 (tr-push 3 #x9800 0 8 (logior (ash +trb-normal+ 10) #x14))))       ; CH=1 | ISP=1
+    (tr-push 3 #x9820 0 8 (logior (ash +trb-normal+ 10) #x10))                ; CH=1 (must be skipped!)
+    (tr-push 3 #xCAFEBABE #x00000001 0 (logior (ash +trb-event-data+ 10) #x20)) ; Event Data, IOC=1
+    (ring-ep 1 5)
+    (tick-uframe)
+    (let ((e1 (pop-ev)) (e2 (pop-ev)))
+      (check "4.10.1.1, 6.4.4.2 Intr IN chained short + Event Data: short (res 2) + ED (6B)"
+             (list (ev-cc e1) (ev-len e1) (ldb (byte 1 2) (fourth e1)) (first e1)
+                   (ev-cc e2) (ev-len e2) (ldb (byte 1 2) (fourth e2)) (first e2) (second e2)
+                   (m32 #x9800) (m32 #x9820) (logand (m32 (+ #x6000 (* 32 5) 8)) #xFFFFFFF0))
+             (list +cc-short-packet+ 2 0 t1
+                   +cc-short-packet+ 6 1 #xCAFEBABE 1
+                   #xC3C2C1C0 0 (tr-cur-addr 3)))))
 
   ;; ==== 6b. Chained IN & Chained OUT ending at an exact TRB boundary (+USB-END+ and ZLP) ====
   ;; Chained Bulk IN: device packet is exactly 8 bytes (= TRB1 length) and returns (logior 8 +usb-end+).
-  ;; Case A (with Event Data): TRB1 (8B, CH=1, ISP=1) -> TRB2 (8B, CH=1) -> Event Data (IOC=1).
+  ;; Case A (with Event Data): TRB1 (8B, CH=1, ISP=1) -> TRB2 (8B, CH=1) -> Event Data (IOC=1) -> two events.
   (dotimes (i 8) (setf (aref *alpha-tx* i) (+ #x40 i)))
   (setq *alpha-tx-pos* 0 *alpha-tx-len* 8 *alpha-in-calls* 0)
   (zero #x9840 16)
-  (tr-push 2 #x9840 0 8 (logior (ash +trb-normal+ 10) #x14))       ; CH=1 | ISP=1
-  (tr-push 2 #x9860 0 8 (logior (ash +trb-normal+ 10) #x10))       ; CH=1 (skipped via +USB-END+)
-  (tr-push 2 #x11223344 0 0 (logior (ash +trb-event-data+ 10) #x20)) ; Event Data, IOC=1
-  (ring-ep 1 3)
-  (tick-uframe)
-  (let ((ev (pop-ev)))
-    (check "4.10.1.1 chained Bulk IN exact TRB boundary (+USB-END+) with Event Data: 1 :in call, 8B, TRB2 skipped"
-           (list (ev-cc ev) (ev-len ev) (ldb (byte 1 2) (fourth ev)) (first ev)
-                 *alpha-in-calls* (m32 #x9840) (m32 #x9844) (m32 #x9860)
-                 (logand (m32 (+ #x6000 (* 32 3) 8)) #xFFFFFFF0))
-           (list +cc-short-packet+ 8 1 #x11223344 1 #x43424140 #x47464544 0 (tr-cur-addr 2))))
+  (let ((t1 (tr-push 2 #x9840 0 8 (logior (ash +trb-normal+ 10) #x14))))       ; CH=1 | ISP=1
+    (tr-push 2 #x9860 0 8 (logior (ash +trb-normal+ 10) #x10))                ; CH=1 (skipped via +USB-END+)
+    (tr-push 2 #x11223344 0 0 (logior (ash +trb-event-data+ 10) #x20))        ; Event Data, IOC=1
+    (ring-ep 1 3)
+    (tick-uframe)
+    (let ((e1 (pop-ev)) (e2 (pop-ev)))
+      (check "4.10.1.1 chained Bulk IN +USB-END+ + Event Data: short (res 0) + ED (8B), 1 :in"
+             (list (ev-cc e1) (ev-len e1) (first e1)
+                   (ev-cc e2) (ev-len e2) (ldb (byte 1 2) (fourth e2)) (first e2)
+                   *alpha-in-calls* (m32 #x9840) (m32 #x9844) (m32 #x9860)
+                   (logand (m32 (+ #x6000 (* 32 3) 8)) #xFFFFFFF0))
+             (list +cc-short-packet+ 0 t1
+                   +cc-short-packet+ 8 1 #x11223344
+                   1 #x43424140 #x47464544 0 (tr-cur-addr 2)))))
 
   ;; Case B (without Event Data, ISP=0 on TRB1, IOC=1 on TRB2): TRB1 (8B, CH=1) -> TRB2 (8B, CH=0, IOC=1)
   (dotimes (i 8) (setf (aref *alpha-tx* i) (+ #x50 i)))
@@ -572,6 +579,23 @@
       (check "4.10.1.1 chained Bulk IN exact TRB boundary (+USB-END+) without Event Data: Short Packet residual=8, 1 :in call"
              (list (ev-cc ev) (ev-len ev) (first ev) *alpha-in-calls* (m32 #x9880) (m32 #x98A0))
              (list +cc-short-packet+ 8 t2 1 #x53525150 0))))
+
+  ;; Case C (without Event Data, ISP=1 on TRB1 AND IOC=1 on last TRB2): two Short Packet events ([XHCI] 4.10.1.1.2)
+  (dotimes (i 5) (setf (aref *alpha-tx* i) (+ #x70 i)))
+  (setq *alpha-tx-pos* 0 *alpha-tx-len* 5 *alpha-in-calls* 0)
+  (zero #x9880 16)
+  (let ((t1 (tr-push 2 #x9880 0 8 (logior (ash +trb-normal+ 10) #x14)))       ; CH=1, ISP=1
+        (t2 (tr-push 2 #x98A0 0 8 (logior (ash +trb-normal+ 10) #x20))))      ; CH=0, IOC=1
+    (ring-ep 1 3)
+    (tick-uframe)
+    (let ((e1 (pop-ev)) (e2 (pop-ev)))
+      (check "4.10.1.1.2 chained Bulk IN short (ISP=1 TRB1, IOC=1 TRB2): two Short events (res 3)"
+             (list (ev-cc e1) (ev-len e1) (first e1)
+                   (ev-cc e2) (ev-len e2) (first e2)
+                   *alpha-in-calls* (m32 #x9880) (m32 #x98A0))
+             (list +cc-short-packet+ 3 t1
+                   +cc-short-packet+ 3 t2
+                   1 #x73727170 0))))
 
   ;; Chained Bulk OUT ending at exact TRB boundaries: 8B (CH=1) + 8B (CH=1) + 0B ZLP (CH=0, IOC=1)
   (setq *alpha-rx-n* 0 *alpha-out-calls* 0 *alpha-out-zlp* 0)

@@ -1121,10 +1121,13 @@
 
 (defun ep-skip-chained-td (o slot dci k short-trb short-rem short-ev-want)
   "skip remaining chained TRBs after a Short Packet ([XHCI] 4.10.1.1); handles Link TRBs, Event Data TRBs,
-   and bounded walks so hostile chains cannot hang. Posts the Short Packet Transfer Event."
+   and bounded walks so hostile chains cannot hang. Posts the short TRB's event (when ISP or IOC was set on it)
+   AND the tail Event Data (ED=1, EDTLA) or last IOC TRB's event ([XHCI] 4.10.1.1.1, 4.10.1.1.2)."
   (declare (type xhci o) (type u32 slot dci k short-rem short-ev-want) (type u64 short-trb))
-  (let ((steps +xhci-max-td-trbs+) (go-on 1) (ev-sent 0) (total-rem short-rem) (ed-seen 0))
-    (declare (type u32 steps go-on ev-sent total-rem ed-seen))
+  (when (and (= (xhci-fault o) 0) (= short-ev-want 1))
+    (post-xfer-event o short-trb +cc-short-packet+ short-rem slot dci 0))
+  (let ((steps +xhci-max-td-trbs+) (go-on 1) (ed-ev-sent 0) (total-rem short-rem))
+    (declare (type u32 steps go-on ed-ev-sent total-rem))
     (loop while (and (= go-on 1) (= (xhci-fault o) 0)) do
       (cond
         ((or (= steps 0) (= (xhci-visits o) 0))
@@ -1152,26 +1155,23 @@
                           (when (= (xhci-field trb-dw3 xfer tc d3) 1)
                             (setf (aref (xhci-ep-dcs o) k) (logxor dcs 1))))
                          ((= ttype +trb-event-data+)
-                          (setq ed-seen 1)
                           (let ((ed-ptr (rd64 o dq)))
                             (declare (type u64 ed-ptr))
                             (ep-advance-trb o k)
-                            (when (and (= (xhci-fault o) 0) (= ioc 1))
+                            (when (and (= (xhci-fault o) 0) (= ioc 1) (= ed-ev-sent 0))
                               (post-xfer-event o ed-ptr +cc-short-packet+ (aref (xhci-ep-td-bytes o) k) slot dci 1)
-                              (setq ev-sent 1)))
+                              (setq ed-ev-sent 1)))
                           (when (= ch 0) (setq go-on 0)))
                          (t
                           (let ((tlen (xhci-field trb-dw2 xfer len (rd32 o (+ dq 8)))))
                             (declare (type u32 tlen))
                             (setq total-rem (+ total-rem tlen))
                             (ep-advance-trb o k)
-                            (when (and (= ev-sent 0) (= short-ev-want 0) (= ioc 1))
-                              (post-xfer-event o dq +cc-short-packet+ total-rem slot dci 0)
-                              (setq ev-sent 1))
+                            (when (and (= (xhci-fault o) 0) (= ioc 1) (= ch 0))
+                              (post-xfer-event o dq +cc-short-packet+
+                                               (if (= short-ev-want 1) short-rem total-rem)
+                                               slot dci 0))
                             (when (= ch 0) (setq go-on 0)))))))))))))
-    ;; If no Event Data TRB took the event and the short TRB requested ISP/IOC, post for the short TRB
-    (when (and (= (xhci-fault o) 0) (= ev-sent 0) (= ed-seen 0) (= short-ev-want 1))
-      (post-xfer-event o short-trb +cc-short-packet+ short-rem slot dci 0))
     (setf (aref (xhci-ep-td-bytes o) k) 0))
   nil)
 
