@@ -40,7 +40,7 @@
   (set-active-model-index virt_arm (wrap 8 *opt-model-idx*))
   nil)
 
-(define-machine-counters :frames *slices* :insns *insns* :clock (floor *cycles* 62)
+(define-machine-counters :frames *slices* :insns *insns* :clock (floor *cycles* +arm-cycles-per-us+)
                          :loaded ((apply-options) (lan-loaded)))
 
 (defun machine-peek (address)

@@ -13,7 +13,7 @@
     #:*cpu64* #:*cpu32* #:*gic* #:*uart* #:*rtc* #:*gpio* #:*fwcfg*
     #:*pflash0* #:*pflash1* #:*vblk* #:*vrng* #:*vnet* #:*blk0* #:*ahci* #:*xhci* #:*bochs*
     #:*ram-size* #:*insns* #:*cycles* #:*ticks* #:*stop-why* #:*exit-status*
-    #:*entry* #:*dtb-addr* #:*start-el*
+    #:*entry* #:*dtb-addr* #:*start-el* #:+arm-cycles-per-us+
     #:+stop-none+ #:+stop-exit+ #:+stop-fault+ #:+stop-reset+
     #:*virt-arm-net-card* #:*virt-arm-net-allow* #:*virt-arm-net-stack*
     #:virt-arm-net-uplink #:virt-arm-net-out #:virt-arm-net-in #:virt-arm-net-tick

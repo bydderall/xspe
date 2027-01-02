@@ -331,12 +331,10 @@
                    (return))))))
     found))
 
-;;; ---- Negative-control VNet (exact same stack/card, `allow' removed) ----------------------------
+;;; ---- Negative-control stack (direct vnet-stack without `allow', no hole in DEFVNET) ------------
 
-(defvnet virt-arm-open
-  (card :mac (#x02 #x58 #x53 0 0 1))
-  (stack :net (10 0 2 0 24) :gateway 2 :lease 15 :dns nil)
-  (uplink))
+(declaim (type vnet-stack *open-stack*))
+(defparameter *open-stack* (make-vnet-stack))
 
 ;;; ---- Main test entry ---------------------------------------------------------------------------
 
@@ -421,8 +419,17 @@
       (chk "reply 8 is gateway ICMP echo reply"
            (if (and (>= l8 50) (= (aref *rx* 23) +ip-proto-icmp+) (= (aref *rx* 34) +icmp-echo-reply+)
                     (= (nbuf-be32 *rx* 26) #x0A000202)) 1 0) 1))
-    ;; Negative control: replay the exact same 9 guest TX frames without `allow'
-    (virt-arm-open-reset)
+    ;; Verify machine clock derivation (now-us = floor(last-tick-cycles / 62)) and 0 host polls under 1 ms
+    (let ((want-us (floor (logand *cycles* (lognot #x3FF)) +arm-cycles-per-us+)))
+      (declare (type u64 want-us))
+      (chk "VNet clock derived from machine cycles/62"
+           (vnet-stack-now-us *virt-arm-net-stack*) want-us)
+      (chk "short run (<1 ms) did 0 host polls"
+           (vnet-stack-host-polls *virt-arm-net-stack*) 0))
+    ;; Negative control: replay the exact same 9 guest TX frames directly into vnet-stack (bypassing `allow')
+    (vnet-stack-reset *open-stack*)
+    (vnet-stack-configure *open-stack* #x0A000200 #xFFFFFF00 #x0A000202 #x0A00020F 0
+                          #x02 #x58 #x53 0 0 1 1)
     (let ((got-syn-ack 0) (got-icmp-prohib 0))
       (declare (type u32 got-syn-ack got-icmp-prohib))
       (dotimes (k 9)
@@ -430,10 +437,11 @@
               (pa (+ +tx-buf-base+ (* k 512) 12)))
           (declare (type u32 flen) (type u64 pa))
           (dotimes (i flen) (setf (aref *pkt* i) (wrap 8 (arm-ram-rd (+ pa i) 1))))
-          (virt-arm-open-out *pkt* flen)))
-      (virt-arm-open-tick 100)
-      (loop while (> (vnet-rxq-count (vnet-stack-rxq *virt-arm-open-stack*)) 0) do
-        (let ((rlen (vnet-rxq-peek (vnet-stack-rxq *virt-arm-open-stack*) *rx*)))
+          (vnet-stack-out *open-stack* *pkt* flen)))
+      (vnet-uplink-tick (vnet-stack-uplink *open-stack*) 1000)
+      (vnet-stack-tick *open-stack* 1000)
+      (loop while (> (vnet-rxq-count (vnet-stack-rxq *open-stack*)) 0) do
+        (let ((rlen (vnet-rxq-peek (vnet-stack-rxq *open-stack*) *rx*)))
           (declare (type u32 rlen))
           (when (and (>= rlen 54) (= (aref *rx* 23) +ip-proto-tcp+)
                      (= (nbuf-be32 *rx* 26) #x7F000001)
@@ -442,11 +450,13 @@
           (when (and (>= rlen 62) (= (aref *rx* 23) +ip-proto-icmp+)
                      (= (aref *rx* 34) +icmp-dst-unreach+) (= (aref *rx* 35) +icmp-code-admin-prohib+))
             (setq got-icmp-prohib (1+ got-icmp-prohib)))
-          (vnet-rxq-pop (vnet-stack-rxq *virt-arm-open-stack*))))
-      (chk "without allow: uplink opened host sockets (> 0)"
-           (if (> (vnet-uplink-opened (virt-arm-open-uplink)) 0) 1 0) 1)
+          (vnet-rxq-pop (vnet-stack-rxq *open-stack*))))
+      (chk "without allow: local probes opened host sockets (> 0)"
+           (if (> (vnet-uplink-opened (vnet-stack-uplink *open-stack*)) 0) 1 0) 1)
+      (chk "without allow: uplink choke still refused public probes (2)"
+           (vnet-uplink-refused (vnet-stack-uplink *open-stack*)) 2)
       (chk "without allow: loopback TCP SYN got SYN+ACK" got-syn-ack 1)
-      (chk "without allow: DNS queries got 0 ICMP 3/13 refusals" got-icmp-prohib 0))
+      (chk "without allow: outside DNS refused by uplink choke, local/gw DNS not" got-icmp-prohib 1))
     (net-close tsrv))
   (format t "~A virt/arm vnet_safety~%" (if (= *fails* 0) "PASS" "FAIL"))
   (unless (= *fails* 0) (error "virt/arm vnet_safety failed")))

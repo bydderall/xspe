@@ -13,6 +13,7 @@
 (defconstant +stop-fault+ 2)
 (defconstant +stop-reset+ 3)
 
+(defconstant +arm-cycles-per-us+ 62)         ; virtual clock rate matching define-machine-counters
 (defconstant +ram-backing+ #x40000000)       ; base offset of guest RAM in 39-bit wmem
 (defconstant +ram-max+ #x40000000)           ; 1 GiB max guest RAM window
 (defconstant +arm64-magic+ #x644D5241)       ; "ARM\x64" Linux Image magic at +0x38
@@ -35,7 +36,7 @@
          (type ahci *ahci*)
          (type xhci *xhci*)
          (type bochs-vbe *bochs*)
-         (type u64 *ram-size* *insns* *cycles* *ticks* *entry* *dtb-addr*)
+         (type u64 *ram-size* *insns* *cycles* *ticks* *lan-last-us* *entry* *dtb-addr*)
          (type u32 *exit-status* *gicr-waker* *gicr-isenabler0* *gicr-ispendr0*
                    *gicr-igroupr0* *gicd-ctlr-v3* *pflash0-ea* *pflash1-ea*)
          (type u8 *stop-why* *start-el* *image-linux* *timer-lines* *disk-present*))
@@ -61,6 +62,7 @@
 (defparameter *insns* 0)
 (defparameter *cycles* 0)
 (defparameter *ticks* 0)
+(defparameter *lan-last-us* 0)
 (defparameter *entry* #x40000000)
 (defparameter *dtb-addr* #x44000000)
 (defparameter *exit-status* 0)
@@ -649,6 +651,7 @@
   (vio-mmio-init *vnet* 2)
   (vio-memory *vnet* (arm-ram-base) *ram-size*)
   (lan-reset)
+  (setq *lan-last-us* 0)
   (dotimes (i 64) (setf (aref *ecam-host-cfg* i) 0))
   ;; Generic PCIe host bridge ID (1B36:0008, class 060000h) *(unverified)* [QEMU]
   (setf (aref *ecam-host-cfg* 0) #x00081B36

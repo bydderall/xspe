@@ -87,7 +87,7 @@
                  (aref (a64-x c) 1) 0
                  (aref (a64-x c) 2) 0
                  (aref (a64-x c) 3) 0))))))
-  (setq *insns* 0 *cycles* 0 *ticks* 0)
+  (setq *insns* 0 *cycles* 0 *ticks* 0 *lan-last-us* 0)
   nil)
 
 (defun arm-virt-pc ()
@@ -155,8 +155,12 @@
         (t (arm-step-64))))
     (setq *insns* (+ *insns* 1) *cycles* (+ *cycles* 1) *ticks* (+ *ticks* 1))
     (when (= (logand *ticks* #x3FF) 0)
-      (lan-tick 100)
-      (arm-sync-irqs))
+      (let* ((now-us (floor *cycles* +arm-cycles-per-us+))
+             (dt (if (>= now-us *lan-last-us*) (- now-us *lan-last-us*) 0)))
+        (declare (type u64 now-us dt))
+        (setq *lan-last-us* now-us)
+        (lan-tick dt)
+        (arm-sync-irqs)))
     (when (= (logand *ticks* #xFFFF) 0)
       (pl031-tick *rtc* 1)
       (arm-sync-irqs)))

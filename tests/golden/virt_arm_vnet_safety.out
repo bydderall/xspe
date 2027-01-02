@@ -14,8 +14,11 @@ ok reply 6 is UDP DHCP offer
 ok DHCP offer omits Option 6 DNS
 ok reply 7 is ARP reply
 ok reply 8 is gateway ICMP echo reply
-ok without allow: uplink opened host sockets (> 0)
+ok VNet clock derived from machine cycles/62
+ok short run (<1 ms) did 0 host polls
+ok without allow: local probes opened host sockets (> 0)
+ok without allow: uplink choke still refused public probes (2)
 ok without allow: loopback TCP SYN got SYN+ACK
-ok without allow: DNS queries got 0 ICMP 3/13 refusals
+ok without allow: outside DNS refused by uplink choke, local/gw DNS not
 PASS virt/arm vnet_safety
 [exit 0]
