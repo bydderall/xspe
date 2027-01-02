@@ -16,6 +16,17 @@ int strcasecmp(const char *a, const char *b); int strncasecmp(const char *a, con
   "#include <stddef.h>
 #include <xcc/time_t.h>
 typedef long ssize_t; typedef long off_t; typedef int pid_t; typedef unsigned mode_t; typedef unsigned uid_t; typedef unsigned gid_t; typedef int clockid_t; typedef long suseconds_t; typedef unsigned long dev_t; typedef unsigned long ino_t; typedef unsigned long nlink_t; typedef long blksize_t; typedef long blkcnt_t; typedef int key_t;
+#ifdef __FreeBSD__
+/* FreeBSD sys/types.h encodes dev_t as MMMmmmMm, one letter per byte. */
+#define major(d) __major(d)
+static inline unsigned __major(dev_t d) { return ((d >> 32) & 0xffffff00u) | ((d >> 8) & 255u); }
+#define minor(d) __minor(d)
+static inline unsigned __minor(dev_t d) { return ((d >> 24) & 0xff00u) | (d & 0xffff00ffu); }
+#define makedev(a, b) __makedev((a), (b))
+static inline dev_t __makedev(unsigned a, unsigned b) {
+ return ((dev_t)(a & 0xffffff00u) << 32) | ((a & 255u) << 8) | ((dev_t)(b & 0xff00u) << 24) | (b & 0xffff00ffu);
+}
+#endif
 ")
 
 (defcc-header unix "unistd.h"
@@ -259,6 +270,11 @@ typedef unsigned long rlim_t; struct rlimit { rlim_t rlim_cur, rlim_max; }; int 
 
 (defcc-header unix "sys/sysctl.h"
   "#include <stddef.h>
+#ifdef __FreeBSD__
+#define CTL_KERN 1
+#define KERN_PROC 14
+#define KERN_PROC_PATHNAME 12
+#endif
 int sysctl(const int *name, unsigned int namelen, void *oldp, size_t *oldlenp, const void *newp, size_t newlen);
 int sysctlbyname(const char *name, void *oldp, size_t *oldlenp, const void *newp, size_t newlen);
 ")
