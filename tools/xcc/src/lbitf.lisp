@@ -169,24 +169,29 @@
     (bf-cut f ta (rr d) 0 (rr (+ d 1))))
   0)
 
+(defun incdec-value (ta k w dst old step)
+  "The new value for both ++ and --. A _Bool promotes to int and converts back by testing for nonzero.
+   Adding one always gives true. Subtracting one toggles the original bit. DST may be STEP."
+  (declare (type (unsigned-byte 32) ta k dst old step) (type (signed-byte 32) w))
+  (let ((up (or (= k +ca-preinc+) (= k +ca-postinc+))))
+    (cond ((not (isbool ta)) (ir-step (isflt ta) up w dst old step))
+          (up (unless (= dst step) (ir-move dst step)))
+          (t (ir-xor w dst old step))))
+  0)
+
 (defun bf-incdec (n d)
   "++ and -- of a bit-field member, before and after"
   (declare (type (unsigned-byte 32) n d))
   (let* ((a (ca a n)) (k (ca kind n)) (ta (ca ty a)) (f (bf-of a)) (w (need ta "an increment of a bit-field"))
-         (inc (or (= k +ca-preinc+) (= k +ca-postinc+))) (pre (or (= k +ca-preinc+) (= k +ca-predec+)))
+         (pre (or (= k +ca-preinc+) (= k +ca-predec+)))
          (off 0))
     (declare (type (unsigned-byte 32) a k ta f) (type (signed-byte 32) w) (type (signed-byte 64) off))
-    (when (isbool ta)
-      (lrefuse "an increment of a bool")
-      (return-from bf-incdec 0))
     (deep (+ d 9))
     (setq off (bf-addr a d))
     (unless (lw-ok) (return-from bf-incdec 0))
     (bf-get f ta (rr d) off (+ d 1))
     (ir-const32 (rr (+ d 2)) 1)
-    (if inc
-        (ir-add w (rr (+ d 2)) (rr (+ d 1)) (rr (+ d 2)))
-        (ir-sub w (rr (+ d 2)) (rr (+ d 1)) (rr (+ d 2))))
+    (incdec-value (ct fty f) k w (rr (+ d 2)) (rr (+ d 1)) (rr (+ d 2)))
     (bf-put f (rr (+ d 2)) (rr d) off (+ d 3))
     (when (/= (logand (ct qual (ct fty f)) +cq-volatile+) 0) (ir-volatile))
     (if pre

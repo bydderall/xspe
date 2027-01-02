@@ -769,6 +769,9 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
         add_test(NAME xcc_tail
             COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DCC=${CMAKE_C_COMPILER} -DSRC=${cc_t}/tail.c
                 -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_tail -P ${cc_t}/tail.cmake)
+        add_test(NAME xcc_bool_inc
+            COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DSRC=${cc_t}/bool_inc.c
+                -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_bool_inc -P ${cc_t}/bool_inc.cmake)
         add_test(NAME xcc_constant_saves
             COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DCC=${CMAKE_C_COMPILER} -DSRC=${cc_t}/constant_saves.c
                 -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_constant_saves -P ${cc_t}/constant_saves.cmake)
@@ -978,7 +981,7 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
 
         # These drivers link with xcc's sibling cbcaot without passing its path to CTest.
         foreach(name IN ITEMS
-                c2host cas128_wait ccline constant_saves decls divwidths dwarf dynelf_custom dynelf_own dynelf_system
+                bool_inc c2host cas128_wait ccline constant_saves decls divwidths dwarf dynelf_custom dynelf_own dynelf_system
                 exec exec_said float_home fp_loop_res frame frame_values goto_loop hostcode hostind hostos_waitprobe
                 ir_inline_sqrt itimer_stat_dir ldsink local_color mainret noreturn opt opts oslibc qsort_malloc
                 r2_cbcaot_lib randprog range realpath rlimit_cpuid runtime_above_image sink_to_way start_dispatch
