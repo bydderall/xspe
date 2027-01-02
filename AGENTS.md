@@ -123,8 +123,10 @@ benchmarks live in `.claude/rules/`.
 - **Name the compiler in each pull request and issue (#6851).** xcc is the default for the kit and its tools.
   Write one of these lines under `Verification` in a PR. Write it also in an issue about a build or a run.
   - `Compiler: xcc`
-  - `Compiler: clang 23.1.6 (REASON)` for a different compiler. Give its version and the reason.
+  - `Compiler: clang 23.1.6 (the tools)` for a different compiler. Give its version. Then say what it compiled, or why xcc
+    did not.
   - `Compiler: none (REASON)` for a change that builds nothing.
+  - The line names the compiler. Do not write who built it, on which machine or with which command.
 - **Read [docs/project/landing.md](docs/project/landing.md) for how a change lands.** The reader writes `lands at <commit>` and adds `train-next`. The train
   takes it at once.
   - Plan searches read `src/isel/`, most of `src/core/`, the descriptions in `src/isa/` and ctil.

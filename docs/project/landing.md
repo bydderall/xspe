@@ -14,7 +14,7 @@
 
 ## In short
 
-1. The author tests the change, writes what ran and what did not (naming what compiled the kit and tools under `## Verification`: `Compiler: xcc`, the default, or `Compiler: <cc> <version> (why)` / `Compiler: none (why)`), and adds `needs-review`.
+1. The author tests the change, writes what ran and what did not (naming what compiled the kit and tools under `## Verification`: `Compiler: xcc`, the default, or `Compiler: <cc> <version> (what it compiled, or why xcc did not)` / `Compiler: none (why)`; never who built it or where), and adds `needs-review`.
 2. One other person reads it, writes `lands at <commit>` on the pull request, and adds `train-next`.
 3. The next train takes it. It goes at once, not at an hour.
 4. A change to a file that the plan searches read goes into a plan group, which is this project's release candidate.

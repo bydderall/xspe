@@ -14,12 +14,13 @@ Small: REASON
 ## Verification
 
 <!--
-Keep one of these lines: what compiled the kit and the build's own tools (ctil, xcc) for the results below. xcc is the
-default of both (#6851); another compiler takes its version and why it was needed. `none` is for a change that builds nothing.
+Keep one of these lines. It names the compiler, and nobody and no machine that ran it. xcc is the default of the kit and of
+the build's own tools (#6851). Another compiler takes its version, and behind it what it compiled, or why xcc did not.
 Compiler: xcc
-Compiler: clang 23.1.6 (WHY)
-Compiler: xcc kit, clang 23.1.6 tools (WHY)
-Compiler: none (WHY)
+Compiler: clang 23.1.6 (the kit and the tools)
+Compiler: xcc (the kit), clang 23.1.6 (the tools)
+Compiler: clang 23.1.6 (xcc makes no program for LV2 yet)
+Compiler: none (only documents change)
 -->
 
 <!--

@@ -7,8 +7,8 @@ Checks a PR description against the repository's PR template so pull requests ca
   - Every required checklist item from .github/PULL_REQUEST_TEMPLATE.md present and signed off (- [x])
   - Zero unchecked checkboxes (- [ ]) anywhere outside fenced code blocks
   - A concrete justification for any N/A sign-off (and rejecting N/A on unconditional items)
-  - The compiler of the kit and of the build's tools (#6851): `Compiler: xcc`, or another one with its version and why,
-    `Compiler: clang 23.1.6 (WHY)`, or `Compiler: none (WHY)`. A pull request opened before COMPILER_LINE_SINCE is warned.
+  - The compiler of the kit and of the build's tools (#6851): `Compiler: xcc`, or another one with its version and what it compiled
+    or why xcc did not, `Compiler: clang 23.1.6 (the tools)`, or `Compiler: none (WHY)`. A pull request opened before COMPILER_LINE_SINCE is warned.
 
 Warns, and never fails, when the body has not exactly one line that says what the pull request is in the plan (#6078):
 `Plan: closes #N`, `Plan: part of #N`, `Feature: #N, extends FORM` or `Small: REASON`.
@@ -45,7 +45,7 @@ COMPILER_LINE_SINCE = '2027-01-02T00:00:00Z'
 COMPILER_LINE_RE = re.compile(r'^\s*(?:[-*+]\s+)?compilers?:\s*(.*?)\s*$', re.IGNORECASE)
 COMPILER_OTHER_RE = re.compile(r'(?<![\w-])(?:clang(?:\+\+|-cl)?|gcc|g\+\+|cc|c\+\+|cl|msvc|icx|tcc|none)(?![\w+])', re.IGNORECASE)
 COMPILER_WHY_RE = re.compile(r'\(\s*[^\s()]+\s+[^\s()]+[^()]*\)')
-COMPILER_FORMS = '`Compiler: xcc`, `Compiler: clang 23.1.6 (WHY)` or `Compiler: none (WHY)`'
+COMPILER_FORMS = '`Compiler: xcc`, `Compiler: clang 23.1.6 (the tools)` or `Compiler: none (WHY)`'
 
 REQUIRED_SECTIONS = (
     'summary',
@@ -429,7 +429,7 @@ def check_compiler_line(body_text):
         if not others and not re.search(r'\w', outside):
             what = 'names none'
         elif not COMPILER_WHY_RE.search(value):
-            what = 'does not say in parentheses why it is not xcc'
+            what = 'does not say in parentheses what it compiled, or why it is not xcc'
         elif [o.lower() for o in others] != ['none'] and not re.search(r'\d', outside):
             what = "does not give the compiler's version"
         else:

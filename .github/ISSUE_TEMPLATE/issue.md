@@ -7,12 +7,12 @@ labels: ''
 ## Context
 
 <!--
-Keep one of these lines for any issue about a build or a run (#6851). xcc is the default for the kit and its tools;
-another compiler takes its version and why it was needed. `none` is for a design or documentation issue.
+Keep one of these lines for any issue about a build or a run (#6851). It names the compiler, not who or what machine ran it.
+xcc is the default; another one takes its version and what it compiled. `none` is for a design or documentation issue.
 -->
 Compiler: xcc
-<!-- Compiler: clang 23.1.6 (WHY) -->
-<!-- Compiler: none (WHY) -->
+<!-- Compiler: clang 23.1.6 (the kit and the tools) -->
+<!-- Compiler: none (a design issue) -->
 
 - **Host / Machine:** <!-- e.g. Linux x86-64, FreeBSD x86-64, Windows x86-64, Android AArch64, PS3 LV2 -->
 
