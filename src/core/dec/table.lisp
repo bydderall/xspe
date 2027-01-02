@@ -115,6 +115,7 @@
 (defconstant +dec-end-switch+ 3)  ; COND a value: SWITCHES' cells (DW-) from S0, S1 of them; the default is S2
 (defconstant +dec-end-return+ 4)  ; COND the value given back, 0: none
 (defconstant +dec-end-never+ 5)   ; a call that does not come back, a trap
+(defconstant +dec-blk-irreducible+ 128) ; DB-FLAGS: an edge goes back to this block from one that it does not dominate
 (define-soa (dec-block :conc-name db-) 8191
   (pc (unsigned-byte 32)) (end (unsigned-byte 8)) (flags (unsigned-byte 8))
   (cond (unsigned-byte 32)) (s0 (unsigned-byte 32)) (s1 (unsigned-byte 32)) (s2 (unsigned-byte 32))
@@ -138,12 +139,14 @@
 (defconstant +dec-st-block+ 1)     ; the values of the block BLOCK, but its end
 (defconstant +dec-st-if+ 2)        ; COND (INVERT 1: not it), BODY, ELSE
 (defconstant +dec-st-while+ 3) (defconstant +dec-st-do+ 4) (defconstant +dec-st-loop+ 5) ; while, do while, for (;;)
-(defconstant +dec-st-for+ 6)       ; INIT, COND, STEP, BODY
+(defconstant +dec-st-for+ 6)       ; INIT, COND, STEP, BODY: INIT and STEP are statements
 (defconstant +dec-st-switch+ 7)    ; COND; BODY the cases
 (defconstant +dec-st-case+ 8)      ; VALUE, its statements BODY; it goes on into the next case without a break
 (defconstant +dec-st-default+ 9)
 (defconstant +dec-st-break+ 10) (defconstant +dec-st-continue+ 11) (defconstant +dec-st-return+ 12)
 (defconstant +dec-st-goto+ 13) (defconstant +dec-st-label+ 14) ; BLOCK: the block that the label names
+(defconstant +dec-st-edge+ 15)   ; VALUE the edge (DEC-SR-EDGE); INIT /= 0: that phi alone; STEP /= 0: all but that phi
+(defconstant +dec-st-value+ 16)  ; COND the value
 (define-soa (dec-stmt :conc-name ds-) 32767
   (kind (unsigned-byte 8)) (invert (unsigned-byte 8)) (block (unsigned-byte 32)) (cond (unsigned-byte 32))
   (value (unsigned-byte 64)) (init (unsigned-byte 32)) (step (unsigned-byte 32))
@@ -401,6 +404,20 @@
   (let ((x v))
     (declare (type (unsigned-byte 32) x))
     (loop (when (= (dv-to x) 0) (return x)) (setq x (dv-to x)))))
+
+(defun dec-func-at (addr)
+  "the function that starts at ADDR, 0: none. They are in order of address"
+  (declare (type (unsigned-byte 64) addr))
+  (let ((lo 1) (hi (df-count)) (r 0))
+    (declare (type (unsigned-byte 32) lo hi r))
+    (loop
+      (when (> lo hi) (return))
+      (let ((m (ash (+ lo hi) -1)))
+        (declare (type (unsigned-byte 32) m))
+        (cond ((= (df-addr m) addr) (setq r m) (return))
+              ((< (df-addr m) addr) (setq lo (1+ m)))
+              (t (setq hi (1- m))))))
+    r))
 
 (defun dec-replace (v x)
   "every later reader of V reads X: DEC-SETTLE rewrites the operands"

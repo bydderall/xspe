@@ -120,6 +120,24 @@
           ((= op (dop ule)) (dec-vn-value (dop ult) 1 b a 0 0))
           (t (dec-vn-value (dop lnot) 1 v 0 0 0)))))
 
+(defun dec-none-of-p (v at w)
+  "are the W bits of V from bit AT up 0 by what made it: shifted past, masked off, above what was extended?"
+  (declare (type (unsigned-byte 32) v) (type (unsigned-byte 8) at w))
+  (let ((x v) (lo at) (r nil))
+    (declare (type (unsigned-byte 32) x) (type (unsigned-byte 8) lo))
+    (dotimes (n 4)
+      (let ((op (dv-op x)) (a (dv-a x)) (b (dv-b x)))
+        (declare (type (unsigned-byte 8) op) (type (unsigned-byte 32) a b))
+        (cond ((= op (dop const)) (setq r (= (logand (ash (dv-imm x) (- lo)) (dec-mask w)) 0)) (return))
+              ((= op (dop zext)) (when (>= lo (dv-width a)) (setq r t) (return)) (setq x a))
+              ((and (= op (dop and)) (dec-const-p b) (= (logand (ash (dv-imm b) (- lo)) (dec-mask w)) 0)) (setq r t) (return))
+              ((and (= op (dop shl)) (dec-const-p b))
+               (when (<= (+ lo w) (dv-imm b)) (setq r t) (return))
+               (when (< lo (dv-imm b)) (return))
+               (setq lo (- lo (wrap 8 (dv-imm b))) x a))
+              (t (return)))))
+    r))
+
 (defun dec-mk-fit (w x signed)
   "X in W bits: its low ones, or extended, by its sign when SIGNED is 1"
   (declare (type (unsigned-byte 8) w signed) (type (unsigned-byte 32) x))
@@ -141,6 +159,8 @@
                        (>= w 8))
                   (dec-mk op w (dec-mk-fit w a 0) (dec-mk-fit w (dv-b x) 0)))
                  ((and (= op (dop shl)) (dec-const-p (dv-b x)) (>= (dv-imm (dv-b x)) w)) (dec-k w 0))
+                 ((and (or (= op (dop or)) (= op (dop xor))) (< w 8) (dec-none-of-p (dv-b x) 0 w)) (dec-mk-fit w a 0))
+                 ((and (or (= op (dop or)) (= op (dop xor))) (< w 8) (dec-none-of-p a 0 w)) (dec-mk-fit w (dv-b x) 0))
                  (t (dec-vn-value (dop trunc) w x 0 0 0))))
           ((= op (dop zext)) (dec-vn-value (dop zext) w a 0 0 0))
           ((and (= op (dop sext)) (= signed 1)) (dec-vn-value (dop sext) w a 0 0 0))
@@ -166,6 +186,9 @@
            (let ((k (wrap 8 (dv-imm b))))
              (declare (type (unsigned-byte 8) k))
              (cond ((<= (+ at w) k) (dec-k w 0)) ((>= at k) (dec-mk-bits w a (- at k))) (t (dec-vn-value (dop bits) w x (dec-k 8 at) 0 0)))))
+          ;; one of two that are put together has none of them
+          ((and (or (= op (dop or)) (= op (dop xor))) (dec-none-of-p (dv-b x) at w)) (dec-mk-bits w a at))
+          ((and (or (= op (dop or)) (= op (dop xor))) (dec-none-of-p a at w)) (dec-mk-bits w (dv-b x) at))
           ((and (or (= op (dop or)) (= op (dop xor))) (not (dec-const-p b)) (< *dec-bits-depth* 12))
            (setq *dec-bits-depth* (+ *dec-bits-depth* 3))
            (let ((y (dec-mk-bits w a at)) (z (dec-mk-bits w b at)))

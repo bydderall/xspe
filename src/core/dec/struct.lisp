@@ -19,8 +19,6 @@
 
 (in-package :core.dec)
 
-(defconstant +dec-st-edge+ 15)   ; VALUE the edge (DEC-SR-EDGE); INIT /= 0: that phi alone; STEP /= 0: all but that phi
-(defconstant +dec-st-value+ 16)  ; COND the value
 
 (defconstant +dec-sr-end+ #xFFFFFFFF)  ; a place after every value of a block; as an edge: none
 (defconstant +dec-sr-deep+ 200)        ; statements inside one another; a block deeper is reached by a goto

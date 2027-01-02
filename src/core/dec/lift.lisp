@@ -852,13 +852,9 @@
       (loop for r in regs
             for width = (core::rf-width r)
             for storage = (or (core::rf-storage r) (and (integerp width) width))
-            ;; a register whose every bit has a name of its own is that many variables
-            for bits = (and (integerp storage) (<= storage 32) (null (core::rf-count r))
-                            (= (1- (ash 1 storage))
-                               (reduce #'logior (loop for (nil lsb n count stride) in (core::rf-fields r)
-                                                      when (eql n 1)
-                                                        append (loop for k below (or count 1) collect (ash 1 (+ lsb (* k (or stride 0))))))
-                                       :initial-value 0)))
+            ;; a register that has bits with names of their own, flags, is as many variables as it has bits
+            for bits = (and (integerp storage) (<= storage 64) (null (core::rf-count r))
+                            (some (lambda (d) (eql (third d) 1)) (core::rf-fields r)))
             for role = (cond ((eq r fpr) :fpr) (t (core::rf-role r)))
             when (and (integerp storage) (or bits (find storage '(1 8 16 32 64)) (and (= storage 128) (eq role :fpr))))
               collect (let* ((unit (case role (:gpr (min word storage)) (:fpr (min fbits storage)) (t (if bits 1 storage))))
@@ -1329,20 +1325,6 @@
         ((logtest loc +lf-loc-two+)
          (dec-mk-concat (dec-lf-get (1+ (logand loc #xFFFF))) (dec-lf-get (logand loc #xFFFF))))
         (t (dec-lf-get loc))))
-
-(defun dec-func-at (addr)
-  "the function that starts at ADDR, 0: none. They are in order of address"
-  (declare (type (unsigned-byte 64) addr))
-  (let ((lo 1) (hi (df-count)) (r 0))
-    (declare (type (unsigned-byte 32) lo hi r))
-    (loop
-      (when (> lo hi) (return))
-      (let ((m (ash (+ lo hi) -1)))
-        (declare (type (unsigned-byte 32) m))
-        (cond ((= (df-addr m) addr) (setq r m) (return))
-              ((< (df-addr m) addr) (setq lo (1+ m)))
-              (t (setq hi (1- m))))))
-    r))
 
 (defun dec-lf-call (target)
   "a call of TARGET here: its arguments, and what it changes"
@@ -2276,12 +2258,14 @@
                      (when (= to 0) (setq to (dec-k ,(getf *lf* :addr-width) (+ *dec-at-address* ,(* (1+ (getf *lf* :delay)) (getf *lf* :insn-bytes))))))
                      ;; where the instructions after the jump do not run
                      (when (and (/= skip 0) (not (dec-lf-false-p skip)))
-                       (let ((b *lf-cur*) (run (dec-lf-inner-block)) (off (dec-lf-inner-block)))
-                         (declare (type (unsigned-byte 32) b run off))
+                       ;; the two ways first: the opposite of a compare is found among the values of its own block
+                       (let ((b *lf-cur*) (run (dec-lf-inner-block)) (off (dec-lf-inner-block))
+                             (to-off (dec-lf-known to skip 1)) (to-run (dec-lf-known to skip 0)))
+                         (declare (type (unsigned-byte 32) b run off to-off to-run))
                          (setf (db-end b) +dec-end-if+ (db-cond b) skip (db-s0 b) off (db-s1 b) run)
                          (dec-lf-start-block off)
-                         (dec-lf-go (dec-lf-known to skip 1))
-                         (setq to (dec-lf-known to skip 0))
+                         (dec-lf-go to-off)
+                         (setq to to-run)
                          (dec-lf-start-block run)))
                      ,@(loop for k from 0 below (getf *lf* :delay)
                              collect `(,(name "STEP") (+ pc ,(* k (getf *lf* :insn-bytes)))))

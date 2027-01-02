@@ -11,7 +11,6 @@
 
 (in-package :core.dec)
 
-(defconstant +dec-blk-irreducible+ 128) ; DB-FLAGS: an edge goes back to this block from one that it does not dominate
 
 (defmacro define-dec-fl-array (name n type doc)
   "NAME, an array of N of TYPE, all 0"
