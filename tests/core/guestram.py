@@ -3,8 +3,8 @@
 """guestram.py - where each machine needs guest memory on a host that has little (src/core/guestram.lisp).
 
 Each machine whose Lisp files say OWN-STAGING is read as a build for LV2 that recompiles reads it, up to where the
-recompiler asks for its room (tools/ci/check-machines.py knows the files), and its line has the parts, {place, MiB}, their sum and the MiB that are left for
-the recompiler's code. A machine of the golden that says it no more, and one that says it and is not in the golden, both fail."""
+recompiler asks for its room (tools/ci/check-machines.py knows the files), and its line has the parts, {place, MiB}, their sum, the MiB that are left for
+the recompiler's code and those that the code leaves for the blocks kept from run to run. A machine of the golden that says it no more, and one that says it and is not in the golden, both fail."""
 
 import argparse
 import concurrent.futures
@@ -18,7 +18,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 SHOW = """(in-package :core)
 (let ((ram (mapcar (lambda (p) (list (first p) (/ (second p) #x100000))) (guest-ram))))
-  (format t "~{~{~8,'0Xh+~D~}~^ ~} = ~D MiB, ~D for code~%" ram (reduce #'+ (mapcar #'second ram)) (/ (host-code-room) #x100000)))
+  (format t "~{~{~8,'0Xh+~D~}~^ ~} = ~D MiB, ~D for code, ~D for kept blocks~%" ram (reduce #'+ (mapcar #'second ram)) (/ (host-code-room) #x100000)
+          (/ (host-room-left) #x100000)))
 """
 ROOM = 'src/core/coderoom.lisp'
 # the recompiler's plans, of which check-machines searches a few: it comes after ROOM

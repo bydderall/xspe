@@ -824,23 +824,11 @@ def hosts_missing(root: Path, kit_c: Path, resolute: str):
     """the host functions that the C of KIT_C calls and its resolute does not have: unix, those that no header it
     includes declares; a console, those that none of its files defines (check-hosts.py's list), as it shares unix.h's
     declarations and has its own part of the functions behind them"""
-    resolutes = root / 'tools/ctil/resolute'
-    todo = [resolutes / 'unix/unix.h', resolutes / 'common/ctilrt.h']
-    if resolute != 'unix':
-        todo = [p for pattern in CONSOLES[resolute] for p in resolutes.glob(pattern)]
-    seen, has = set(), set()
-    while todo:
-        path = todo.pop().resolve()
-        if path in seen:
-            continue
-        seen.add(path)
-        text = path.read_text(encoding='utf-8', errors='replace')
-        if resolute == 'unix':
-            has.update(re.findall(r'CTIL_N\((host_\w+)\)', text))
-        for name in re.findall(r'^\s*#\s*include\s+"([^"]+)"', text, re.M):
-            todo += [p for p in (path.parent / name, *sorted(resolutes.glob(f'*/{name}'))) if p.is_file()][:1]
-    if resolute != 'unix':
-        files = {p.relative_to(resolutes.resolve()).as_posix() for p in seen}
+    files = check_hosts.compiled(root, *CONSOLES.get(resolute, ('unix/unix.h', 'common/ctilrt.h')))
+    if resolute == 'unix':
+        base = root / check_hosts.RESOLUTES
+        has = {n for f in files for n in re.findall(r'CTIL_N\((host_\w+)\)', (base / f).read_text(encoding='utf-8', errors='replace'))}
+    else:
         has = {n for _, where, n in check_hosts.definitions(root, all=True) if where.split('resolute/')[1].split(':')[0] in files}
     text = kit_c.read_text(encoding='utf-8', errors='replace')
     missing = set(re.findall(r'\bkit_(host_\w+)\(', text)) - has

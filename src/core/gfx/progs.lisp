@@ -874,7 +874,7 @@
 
 (define-host-setting "SHADER_CACHE" "DIR"
   "persistent on-disk shader cache directory, or 0/off/false/none to disable (default <fs-root>/shader-cache)"
-  :when (:os :unix :win32))
+  :when (:os :unix :win32 :lv2 :horizon))
 
 (defhost host-blobcache-kit-get ((kit u64) (key-lo u64) (key-hi u64)
                                  (dst (simple-array (unsigned-byte 8) (1052672)))

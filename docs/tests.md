@@ -647,10 +647,18 @@ gives it in Lisp ([ctil.md](ctil.md#resolutes)) or a resolute's C function, not 
 says, for each layer, which resolutes are in its kit and which macro leaves C functions out of them; a layer with
 no row fails.
 
+It also keeps one for each system that a kit runs on. A kit with a recompiler is built for a console only now and then, and
+a host function that the console's C lacks shows there as an undefined symbol of the link. So each host function that a file
+of `src/rec` names is looked for in the C that `PLATFORMS` names for each word of `XSPE_PLATFORM`, its includes followed, and
+in the system's own layer. Where there is none, a row of `LACKS` says so, and which kits would ask for it. That takes a few
+seconds and no build. It reads text and expands no macro: the one name that a macro makes, a declared unit's `host-code-run-<unit>`,
+is written into it, and another such name, or a host function that only the rest of a kit asks for, is not seen. That a kit of a
+system links is its build's to say, and a complaint of the check is worth a build before it is believed.
+
 | Test | |
 |---|---|
 | `hosts_check` | the checkout |
-| `ci_check_hosts` | the check itself (`tools/ci/test-check-hosts.py`): a clean tree, a body and a C function by name and by a rule, a layer with no row, and stale rows |
+| `ci_check_hosts` | the check itself (`tools/ci/test-check-hosts.py`): a clean tree, a body and a C function by name and by a rule, a layer with no row, a system without a function that the recompiler asks for, a unit's blocks by the unit's name, and stale rows |
 
 ## The src/hostisa/ boundary check
 

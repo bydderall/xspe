@@ -19,7 +19,7 @@
 ;;;; them. While a switch of the whole run is on that changes what is emitted (*REC-MODE-CHECK*, *REC-STACK-CHECK*,
 ;;;; *REC-CALL-HOOK-ON*), nothing is taken and nothing kept.
 ;;;;
-;;;; The records lie in one array, in parts of 2 MB, none across two parts. A full part goes to disk on a host thread of
+;;;; The records lie in one array, in parts of 2 MB (+REC-KEPT-PART+), none across two parts. A full part goes to disk on a host thread of
 ;;;; its own, the last one when the run ends (REC-KEPT-SAVE): a run that is killed loses that one. A file has 64 parts at
 ;;;; most; the next run to find them all begins it anew with the later half (REC-KEPT-HALVE). The array only grows, so
 ;;;; a block is looked up with no lock once the disk was read (REC-KEPT-FIRST); records are added under the translation
@@ -30,8 +30,14 @@
 
 (in-package :rec)
 
-(defconstant +rec-kept-part+ 2097152 "the bytes of a part (host-blobcache-kit-get's buffer)")
-(defconstant +rec-kept-parts+ (if (rec-i386-p) 16 64) "a 32-bit host has fewer addresses to give")
+(defconstant +rec-kept-part+ +rec-aot-cache-cap+ "the bytes of a part (host-blobcache-kit-get's buffer)")
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun rec-kept-parts ()
+    "64, 16 on a 32-bit host, which has fewer addresses to give. A host that says how much memory a program has gives all of
+     an array at once: two parts are in what it reckons for the kit, and the code region's rest has the others"
+    (let ((left (build-value :room-left)) (most (if (rec-i386-p) 16 64)))
+      (if left (min most (+ 2 (floor left +rec-kept-part+))) most))))
+(defconstant +rec-kept-parts+ (rec-kept-parts))
 (defconstant +rec-kept-bytes+ (* +rec-kept-part+ +rec-kept-parts+))
 (defconstant +rec-kept-index+ (ash 1 (rec-slot-bits)) "places of the index, as many as block.lisp's table has: twice the records it may hold")
 (defconstant +rec-kept-places+ (if (fboundp 'dram-decorrelated-length) (dram-decorrelated-length +rec-kept-index+ 8) +rec-kept-index+)

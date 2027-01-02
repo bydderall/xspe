@@ -396,9 +396,10 @@
            (declare (type (unsigned-byte 8) need-perm))
            (dotimes (i entry-count)
              (let ((et (mem-read 64 (+ entries (* i 24) 16))))
-               (cond ((or (= et 0) (= et 1) (= et 3)) nil)
-                     ((= et 5) (setq need-perm 1))
-                     (t (return-from mm-ext-entries-check cell_eperm)))))
+               (case et
+                 ((0 1 3) nil)
+                 (5 (setq need-perm 1))
+                 (t (return-from mm-ext-entries-check cell_eperm)))))
            (if (and (/= need-perm 0)
                     (or (/= flags sys_memory_page_size_64k) (not (process-debug-or-root-p))))
                cell_eperm
@@ -624,7 +625,7 @@
                r)))))
 
 ;; the block at ADDR back to the user memory, or to the container it came from
-(deflv2 349 "sys_memory_free" ((addr u32))
+(deflv2 "sys_memory_free" ; addr
   (if (not (arena-holds *user-arena* addr))
       cell_einval
       (let ((g (ash (- addr (arena-base *user-arena*)) -16)))

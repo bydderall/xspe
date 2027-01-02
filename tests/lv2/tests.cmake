@@ -189,6 +189,7 @@ if(XSPE_MACHINE STREQUAL "ps3" AND NOT XSPE_MODE STREQUAL "lle" AND TARGET ${XSP
                 set(defs -UCTIL_ONE_THREAD)
                 set(want "sched_pingpong: 10000 handoffs in [0-9]+ usec \\([0-9]+ handoffs/s\\), timed_wait=[0-9]+ usec\nPASS: 10000 ping-pong handoffs\nsched_pingpong: PASS")
             elseif(t STREQUAL "files")
+                set(defs -UCTIL_ONE_THREAD) # the blob cache writes beside the run
                 set(want "kit: sys_fs_open \\(801\\) answered 80010012: [^\n]+/fs/t\nfiles: PASS")
             elseif(t STREQUAL "trap")
                 set(want "kit: trap:\nkit: the index is out of range at a test\nkit: called from( [0-9A-F]+)+\nkit: after [0-9]+ ms")

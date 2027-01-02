@@ -19,8 +19,8 @@
   (bank   #x0A000000 #x00010000 :ram #x05080000 :from *toy-bank* :limit #x00080000))
 
 (defun show-ram (what)
-  (format t "~A:~{ ~{~8,'0Xh+~D~}~}; ~D MiB for the recompiler~%" what
-          (mapcar (lambda (p) (list (first p) (/ (second p) #x100000))) (guest-ram)) (/ (host-code-room) #x100000)))
+  (format t "~A:~{ ~{~8,'0Xh+~D~}~}; ~D MiB for the recompiler, ~D more for its kept blocks~%" what
+          (mapcar (lambda (p) (list (first p) (/ (second p) #x100000))) (guest-ram)) (/ (host-code-room) #x100000) (/ (host-room-left) #x100000)))
 
 (guest-area "the cartridge" #x08000000 #x04000000 #x00400000)
 (guest-area "staging" #x0F000000 #x01000000 #x00180000)
@@ -33,6 +33,6 @@
 (show-ram "with a unit's pages")
 
 (build-code-room)
-(format t "the build model's :code-size: ~D~%" (build-value :code-size))
+(format t "the build model's :code-size: ~D, :room-left: ~D~%" (build-value :code-size) (build-value :room-left))
 (kept-guest-ram)
 ;; then src/hostisa/lv2parts.lisp prints the header

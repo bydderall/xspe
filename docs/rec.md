@@ -597,8 +597,9 @@ tells every word that it reads (`rec-kept-word`).
   than 512 words or one longer than 32 bits. A build whose blocks count themselves (`-DXSPE_REC_HEAT=ON`) keeps
   none.
 - **The files.** Parts of 2 MB, written on a host thread of their own as they fill, the last one as the run ends, and
-  64 of them at most (128 MB). A run that finds all 64 begins the file anew with the later half: what the newest runs met
-  stays.
+  64 of them at most (128 MB); a host that gives a program little memory has fewer
+  ([ps3-host.md](ps3-host.md#code-cache-and-executable-pages)). A run that finds all of them begins the file anew with the later
+  half: what the newest runs met stays.
 - **The check.** With `*rec-kept-on*` 2 nothing is taken: each block is translated and compared with its record, every
   byte. A difference is something that the key forgot. Run it on a guest's whole boot before giving the guest `:kept`.
 

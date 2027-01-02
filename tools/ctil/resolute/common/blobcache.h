@@ -108,19 +108,9 @@ int32_t CTIL_N(host_blobcache_kit_put_beside)(uint64_t kit, uint64_t key_lo, uin
 #include <sys/stat.h>
 #include <unistd.h>
 #endif
+#include "blobfmt.h"
 
-#define BLOBCACHE_MAGIC      0x43425358u /* "XSBC" little-endian */
-#define BLOBCACHE_VERSION    1u
-#define BLOBCACHE_HDR_BYTES  24u
-#define BLOBCACHE_MAX_LEN    0x7FFFFFFFu
 #define BLOBCACHE_PATH_CAP   1024u
-#define BLOBCACHE_KITS       3u /* two kits side by side and an update of one */
-#ifndef BLOBCACHE_MAX_BYTES
-#define BLOBCACHE_MAX_BYTES  (256ULL * 1024ULL * 1024ULL) /* per-kit disk cap */
-#endif
-#ifndef BLOBCACHE_MAX_FILES
-#define BLOBCACHE_MAX_FILES  8192u /* per-kit blob count cap */
-#endif
 #ifndef BLOBCACHE_TRIM_STEP
 #define BLOBCACHE_TRIM_STEP  128u /* check active kit cap every N puts */
 #endif
@@ -130,62 +120,9 @@ int32_t CTIL_N(host_blobcache_kit_put_beside)(uint64_t kit, uint64_t key_lo, uin
 #ifndef BLOBCACHE_TOUCH_AGE
 #define BLOBCACHE_TOUCH_AGE  3600ULL /* seconds before a cache hit refreshes mtime for LRU */
 #endif
-#define BLOBCACHE_FNV_BASIS  0xcbf29ce484222325ULL
-#define BLOBCACHE_FNV_PRIME  0x100000001b3ULL
 
 static int blobcache_override_set = 0;
 static char blobcache_override_dir[BLOBCACHE_PATH_CAP];
-
-static inline uint64_t blobcache_fnv1a(uint64_t h, const uint8_t *data, size_t n)
-{
-	size_t i;
-	for (i = 0; i < n; i++)
-		h = (h ^ (uint64_t)data[i]) * BLOBCACHE_FNV_PRIME;
-	return h;
-}
-
-static inline void blobcache_put_u32(uint8_t *p, uint32_t v)
-{
-	p[0] = (uint8_t)(v & 0xFFu);
-	p[1] = (uint8_t)((v >> 8) & 0xFFu);
-	p[2] = (uint8_t)((v >> 16) & 0xFFu);
-	p[3] = (uint8_t)((v >> 24) & 0xFFu);
-}
-
-static inline uint32_t blobcache_get_u32(const uint8_t *p)
-{
-	return (uint32_t)p[0]
-	     | ((uint32_t)p[1] << 8)
-	     | ((uint32_t)p[2] << 16)
-	     | ((uint32_t)p[3] << 24);
-}
-
-static inline void blobcache_put_u64(uint8_t *p, uint64_t v)
-{
-	blobcache_put_u32(p, (uint32_t)(v & 0xFFFFFFFFULL));
-	blobcache_put_u32(p + 4, (uint32_t)(v >> 32));
-}
-
-static inline uint64_t blobcache_get_u64(const uint8_t *p)
-{
-	return (uint64_t)blobcache_get_u32(p)
-	     | ((uint64_t)blobcache_get_u32(p + 4) << 32);
-}
-
-static inline int blobcache_is_disabled_str(const char *s)
-{
-	if (!s || !s[0])
-		return 1;
-	if (strcmp(s, "0") == 0)
-		return 1;
-	if (strcmp(s, "off") == 0 || strcmp(s, "OFF") == 0 || strcmp(s, "Off") == 0)
-		return 1;
-	if (strcmp(s, "false") == 0 || strcmp(s, "FALSE") == 0 || strcmp(s, "False") == 0)
-		return 1;
-	if (strcmp(s, "none") == 0 || strcmp(s, "NONE") == 0 || strcmp(s, "None") == 0)
-		return 1;
-	return 0;
-}
 
 static inline void host_blobcache_set_dir(const char *dir)
 {
@@ -323,33 +260,6 @@ static inline int blobcache_format_path(char *out, size_t cap, const char *dir,
 	                 (unsigned long long)key_hi, (unsigned long long)key_lo,
 	                 suffix);
 	return n > 0 && (size_t)n < cap;
-}
-
-/* 1 when S starts with N lower case hex digits */
-static inline int blobcache_hex(const char *s, int n)
-{
-	int i;
-	for (i = 0; i < n; i++)
-		if (!((s[i] >= '0' && s[i] <= '9') || (s[i] >= 'a' && s[i] <= 'f')))
-			return 0;
-	return 1;
-}
-
-/* 1 when NAME is one this cache gives a file in a kit's folder: a blob, a blob being written, "used" */
-static inline int blobcache_own_file(const char *name)
-{
-	size_t n = strlen(name);
-	if (strcmp(name, "used") == 0)
-		return 1;
-	if (n < 37 || !blobcache_hex(name, 16) || name[16] != '_' || !blobcache_hex(name + 17, 16) || name[33] != '.')
-		return 0;
-	return strcmp(name + 33, ".bin") == 0 || strcmp(name + n - 8, ".bin.tmp") == 0;
-}
-
-static inline int blobcache_own_bin(const char *name)
-{
-	return strlen(name) == 37 && blobcache_hex(name, 16) && name[16] == '_' &&
-	       blobcache_hex(name + 17, 16) && strcmp(name + 33, ".bin") == 0;
 }
 
 /* FN of each folder (DIRS 1) or each file (DIRS 0) in DIR, no link among them, with mtime and byte size */
@@ -1009,8 +919,7 @@ int32_t CTIL_N(host_blobcache_kit_get)(uint64_t kit, uint64_t key_lo, uint64_t k
 	char path[BLOBCACHE_PATH_CAP];
 	uint8_t hdr[BLOBCACHE_HDR_BYTES];
 	FILE *f;
-	uint32_t magic, version, plen, reserved;
-	uint64_t want_crc, got_crc;
+	uint32_t plen;
 	long sz;
 
 	if (!dst || cap == 0)
@@ -1033,15 +942,8 @@ int32_t CTIL_N(host_blobcache_kit_get)(uint64_t kit, uint64_t key_lo, uint64_t k
 		return 0;
 	}
 
-	magic    = blobcache_get_u32(hdr + 0);
-	version  = blobcache_get_u32(hdr + 4);
-	plen     = blobcache_get_u32(hdr + 8);
-	reserved = blobcache_get_u32(hdr + 12);
-	want_crc = blobcache_get_u64(hdr + 16);
-
-	if (magic != BLOBCACHE_MAGIC || version != BLOBCACHE_VERSION || reserved != 0 ||
-	    plen == 0 || plen > BLOBCACHE_MAX_LEN || plen > cap ||
-	    (uint64_t)sz != (uint64_t)BLOBCACHE_HDR_BYTES + (uint64_t)plen) {
+	plen = blobcache_head_len(hdr, (uint64_t)sz, cap);
+	if (plen == 0) {
 		fclose(f);
 		return 0;
 	}
@@ -1052,9 +954,7 @@ int32_t CTIL_N(host_blobcache_kit_get)(uint64_t kit, uint64_t key_lo, uint64_t k
 	}
 	fclose(f);
 
-	got_crc = blobcache_fnv1a(BLOBCACHE_FNV_BASIS, hdr, 16);
-	got_crc = blobcache_fnv1a(got_crc, dst, (size_t)plen);
-	if (got_crc != want_crc)
+	if (!blobcache_whole(hdr, dst, plen))
 		return 0;
 
 	blobcache_touch_if_old(path);
@@ -1068,7 +968,6 @@ int32_t CTIL_N(host_blobcache_kit_put)(uint64_t kit, uint64_t key_lo, uint64_t k
 	char tmp[BLOBCACHE_PATH_CAP];
 	char tmp_suffix[64];
 	uint8_t hdr[BLOBCACHE_HDR_BYTES];
-	uint64_t crc;
 	FILE *f;
 	int sn;
 
@@ -1086,13 +985,7 @@ int32_t CTIL_N(host_blobcache_kit_put)(uint64_t kit, uint64_t key_lo, uint64_t k
 	if (!blobcache_format_path(tmp, sizeof tmp, dir, key_lo, key_hi, tmp_suffix))
 		return 0;
 
-	blobcache_put_u32(hdr + 0, BLOBCACHE_MAGIC);
-	blobcache_put_u32(hdr + 4, BLOBCACHE_VERSION);
-	blobcache_put_u32(hdr + 8, len);
-	blobcache_put_u32(hdr + 12, 0u);
-	crc = blobcache_fnv1a(BLOBCACHE_FNV_BASIS, hdr, 16);
-	crc = blobcache_fnv1a(crc, src, (size_t)len);
-	blobcache_put_u64(hdr + 16, crc);
+	blobcache_head(hdr, src, len);
 
 	f = fopen(tmp, "wb");
 	if (!f)

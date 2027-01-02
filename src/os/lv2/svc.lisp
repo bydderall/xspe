@@ -78,6 +78,7 @@
 (defsvc-decl 337 sys-mmapper-search-and-map "sys_mmapper_search_and_map" :ret s32
   :args ((start-addr u32) (mem-id u32) (flags u64) (alloc-addr u32)))
 (defsvc-decl 348 sys-memory-allocate "sys_memory_allocate" :ret s32 :args ((size u64) (flags u64) (alloc-addr u32)))
+(defsvc-decl 349 sys-memory-free "sys_memory_free" :ret s32 :args ((addr u32)))
 (defsvc-decl 351 sys-memory-get-page-attribute "sys_memory_get_page_attribute" :ret s32 :args ((addr u32) (attr u32)))
 (defsvc-decl 352 sys-memory-get-user-memory-size "sys_memory_get_user_memory_size" :ret s32 :args ((mem-info u32)))
 (defsvc-decl 379 sys-sm-shutdown "sys_sm_shutdown" :ret s32 :args ((op u16) (param u32) (size u64)))
@@ -111,6 +112,7 @@
 (defsvc-decl 809 sys-fs-fstat "sys_fs_fstat" :ret s32 :args ((fd u32) (sb (out cell-fs-stat))))
 (defsvc-decl 811 sys-fs-mkdir "sys_fs_mkdir" :ret s32 :args ((path u32) (mode s32)))
 (defsvc-decl 812 sys-fs-rename "sys_fs_rename" :ret s32 :args ((from u32) (to u32)))
+(defsvc-decl 813 sys-fs-rmdir "sys_fs_rmdir" :ret s32 :args ((path u32)))
 (defsvc-decl 814 sys-fs-unlink "sys_fs_unlink" :ret s32 :args ((path u32)))
 (defsvc-decl 818 sys-fs-lseek "sys_fs_lseek" :ret s32
   :args ((fd u32) (offset s64) (whence u32) (pos (out u64))))

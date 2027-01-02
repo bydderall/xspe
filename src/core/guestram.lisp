@@ -61,6 +61,8 @@
             (push (cons (car s) (cdr s)) out)))
       (loop for (from . to) in (reverse out) collect (list (* from mib) (* (- to from) mib)))))
 
+  (defun guest-ram-mib () "what GUEST-RAM takes, in MiB" (/ (reduce #'+ (mapcar #'second (guest-ram))) #x100000))
+
   (defun host-code-room ()
     "the bytes of the recompiler's code region on a host that says how much memory a program has, else nil. :host-ram
      (:mib N :kit K :free F :least L :most M :units U): of N MiB, what the machine's memory, the kit's own K and F to stay free
@@ -69,18 +71,26 @@
     (destructuring-bind (&key mib kit free least most units) (getf (find-model 'build nil) :host-ram)
       (declare (ignore units))
       (when most
-        (let* ((parts (guest-ram)) (guest (/ (reduce #'+ (mapcar #'second parts)) #x100000)) (left (- mib guest kit free)))
+        (let* ((parts (guest-ram)) (guest (guest-ram-mib)) (left (- mib guest kit free)))
           (when (< left least)
             (error "~D MiB are left for the recompiler's code, and it needs ~D: ~D that the host has (XSPE_LV2_RAM_MIB) less the machine's ~D (~{~{~8,'0Xh+~D~}~^ ~}), the kit's ~D and ~D to stay free"
                    left least mib guest (mapcar (lambda (p) (list (first p) (/ (second p) #x100000))) parts) kit free))
-          (* #x100000 (min most left)))))))
+          (* #x100000 (min most left))))))
+
+  (defun host-room-left ()
+    "the bytes that the code region leaves of the memory that HOST-CODE-ROOM shares out, or nil as it"
+    (let ((code (host-code-room)))
+      (when code
+        (destructuring-bind (&key mib kit free &allow-other-keys) (getf (find-model 'build nil) :host-ram)
+          (- (* #x100000 (- mib (guest-ram-mib) kit free)) code))))))
 
 (defmacro build-code-room ()
-  "HOST-CODE-ROOM is the build model's :code-size, which the recompiler takes (+CODE-SIZE+, src/rec/hosts.lisp)"
+  "HOST-CODE-ROOM is the build model's :code-size, which the recompiler takes (+CODE-SIZE+, src/rec/hosts.lisp), and what it
+   leaves is :room-left, for the blocks kept from run to run (+REC-KEPT-PARTS+, src/rec/kept.lisp)"
   `(eval-when (:compile-toplevel :load-toplevel :execute)
      (setq *guest-ram-said* (guest-ram))
      (when (host-code-room)
-       (register-model 'build (list* :code-size (host-code-room) (find-model 'build))))))
+       (register-model 'build (list* :code-size (host-code-room) :room-left (host-room-left) (find-model 'build))))))
 
 (defmacro kept-guest-ram ()
   "refuses a build in which the machine said more of its memory after BUILD-CODE-ROOM: no RAM would be there, and the

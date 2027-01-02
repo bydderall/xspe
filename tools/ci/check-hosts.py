@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""check-hosts.py - a host function has one implementation in a kit: a layer's Lisp body or a resolute's C, not both.
+"""check-hosts.py - a host function has one implementation in a kit: a layer's Lisp body or a resolute's C, not both and not none.
 
 A host layer answers a DEFHOST in Lisp (DEFHOST-BODY, DEFHOST-IF and DEFHOST-BODIES, src/hostisa/body.lisp). ctil then makes no call
 of the C function of that name, so a C one that is left in the same kit is dead, and the two can differ with nobody told.
@@ -15,6 +15,14 @@ A C function in #ifndef CTIL_HOST_BODY_<its name> is left out where a layer answ
 no row.
 
 A layer with no row fails, and so does a row with no layer or with a resolute that is not there.
+
+And the recompiler's: a kit with one is built for each system only now and then, and a host function that its C lacks is an undefined symbol at
+that kit's link. So each host function that the files under src/rec name has a definition in the C of every system of XSPE_PLATFORM
+(cmake/platforms.cmake; PLATFORMS has the folder) or a body in the system's own layer, or a row of LACKS says which systems have none and which
+kits would ask for it. A name with neither fails, and so does a row's that the system has by now. So is CTIL_N(valloc), which a file with a
+DEFINE-VALLOC asks for.
+It reads text and expands no macro: it knows the one name that a macro makes (OF_A_UNIT), and not a name that another would make, nor the host
+functions that the rest of a kit asks for. That a kit links is for a build of it to say, and a complaint here is worth one before it is believed.
 
 Usage: check-hosts.py [--root DIR]
 """
@@ -41,12 +49,37 @@ LAYERS = {
                              'off': ('CTIL_LV2_LISP_HOST', 'CON_NO_HOST_FILES')},
 }
 
+# XSPE_PLATFORM's words: the folder of the system's C, and the layer that answers for it in Lisp
+PLATFORMS = {
+    'unix': ('unix', 'unixbody'),
+    'android': ('unix', 'unixbody'),
+    'win32': ('win32', 'winbody'),
+    'dos': ('dos', 'dosbody'),
+    'lv2': ('lv2', 'lv2body'),
+    'horizon': ('horizon', None),
+}
+RECOMPILER = 'src/rec'
+OF_A_UNIT = 'host-code-run-unit'  # REC-UNIT-NAMED (src/rec/unitrec.lisp) writes it by the name of each unit that has an :ISA, N64's RSP -run-rsp
+NOT_IN_A_KIT = ('mopsolv.lisp',)  # the build's own solver: its host functions are tools/cbcaot's
+# (host functions, the systems whose C has none, the kits that ask for them: one for such a system does not link, and its link says the name)
+LACKS = (
+    (('host_code_run_wide', 'host_code_run_chain_wide'), ('dos', 'lv2', 'horizon'), 'of a guest in a space of more than 32 bits'),
+    (('host_code_run_upto',), ('dos', 'lv2', 'horizon'), "of a guest with DEFINE-REC-PREFIX-EXIT, which x86-64's layer alone writes"),
+    (('host_code_link_own', 'host_code_chain_ctx', 'host_code_run_chain_spu'), ('dos', 'lv2', 'horizon'), "with the blocks of a guest's SPUs (lcode.lisp)"),
+    (('host_code_run_spu',), ('lv2', 'horizon'), "with the blocks of a guest's SPUs (spu.lisp)"),
+    (('host_code_base', 'host_code_stub'), ('dos',), "whose layer has the lookup's stub, which IA-32's has not"),
+    (('host_mem_base',), ('lv2', 'horizon'), 'for IA-32'),
+    (('host_mem_is_identity', 'host_wmem_is_identity'), ('lv2', 'horizon'), 'whose guest memory may lie at its own addresses (BUILD-IDENTITY-ADMISSIBLE-P)'),
+    (('host_console_file',), ('dos', 'lv2', 'horizon'), 'that count their blocks (XSPE_REC_HEAT)'),
+    (('host_lv2_sync',), ('unix', 'android', 'win32', 'dos', 'horizon'), "that write a unit's code for the host's SPUs (XSPE_REC_SPU), which LV2 alone has"),
+)
+
 FORMS_FILE = 'src/hostisa/body.lisp'  # defines the forms: no layer
 C_FILES = ('.c', '.h', '.m', '.inc')
 ONE = re.compile(r'\(defhost-body\s+(?:[^\s():]+::?)?([^\s()]+)', re.I)
 ONE_IF = re.compile(r'\(defhost-if\s+"([^"]+)"', re.I)
 RULE = re.compile(r'\(defhost-bodies\s+\(([^()]*)\)', re.I)
-C_FUNCTION = re.compile(r'CTIL_N\((host_\w+)\)\s*\(')
+C_FUNCTION = re.compile(r'CTIL_N\((host_\w+|valloc)\)\s*\(')  # valloc: the memory of a DEFINE-VALLOC's tables (ctilrt.h)
 IFNDEF_BODY = re.compile(r'^\s*#\s*ifndef\s+CTIL_HOST_BODY_(HOST_\w+)\b')
 ENDIF_LINE = re.compile(r'^\s*#\s*endif\b')
 IF_LINE = re.compile(r'^\s*#\s*if(?:def|ndef)?\b')
@@ -59,7 +92,12 @@ def lisp_code(text):
 
 def c_code(text):
     """TEXT without its comments, its lines kept"""
-    return re.sub(r'/\*.*?\*/|//[^\n]*', lambda m: '\n' * m.group().count('\n'), text, flags=re.S)
+    return re.sub(
+        r'("(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\')|/\*.*?\*/|//[^\n]*',
+        lambda m: m.group(1) or '\n' * m.group().count('\n'),
+        text,
+        flags=re.S,
+    )
 
 
 def c_name(name):
@@ -141,6 +179,66 @@ def definitions(root, macro=None, all=False):
     return out
 
 
+def compiled(root, *patterns):
+    """the files of the resolutes that the C files of PATTERNS are made of: these, and what they include"""
+    base = (root / RESOLUTES).resolve()
+    todo, seen = [p for pattern in patterns for p in base.glob(pattern)], set()
+    while todo:
+        path = todo.pop().resolve()
+        if path in seen:
+            continue
+        seen.add(path)
+        for name in re.findall(r'^\s*#\s*include\s+"([^"]+)"', path.read_text(encoding='utf-8', errors='replace'), re.M):
+            todo += [p for p in (path.parent / name, *sorted(base.glob(f'*/{name}'))) if p.is_file()][:1]
+    return {p.relative_to(base).as_posix() for p in seen}
+
+
+def asked(root):
+    """{C name: the first file} of the host functions that the recompiler's files name"""
+    declared, units, out = set(), set(), {}
+    for path in sorted((root / 'src').rglob('*.lisp')):
+        text = path.read_text(encoding='utf-8', errors='replace')
+        if '(defunit ' in text:
+            units |= set(re.findall(r'^\(defunit\s+([^\s()]+)(?=[^\n]*(?:\n(?!\()[^\n]*)*?\s:isa\s)', lisp_code(text).lower(), re.M))
+        if '(defhost ' in text:
+            declared |= set(re.findall(r'\(defhost\s+([^\s(),]+)', lisp_code(text).lower()))
+    for path in sorted((root / RECOMPILER).rglob('*.lisp')):
+        if path.name not in NOT_IN_A_KIT:
+            code = re.sub(r'"(?:\\.|[^"\\])*"', ' ', lisp_code(path.read_text(encoding='utf-8', errors='replace')), flags=re.S).lower()
+            if '(define-valloc' in code:
+                out.setdefault('valloc', path.relative_to(root).as_posix())
+            for name in re.findall(r'(?<![\w*+-])host-[\w-]+(?![*+])', code):
+                if name in declared:
+                    for made in [f'host-code-run-{unit}' for unit in sorted(units)] if name == OF_A_UNIT else [name]:
+                        out.setdefault(c_name(made), path.relative_to(root).as_posix())
+    return out
+
+
+def check_platforms(root, platforms, lacks):
+    """what a system of PLATFORMS has not of the host functions that the recompiler names and no row of LACKS says, a line each"""
+    said = (root / 'cmake/platforms.cmake').read_text(encoding='utf-8')
+    words = set(re.findall(r'^xspe_platform\(([\w-]+)', said, re.M))  # a variant, /<word>, has the C of its system
+    bad = [f'XSPE_PLATFORM={w} (cmake/platforms.cmake) has no row in PLATFORMS (tools/ci/check-hosts.py)' for w in sorted(words - set(platforms))]
+    bad += [f'check-hosts.py: PLATFORMS names {w}, and cmake/platforms.cmake has no such XSPE_PLATFORM' for w in sorted(set(platforms) - words)]
+    names, found, c = asked(root), layers(root), definitions(root, all=True)
+    for platform, (folder, layer) in platforms.items():
+        files = compiled(root, f'{folder}/*.c')
+        has = {name for _, where, name in c if where[len(RESOLUTES) + 1 :].rsplit(':', 1)[0] in files}
+        bodies, starts = found.get(f'src/hostisa/platform/{layer}.lisp', (set(), set()))
+        rows = {name for row, where, _ in lacks if platform in where for name in row}
+        for name, path in names.items():
+            there = name in has or name in bodies or name.startswith(tuple(starts))
+            if not there and name not in rows:
+                bad.append(
+                    f'{path}: no C of XSPE_PLATFORM={platform} ({RESOLUTES}/{folder}) has {name}, so a kit that recompiles does not link there: '
+                    'write it, or say in LACKS (tools/ci/check-hosts.py) which kits ask for it'
+                )
+            elif there and name in rows:
+                bad.append(f'check-hosts.py: LACKS says that {platform} has no {name}, and it has')
+        bad += [f'check-hosts.py: LACKS names {name}, which no file of {RECOMPILER} does' for name in sorted(rows - set(names))]
+    return bad
+
+
 def check(root, rows):
     """what is wrong, a line each"""
     found, bad = layers(root), []
@@ -165,11 +263,14 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--root', type=Path, default=ROOT, help='the source tree (default: this one)')
     root = ap.parse_args().root.resolve()
-    bad = check(root, LAYERS)
+    bad = check(root, LAYERS) + check_platforms(root, PLATFORMS, LACKS)
     for line in bad:
         print(line, file=sys.stderr)
     if not bad:
-        print(f'check-hosts: {len(LAYERS)} layer(s), no host function with a body and a C function in one kit')
+        print(
+            f'check-hosts: {len(LAYERS)} layer(s), no host function with a body and a C function in one kit; '
+            f"{len(PLATFORMS)} systems, each has the recompiler's {len(asked(root))} host functions or says which it lacks"
+        )
     return 1 if bad else 0
 
 

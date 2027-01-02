@@ -94,7 +94,9 @@
         (progn (setq *ref-code-used* (* 16 (ceiling (+ at len) 16)))
                at))))
 
-(defconstant +rec-aot-cache-cap+ 2097152 "2 MiB static staging buffer for persistent guest AOT code cache")
+(defconstant +rec-aot-cache-cap+ (if (getf (find-model 'build nil) :host-ram) 524288 2097152)
+  "the bytes of a part of the code cache on disk, and of the buffers it passes through: a quarter on a host that has to
+   share its memory out (guestram.lisp), where each buffer is memory the code region loses")
 
 (defhost host-blobcache-kit-get ((kit u64) (key-lo u64) (key-hi u64)
                                  (dst (simple-array (unsigned-byte 8) (#.+rec-aot-cache-cap+)))

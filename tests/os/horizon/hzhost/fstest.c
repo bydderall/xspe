@@ -61,6 +61,42 @@ static int64_t stat_of(const char *name) { return CTIL_N(host_fs_stat)(NAME, put
 
 static int32_t entry(const char *dir, uint32_t i) { return CTIL_N(host_fs_dirent)(NAME, put(NAME, dir), i, BACK, 32); }
 
+/* the kit's big tables (ctilrt.h, valloc): 0s behind guest memory, each its own, the second in the heap that the first made
+ * bigger or in one bigger still */
+static void tables(void)
+{
+	enum { BIG = 5000001 };
+	uint8_t *a = CTIL_N(valloc)(BIG), *b = CTIL_N(valloc)(BIG);
+	uint32_t i;
+	CHECK(a >= CTIL_N(mem) + CTIL_MEM_SIZE && b >= a + BIG);
+	for (i = 0; i < BIG; i++)
+		CHECK(a[i] == 0 && b[i] == 0);
+	memset(a, 1, BIG);
+	memset(b, 2, BIG);
+	CHECK(a[BIG - 1] == 1 && b[0] == 2 && CTIL_N(mem)[CTIL_MEM_SIZE - 1] == 0);
+}
+
+/* the blob cache (console/conblob.h) lies beside the guest's files: a part comes back whole or not at all, the newer one
+ * takes the older one's place, and the folder of a kit that no list names goes with its files */
+static void blobs(void)
+{
+	static const uint8_t first[] = "the first part", second[] = "second";
+	uint8_t got[16];
+	CHECK(CTIL_N(host_fs_mkdir)(NAME, put(NAME, "/shader-cache")) == 0);
+	CHECK(CTIL_N(host_fs_mkdir)(NAME, put(NAME, "/shader-cache/00000000000000aa")) == 0);
+	save("/shader-cache/00000000000000aa/0000000000000004_0000000000000003.bin", "old");
+	CHECK(CTIL_N(host_blobcache_kit_get)(1, 3, 4, got, sizeof got) == 0);
+	CHECK(stat_of("/shader-cache/00000000000000aa") == CON_FS_ENOENT);
+	reads("/shader-cache/kits", "0000000000000001\n");
+	CHECK(CTIL_N(host_blobcache_kit_put_beside)(1, 3, 4, first, 4, 10) == 1);
+	CHECK(CTIL_N(host_blobcache_kit_get)(1, 3, 4, got, sizeof got) == 10 && !memcmp(got, first + 4, 10));
+	CHECK(CTIL_N(host_blobcache_kit_put)(1, 3, 4, second, 6) == 1);
+	CHECK(CTIL_N(host_blobcache_kit_get)(1, 3, 4, got, sizeof got) == 6 && !memcmp(got, second, 6));
+	CHECK(CTIL_N(host_blobcache_kit_get)(1, 3, 4, got, 5) == 0);
+	save("/shader-cache/0000000000000001/0000000000000004_0000000000000003.bin", "another program's, of more than 24 bytes");
+	CHECK(CTIL_N(host_blobcache_kit_get)(1, 3, 4, got, sizeof got) == 0);
+}
+
 #define NOP 0xD503201Fu
 #define RET 0xD65F03C0u
 #define MOVZ_W0(n) (0x52800000u | ((uint32_t)(n) << 5))
@@ -328,6 +364,8 @@ void CTIL_N(main)(void)
 	m = put(NAME2, "/d/b");
 	CHECK(CTIL_N(host_fs_rename)(NAME, n, NAME2, m) == 0);
 	reads("/d/b", "secoXYZW");
+	blobs();
+	tables();
 	CHECK(stat_of("/d/save") == CON_FS_ENOENT);
 
 	/* a listing, in order */

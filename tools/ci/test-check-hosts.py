@@ -29,15 +29,46 @@ uint64_t CTIL_N(host_clock_real)(void)
 ROW = {'src/hostisa/x.lisp': {'not': ('gpu',)}}
 BESIDE = {'src/hostisa/x.lisp': {'beside': ('unix',), 'off': 'LISP'}}
 TREE = {'src/hostisa/x.lisp': LAYER, 'tools/ctil/resolute/gpu/gpu.c': GPU_C, 'tools/ctil/resolute/unix/unix.c': UNIX_C}
+# a recompiler that asks for two host functions, on two systems: unix has both, and the console answers one in Lisp and includes the C of the other
+CMAKE = 'xspe_platform(unix DOC "a")\nxspe_platform(unix/app DOC "b")\nxspe_platform(console DOC "c")\n'
+ASKS = '(defhost host-keep () u32 0)\n(defhost host-clock () u64 0)\n(defun take () "not host-text" (host-keep) (host-clock)) ; not host-note\n'
+KEEP_C = 'static const char all[] = "*/*";\nuint32_t CTIL_N(host_keep)(void)\n{\n\treturn 1;\n}\n/* */\n'
+CLOCK_C = 'uint64_t CTIL_N(host_clock)(void) { return 1; }\n'
+CONSOLE = '(defhost-body host-clock () 1)\n'
+KITS = {
+    'cmake/platforms.cmake': CMAKE,
+    'src/rec/hosts.lisp': ASKS,
+    'src/core/text.lisp': '(defhost host-text () u32 0)\n(defhost host-note () u32 0)\n',
+    'src/hostisa/platform/consolebody.lisp': CONSOLE,
+    'tools/ctil/resolute/unix/unix.c': KEEP_C + CLOCK_C,
+    'tools/ctil/resolute/console/con.c': '#include "../common/keep.h"\n',
+    'tools/ctil/resolute/common/keep.h': KEEP_C,
+}
+SYSTEMS = {'unix': ('unix', None), 'console': ('console', 'consolebody')}
+NO_KEEP = {'tools/ctil/resolute/common/keep.h': 'uint32_t CTIL_N(host_keep)(void);\n'}
+TABLES = {
+    'src/rec/kept.lisp': '(define-valloc :variables (*kept*))\n',
+    'tools/ctil/resolute/unix/unix.c': KEEP_C + CLOCK_C + 'void *CTIL_N(valloc)(size_t n) { return calloc(1, n); }\n',
+}
+# the blocks of a declared unit: a macro writes their host function by the unit's name, and a unit that is no processor has none
+UNIT = {
+    'src/rec/unitrec.lisp': "`((defhost host-code-run-unit ((entry u32)) u32 0)\n  (host-code-run-unit entry))\n",
+    'src/sys/units.lisp': '(defunit draw\n  :role :draw)\n\n(defunit vec ; its program\n  :isa isa::vec :step vec-step)\n\n(defunit sound\n  :role :mix)\n',
+}
+RUN_VEC = {'tools/ctil/resolute/unix/unix.c': KEEP_C + CLOCK_C + 'uint32_t CTIL_N(host_code_run_vec)(uint32_t entry) { return entry; }\n'}
 
 
-def said(files, replaces):
+def said_of_systems(files, systems, lacks):
+    return said({**KITS, **files}, None, lambda root: checker.check_platforms(root, systems, lacks))
+
+
+def said(files, replaces, check=None):
     with tempfile.TemporaryDirectory() as td:
         root = Path(td)
         for rel, text in {**TREE, **files}.items():
             (root / rel).parent.mkdir(parents=True, exist_ok=True)
             (root / rel).write_text(text, encoding='utf-8')
-        return checker.check(root, replaces)
+        return check(root) if check else checker.check(root, replaces)
 
 
 def main():
@@ -75,9 +106,24 @@ def main():
         ('a row with no layer', {}, {**ROW, 'src/hostisa/y.lisp': {'not': ()}}, ('names src/hostisa/y.lisp',)),
         ('a row with no resolute', {}, {'src/hostisa/x.lisp': {'not': ('gpu', 'gone')}}, ('no tools/ctil/resolute/gone',)),
     )
+    lack = ((('host_keep',), ('console',), 'of a kind'),)
+    systems = (
+        # name, files changed, systems, rows of what one lacks, what each line said must have
+        ('every system has what the recompiler asks for', {}, SYSTEMS, (), ()),
+        ('a console has only the declaration', NO_KEEP, SYSTEMS, (), ('src/rec/hosts.lisp: no C of XSPE_PLATFORM=console (tools/ctil/resolute/console) has host_keep',)),
+        ('and says so', NO_KEEP, SYSTEMS, lack, ()),
+        ('it says so and has it', {}, SYSTEMS, lack, ('LACKS says that console has no host_keep, and it has',)),
+        ('a row of a name that nobody asks for', {}, SYSTEMS, ((('host_text',), ('unix',), 'x'),), ('LACKS names host_text',)),
+        ("no memory for a DEFINE-VALLOC's tables", TABLES, SYSTEMS, (), ('src/rec/kept.lisp: no C of XSPE_PLATFORM=console (tools/ctil/resolute/console) has valloc',)),
+        ("a unit's blocks, by the unit's name", {**UNIT, **RUN_VEC}, {'unix': SYSTEMS['unix']}, (), ('XSPE_PLATFORM=console (cmake/platforms.cmake) has no row',)),
+        ("a unit's blocks, and no C by its name", {**UNIT, **RUN_VEC}, SYSTEMS, (), ('src/rec/unitrec.lisp: no C of XSPE_PLATFORM=console (tools/ctil/resolute/console) has host_code_run_vec',)),
+        ('a system with no row', {}, {'unix': SYSTEMS['unix']}, (), ('XSPE_PLATFORM=console (cmake/platforms.cmake) has no row',)),
+        ('a row with no system', {'cmake/platforms.cmake': CMAKE.replace('xspe_platform(console', '# ')}, SYSTEMS, (), ('PLATFORMS names console',)),
+    )
     fails = 0
-    for name, files, rows, wanted in cases:
-        got = said(files, rows)
+    cases = [(name, said(files, rows), wanted) for name, files, rows, wanted in cases]
+    cases += [(name, said_of_systems(files, rows, lacks), wanted) for name, files, rows, lacks, wanted in systems]
+    for name, got, wanted in cases:
         if len(got) != len(wanted) or not all(w in g for w, g in zip(wanted, got)):
             print(f'FAIL: {name}: wanted {wanted}, got {got}', file=sys.stderr)
             fails += 1

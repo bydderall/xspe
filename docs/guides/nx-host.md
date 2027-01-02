@@ -59,7 +59,8 @@ buffer of a list other than X, A or B, an SVC value in two registers.
 
 `tools/ctil/resolute/console` holds what LV2 and Horizon do alike, over a few file primitives of each system:
 `conhost.h` (the console and the log, the options' file, memory calls, the guest's files and host files),
-`connone.h` (what a console's host has none of), `conscrn.h` (the screen over the window) and `mathcon.h`. A third
+`conblob.h` (the store of shaders and of the recompiler's kept blocks), `connone.h` (what a console's host has none of),
+`conscrn.h` (the screen over the window) and `mathcon.h`. A third
 console adds its primitives and includes these.
 
 ## The recompiler's code
@@ -69,6 +70,11 @@ a CodeMemory object of a part of the heap (`svcCreateCodeMemory`), then maps it 
 (`svcControlCodeMemory`). A block is written through the first and flushed for the second, and no mapping changes while
 the program runs. The region is `XSPE_HORIZON_CODE_MIB` (12 MiB). The blocks, stubs, links and counters are
 `console/concode.h`, which LV2 uses too.
+
+The blocks are kept from run to run ([rec.md](../rec.md)) in `shader-cache` beside the guest's files. Horizon gives an array all
+its memory at once, so `cmake/switch.cmake` says how much they may have (`:room-left`): what applet mode leaves beside the
+window, the code, the kit and the threads, or what an application has where the window is too big for applet mode. 36 parts
+of 2 MiB with a window of 256 MiB, all 64 with one of 1 GiB.
 
 The loader must say that the program may call these (the config's hint of SVCs). Else the run ends and names
 `--interp`. A program that returns removes the two views first; when Horizon refuses one, the process ends and not the

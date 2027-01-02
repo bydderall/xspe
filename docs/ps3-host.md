@@ -198,11 +198,19 @@ attribute (call 351) before its main runs, and where the answer is read-only it 
 guest's program is interpreted. No console without PS3HEN was tried.
 
 How large the region is follows from what is left (`cmake/lv2mem.cmake`): 200 MiB of what GameOS leaves a program
-(`XSPE_LV2_RAM_MIB`), less the machine's parts, the kit's own 12 (36 with the RSX presenter) and 32 to stay free, and 48 at most. The segment is there
+(`XSPE_LV2_RAM_MIB`), less the machine's parts, the kit's own 12 (36 with the RSX presenter), 3 for the blocks kept from run to
+run and 32 to stay free, and 48 at most. The segment is there
 before the program's first instruction, so the build has to say it. When the region is
 full every block is dropped and made again, at about 80 microseconds each: a scene of the N64 has 16,654 different blocks in
 40 MiB, and with a region of 16 MiB made 55,512, a tenth of its time. The kit says at its start what LV2 has free, and at its
 end how often the region was full.
+
+The blocks are kept from one run to the next as on any host ([rec.md](rec.md#translations-kept-from-one-run-to-the-next-keptlisp)),
+in `shader-cache` beside the guest's files. LV2 gives all of an array at once, so the records get as many parts of 512 KiB as
+what the region leaves has room for, 64 at most and 2 at least, and a part goes to the disk on a thread behind the run's own.
+A file that a power cut left short, or whose bytes are not those that were written, is not taken: its blocks are translated
+again. When a file cannot be written, as on a full disk, the run keeps no more of them. The log has a line for both. The folder
+has the blocks of the three kits used last, 32 MiB at most for each recompiler of a kit.
 
 The N64 recompiles by default; the GBA interprets, as that was the faster way in its heavy frames (its `machine.cmake` says
 so), and recompiles with `-DXSPE_MACHINE_INTERP=OFF`. A kit that recompiles, of a machine that declares a unit
@@ -299,6 +307,7 @@ memory calls, the files and saves, the screen, and the recompiler's blocks and l
 `tools/ctil/resolute/console/`, included by the system's own file, which gives it the primitives:
 [conhost.h](../tools/ctil/resolute/console/conhost.h) stands on `gfs_*` (files), `con_tty`, `con_usec`, `con_dir`
 and `con_fatal`, whose errors are the `CON_FS_E*` codes of `concodes.h`;
+[conblob.h](../tools/ctil/resolute/console/conblob.h), the store of shaders and kept blocks, on the files and `con_pause`;
 [concode.h](../tools/ctil/resolute/console/concode.h) on `con_code_base` and `con_code_put`. `lv2.c`, `scrlv2.c`,
 `mathlv2.c` and `codelv2.c` have what is LV2's: its calls, its threads and locks, its start and end.
 
@@ -332,6 +341,7 @@ the PS3's kit, in hle and mle, 327 and 58 on host threads only.
 | | 334 `sys_mmapper_map_shared_memory` (337, which PSL1GHT uses, takes no address) | P |
 | | 335, 329, 331 (all given back before a second try with 64 KiB pages), 352 `sys_memory_get_user_memory_size` | P |
 | memory of the resolute's own | 348 `sys_memory_allocate` | P |
+| | 349 `sys_memory_free`, for a larger copy of a part that goes to the disk | ? |
 | an access where guest memory has no part: its last words | 128 `sys_event_queue_create`, 130 `sys_event_queue_receive` | C |
 | | 327 `sys_mmapper_enable_page_fault_notification`, 58 `sys_ppu_thread_get_page_fault_context` (below). If LV2 refuses 327, the run goes on without the watch. In the PS3's kit an access stops with `--deterministic` too, so a program that touches memory the console has not given fails there as on the console | P |
 | memory on demand, of the tools of the build | 330, 332, 334 and 327 as above, 57 `sys_ppu_thread_recover_page_fault`; given back: 335 `sys_mmapper_unmap_shared_memory`, 329 `sys_mmapper_free_shared_memory` | ? |
@@ -340,6 +350,7 @@ the PS3's kit, in hle and mle, 327 and 58 on host threads only.
 | files | 801 open, 802 read, 803 write, 804 close, 808 stat, 809 fstat, 811 mkdir, 814 unlink, 818 lseek, 834 chmod | C |
 | | 812 rename, which is refused with `EEXIST` onto a file that is there; 820 fsync, about 10 ms for a small file | P |
 | a folder's names | 805 opendir, 806 readdir, 807 closedir | P |
+| an old kit's folder in the cache, once it is empty | 813 rmdir | ? |
 | threads | liblv2's `sys_ppu_thread_create` and `sys_ppu_thread_exit`, which lay out and free a thread's storage, and 44 `sys_ppu_thread_join` | C |
 | locks | 100 to 102 and 104 (mutex), 105 to 108 (condition) | C |
 | the end | liblv2's `sys_process_exit` | C |

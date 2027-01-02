@@ -193,6 +193,11 @@ static int64_t gfs_unlink(const char *path, int32_t quiet)
 	return fs_answer(LV2_CALL(quiet_error(quiet), path, sys_fs_unlink, lv2_ptr(path)));
 }
 
+static int64_t gfs_rmdir(const char *path, int32_t quiet)
+{
+	return fs_answer(LV2_CALL(quiet_error(quiet), path, sys_fs_rmdir, lv2_ptr(path)));
+}
+
 /* LV2 renames onto no file that is there [RPCS3] (lv2/sys_fs.cpp, facts only) */
 static int64_t gfs_rename(const char *from, const char *to, int32_t quiet)
 {
@@ -1605,6 +1610,36 @@ void *CTIL_N(valloc)(size_t bytes)
 }
 #endif
 
+/* ---- the blob cache, whose large files are written while the run goes on ---- */
+
+static void con_pause(void) { LV2_SC(sys_timer_usleep, 100u); }
+
+#ifndef CTIL_ONE_THREAD
+#define CON_BESIDE
+static uint64_t beside_id;
+static uint8_t *beside_at;
+static uint32_t beside_bytes;
+
+static void beside_enter(void *fn) { ((void (*)(void))fn)(); }
+
+/* (behind the run's own threads, whose priority is 1001) */
+static int con_beside(void (*fn)(void)) { return lv2_thread_start(&beside_id, beside_enter, (void *)fn, 1500, 0x8000, "beside") == 0; }
+static void con_beside_wait(void) { lv2_thread_join(beside_id); }
+
+static uint8_t *con_beside_copy(uint32_t n)
+{
+	int64_t err = 0;
+	if (n <= beside_bytes)
+		return beside_at;
+	if (beside_at)
+		LV2_CALL(0, "a file's copy", sys_memory_free, lv2_ptr(beside_at));
+	beside_at = lv2_alloc(n, &err);
+	beside_bytes = beside_at ? n : 0;
+	return beside_at;
+}
+#endif
+#include "conblob.h"
+
 /* the lines of --pulse, on the disc when this is back: after a console that stopped, the last ones say when, and a program
  * that computes for minutes is told from one that hangs */
 static void pulse(void)
@@ -2536,6 +2571,9 @@ int main(int argc, char **argv, char **envp)
 	lv2_sched_shutdown();
 	watchdog_stop();
 	lv2_flush();
+#ifdef CON_BESIDE
+	blob_end();
+#endif
 	fs_close_all();
 	/* (a run that was asked to end has the status of a signal, and nothing is wrong with it) */
 	if (lv2_stop && exit_status == 128 + lv2_stop)

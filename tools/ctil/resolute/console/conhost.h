@@ -23,6 +23,7 @@
  *   gfs_size(fd)
  *   gfs_stat(path, &is_dir, &size, quiet)
  *   gfs_mkdir(path, quiet), gfs_unlink(path, quiet)
+ *   gfs_rmdir(path, quiet)          an empty folder
  *   gfs_rename(from, to, quiet)     one that renames onto no file that is there answers CON_FS_EEXIST
  *   gfs_opendir(path, &dir, quiet), gfs_closedir(dir)
  *   gfs_readdir(dir, name, &is_dir) -> 1 with a name (256 bytes, ended), 0 at the end
@@ -429,11 +430,9 @@ static void make_folders(const char *path)
 
 static int con_slash(char c) { return c == '/' || c == '\\'; }
 
-/* the host's path of the guest's LEN bytes at EA, in BUF -> 0, or -1: too long, or one that climbs (..) */
-static int fs_path(uint32_t ea, uint32_t len, char *buf)
+/* the folder of the guest's files, made by the first that asks */
+static const char *fs_root_dir(void)
 {
-	char g[CON_PATH_BYTES];
-	const char *p;
 	if (!fs_root[0]) {
 		const char *given = CTIL_N(setting)("FS_ROOT");
 		if (given && given[0] == '/' && strlen(given) < sizeof fs_root)
@@ -442,6 +441,15 @@ static int fs_path(uint32_t ea, uint32_t len, char *buf)
 			con_fatal("the folder of the guest's files has too long a path:", given ? given : "fs");
 		make_folders(fs_root);
 	}
+	return fs_root;
+}
+
+/* the host's path of the guest's LEN bytes at EA, in BUF -> 0, or -1: too long, or one that climbs (..) */
+static int fs_path(uint32_t ea, uint32_t len, char *buf)
+{
+	char g[CON_PATH_BYTES];
+	const char *p;
+	fs_root_dir();
 	if (guest_string(ea, len, g))
 		return -1;
 	/* (a backslash parts names too: a system's file service may take it for a slash) */
