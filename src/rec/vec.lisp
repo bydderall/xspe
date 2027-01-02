@@ -912,7 +912,8 @@
   (rec-vstate-in off))
 
 (defun rec-vslot-out (off r)
-  "128-bit state slot OFF = vector register R (static alias, dynamic cache write-allocate/update, or direct store)"
+  "128-bit state slot OFF = vector register R: its static alias, else R itself as its dynamic cache entry, else a store.
+   Never a copy into another scratch register: that one is stored too, later, so it is one instruction more"
   (declare (type u32 off) (type u8 r))
   (let ((s (rec-vslot-find off)))
     (declare (type u8 s))
@@ -921,62 +922,24 @@
       (setq *rec-vdirty* (logior *rec-vdirty* (ash 1 (aref *rec-vslot-slot* s))))
       (return-from rec-vslot-out nil)))
   (when (rec-vc-active-p)
-    (let* ((old (rec-vc-find off))
-           (ri (rec-vc-slot-of-reg r))
-           (adopt-p (and (< ri +rec-nvscratch+)
-                         (not (rec-vpinned-p r))
-                         (or (not (logbitp ri *rec-vc-valid*))
-                             (= (aref *rec-vc-off* ri) off)))))
+    (let ((old (rec-vc-find off)) (ri (rec-vc-slot-of-reg r)))
       (declare (type u8 old ri))
-      (cond ((< old +rec-nvscratch+)
-             (cond ((= (aref *rec-vscratch* old) r)
-                    (setq *rec-vc-dirty* (logior *rec-vc-dirty* (ash (the u32 1) old))
-                          *rec-vc-tick* (wrap 32 (+ *rec-vc-tick* 1))
-                          *rec-vc-hits* (wrap 64 (+ *rec-vc-hits* 1)))
-                    (setf (aref *rec-vc-lru* old) *rec-vc-tick*)
-                    (return-from rec-vslot-out nil))
-                   (adopt-p
-                    (setq *rec-vc-valid* (logand *rec-vc-valid* (lognot (ash (the u32 1) old)))
-                          *rec-vc-dirty* (logand *rec-vc-dirty* (lognot (ash (the u32 1) old)))
-                          *rec-vc-tick* (wrap 32 (+ *rec-vc-tick* 1))
-                          *rec-vc-valid* (logior *rec-vc-valid* (ash (the u32 1) ri))
-                          *rec-vc-dirty* (logior *rec-vc-dirty* (ash (the u32 1) ri))
-                          *rec-vfree* (logand *rec-vfree* (lognot (ash 1 ri)))
-                          *rec-vc-hits* (wrap 64 (+ *rec-vc-hits* 1)))
-                    (setf (aref *rec-vc-off* old) +rec-vc-none+
-                          (aref *rec-vc-off* ri) off
-                          (aref *rec-vc-width* ri) 128
-                          (aref *rec-vc-lru* ri) *rec-vc-tick*)
-                    (return-from rec-vslot-out nil))
-                   (t
-                    (rec-vmov (aref *rec-vscratch* old) r)
-                    (setq *rec-vc-dirty* (logior *rec-vc-dirty* (ash (the u32 1) old))
-                          *rec-vc-tick* (wrap 32 (+ *rec-vc-tick* 1))
-                          *rec-vc-hits* (wrap 64 (+ *rec-vc-hits* 1)))
-                    (setf (aref *rec-vc-lru* old) *rec-vc-tick*)
-                    (return-from rec-vslot-out nil))))
-            (adopt-p
-             (setq *rec-vc-tick* (wrap 32 (+ *rec-vc-tick* 1))
-                   *rec-vc-valid* (logior *rec-vc-valid* (ash (the u32 1) ri))
-                   *rec-vc-dirty* (logior *rec-vc-dirty* (ash (the u32 1) ri))
-                   *rec-vfree* (logand *rec-vfree* (lognot (ash 1 ri))))
-             (setf (aref *rec-vc-off* ri) off
-                   (aref *rec-vc-width* ri) 128
-                   (aref *rec-vc-lru* ri) *rec-vc-tick*)
-             (return-from rec-vslot-out nil))
-            (t
-             (let ((vi (rec-vc-pick-victim)))
-               (declare (type u8 vi))
-               (when (< vi +rec-nvscratch+)
-                 (rec-vmov (aref *rec-vscratch* vi) r)
-                 (setq *rec-vc-tick* (wrap 32 (+ *rec-vc-tick* 1))
-                       *rec-vc-valid* (logior *rec-vc-valid* (ash (the u32 1) vi))
-                       *rec-vc-dirty* (logior *rec-vc-dirty* (ash (the u32 1) vi))
-                       *rec-vfree* (logand *rec-vfree* (lognot (ash 1 vi))))
-                 (setf (aref *rec-vc-off* vi) off
-                       (aref *rec-vc-width* vi) 128
-                       (aref *rec-vc-lru* vi) *rec-vc-tick*)
-                 (return-from rec-vslot-out nil)))))))
+      (when (and (< old +rec-nvscratch+) (/= old ri))
+        (setq *rec-vc-valid* (logand *rec-vc-valid* (lognot (ash (the u32 1) old)))
+              *rec-vc-dirty* (logand *rec-vc-dirty* (lognot (ash (the u32 1) old))))
+        (setf (aref *rec-vc-off* old) +rec-vc-none+))
+      ;; a scratch register that holds no other slot. A pinned one too: what reads the value later in the instruction only
+      ;; reads it, and a register that the cache holds is no temporary that a form may write (REC-VTEMP-P)
+      (when (and (< ri +rec-nvscratch+) (or (= ri old) (not (logbitp ri *rec-vc-valid*))))
+        (setq *rec-vc-valid* (logior *rec-vc-valid* (ash (the u32 1) ri))
+              *rec-vc-dirty* (logior *rec-vc-dirty* (ash (the u32 1) ri))
+              *rec-vc-tick* (wrap 32 (+ *rec-vc-tick* 1))
+              *rec-vfree* (logand *rec-vfree* (lognot (ash 1 ri))))
+        (when (< old +rec-nvscratch+) (setq *rec-vc-hits* (wrap 64 (+ *rec-vc-hits* 1))))
+        (setf (aref *rec-vc-off* ri) off
+              (aref *rec-vc-width* ri) 128
+              (aref *rec-vc-lru* ri) *rec-vc-tick*)
+        (return-from rec-vslot-out nil))))
   (rec-vstate-out off r)
   nil)
 
