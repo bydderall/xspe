@@ -53,7 +53,8 @@
          (gpr :count 32 :width ,xlen :zero 0 :role :gpr :slot rv64-x)
          (fpr :count 32 :width 64 :role :fpr :slot rv64-f))
        (defcontrol rv64 :pc (rv64-pc cpu) :npc (rv64-npc cpu) :addr-width ,alen :rel-base :pc)
-       (defmem rv64 :order :le :addr-width ,alen)
+       (defmem rv64 :order :le :addr-width ,alen
+         ,@(when (core::mem-wide-p) `(:space ,(core::mem-wide-bits))))
 
        (defun rv-csr-read (cpu idx)
          (declare (type rv64 cpu) (type (unsigned-byte 16) idx))

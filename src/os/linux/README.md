@@ -44,11 +44,11 @@ size for segment loading and stack construction. `main.lisp` reads the
 register file, stack pointer, PC and syscall registers from the ISA and ABI
 declarations. The board supplies its step and trap handling.
 
-ARM, AArch64 and i386 use the recompiler by default when the build has a guest
-and host pair. Use `--interp` to step through every instruction. ARM and AArch64
+ARM, AArch64, RV64 and i386 use the recompiler by default when the build has a guest
+and host pair. Use `--interp` to step through every instruction. ARM, AArch64 and RV64
 return to the machine on an exception or at the instruction limit. The
 i386 decoder leaves traps and instructions outside a native block to the
-machine. RV64 and x86-64 programs still run in the interpreter.
+machine. x86-64 programs still run in the interpreter.
 
 The `linux_program` CTest runs the configured target. The native Linux
 `linux_programs_<target>` tests each build and run one resolved target,
