@@ -146,11 +146,16 @@
   "what the run's options decide in the code of every block, 0 by default (DEFINE-REC-COSTED-STEP :each)"
   0)
 
+(declaim (type u64 *rec-kept-patch-hash*))
+(defparameter *rec-kept-patch-hash* 0
+  "64-bit hash of applied patches (0 when unpatched), mixed into rec-kept-host")
+
 (defun rec-kept-host ()
   "the files' key: this recompiler, and what of the host, of this run's memory and of its options decides the code of
    every block"
   (logxor (the u64 (rec-kept-owner)) (the u64 (wrap 64 (* *rec-host-features* #x9E3779B97F4A7C15))) (ash (the u64 (rec-aot-cache-flags)) 56)
-          (the u64 (wrap 64 (* (the u64 (rec-kept-run)) #xC2B2AE3D27D4EB4F)))))
+          (the u64 (wrap 64 (* (the u64 (rec-kept-run)) #xC2B2AE3D27D4EB4F)))
+          (the u64 (wrap 64 (* *rec-kept-patch-hash* #x517CC1B727220A95)))))
 
 (defun rec-kept-home (pc ctx)
   "a record's first place in the index"

@@ -50,6 +50,10 @@
   (declare (type u32 image-arg))
   (arg-file-load (size image-arg +rom-base+ #xC0 +rom-max+) "cart" "the GBA ROM image"
     (setq *rom-size* size)
+    (when (> *patch-arg-count* 0)
+      (when (< (patch-apply-all +rom-base+ *rom-size* +rom-max+ 0 0 0) 0)
+        (return-from gba-load-cart fmt-e-format))
+      (setq *rom-size* (wrap 32 *patch-out-size*)))
     (cart-parse)))
 
 (defun board-load-say ()

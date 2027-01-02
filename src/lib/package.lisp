@@ -195,10 +195,18 @@
     #:+cckd-images+ #:+cckd-raw+ #:+cckd-comp+ #:+cckd-first+ #:cckd-open #:cckd-read-track #:cckd-null-track
     #:cckd-heads #:cckd-cyls #:cckd-trksize #:cckd-devtype #:cckd-kind #:cckd-tracks
     #:keyfile-stage #:keyfile-find #:keyfile-find-name #:keyfile-hex #:*keyfile-len* #:*keyfile-size* #:*keyfile-state*
-    ;; IPS, IPS32 and PCHTXT patches (patch.lisp)
-    #:*patch-file-bid* #:*patch-staged-size* #:patch-write8 #:patch-sep-p #:patch-space-p #:patch-hex-val
+    ;; shared patch layer: records, IPS, IPS32, BPS, PCHTXT, patch.yml, pnach (patch.lisp)
+    #:*patch-file-bid* #:*patch-staged-size* #:*patch-hash* #:*patch-out-size* #:*patch-rec-count*
+    #:*patch-args* #:*patch-arg-count* #:patch-arg-reset #:patch-arg-add
+    #:patch-hash-reset #:patch-hash-mix #:patch-read8 #:patch-write8
+    #:patch-sep-p #:patch-space-p #:patch-hex-val
     #:patch-stage-file #:patch-place-check #:patch-place #:patch-parse-build-id #:patch-bid-eq-p
-    #:patch-ends-with-ips-p #:patch-ends-with-pchtxt-p #:patch-ips-apply #:pchtxt-build-id #:patch-pchtxt-apply
+    #:patch-id-check #:patch-records-reset #:patch-record-add #:patch-record-add-be
+    #:patch-record-add-le #:patch-records-apply
+    #:patch-ends-with-ips-p #:patch-ends-with-bps-p #:patch-ends-with-pchtxt-p
+    #:patch-ends-with-yml-p #:patch-ends-with-pnach-p
+    #:patch-ips-apply #:patch-bps-apply #:pchtxt-build-id #:patch-pchtxt-apply
+    #:patch-yml-apply #:patch-pnach-apply #:patch-apply-staged #:patch-apply-all
     ;; PNG (png.lisp)
     #:png-parse #:png-raw-size #:png-decode #:png-crc #:*png-width* #:*png-height* #:*png-depth*
     #:*png-ctype* #:*png-interlace* #:*png-idat-size* #:*png-chunks-head* #:*png-chunks* #:*png-text*

@@ -183,6 +183,7 @@ xspe_lower_run(lower_lib_keyfile lib_keyfile ${lib_keyfile})
 # 0 and 0x100, build ID, PCHTXT flags, quoted strings, hex records, @stop and refusals; evaluated
 set(lib_patch ${XSPE_CORE} ${XSPE_LIB} ${CMAKE_CURRENT_LIST_DIR}/patch.lisp)
 xspe_eval_test(lib_patch ${lib_patch} ${CMAKE_CURRENT_LIST_DIR}/run.lisp)
+xspe_lower_run(lower_lib_patch lib_patch ${lib_patch})
 # The TrueType reader (src/lib/truetype.lisp) on a font the test makes: characters to glyphs, widths, and pictures whose
 # coverage is told by hand; what it refuses, and a file cut short; evaluated and lowered (both print the same)
 set(lib_truetype ${XSPE_CORE} ${XSPE_LIB} ${CMAKE_CURRENT_LIST_DIR}/truetype.lisp)

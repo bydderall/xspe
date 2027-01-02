@@ -27,7 +27,12 @@
 (declaim (type (simple-array u8 (32)) *patch-mod-bid*))
 (defvar *patch-mod-bid* (make-array 32 :element-type 'u8 :initial-element 0))
 
-;; Horizon's write hook: patch bytes go to the wide module space.
+;; Horizon's read/write hooks: patch bytes go to the wide module space.
+(defun lib:patch-read8 (addr)
+  "read byte from Horizon's wide module space at ADDR"
+  (declare (type u64 addr))
+  (wr8 addr))
+
 (defun lib:patch-write8 (addr val)
   "write byte VAL to Horizon's wide module space at ADDR"
   (declare (type u64 addr) (type u8 val))

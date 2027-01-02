@@ -101,12 +101,22 @@
 (declaim (type u32 *opt-explore*))
 (defparameter *opt-explore* arg-none)  ; --explore FILE: the argument's index (a build with the explore switch)
 
+(defun run-add-patch (i)
+  "record a --patch FILE argument index in the shared patch layer -> 0 or -1"
+  (declare (type u32 i))
+  (if (= (patch-arg-add i) 0)
+      0
+      (progn
+        (option-error (host-write-string "too many --patch files (limit 64)"))
+        -1)))
+
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defparameter *shared-options*
     '((:flag "--headless" *opt-headless* "render offscreen, no window (default: a window when a display is there)")
       (:flag "--touch-overlay" *opt-touch-overlay* "draw the raw touch controller overlay and map touches to pad 0")
       (:flag "--no-gpu" *opt-no-gpu* "no presenter: the GPU draws in the machine, nothing is shown")
       (:flag "--astc-bc7" *opt-astc-bc7* "transcode ASTC textures to BC7 on GPUs without native hardware ASTC (default: off, decode to RGBA8)")
+      (:each "--patch" run-add-patch "FILE" "patch file (IPS, IPS32, BPS, PCHTXT, patch.yml, pnach) applied before running; repeatable, applied in order")
       (:number "--frames" *opt-frames* "N" "stop after N frames (default 0: no limit)")
       (:number "--insns" *opt-insns* "N" "stop after N guest instructions (default 0: no limit)")
       (:setting "--dump-frames" "PRESENT_DUMP" "DIR" "headless: write each frame shown as DIR/frame-NNNNN.ppm (default: none written)")
@@ -396,6 +406,13 @@
        ,@(let ((rsp (find-symbol "*RSP-REC-ENABLED*" :rec)))
            (when (and rsp (boundp rsp))
              `((setq ,rsp (if (= *opt-interp* 1) 0 1))))))))
+
+(defmacro rec-set-patch-hash ()
+  "propagate lib:*patch-hash* to rec:*rec-kept-patch-hash* so patched and unpatched runs never share cached blocks"
+  (when (cpu-recompiled-p)
+    (let ((ph (find-symbol "*REC-KEPT-PATCH-HASH*" :rec)))
+      (when (and ph (boundp ph))
+        `(setq ,ph *patch-hash*)))))
 
 (defmacro rec-kept-end ()
   "the run is over: the translations that are kept (src/rec/kept.lisp) and not on the disk yet go there, and their counts
@@ -1401,10 +1418,12 @@ counter for both status and summary. FRAME takes DEFINE-MACHINE-FRAME arguments.
     (say-run-mode)
     (say-net-mode)
     (say-input-mode))
+  (patch-hash-reset)
   (let ((r (machine-boot)))
     (unless (= r 0)
       (say-boot-error r)
       (return-from run-main 1)))
+  (rec-set-patch-hash)
   ;; Re-apply after machine-boot once apply-options has finalized host-clock / scheduler mode
   (aout-set-unpaced (if (run-audio-unpaced-p) 1 0))
   (unless (= *opt-no-gpu* 1)

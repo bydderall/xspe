@@ -44,7 +44,9 @@
 (declaim (type u32 *elf-entry* *elf-exports* *elf-exports-end* *elf-tls-addr* *elf-tls-filesz* *elf-tls-memsz*
                *elf-imports* *elf-unknown* *elf-libs*
                *proc-sdk-version* *proc-stack-size* *proc-malloc-pagesize*)
-         (type (signed-byte 32) *proc-prio*))
+         (type (signed-byte 32) *proc-prio*)
+         (type (simple-array u8 (20)) *elf-sha1*)
+         (type (simple-array u8 (44)) *elf-ppu-hash*))
 (defparameter *elf-entry* 0)          ; the entry OPD
 (defparameter *elf-exports* 0)
 (defparameter *elf-exports-end* 0)
@@ -58,6 +60,8 @@
 (defparameter *proc-prio* 1001)
 (defparameter *proc-stack-size* #x100000)
 (defparameter *proc-malloc-pagesize* #x100000)
+(defvar *elf-sha1* (make-array 20 :element-type 'u8 :initial-element 0))
+(defvar *elf-ppu-hash* (make-array 44 :element-type 'u8 :initial-element 0))
 
 (defun elf-reset ()
   (setq *elf-entry* 0 *elf-exports* 0 *elf-exports-end* 0 *elf-tls-addr* 0 *elf-tls-filesz* 0 *elf-tls-memsz* 0
@@ -231,6 +235,47 @@
                  (logbitp 0 flags))
         (hle-match-scan vaddr filesz)))))
 
+(defun elf-hex-digit (n)
+  (declare (type u32 n))
+  (wrap 8 (if (< n 10) (+ 48 n) (+ 87 n))))
+
+(defun elf-compute-ppu-hash (elf)
+  "compute SHA-1 over PT_LOAD segments of ELF into *ELF-PPU-HASH* as PPU-<40 lowercase hex>"
+  (declare (type u32 elf))
+  (sha1-start)
+  (dotimes (i (guest-ref elf64-ehdr phnum elf))
+    (let* ((ph (elf-phdr elf i))
+           (type (guest-ref elf64-phdr type ph))
+           (filesz (wrap 32 (guest-ref elf64-phdr filesz ph)))
+           (off (wrap 32 (guest-ref elf64-phdr offset ph))))
+      (declare (type u32 ph type filesz off))
+      (when (and (= type pt-load) (> filesz 0))
+        (sha1-guest (+ elf off) filesz))))
+  (sha1-finish *elf-sha1*)
+  (setf (aref *elf-ppu-hash* 0) 80   ; P
+        (aref *elf-ppu-hash* 1) 80   ; P
+        (aref *elf-ppu-hash* 2) 85   ; U
+        (aref *elf-ppu-hash* 3) 45)  ; -
+  (dotimes (k 20)
+    (let ((b (aref *elf-sha1* k)))
+      (declare (type u8 b))
+      (setf (aref *elf-ppu-hash* (+ 4 (* k 2))) (elf-hex-digit (ash b -4))
+            (aref *elf-ppu-hash* (+ 5 (* k 2))) (elf-hex-digit (logand b #xF)))))
+  nil)
+
+(defun elf-apply-patches ()
+  "apply queued --patch files against loaded PS3 memory keyed by *ELF-PPU-HASH* -> 0 or ldr-e-format"
+  (when (= *patch-arg-count* 0) (return-from elf-apply-patches 0))
+  (let* ((top *stage-top*)
+         (hid (stage-alloc 44)))
+    (declare (type u32 top hid))
+    (when (= hid 0) (return-from elf-apply-patches ldr-e-space))
+    (dotimes (i 44) (mem-write 8 (+ hid i) (aref *elf-ppu-hash* i)))
+    (let ((rc (patch-apply-all 0 #x100000000 #x100000000 0 hid 44)))
+      (declare (type (signed-byte 32) rc))
+      (setq *stage-top* top)
+      (if (< rc 0) ldr-e-format 0))))
+
 (defun ldr-load-elf (elf size)
   "load the executable of SIZE bytes at ELF and bind its imports -> 0 or an error"
   (declare (type u32 elf size))
@@ -250,6 +295,9 @@
       (return-from ldr-load-elf ldr-e-space)))
   (let ((r (elf-load-segments elf size)))
     (when (< r 0) (return-from ldr-load-elf r)))
+  (elf-compute-ppu-hash elf)
+  (let ((pr (elf-apply-patches)))
+    (when (< pr 0) (return-from ldr-load-elf pr)))
   (elf-bar-segments elf)
   (prx-arena-place (elf-high-below elf prx-arena-end))   ; the PRX modules go above the executable's text
   (setq *elf-entry* (wrap 32 (guest-ref elf64-ehdr entry elf)))

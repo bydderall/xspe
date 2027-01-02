@@ -27,5 +27,27 @@ pchtxt flat: rc: ok
 pchtxt flat: hex records: ok
 pchtxt OOB: rc: ok
 pchtxt OOB: earlier record not written: ok
+patch hash: reset is 0: ok
+records: rc: ok
+records: BE and LE written: ok
+patch hash: non-zero after records: ok
+patch: refused rec.test: at 00000010 expected DE, found 12
+records expect mismatch: rc: ok
+records expect mismatch: atomic: ok
+patch hash: unchanged on refusal: ok
+bps: rc (new size): ok
+bps: decoded bytes: ok
+bps: hash updated: ok
+patch: refused test.bps: source CRC32 expected F4A7FD67, found 1493CDAF
+bps source CRC mismatch: rc: ok
+bps source CRC mismatch: untouched: ok
+yml: rc: ok
+yml: applied enabled records: ok
+yml: disabled skipped: ok
+patch: refused patch.yml: expected PPU-0123456789abcdef0123456789abcdef01234567, found PPU-ffffffffffffffffffffffffffffffffffffffff
+yml hash mismatch: rc: ok
+yml hash mismatch: untouched: ok
+pnach staged: rc: ok
+pnach staged: bytes: ok
 lib_patch: 0 failures
 [exit 0]
