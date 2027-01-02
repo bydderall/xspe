@@ -6,10 +6,13 @@
   (:export
     ;; Common host controller constants
     #:+usb-hc-never+ #:+usb-uframe-ticks+ #:+usb-hc-visits+
-    ;; Standard USB 2.0/3.0 protocol constants (PIDs, descriptor types)
+    ;; Standard USB 2.0/3.0 protocol constants (PIDs, speeds, descriptor types)
     #:+usb-pid-out+ #:+usb-pid-in+ #:+usb-pid-setup+
+    #:+usb-speed-full+ #:+usb-speed-low+ #:+usb-speed-high+ #:+usb-speed-super+
     #:+usb-desc-device+ #:+usb-desc-config+ #:+usb-desc-string+
     #:+usb-desc-interface+ #:+usb-desc-endpoint+
+    #:+usb-desc-dev-qual+ #:+usb-desc-other-speed+
+    #:+usb-desc-bos+ #:+usb-desc-dev-cap+ #:+usb-desc-ss-ep-comp+
     #:usb-setup-bmrequesttype #:usb-setup-brequest #:usb-setup-wvalue
     #:usb-setup-windex #:usb-setup-wlength
     ;; Shared host controller base struct & accessors
@@ -28,10 +31,13 @@
     #:usb-hid-kbd-ep0-rem #:usb-hid-kbd-ep0-take #:usb-hid-kbd-ep0-status-in
     #:usb-hid-kbd-poll #:usb-hid-kbd-report-byte
     ;; declarative USB devices & static dispatch (usbdev.lisp)
-    #:usb-dev #:make-usb-dev #:usb-dev-kind #:usb-dev-port #:usb-dev-addr #:usb-dev-new-addr #:usb-dev-cfg
+    #:usb-dev #:make-usb-dev #:usb-dev-kind #:usb-dev-port #:usb-dev-speed
+    #:usb-dev-addr #:usb-dev-new-addr #:usb-dev-cfg
     #:usb-dev-lo #:usb-dev-hi #:usb-dev-n #:usb-dev-at #:usb-dev-stall #:usb-dev-halted #:usb-dev-buf
     #:+usb-nak+ #:+usb-stall+ #:+usb-end+
     #:defusb-device #:define-usb-devices #:usb-device-id
-    #:usb-dev-call-describe #:usb-dev-call-asked #:usb-dev-call-told #:usb-dev-call-in #:usb-dev-call-out
+    #:usb-dev-call-describe #:usb-dev-call-asked #:usb-dev-call-told
+    #:usb-dev-call-in #:usb-dev-call-out #:usb-dev-call-reset
+    #:usb-dev-wake #:usb-dev-ep0-out
     #:usb-dev-set-halt #:usb-dev-clear-halt #:usb-dev-halted-p
     #:usb-dev-put #:usb-dev-reset #:usb-dev-setup #:usb-dev-ep0-left #:usb-dev-ep0-take #:usb-dev-ep0-done))

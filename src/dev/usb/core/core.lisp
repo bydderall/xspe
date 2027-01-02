@@ -9,16 +9,27 @@
 (defconstant +usb-uframe-ticks+ 500)
 (defconstant +usb-hc-visits+ 16384)
 
-;; Standard USB 2.0 PIDs, descriptor types and SETUP request codes ([USB20] 8.3.1, 9.4, 9.5)
+;; Standard USB 2.0/3.2 PIDs, port speeds and descriptor types
+;; ([USB20] 8.3.1, 9.4, 9.5; [USB32] Table 9-6; [XHCI] Table 7-13).
 (defconstant +usb-pid-out+ 0)
 (defconstant +usb-pid-in+ 1)
 (defconstant +usb-pid-setup+ 2)
 
-(defconstant +usb-desc-device+ 1)
-(defconstant +usb-desc-config+ 2)
-(defconstant +usb-desc-string+ 3)
-(defconstant +usb-desc-interface+ 4)
-(defconstant +usb-desc-endpoint+ 5)
+(defconstant +usb-speed-full+  1)
+(defconstant +usb-speed-low+   2)
+(defconstant +usb-speed-high+  3)
+(defconstant +usb-speed-super+ 4)
+
+(defconstant +usb-desc-device+      1)
+(defconstant +usb-desc-config+      2)
+(defconstant +usb-desc-string+      3)
+(defconstant +usb-desc-interface+   4)
+(defconstant +usb-desc-endpoint+    5)
+(defconstant +usb-desc-dev-qual+    6)
+(defconstant +usb-desc-other-speed+ 7)
+(defconstant +usb-desc-bos+        15)
+(defconstant +usb-desc-dev-cap+    16)
+(defconstant +usb-desc-ss-ep-comp+ 48)
 
 ;; SETUP 8-byte packet decoders from little-endian 64-bit word (w0 = lo32, w1 = hi32)
 (defun usb-setup-bmrequesttype (setup-lo) (declare (type u32 setup-lo)) (logand setup-lo #xFF))

@@ -70,4 +70,10 @@ ok 4.9.4 exactly 1 Event Ring Full Error posted while paused
 ok 4.9.4 resume delivers deferred PSC, Stop EP (2 events), Disable Slot
 ok 1030 ready TRBs: 1024 on first microframe, remaining 6 finish on next microframe with no second doorbell
 ok monotonic wake counters: pending nil->t->nil, xhci-to-event=500, both Bulk IN & Intr IN wake cleanly
+ok usb-dev-speed + :reset on attach (stateful dev-beta :of *beta*)
+ok USB32 9.4.12 SET_SEL in Default state -> Stall(6), :told not called
+ok USB32 9.4.12 SET_SEL in Addressed state on SuperSpeed: Success, :told not invoked
+ok USB20 9.4.10 SET_INTERFACE while unconfigured -> Stall(6)
+ok USB20 9.4.10 SET_INTERFACE(alt 0) in Configured state -> Success
+ok USB20 9.4.10 SET_INTERFACE(alt 1) -> Stall(6)
 [exit 0]

@@ -97,7 +97,8 @@
   (declare (type uhci u) (type u32 port device))
   (setf (uhci-dev-port u) port
         (usb-dev-kind (uhci-device u)) (if (< port 2) device 0)
-        (usb-dev-port (uhci-device u)) (if (< port 2) port 0))
+        (usb-dev-port (uhci-device u)) (if (< port 2) port 0)
+        (usb-dev-speed (uhci-device u)) (if (< port 2) +usb-speed-full+ 0))
   nil)
 
 (defun uhci-running-p (u)
@@ -295,7 +296,7 @@
        (cond
          ((= pid +uhci-pid-setup+)
           (when (>= maxlen 8)
-            (usb-dev-setup d (uhci-rd32-unaligned u bpa) (uhci-rd32-unaligned u (+ bpa 4))))
+            (usb-dev-setup u d (uhci-rd32-unaligned u bpa) (uhci-rd32-unaligned u (+ bpa 4))))
           (uhci-complete-td u td cs maxlen 0)
           1)
          ((= (usb-dev-stall d) 1)
@@ -311,13 +312,13 @@
             (uhci-complete-td u td cs n 0))
           1)
          (t                               ; OUT
-          (when (> maxlen 0) (usb-dev-call-told d (usb-dev-lo d) (usb-dev-hi d) bpa maxlen))
+          (usb-dev-ep0-out u d bpa maxlen)
           (if (= (usb-dev-stall d) 1)
               (uhci-complete-td u td cs 0 +td-cs-stalled+)
               (uhci-complete-td u td cs maxlen 0))
           1)))
       ((= pid +uhci-pid-in+)
-       (let ((n (if (usb-dev-halted-p d en 1) +usb-stall+ (usb-dev-call-in d en bpa maxlen))))
+       (let ((n (if (usb-dev-halted-p d en 1) +usb-stall+ (usb-dev-call-in u d en bpa maxlen))))
          (declare (type u32 n))
          (cond ((= n +usb-nak+) 0)
                ((= n +usb-stall+) (uhci-complete-td u td cs 0 +td-cs-stalled+) 1)
@@ -329,7 +330,7 @@
                   (uhci-complete-td u td cs got 0))
                 1))))
       ((= pid +uhci-pid-out+)
-       (let ((r (if (usb-dev-halted-p d en 0) +usb-stall+ (usb-dev-call-out d en bpa maxlen))))
+       (let ((r (if (usb-dev-halted-p d en 0) +usb-stall+ (usb-dev-call-out u d en bpa maxlen))))
          (declare (type u32 r))
          (cond ((= r +usb-stall+) (uhci-complete-td u td cs 0 +td-cs-stalled+) 1)
                ((= r 1) (uhci-complete-td u td cs maxlen 0) 1)

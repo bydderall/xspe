@@ -28,7 +28,8 @@
 
 (define-state :packages (:sys.virt.arm :sys.virt.arm.main :dev.bus.pci :dev.bus.virtio :dev.storage.blk)
               :variables (*state-version*))
-(defconstant virt-arm-state-version 1) ; 1: dev.usb.xhci port/slot/endpoint/device state
+;; 1: xhci devices; 2: xhci er-full, psc-pending, monotonic wake counters, and usb-dev speed
+(defconstant virt-arm-state-version 2)
 
 (defun machine-image-optional-p () t)
 

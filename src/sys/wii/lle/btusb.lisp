@@ -24,20 +24,20 @@
        (bt-bytes d 7 5 #x02 2 64 0 1)))
   nil)
 
-(defun bt-usb-told (d lo hi a n)
+(defun bt-usb-told (hc d lo hi a n)
   "a command, at the physical address A"
-  (declare (type dev.usb.core:usb-dev d) (type u32 lo hi n) (type u64 a) (ignore d hi))
+  (declare (type dev.usb.core:usb-hc hc) (type dev.usb.core:usb-dev d) (type u32 lo hi n) (type u64 a) (ignore hc d hi))
   (when (and (= (logand lo #xFFFF) #x0020) (/= n 0)) (bt-handle-hci-cmd (wrap 32 a) n))
   nil)
 
-(defun bt-usb-in (d ep a max)
-  (declare (type dev.usb.core:usb-dev d) (type u32 ep max) (type u64 a) (ignore d))
+(defun bt-usb-in (hc d ep a max)
+  (declare (type dev.usb.core:usb-hc hc) (type dev.usb.core:usb-dev d) (type u32 ep max) (type u64 a) (ignore hc d))
   (cond ((and (= ep 1) (/= *bt-evt-count* 0)) (bt-evt-pop-to-guest (wrap 32 a) max))
         ((and (= ep 2) (/= *bt-acl-count* 0)) (bt-acl-pop-to-guest (wrap 32 a) max))
         (t dev.usb.core:+usb-nak+)))
 
-(defun bt-usb-out (d ep a n)
-  (declare (type dev.usb.core:usb-dev d) (type u32 ep n) (type u64 a) (ignore d))
+(defun bt-usb-out (hc d ep a n)
+  (declare (type dev.usb.core:usb-hc hc) (type dev.usb.core:usb-dev d) (type u32 ep n) (type u64 a) (ignore hc d))
   (when (= ep 2) (bt-handle-acl-out (wrap 32 a) n))
   1)
 

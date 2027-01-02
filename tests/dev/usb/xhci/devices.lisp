@@ -41,11 +41,22 @@
 (defvar *alpha-told-n* 0)
 (defvar *alpha-told-b0* 0)
 (defvar *alpha-told-b3* 0)
+(defvar *alpha-resets* 0)
+(defvar *alpha-last-speed* 0)
+
+(defstruct (beta-state (:conc-name bs-))
+  (ready 0 :type u32)
+  (resets 0 :type u32)
+  (last-speed 0 :type u32)
+  (told-calls 0 :type u32))
+
+(defvar *beta* (make-beta-state))
 
 (defmacro put-bytes (d &rest bs) `(progn ,@(loop for b in bs collect `(usb-dev-put ,d ,b))))
 
 (defun alpha-describe (d type index)
   (declare (type usb-dev d) (type u32 type index))
+  (setq *alpha-last-speed* (usb-dev-speed d))
   (cond
     ;; Device descriptor (18 bytes): USB 2.0, VID 1234h, PID 0001h
     ((= type +usb-desc-device+)
@@ -67,15 +78,15 @@
     (put-bytes d #xA1 #xA2 #xA3 #xA4))
   nil)
 
-(defun alpha-told (d lo hi a n)
-  (declare (type usb-dev d) (type u32 lo hi n) (type u64 a) (ignore d lo hi))
+(defun alpha-told (hc d lo hi a n)
+  (declare (type usb-hc hc) (type usb-dev d) (type u32 lo hi n) (type u64 a) (ignore d lo hi))
   (setq *alpha-told-n* n
-        *alpha-told-b0* (if (> n 0) (usb-hc-rd8 *x* a) 0)
-        *alpha-told-b3* (if (>= n 4) (usb-hc-rd8 *x* (+ a 3)) 0))
+        *alpha-told-b0* (if (> n 0) (usb-hc-rd8 hc a) 0)
+        *alpha-told-b3* (if (>= n 4) (usb-hc-rd8 hc (+ a 3)) 0))
   nil)
 
-(defun alpha-in (d ep a max)
-  (declare (type usb-dev d) (type u32 ep max) (type u64 a) (ignore d))
+(defun alpha-in (hc d ep a max)
+  (declare (type usb-hc hc) (type usb-dev d) (type u32 ep max) (type u64 a) (ignore d))
   (cond
     ((= ep 1)
      (setq *alpha-in-calls* (1+ *alpha-in-calls*))
@@ -84,7 +95,7 @@
        ((>= *alpha-tx-pos* *alpha-tx-len*) +usb-nak+)
        (t (let ((n (min max (- *alpha-tx-len* *alpha-tx-pos*))))
             (declare (type u32 n))
-            (dotimes (i n) (usb-hc-wr8 *x* (+ a i) (aref *alpha-tx* (+ *alpha-tx-pos* i))))
+            (dotimes (i n) (usb-hc-wr8 hc (+ a i) (aref *alpha-tx* (+ *alpha-tx-pos* i))))
             (setq *alpha-tx-pos* (+ *alpha-tx-pos* n))
             (if (= *alpha-tx-pos* *alpha-tx-len*) (logior n +usb-end+) n)))))
     ((= ep 2)
@@ -92,13 +103,13 @@
          +usb-nak+
          (let ((n (min max *alpha-irq-len*)))
            (declare (type u32 n))
-           (dotimes (i n) (usb-hc-wr8 *x* (+ a i) (aref *alpha-irq* i)))
+           (dotimes (i n) (usb-hc-wr8 hc (+ a i) (aref *alpha-irq* i)))
            (setq *alpha-irq-len* 0)
            n)))
     (t +usb-nak+)))
 
-(defun alpha-out (d ep a n)
-  (declare (type usb-dev d) (type u32 ep n) (type u64 a) (ignore d))
+(defun alpha-out (hc d ep a n)
+  (declare (type usb-hc hc) (type usb-dev d) (type u32 ep n) (type u64 a) (ignore d))
   (cond
     ((/= ep 1) 1)
     ((/= *alpha-out-nak* 0) 0)
@@ -108,15 +119,20 @@
        (when (= n 0) (setq *alpha-out-zlp* (1+ *alpha-out-zlp*)))
        (dotimes (i n)
          (when (< *alpha-rx-n* 64)
-           (setf (aref *alpha-rx* *alpha-rx-n*) (usb-hc-rd8 *x* (+ a i))
+           (setf (aref *alpha-rx* *alpha-rx-n*) (usb-hc-rd8 hc (+ a i))
                  *alpha-rx-n* (1+ *alpha-rx-n*))))
        1)))
 
-;; Second device (beta) on a different port
-(defvar *beta-ready* 0)
+(defun alpha-reset (d)
+  (declare (type usb-dev d))
+  (setq *alpha-resets* (1+ *alpha-resets*)
+        *alpha-last-speed* (usb-dev-speed d))
+  nil)
 
-(defun beta-describe (d type index)
-  (declare (type usb-dev d) (type u32 type index) (ignore index))
+;; Second device (beta): stateful (:state beta-state, bound via (dev-beta :of *beta*) in DEFINE-USB-DEVICES)
+(defun beta-describe (st d type index)
+  (declare (type beta-state st) (type usb-dev d) (type u32 type index) (ignore index))
+  (setf (bs-last-speed st) (usb-dev-speed d))
   (cond
     ;; Device descriptor (18 bytes): USB 3.0, VID 5678h, PID 0002h
     ((= type +usb-desc-device+)
@@ -127,28 +143,44 @@
                   7 5 #x81 2 0 4 0)))
   nil)
 
-(defun beta-in (d ep a max)
-  (declare (type usb-dev d) (type u32 ep max) (type u64 a) (ignore d))
-  (if (and (= ep 1) (= *beta-ready* 1))
+(defun beta-told (st hc d lo hi a n)
+  (declare (type beta-state st) (type usb-hc hc) (type usb-dev d) (type u32 lo hi n) (type u64 a)
+           (ignore hc d lo hi a n))
+  (setf (bs-told-calls st) (1+ (bs-told-calls st)))
+  nil)
+
+(defun beta-in (st hc d ep a max)
+  (declare (type beta-state st) (type usb-hc hc) (type usb-dev d) (type u32 ep max) (type u64 a) (ignore d))
+  (if (and (= ep 1) (= (bs-ready st) 1))
       (let ((n (min max 8)))
         (declare (type u32 n))
-        (dotimes (i n) (usb-hc-wr8 *x* (+ a i) (+ #xB0 i)))
-        (setq *beta-ready* 0)
+        (dotimes (i n) (usb-hc-wr8 hc (+ a i) (+ #xB0 i)))
+        (setf (bs-ready st) 0)
         n)
       +usb-nak+))
+
+(defun beta-reset (st d)
+  (declare (type beta-state st) (type usb-dev d))
+  (setf (bs-resets st) (1+ (bs-resets st))
+        (bs-last-speed st) (usb-dev-speed d))
+  nil)
 
 (defusb-device dev-alpha
   :describe alpha-describe
   :asked alpha-asked
   :told alpha-told
   :in alpha-in
-  :out alpha-out)
+  :out alpha-out
+  :reset alpha-reset)
 
 (defusb-device dev-beta
+  :state beta-state
   :describe beta-describe
-  :in beta-in)
+  :told beta-told
+  :in beta-in
+  :reset beta-reset)
 
-(define-usb-devices dev-alpha dev-beta)
+(define-usb-devices dev-alpha (dev-beta :of *beta*))
 
 ;;; ---- Tegra XUSB register layout ([T210TRM] 22.16.11: 20h, 800h, C00h, 610h) ----
 
@@ -512,13 +544,13 @@
              (list +cc-short-packet+ 6 1 3 #x53525150 #x59))))
 
   ;; Second device (dev-beta on port 1) Bulk IN with NAK + XHCI-WAKE
-  (setq *beta-ready* 0)
+  (setf (bs-ready *beta*) 0)
   (zero #x9700 8)
   (tr-push 5 #x9700 0 8 (logior (ash +trb-normal+ 10) #x20))
   (ring-ep 2 3)
   (tick-uframe)
   (check "dev-beta (port 1) Bulk IN NAK sleeps" (ev-ready-p) nil)
-  (setq *beta-ready* 1)
+  (setf (bs-ready *beta*) 1)
   (xhci-wake *x* 1 #x81)
   (tick-uframe)
   (let ((ev (pop-ev)))
@@ -881,7 +913,7 @@
   (cmd-push (logior #xE200 1) 0 0 (logior (ash 1 24) (ash 3 16) (ash 16 10)))
   (ring-cmd)
   (pop-ev) (pop-ev)
-  (setq *beta-ready* 1)
+  (setf (bs-ready *beta*) 1)
   ;; TRB0: 16B IN (beta returns 8B -> short packet!), CH=1; TRB1: Normal CH=1; TRB2: Link back to TRB1 (infinite CH=1!)
   (put #xE200 #x9C00 0 16 (logior (ash +trb-normal+ 10) #x14 1))
   (put #xE210 #x9C20 0 16 (logior (ash +trb-normal+ 10) #x10 1))
@@ -1136,6 +1168,75 @@
         (check "monotonic wake counters: pending nil->t->nil, xhci-to-event=500, both Bulk IN & Intr IN wake cleanly"
                (list pend0 pend1 te pend2 (ev-ep e1) (ev-cc e1) (ev-ep e2) (ev-cc e2) (m32 #x9600) (m32 #x9700))
                (list nil t 500 nil 3 +cc-success+ 5 +cc-success+ #xD3D2D1D0 #xE3E2E1E0)))))
+
+  ;; ==== 16. USB speed, :reset, :state/:of, SET_INTERFACE ([USB20] 9.4.10) & SET_SEL ([USB32] 9.4.12) ====
+  (driver-init)
+  (setf (bs-resets *beta*) 0 (bs-told-calls *beta*) 0 (bs-last-speed *beta*) 0)
+  (xhci-attach *x* 1 +xhci-speed-super+ (usb-device-id dev-beta))
+  (pop-ev)
+  (check "usb-dev-speed + :reset on attach (stateful dev-beta :of *beta*)"
+         (list (bs-resets *beta*) (bs-last-speed *beta*))
+         (list 1 +usb-speed-super+))
+  (put (+ #x1000 8) #x6000 0)
+  (tr-init 0 #x7000 16)
+  (cmd-push 0 0 0 (ash 9 10))
+  (build-addr-ctx 1 +xhci-speed-super+ #x7000 512)
+  (cmd-push #x5000 0 0 (logior (ash 1 24) (ash 11 10) (ash 1 9))) ; BSR=1 (Default state)
+  (ring-cmd)
+  (pop-ev) (pop-ev)
+  ;; SET_SEL in Default state must STALL ([USB32] 9.4.12)
+  (tr-push 0 #x00003000 #x00060000 8 (logior (ash +trb-setup+ 10) (ash 2 16) #x40))
+  (tr-push 0 #x01020304 #x00000506 6 (logior (ash +trb-data+ 10) #x40))
+  (tr-push 0 0 0 0 (logior (ash +trb-status+ 10) (ash 1 16) #x20))
+  (ring-ep 1 1)
+  (tick-uframe)
+  (let ((ev (pop-ev)))
+    (check "USB32 9.4.12 SET_SEL in Default state -> Stall(6), :told not called"
+           (list (ev-cc ev) (bs-told-calls *beta*))
+           (list +cc-stall+ 0)))
+  ;; Recover EP0, transition Default -> Addressed (BSR=0)
+  (cmd-push 0 0 0 (logior (ash 1 24) (ash 1 16) (ash 14 10)))
+  (cmd-push (logior (tr-cur-addr 0) (tr-cur-cyc 0)) 0 0 (logior (ash 1 24) (ash 1 16) (ash 16 10)))
+  (build-addr-ctx 1 +xhci-speed-super+ (tr-cur-addr 0) 512)
+  (cmd-push #x5000 0 0 (logior (ash 1 24) (ash 11 10))) ; BSR=0 -> Addressed
+  (ring-cmd)
+  (pop-ev) (pop-ev) (pop-ev)
+  ;; SET_SEL in Addressed state on SuperSpeed (wLen=6) succeeds WITHOUT calling :told ([USB32] 9.4.12)
+  (tr-push 0 #x00003000 #x00060000 8 (logior (ash +trb-setup+ 10) (ash 2 16) #x40))
+  (tr-push 0 #x01020304 #x00000506 6 (logior (ash +trb-data+ 10) #x40))
+  (tr-push 0 0 0 0 (logior (ash +trb-status+ 10) (ash 1 16) #x20))
+  (ring-ep 1 1)
+  (tick-uframe)
+  (check "USB32 9.4.12 SET_SEL in Addressed state on SuperSpeed: Success, :told not invoked"
+         (list (ev-cc (pop-ev)) (bs-told-calls *beta*))
+         (list +cc-success+ 0))
+  ;; SET_INTERFACE(alt 0) in Address state (unconfigured) must STALL ([USB20] 9.4.10)
+  (tr-push 0 #x00000B01 0 8 (logior (ash +trb-setup+ 10) #x40))
+  (tr-push 0 0 0 0 (logior (ash +trb-status+ 10) (ash 1 16) #x20))
+  (ring-ep 1 1)
+  (tick-uframe)
+  (check "USB20 9.4.10 SET_INTERFACE while unconfigured -> Stall(6)"
+         (ev-cc (pop-ev)) +cc-stall+)
+  ;; Recover EP0, SET_CONFIGURATION(1), then SET_INTERFACE(alt 0) succeeds and SET_INTERFACE(alt 1) stalls
+  (cmd-push 0 0 0 (logior (ash 1 24) (ash 1 16) (ash 14 10)))
+  (cmd-push (logior (tr-cur-addr 0) (tr-cur-cyc 0)) 0 0 (logior (ash 1 24) (ash 1 16) (ash 16 10)))
+  (ring-cmd)
+  (pop-ev) (pop-ev)
+  (tr-push 0 #x00010900 0 8 (logior (ash +trb-setup+ 10) #x40))
+  (tr-push 0 0 0 0 (logior (ash +trb-status+ 10) (ash 1 16) #x20))
+  (tr-push 0 #x00000B01 0 8 (logior (ash +trb-setup+ 10) #x40)) ; SET_INTERFACE(alt 0)
+  (tr-push 0 0 0 0 (logior (ash +trb-status+ 10) (ash 1 16) #x20))
+  (ring-ep 1 1)
+  (tick-uframe)
+  (check "USB20 9.4.10 SET_INTERFACE(alt 0) in Configured state -> Success"
+         (list (ev-cc (pop-ev)) (ev-cc (pop-ev)))
+         (list +cc-success+ +cc-success+))
+  (tr-push 0 #x00010B01 0 8 (logior (ash +trb-setup+ 10) #x40)) ; SET_INTERFACE(alt 1) -> Stall
+  (tr-push 0 0 0 0 (logior (ash +trb-status+ 10) (ash 1 16) #x20))
+  (ring-ep 1 1)
+  (tick-uframe)
+  (check "USB20 9.4.10 SET_INTERFACE(alt 1) -> Stall(6)"
+         (ev-cc (pop-ev)) +cc-stall+)
 
   nil)
 

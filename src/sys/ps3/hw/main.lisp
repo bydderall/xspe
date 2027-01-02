@@ -43,7 +43,7 @@
            sys.ps3.hw::*smp-on* sys.ps3.hw::*smp-started* sys.ps3.hw::*smp-done* sys.ps3.hw::*smp-stop-req*
            sys.ps3.hw::*smp-parked* sys.ps3.hw::*smp-epoch* sys.ps3.hw::*smp-slice-n* sys.ps3.hw::*smp-rc*
            sys.ps3.hw::*hw-flush-due* sys.ps3.hw::*hw-runs-at*))
-(defconstant ps3-hw-state-version 1) ; 1: dev.usb.core:usb-dev kind, port and per-endpoint halt fields
+(defconstant ps3-hw-state-version 2) ; 1: usb-dev kind/port/halted; 2: usb-dev speed field
 
 ;; the disks' files are the run's and not the state's: a state made with others is refused (src/dev/storage/blk)
 (defun machine-before-save () (dev.storage.blk:blk-state-note) (setq *state-version* ps3-hw-state-version) nil)

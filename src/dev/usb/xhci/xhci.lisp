@@ -29,11 +29,11 @@
 (defconstant +xhci-max-trb-len+ 65536)    ; [XHCI] 6.4.1.1: max 64 KiB per TRB
 (defconstant +xhci-ctx-bytes+ 32)         ; HCCPARAMS1.CSZ = 0 -> 32-byte contexts ([XHCI] 6.2)
 
-;; Port speed IDs ([XHCI] 7.2.2.1.1, Table 7-13)
-(defconstant +xhci-speed-full+  1)
-(defconstant +xhci-speed-low+   2)
-(defconstant +xhci-speed-high+  3)
-(defconstant +xhci-speed-super+ 4)
+;; Port speed IDs ([XHCI] 7.2.2.1.1, Table 7-13; shared with dev.usb.core)
+(defconstant +xhci-speed-full+  +usb-speed-full+)
+(defconstant +xhci-speed-low+   +usb-speed-low+)
+(defconstant +xhci-speed-high+  +usb-speed-high+)
+(defconstant +xhci-speed-super+ +usb-speed-super+)
 
 ;; Canonical internal byte offsets in DEV-REGS for mutable operational/runtime state
 (defconstant +r-cmd+ #x40)
@@ -507,6 +507,7 @@
       (declare (type u32 p off old))
       (setf (usb-dev-kind d) device
             (usb-dev-port d) port
+            (usb-dev-speed d) speed
             (aref (xhci-port-speed o) p) speed)
       (port-wake-sync o p)
       (usb-dev-reset d)
@@ -526,11 +527,13 @@
       (declare (type u32 p off old))
       (when (or (/= (usb-dev-kind d) 0) (logbitp 0 old))
         (let ((had-chg (/= (logand old +p-changes+) 0)))
-          (setf (usb-dev-kind d) 0
-                (usb-dev-port d) 0
+          ;; Clear port/speed and call USB-DEV-RESET while KIND is set so :RESET sees detach, then clear KIND
+          (setf (usb-dev-port d) 0
+                (usb-dev-speed d) 0
                 (aref (xhci-port-speed o) p) 0)
           (port-wake-sync o p)
           (usb-dev-reset d)
+          (setf (usb-dev-kind d) 0)
           (setf (xhci-r o off) (logior (logand old +p-wake+) +p-reset+ +p-csc+))
           ;; Any slot bound to this port with sleeping endpoints must notice disconnect at next microframe
           (dotimes (si +xhci-slots+)
@@ -1225,7 +1228,7 @@
            (let ((lo (rd32 o dq)) (hi (rd32 o (+ dq 4))))
              (declare (type u32 lo hi))
              (when (/= (xhci-fault o) 0) (return-from service-ep0-trb 0))
-             (usb-dev-setup d lo hi)
+             (usb-dev-setup o d lo hi)
              (setf (aref (xhci-ep0-data-dir o) si) 0
                    (aref (xhci-ep-td-bytes o) k) 0)
              (ep-advance-trb o k)
@@ -1270,7 +1273,7 @@
                     1)
                   ;; EP0 OUT Data Stage
                   (progn
-                    (when (> len 0) (usb-dev-call-told d (usb-dev-lo d) (usb-dev-hi d) buf len))
+                    (usb-dev-ep0-out o d buf len)
                     (if (= (usb-dev-stall d) 1)
                         (progn (ep-halt o slot 1) (post-xfer-event o dq +cc-stall+ len slot 1 0) 0)
                         (progn
@@ -1324,7 +1327,7 @@
                  (progn (ep-halt o slot dci) (post-xfer-event o dq +cc-stall+ len slot dci 0) 0)
                  (if (= dir-in 1)
                      ;; Bulk / Interrupt IN (one call per TRB; +USB-END+ marks packet end at exact TRB boundary)
-                     (let ((r (usb-dev-call-in d ep-num buf len)))
+                     (let ((r (usb-dev-call-in o d ep-num buf len)))
                        (declare (type u32 r))
                        (cond
                          ((= r +usb-nak+)
@@ -1356,7 +1359,7 @@
                                (when (= ch 0) (setf (aref (xhci-ep-td-bytes o) k) 0))))
                             1))))
                      ;; Bulk / Interrupt OUT (one call per TRB, including 0-byte ZLP TRBs)
-                     (let ((r (usb-dev-call-out d ep-num buf len)))
+                     (let ((r (usb-dev-call-out o d ep-num buf len)))
                        (declare (type u32 r))
                        (cond
                          ((= r 0)

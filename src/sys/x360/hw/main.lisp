@@ -35,7 +35,7 @@
            sys.x360.hw::*opt-1bl* sys.x360.hw::*opt-nand* sys.x360.hw::*opt-fuses*
            sys.x360.hw::*opt-hdd* sys.x360.hw::*opt-odd* sys.x360.hw::*opt-elf*
            sys.x360.hw::*boot-stage*))
-(define-state-version 1) ; 1: dev.usb.core:usb-dev kind, port and per-endpoint halt fields
+(define-state-version 2) ; 1: usb-dev kind/port/halted; 2: usb-dev speed field
 
 (defun apply-options ()
   (setq *fmt-verbose* (min *opt-log* 3))

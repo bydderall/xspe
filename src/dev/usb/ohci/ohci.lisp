@@ -228,7 +228,8 @@
   (declare (type ohci o) (type u32 port device))
   (setf (ohci-dev-port o) port
         (usb-dev-kind (ohci-device o)) (if (< port 15) device 0)
-        (usb-dev-port (ohci-device o)) (if (< port 15) port 0))
+        (usb-dev-port (ohci-device o)) (if (< port 15) port 0)
+        (usb-dev-speed (ohci-device o)) (if (< port 15) +usb-speed-full+ 0))
   nil)
 
 ;;; ---- memory, as the controller masters it: little-endian words ------------------------------
@@ -576,7 +577,7 @@
              0)
             ((= en 0)
              (cond ((= dp 0)
-                    (when (>= len 8) (usb-dev-setup d (rd32-any o cbp) (rd32-any o (+ cbp 4))))
+                    (when (>= len 8) (usb-dev-setup o d (rd32-any o cbp) (rd32-any o (+ cbp 4))))
                     (retire-ok o ed td w 0 1)
                     1)
                    ((= (usb-dev-stall d) 1) (retire-stall o ed td w) 1)
@@ -587,13 +588,13 @@
                       (when (= len 0) (usb-dev-ep0-done d))
                       (retire-ok o ed td w (if (< n len) (+ cbp n) 0) (logxor tog (packets n mps)))
                       1))
-                   (t (when (/= len 0) (usb-dev-call-told d (usb-dev-lo d) (usb-dev-hi d) cbp len))
+                   (t (usb-dev-ep0-out o d cbp len)
                       (if (= (usb-dev-stall d) 1)
                           (retire-stall o ed td w)
                           (retire-ok o ed td w 0 (logxor tog (packets len mps))))
                       1)))
             ((= dp 2)
-             (let ((n (if (usb-dev-halted-p d en 1) +usb-stall+ (usb-dev-call-in d en cbp len))))
+             (let ((n (if (usb-dev-halted-p d en 1) +usb-stall+ (usb-dev-call-in o d en cbp len))))
                (declare (type u32 n))
                (cond ((= n +usb-nak+) 0)
                      ((= n +usb-stall+) (retire-stall o ed td w) 1)
@@ -602,7 +603,7 @@
                           (retire-ok o ed td w (if (< got len) (+ cbp got) 0) (logxor tog (packets got mps))))
                         1))))
             (t
-             (let ((r (if (usb-dev-halted-p d en 0) +usb-stall+ (usb-dev-call-out d en cbp len))))
+             (let ((r (if (usb-dev-halted-p d en 0) +usb-stall+ (usb-dev-call-out o d en cbp len))))
                (declare (type u32 r))
                (cond ((= r +usb-stall+) (retire-stall o ed td w) 1)
                      ((= r 1) (retire-ok o ed td w 0 (logxor tog (packets len mps))) 1)
