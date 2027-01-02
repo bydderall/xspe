@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # The guest has no C library, dynamic loader or host linker.
+cmake_minimum_required(VERSION 3.28)
 execute_process(COMMAND "${XCC}" -t "${TRIPLE}" --standalone -nostdlib
     -o "${OUT}" "${CMAKE_CURRENT_LIST_DIR}/line.c" COMMAND_ERROR_IS_FATAL ANY)
 execute_process(COMMAND "${KIT}" --audio none --unpaced --log 0 "${OUT}"

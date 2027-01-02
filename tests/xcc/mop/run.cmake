@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # all.c (its own start, no C library: 42 and "ok") and prog.c (the C library: prog.out and 7) linked by xcc for TARGET,
 # and run with the command RUN, if there is one, or all.c alone by own.lisp: CTIL --eval, the files OWN, the ISA's step
+cmake_minimum_required(VERSION 3.28)
 include(${CMAKE_CURRENT_LIST_DIR}/../../caches.cmake)
 file(MAKE_DIRECTORY ${OUT})
 function(one name status text)
