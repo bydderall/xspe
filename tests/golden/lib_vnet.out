@@ -32,6 +32,14 @@ ok local LAN TCP gets RST
 ok local LAN TCP flags=RST|ACK
 ok gateway TCP SYN refused
 ok gateway TCP SYN gets RST
+ok refused TCP RST returns 0
+ok refused TCP RST counted
+ok refused TCP RST sends no reply
+ok refused TCP RST sends no ICMP 3/13
+ok refused cut-off TCP returns 0
+ok refused cut-off TCP counted
+ok refused cut-off TCP sends no reply
+ok refused cut-off TCP sends no ICMP 3/13
 ok DNS UDP refused
 ok DNS UDP gets ICMP 3/13
 ok ICMP type=3
@@ -56,6 +64,14 @@ ok uplink choke TCP refusal answered with RST+ACK
 ok uplink choke refused public UDP (0 sockets opened)
 ok uplink choke counted 2 refusals
 ok uplink choke UDP refusal answered with ICMP 3/13
+ok uplink choke refused TCP dst-port 0 (0 sockets)
+ok uplink choke counted 3 refusals
+ok uplink choke TCP port 0 answered with RST+ACK
+ok uplink choke refused UDP dst-port 0 (0 sockets)
+ok uplink choke counted 4 refusals
+ok uplink choke UDP port 0 answered with ICMP 3/13
+ok vnet-stack-reset keeps stage-ea
+ok vnet-stack-reset does not re-allocate staging
 ok UDP server bind 18081
 ok UDP spoof bind 18089
 ok UDP server recv 5 bytes
@@ -84,6 +100,25 @@ ok 1MiB host->guest 0 byte mismatches
 ok 1MiB guest->host bytes exact
 ok 1MiB guest->host 0 byte mismatches
 ok small window closed to 0 mid-transfer
+ok r2 TCP server bind
+ok r2 TCP server listen
+ok wrap SYN+ACK received
+ok wrap server accepted
+ok unacceptable ACK did not change snd-wnd
+ok segment without ACK did not change snd-wnd
+ok acceptable ACK updated snd-wnd to 2048
+ok future segment ACKed at rcv-nxt=0
+ok wrapped retransmit+FIN ACKed at 5
+ok wrapped retransmit+FIN entered CLOSE-WAIT
+ok trimmed wrapped retransmit delivered exact 8 bytes
+ok trimmed wrapped retransmit bytes exact
+ok guest FIN shut down peer stream (EOF)
+ok SYN-RCVD piggybacked FIN entered CLOSE-WAIT
+ok SYN-RCVD piggybacked data+FIN ACKed at 504
+ok SYN-RCVD piggybacked delivered 2 bytes
+ok SYN-RCVD piggybacked FIN delivered EOF
+ok SYN-RCVD failed send freed slot
+ok SYN-RCVD failed send queued TCP RST
 ok 900us -> 0 stack host polls
 ok 900us -> 0 uplink host polls
 ok 1000us (1ms) -> 1 stack host poll
@@ -124,6 +159,33 @@ ok host close sent FIN+ACK
 ok TCP slot in FIN-WAIT
 ok FIN-WAIT idle timeout freed slot
 ok loaded sends TCP RST for active conn
+ok tcp-sock table in *ctil-state-run*
+ok udp-sock table in *ctil-state-run*
+ok fwd-sock table in *ctil-state-run*
+ok has-uplink table in *ctil-state-run*
+ok uplink active table in *ctil-state-run*
+ok defvnet host-id in *ctil-state-run*
+ok defvnet uplink in *ctil-state-run*
+ok add live forward 19096->8080
+ok forward 19096 bound before load
+ok bystander bind 19097
+ok cli1 connects to live forward 19096
+ok cli1 inbound SYN received
+ok stray ACK in SYN-SENT did not change snd-wnd
+ok valid SYN+ACK in SYN-SENT updated snd-wnd to 8192
+ok active forward conn socket open before load
+ok before-load closed forward listener
+ok before-load closed active TCP socket
+ok before-load zeroed uplink active count
+ok before-load left bystander socket open
+ok loaded restored run host-id
+ok loaded freed restored guest TCP slot
+ok loaded queued TCP RST+ACK for restored conn
+ok loaded never closed bystander socket
+ok forward 19096 re-bound after load (no EADDRINUSE)
+ok forward 19096 re-bind warned=0
+ok new client connects through re-bound forward
+ok new connection through forward sent SYN to guest
 ok RTL8139 MAC byte 0 from card node
 ok RTL8139 MAC byte 5 from card node
 ok TX register write enqueued 1 frame in ring

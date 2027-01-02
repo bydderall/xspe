@@ -1,0 +1,2 @@
+ctil: <src>/src/lib/vnet.lisp:<line>: DEFVNET BAD-MAXFWD stack: 9 forwards exceed +STACK-MAX-FWD+ (8): (ERROR "DEFVNET ~S stack: ~D forwards exceed +STACK-MAX-FWD+ (~D)" LIB::NAME (LENGTH LIB::FWDS) LIB::+STACK-MAX-FWD+)
+[exit 1]

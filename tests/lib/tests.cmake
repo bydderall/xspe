@@ -673,3 +673,5 @@ xspe_eval_test(lib_netcard_rx ${XSPE_CORE} ${XSPE_LIB} ${xspe_all_netcards} ${CM
 xspe_eval_test(lib_vnet_err_noallow EXPECT_NONZERO ${XSPE_CORE} ${XSPE_LIB} ${CMAKE_CURRENT_LIST_DIR}/vnet_err_noallow.lisp)
 xspe_eval_test(lib_vnet_err_pubrule EXPECT_NONZERO ${XSPE_CORE} ${XSPE_LIB} ${CMAKE_CURRENT_LIST_DIR}/vnet_err_pubrule.lisp)
 xspe_eval_test(lib_vnet_err_dupport EXPECT_NONZERO ${XSPE_CORE} ${XSPE_LIB} ${xspe_vnet_files} ${CMAKE_CURRENT_LIST_DIR}/vnet_err_dupport.lisp)
+xspe_eval_test(lib_vnet_err_maxrules EXPECT_NONZERO ${XSPE_CORE} ${XSPE_LIB} ${CMAKE_CURRENT_LIST_DIR}/vnet_err_maxrules.lisp)
+xspe_eval_test(lib_vnet_err_maxfwd EXPECT_NONZERO ${XSPE_CORE} ${XSPE_LIB} ${CMAKE_CURRENT_LIST_DIR}/vnet_err_maxfwd.lisp)

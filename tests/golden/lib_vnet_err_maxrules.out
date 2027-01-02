@@ -1,0 +1,2 @@
+ctil: <src>/src/lib/vnet.lisp:<line>: DEFVNET allow: 33 rules exceed +ALLOW-MAX-RULES+ (32): (ERROR "DEFVNET allow: ~D rules exceed +ALLOW-MAX-RULES+ (~D)" (LENGTH LIB::RULES) LIB::+ALLOW-MAX-RULES+)
+[exit 1]
