@@ -300,7 +300,7 @@
   (when idioms (dec-idioms) (dec-link-preds))
   (let* ((tests '((1 2 3) (0 0 0) (5 4294967295 7))) (before (mapcar (lambda (x) (run x nil)) tests)) (n (dv-count)))
     (when flow (order-blocks))
-    (dec-types 1)
+    (dec-types 0)
     (loop for v from 1 to (dv-count)
           do (when (/= (dv-block v) 0)
                (incf *values*)

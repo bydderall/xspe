@@ -1,6 +1,6 @@
 -- types
 a list, its length and its sum: two functions that see one structure
-  f1: s32 (S1 *)
+  f1: w32 (S1 *)
   f2: f32 (S1 *)
   S1, 12 bytes: 0: S1 *; 4: s16; 8: f32
 an array of structures by an index, and one of its elements given to a function
