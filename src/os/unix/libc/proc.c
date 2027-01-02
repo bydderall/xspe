@@ -138,13 +138,42 @@ prctl(int o, unsigned long a, unsigned long b, unsigned long c, unsigned long d)
 	return (int)proc_ret(__xcc_sys(XCC_SYS_PARENT_DEATH, (long long)a, 0, 0, 0, 0, 0));
 }
 
-#ifdef __FreeBSD__
-#include <sys/procctl.h>
-
 int
 getrusage(int who, struct rusage *usage)
 {
 	return (int)proc_ret(__xcc_sys(XCC_SYS_RUSAGE, who, (long long)(uintptr_t)usage, 0, 0, 0, 0));
+}
+
+#ifdef __FreeBSD__
+#include <sched.h>
+#include <sys/procctl.h>
+#include <sys/thr.h>
+
+int
+thr_self(long *id)
+{
+	long long tid = proc_ret(__xcc_sys(XCC_SYS_SYSCALL, SYS_gettid, 0, 0, 0, 0, 0));
+	if (tid < 0)
+		return -1;
+	*id = (long)tid;
+	return 0;
+}
+
+int
+sched_setaffinity(pid_t pid, size_t n, const cpu_set_t *set)
+{
+	return (int)proc_ret(__xcc_sys(XCC_SYS_SYSCALL, SYS_sched_setaffinity, pid, n, (long long)(uintptr_t)set, 0, 0));
+}
+
+int
+sched_getaffinity(pid_t pid, size_t n, cpu_set_t *set)
+{
+	long long len = proc_ret(__xcc_sys(XCC_SYS_SYSCALL, SYS_sched_getaffinity, pid, n, (long long)(uintptr_t)set, 0, 0));
+	if (len < 0)
+		return -1;
+	if ((size_t)len < n)
+		memset((char *)set + len, 0, n - (size_t)len);
+	return 0;
 }
 
 /* The bitcode parent-death operation acts on the calling process only. */

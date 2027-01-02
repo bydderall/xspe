@@ -62,12 +62,10 @@
 #endif
 #if defined(__FreeBSD__)
 #include <sys/procctl.h>
-#ifdef __xspe_cc__
-#include <sys/syscall.h>
-#else
+#include <sys/thr.h>
+#ifndef __xspe_cc__
 #include <sys/param.h>
 #include <sys/cpuset.h>
-#include <sys/thr.h>
 #endif
 #endif
 #if defined(__APPLE__) || (defined(__ANDROID__) && (!defined(__ANDROID_API__) || __ANDROID_API__ >= 21))
@@ -1750,13 +1748,8 @@ static int64_t cbc_sys_ext(uint32_t k, uint64_t a0, uint64_t a1, uint64_t a2, ui
 			return setpgid((pid_t)a1, (pid_t)a2) < 0 ? cbc_err(errno) : 0;
 #if defined(__FreeBSD__)
 		if (a0 == 186) { /* gettid */
-#ifdef __xspe_cc__
-			long tid = syscall(SYS_gettid);
-			return tid < 0 ? cbc_err(errno) : tid;
-#else
 			long tid = 0;
 			return thr_self(&tid) < 0 ? cbc_err(errno) : (int64_t)tid;
-#endif
 		}
 #ifndef __xspe_cc__
 		if (a0 == 203 || a0 == 204) { /* sched_setaffinity / sched_getaffinity of the caller */
@@ -10340,7 +10333,7 @@ int32_t CTIL_N(host_sched_start)(uint32_t slot)
    -1 where the system has no affinity or refuses the set */
 int32_t CTIL_N(host_sched_affinity)(uint64_t lo, uint64_t hi)
 {
-#if defined(__linux__) || (defined(__FreeBSD__) && defined(__xspe_cc__))
+#if defined(__linux__)
 	unsigned long m[128 / (8 * sizeof(unsigned long))];
 	size_t k;
 	for (k = 0; k < sizeof m / sizeof *m; k++) {
@@ -10349,13 +10342,21 @@ int32_t CTIL_N(host_sched_affinity)(uint64_t lo, uint64_t hi)
 	}
 	return syscall(SYS_sched_setaffinity, 0, sizeof m, m) == 0 ? 0 : -1;
 #elif defined(__FreeBSD__)
+#ifdef __xspe_cc__
+	cpu_set_t set;
+#else
 	cpuset_t set;
+#endif
 	int n;
 	CPU_ZERO(&set);
 	for (n = 0; n < 128 && n < CPU_SETSIZE; n++)
 		if (n < 64 ? (lo >> n) & 1 : (hi >> (n - 64)) & 1)
 			CPU_SET(n, &set);
+#ifdef __xspe_cc__
+	return sched_setaffinity(0, sizeof set, &set);
+#else
 	return cpuset_setaffinity(CPU_LEVEL_WHICH, CPU_WHICH_TID, -1, sizeof set, &set) == 0 ? 0 : -1;
+#endif
 #elif defined(__APPLE__)
 	int tier;
 	if ((lo | hi) == 0)
@@ -10382,7 +10383,7 @@ uint32_t CTIL_N(host_sched_threads)(void)
 #ifdef CTIL_ONE_THREAD
 	return 1u;
 #else
-#if (defined(__linux__) || defined(__xspe_cc__)) && defined(SYS_sched_getaffinity)
+#if defined(__linux__) && defined(SYS_sched_getaffinity)
 	unsigned long m[1024 / (8 * sizeof(unsigned long))];
 	long r;
 	memset(m, 0, sizeof m);
@@ -10398,6 +10399,15 @@ uint32_t CTIL_N(host_sched_threads)(void)
 				n++;
 		}
 		if (n > 0)
+			return n;
+	}
+#elif defined(__FreeBSD__) && defined(__xspe_cc__)
+	cpu_set_t set;
+	if (sched_getaffinity(0, sizeof set, &set) == 0) {
+		uint32_t n = 0;
+		for (int i = 0; i < CPU_SETSIZE; i++)
+			n += CPU_ISSET(i, &set);
+		if (n)
 			return n;
 	}
 #elif defined(__FreeBSD__)
