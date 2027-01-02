@@ -55,6 +55,63 @@
                  (setq v (dv-next v))))))
   nil)
 
+;;; ---- the whole program --------------------------------------------------------------------------------------------
+
+(defun analyse (f)
+  "function F in the tables, its values plain, its blocks in order, its variables typed -> 1, or 0: it was refused"
+  (declare (type (unsigned-byte 32) f))
+  (guest-lift f)
+  (cond ((/= (df-why f) 0) 0)
+        (t (dec-idioms) (dec-flow) (dec-types f)
+           (if (dec-full-p) (progn (setf (df-why f) +lf-why-full+) 0) 1))))
+
+(defun analyse-all ()
+  "the first walk: what each function says of types, names and classes, then all of it together"
+  (dec-cxx-begin)
+  (dr-reset) (dc-reset)
+  (loop for f of-type (unsigned-byte 32) from 1 to (df-count)
+        do (when (and (= (df-why f) 0) (= (analyse f) 1)) (dec-names-note f) (dec-cxx f)))
+  (dec-types-program)
+  (dec-cxx-program)
+  (dec-names-program)
+  nil)
+
+(defun say-text ()
+  "what DEC-OUT has written so far, and the text empty again"
+  (dotimes (k *dec-out-end*) (host-write-char (aref *dec-out-text* k)))
+  (dec-out-reset)
+  nil)
+
+(defun say-function (f)
+  "the C of function F"
+  (declare (type (unsigned-byte 32) f))
+  (if (and (= (df-why f) 0) (= (analyse f) 1))
+      (progn (dec-cxx f) (dec-names f) (dec-emit-func f (dec-structure)))
+      (dec-emit-func f 0))
+  (say-text)
+  nil)
+
+(defun say-program ()
+  "the header and every unit, each after a line that names its file"
+  (dec-out-reset)
+  (host-write-string "//// types.h") (host-write-char 10)
+  (dec-emit-types) (say-text)
+  (loop for u of-type (unsigned-byte 32) from 1 to (du-count)
+        do (host-write-string "//// unit_") (say-number (df-addr (du-first u)) 16) (host-write-string ".c") (host-write-char 10)
+           (dec-emit-unit u) (say-text)
+           (loop for f of-type (unsigned-byte 32) from (du-first u) to (du-last u) do (say-function f)))
+  nil)
+
+(defun arg-address (n)
+  "the hexadecimal argument N"
+  (declare (type (unsigned-byte 32) n))
+  (let ((x 0) (k 0))
+    (declare (type (unsigned-byte 64) x) (type (unsigned-byte 32) k))
+    (loop (let ((c (host-arg-byte n k)))
+            (declare (type (signed-byte 32) c))
+            (when (< c 0) (return x))
+            (setq x (logior (wrap 64 (ash x 4)) (wrap 8 (if (<= c 57) (- c 48) (- c 87)))) k (1+ k))))))
+
 (define-entry main "main" ()
   (dec-begin-program)
   (guest-setup)
@@ -62,18 +119,14 @@
   (loop for g of-type (unsigned-byte 32) from 1 to (dg-count)
         do (when (logtest (dg-flags g) +dec-seg-exec+) (guest-sweep (dg-addr g) (+ (dg-addr g) (dg-size g)))))
   (dec-sort-funcs)
-  (let ((walks (lift-all)))
-    (declare (type (unsigned-byte 32) walks))
-    (host-write-string "walks") (say-field walks 10) (host-write-string " functions") (say-field (df-count) 10) (host-write-char 10))
-  (dec-units)
-  (if (>= (host-arg-byte 1 0) 0)
-      ;; one function's values: its address, hexadecimal
-      (let ((x 0) (k 0))
-        (declare (type (unsigned-byte 64) x) (type (unsigned-byte 32) k))
-        (loop (let ((c (host-arg-byte 1 k)))
-                (declare (type (signed-byte 32) c))
-                (when (< c 0) (return))
-                (setq x (logior (wrap 64 (ash x 4)) (wrap 8 (if (<= c 57) (- c 48) (- c 87)))) k (1+ k))))
-        (let ((f (dec-func-at x))) (declare (type (unsigned-byte 32) f)) (when (/= f 0) (guest-lift f) (say-values))))
-      (say-functions))
+  (let ((walks (lift-all)) (what (host-arg-byte 1 0)) (f 0))
+    (declare (type (unsigned-byte 32) walks f) (type (signed-byte 32) what))
+    (dec-units)
+    (when (>= (host-arg-byte 2 0) 0) (setq f (dec-func-at (arg-address 2))))
+    (cond ((= what 118) (when (/= f 0) (guest-lift f) (say-values)))                      ; v
+          ((= what 112) (when (/= f 0) (guest-lift f) (dec-idioms) (say-values)))         ; p
+          ((= what 99) (analyse-all) (if (/= f 0) (say-function f) (say-program)))        ; c
+          (t (host-write-string "walks") (say-field walks 10) (host-write-string " functions") (say-field (df-count) 10)
+             (host-write-char 10)
+             (say-functions))))
   nil)
