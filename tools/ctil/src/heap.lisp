@@ -156,6 +156,11 @@
   (declare (type u32 v))
   (logior +h-imm+ v))
 
+(defun h-imm-val (h)
+  "31-bit unsigned integer value of immediate handle H"
+  (declare (type u32 h))
+  (logand h #x7FFFFFFF))
+
 (defun h-consp (h) (declare (type u32 h)) (and (not (h-imm-p h)) (= (h-kind h) +k-cons+)))
 (defun h-symbolp (h) (declare (type u32 h)) (and (not (h-imm-p h)) (= (h-kind h) +k-sym+)))
 

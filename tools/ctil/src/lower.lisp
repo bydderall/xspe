@@ -89,7 +89,7 @@
 
 (defmacro lws (slot &optional (index nil index-p))
   (let ((reader (intern (format nil "LWS-~A" slot) :ctil)))
-    (if index-p `(aref (,reader *lws*) ,index) `(,reader *lws*))))
+    (if index-p (list 'aref (list reader '*lws*) index) (list reader '*lws*))))
 
 ;;; ---- output buffer helpers ----------------------------------------------------------------------
 
@@ -116,9 +116,41 @@
                  (setq a (+ a 1) b (- b 1))))))
   0)
 
+(defun lw-bytes4 (w n)
+  "emit N (1..4) little-endian bytes from W into C99 output"
+  (declare (type u32 w n))
+  (when (= (lws dry) 0)
+    (let ((i 0) (v w))
+      (declare (type u32 i v))
+      (loop while (< i n)
+            do (lw-byte (logand v 255))
+               (setq v (ash v -8) i (+ i 1)))))
+  0)
+
 (defmacro lw-lit (s)
-  "emit literal string S into C99 output"
-  `(progn ,@(loop for c across s collect `(lw-byte ,(char-code c))) 0))
+  "emit literal string S into C99 output (packed up to 4 bytes per 31-bit immediate)"
+  (let ((len (length s)) (i 0) (forms nil))
+    (tagbody
+     chunk
+      (cond
+        ((< i len)
+         (let ((n (- len i)) (w 0) (k 0))
+           (if (> n 4) (setq n 4) nil)
+           (if (= n 4) (if (>= (char-code (char s (+ i 3))) 128) (setq n 3) nil) nil)
+           (tagbody
+            byte
+             (cond
+               ((< k n)
+                (setq w (+ w (ash (char-code (char s (+ i k))) (* k 8))))
+                (setq k (+ k 1))
+                (go byte))))
+           (setq forms (cons (if (= n 1)
+                                 (list 'lw-byte w)
+                                 (list 'lw-bytes4 w n))
+                             forms))
+           (setq i (+ i n))
+           (go chunk)))))
+    (cons 'progn (nreverse (cons 0 forms)))))
 
 (defun lw-nl () (lw-byte 10))
 
@@ -189,9 +221,40 @@
           (t (setf (lws ebuf n) (logand b 255) (lws enext) (+ n 1))))
     0))
 
+(defun eb-bytes4 (w n)
+  "append N (1..4) little-endian bytes from W to expression pool"
+  (declare (type u32 w n))
+  (let ((i 0) (v w))
+    (declare (type u32 i v))
+    (loop while (< i n)
+          do (eb-byte (logand v 255))
+             (setq v (ash v -8) i (+ i 1))))
+  0)
+
 (defmacro eb-lit (s)
-  "append literal string S to expression pool"
-  `(progn ,@(loop for c across s collect `(eb-byte ,(char-code c))) 0))
+  "append literal string S to expression pool (packed up to 4 bytes per 31-bit immediate)"
+  (let ((len (length s)) (i 0) (forms nil))
+    (tagbody
+     chunk
+      (cond
+        ((< i len)
+         (let ((n (- len i)) (w 0) (k 0))
+           (if (> n 4) (setq n 4) nil)
+           (if (= n 4) (if (>= (char-code (char s (+ i 3))) 128) (setq n 3) nil) nil)
+           (tagbody
+            byte
+             (cond
+               ((< k n)
+                (setq w (+ w (ash (char-code (char s (+ i k))) (* k 8))))
+                (setq k (+ k 1))
+                (go byte))))
+           (setq forms (cons (if (= n 1)
+                                 (list 'eb-byte w)
+                                 (list 'eb-bytes4 w n))
+                             forms))
+           (setq i (+ i n))
+           (go chunk)))))
+    (cons 'progn (nreverse (cons 0 forms)))))
 
 (defun eb-u64 (v)
   (declare (type u64 v))
@@ -535,7 +598,7 @@
   "low 64 bits of heap integer H"
   (declare (type u32 h))
   (if (h-imm-p h)
-      (h-index h)
+      (h-imm-val h)
       (logior (big-limb h 0) (ash (big-limb h 1) 32))))
 
 (defun lw-int-bits-u (u)
@@ -889,7 +952,7 @@
     (if (/= rf +nil+)
         (let ((ix (hp-car (hp-cdr (hp-cdr (hp-cdr rf))))))
           (declare (type u32 ix))
-          (if (h-imm-p ix) (h-index ix) 0))
+          (if (h-imm-p ix) (h-imm-val ix) 0))
         0)))
 
 (defun lw-struct-pred-sym (sym)
@@ -1363,11 +1426,22 @@
   "BFS discovery over all functions currently seeded in *LWS*"
   (let ((i 0))
     (declare (type u32 i))
-    (loop while (< i (lws nfn))
-          do (let* ((fn (lws ffn i)) (body (hps c-body (h-index fn))))
-               (declare (type u32 fn body))
-               (loop while (h-consp body)
-                     do (lw-scan-form (hp-car body))
+    (loop while (and (< i (lws nfn)) (= (lws full) 0) (= (hps full) 0))
+          do (let* ((fn (lws ffn i)) (body (hps c-body (h-index fn))) (prefix 1))
+               (declare (type u32 fn body prefix))
+               (loop while (and (h-consp body) (= (lws full) 0) (= (hps full) 0))
+                     do (let ((f (hp-car body)))
+                          (declare (type u32 f))
+                          (cond
+                            ;; Leading DEFUN docstring (followed by more forms): not a runtime string literal
+                            ((and (= prefix 1) (not (h-imm-p f)) (= (h-kind f) +k-str+) (h-consp (hp-cdr body)))
+                             0)
+                            ((and (= prefix 1) (h-consp f) (h-symbolp (hp-car f))
+                                  (= (sym-name (hp-car f)) (nm-literal "DECLARE")))
+                             (lw-scan-form f))
+                            (t
+                             (setq prefix 0)
+                             (lw-scan-form f))))
                         (setq body (hp-cdr body))))
              (setq i (+ i 1))))
   0)
@@ -1998,7 +2072,7 @@ one says so, so that LW_MV_N is right after every arm and a MULTIPLE-VALUE-BIND 
                         (cond
                           ((not (h-imm-p dimf)) (lw-fail init))
                           (t (let* ((et (lw-ma-elem init))
-                                    (at (lt-array et (h-index dimf)))
+                                    (at (lt-array et (h-imm-val dimf)))
                                     (ie (lw-ma-eval-init init et)))
                                (declare (type u32 et at ie))
                                (setf (lws ptids (+ pbase i)) at
@@ -2083,7 +2157,7 @@ one says so, so that LW_MV_N is right after every arm and a MULTIPLE-VALUE-BIND 
                          (cond
                            ((not (h-imm-p dimf)) (lw-fail init))
                            (t (let* ((et (lw-ma-elem init))
-                                     (at (lt-array et (h-index dimf)))
+                                     (at (lt-array et (h-imm-val dimf)))
                                      (ie (lw-ma-eval-init init et)))
                                 (declare (type u32 et at ie))
                                 (lw-emit-local-array-bound sym at ie))))))
@@ -3500,10 +3574,14 @@ one says so, so that LW_MV_N is right after every arm and a MULTIPLE-VALUE-BIND 
                  (asc (lts sgn st-tid))
                  (sbnd (lts bits st-tid))
                  (rbnd (if (and (= has-end 1) (h-imm-p startf) (h-imm-p endf)
-                                (>= (h-index endf) (h-index startf)))
-                           (let ((need (* (- (h-index endf) (h-index startf)) (if (= asc 1) 1 4))))
-                             (declare (type u32 need))
-                             (if (< need sbnd) need sbnd))
+                                (>= (h-imm-val endf) (h-imm-val startf)))
+                           (let ((span (- (h-imm-val endf) (h-imm-val startf))))
+                             (declare (type u32 span))
+                             (if (> span sbnd)
+                                 sbnd
+                                 (let ((need (* span (if (= asc 1) 1 4))))
+                                   (declare (type u32 need))
+                                   (if (< need sbnd) need sbnd))))
                            sbnd))
                  (sbid (lw-new-sbuf rbnd form))
                  (st (lws enext)))
@@ -3628,7 +3706,11 @@ one says so, so that LW_MV_N is right after every arm and a MULTIPLE-VALUE-BIND 
                          (lw-utf8-cp-bytes (hps code (h-index initf))))
                         (t 4)))
                  (asc (if (= bpc 1) 1 0))
-                 (bnd (if (h-imm-p nf) (* (h-index nf) bpc) +lt-str-max+)))
+                 (bnd (if (h-imm-p nf)
+                          (let ((nv (h-imm-val nf)))
+                            (declare (type u32 nv))
+                            (if (> nv +lt-str-max+) (+ +lt-str-max+ 1) (* nv bpc)))
+                          +lt-str-max+)))
             (declare (type u32 ne ce bpc asc bnd))
             (cond
               ((or (> bnd +lt-str-max+)
@@ -4129,14 +4211,14 @@ one says so, so that LW_MV_N is right after every arm and a MULTIPLE-VALUE-BIND 
              (ix (hp-car (hp-cdr (hp-cdr args)))))
          (declare (type u32 ssym ix))
          (if (and (/= ssym +nil+) (h-imm-p ix))
-             (lw-struct-ref-expr (hp-car args) ssym (h-index ix) form)
+             (lw-struct-ref-expr (hp-car args) ssym (h-imm-val ix) form)
              (progn (lw-fail form) 0))))
       ((= nm (nm-literal "%STRUCT-SET"))
        (let ((ssym (lw-quoted-sym (hp-car (hp-cdr args))))
              (ix (hp-car (hp-cdr (hp-cdr args)))))
          (declare (type u32 ssym ix))
          (if (and (/= ssym +nil+) (h-imm-p ix))
-             (lw-struct-set-expr (hp-car args) ssym (h-index ix) (hp-car (hp-cdr (hp-cdr (hp-cdr args)))) form)
+             (lw-struct-set-expr (hp-car args) ssym (h-imm-val ix) (hp-car (hp-cdr (hp-cdr (hp-cdr args)))) form)
              (progn (lw-fail form) 0))))
       ((= nm (nm-literal "%COPY-STRUCT"))
        (lw-copy-struct-call (hp-car args) form))
@@ -4938,7 +5020,7 @@ asked for them"
               (dotimes (j (if (< vlen alen) vlen alen))
                 (let ((el (hps elems (+ vpos j))))
                   (declare (type u32 el))
-                  (when (and (/= el +nil+) (or (not (h-imm-p el)) (/= (h-index el) 0)))
+                  (when (and (/= el +nil+) (or (not (h-imm-p el)) (/= (h-imm-val el) 0)))
                     (setq all-zero 0))))
               (cond
                 ((= all-zero 1) (lw-lit "0"))
@@ -5176,31 +5258,35 @@ asked for them"
       (declare (type u32 n iter changed max-it))
       (dotimes (i n) (setf (lws fret i) +lt-id-bot+))
       (setf (lws dry) 1)
-      (loop while (and (= changed 1) (< iter max-it) (= (lws full) 0))
+      (loop while (and (= changed 1) (< iter max-it) (= (lws full) 0) (= (hps full) 0))
             do (setq changed 0 iter (+ iter 1))
-               (dotimes (i n)
-                 (setf (lws failed) 0 (lws ntmp) 0 (lws nlbl) 0 (lws nvar) 0
-                       (lws ndecl) 0 (lws nblk) 0 (lws ntag) 0 (lws psp) 0)
-                 (let* ((old (lws fret i))
-                        (inferred (lw-emit-fn i))
-                        (nxt (cond
-                               ((/= (lws failed) 0) +lt-id-none+)
-                               ((= inferred +lt-id-bot+) old)
-                               ((or (= (lts kind inferred) +lt-str+)
-                                    (= (lts kind inferred) +lt-chr+)
-                                    (= (lts kind inferred) +lt-struct+))
-                                inferred)
-                               (t (lt-int 1 64)))))
-                   (declare (type u32 old inferred nxt))
-                   (when (= (lt-same old nxt) 0)
-                     ;; Pigeonhole cycle check: if string bound still grows on iteration max-it, recursion is unbounded
-                     (when (and (= iter max-it)
-                                (= (lts kind old) +lt-str+)
-                                (= (lts kind nxt) +lt-str+)
-                                (> (lts bits nxt) (lts bits old)))
-                       (setq nxt +lt-id-none+))
-                     (setf (lws fret i) nxt)
-                     (setq changed 1)))))
+               ;; Walk reverse BFS order (callees before callers) so acyclic call graphs converge in 2 passes
+               (let ((i n))
+                 (declare (type u32 i))
+                 (loop while (and (> i 0) (= (lws full) 0) (= (hps full) 0))
+                       do (setq i (- i 1))
+                          (setf (lws failed) 0 (lws ntmp) 0 (lws nlbl) 0 (lws nvar) 0
+                                (lws ndecl) 0 (lws nblk) 0 (lws ntag) 0 (lws psp) 0)
+                          (let* ((old (lws fret i))
+                                 (inferred (lw-emit-fn i))
+                                 (nxt (cond
+                                        ((/= (lws failed) 0) +lt-id-none+)
+                                        ((= inferred +lt-id-bot+) old)
+                                        ((or (= (lts kind inferred) +lt-str+)
+                                             (= (lts kind inferred) +lt-chr+)
+                                             (= (lts kind inferred) +lt-struct+))
+                                         inferred)
+                                        (t (lt-int 1 64)))))
+                            (declare (type u32 old inferred nxt))
+                            (when (= (lt-same old nxt) 0)
+                              ;; Pigeonhole cycle check: if string bound still grows on iteration max-it, recursion is unbounded
+                              (when (and (= iter max-it)
+                                         (= (lts kind old) +lt-str+)
+                                         (= (lts kind nxt) +lt-str+)
+                                         (> (lts bits nxt) (lts bits old)))
+                                (setq nxt +lt-id-none+))
+                              (setf (lws fret i) nxt)
+                              (setq changed 1))))))
       (dotimes (i n)
         (cond
           ((= (lws fret i) +lt-id-bot+) (setf (lws fret i) (lt-int 1 64)))
@@ -5551,7 +5637,9 @@ asked for them"
     (when (> (lws nglob) 0) (lw-nl))
     (dotimes (i (lws nfn)) (lw-emit-proto i))
     (lw-nl)
-    (dotimes (i (lws nfn)) (lw-emit-fn i))
+    (dotimes (i (lws nfn))
+      (when (and (= (lws full) 0) (= (hps full) 0))
+        (lw-emit-fn i)))
     (when (/= (lws str-used) 0)
       (let ((body-end (lws nout)) (tot-end 0))
         (declare (type u32 body-end tot-end))
@@ -5671,7 +5759,7 @@ asked for them"
             (lw-byte 9) (lw-lit "(void)f_") (lw-cname entry) (lw-lit "();") (lw-nl))))
        (lw-byte 9) (lw-lit "return 0;") (lw-nl)
        (lw-lit "}") (lw-nl)
-       (if (or (/= (lws failed) 0) (/= (lws full) 0) (/= (lts full) 0)) 1 0)))))
+       (if (or (/= (lws failed) 0) (/= (lws full) 0) (/= (lts full) 0) (/= (hps full) 0)) 1 0)))))
 
 (ctil-entry lw-lower-engine "lw_lower_engine" ()
   "lower all entries registered in CORE::*CTIL-ENGINES* to non-static C99 entrypoints (no main); 0 on success"
@@ -5703,7 +5791,7 @@ asked for them"
              (lw-discover-all)
              (lw-emit-unit)
              (dotimes (i (lws neng)) (lw-emit-engine-entry i))
-             (if (or (/= (lws failed) 0) (/= (lws full) 0) (/= (lts full) 0)) 1 0)))))))
+             (if (or (/= (lws failed) 0) (/= (lws full) 0) (/= (lts full) 0) (/= (hps full) 0)) 1 0)))))))
 
 (ctil-entry lw-length "lw_length" ()
   "bytes of emitted C99"
