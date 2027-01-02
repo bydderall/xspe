@@ -101,6 +101,8 @@ asked again: 3, 1 edges into the last block
 a count: (sext64 (phi)), 1 edges into the last block
 64 bits still: (sext64 (phi))
 64 bits still: (slt (add (phi) 1) (zext32 (trunc4 a)))
+a count down: (phi), 1 edges into the last block
+asks: (ne (add (phi) -2) -1)
 -- 250 functions at random, 195 made smaller
 0 wrong
 [exit 0]

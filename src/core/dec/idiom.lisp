@@ -1836,6 +1836,29 @@
                    (setf (db-cond b) x *dec-id-changes* (1+ *dec-id-changes*)))))))
   nil)
 
+;;; ---- a counter asked after its step ------------------------------------------------------------------------------
+
+(defun dec-id-stepped ()
+  "a loop that asks its counter X for a constant, where it has made the next value X + K as well, asks that one for the
+   constant + K: X is then read no more after the step, and both can be one variable. Right for = and /= whatever wraps"
+  (loop for b of-type (unsigned-byte 32) from 1 to (db-count)
+        do (let* ((c (if (= (db-end b) +dec-end-if+) (dec-value-of (db-cond b)) 0)) (x (if (/= c 0) (dec-value-of (dv-a c)) 0)) (y 0))
+             (declare (type (unsigned-byte 32) c x y))
+             (when (and (/= c 0) (dec-id-is c eq ne) (= (dv-block c) b) (= (dv-uses c) 1) (dec-const-p (dv-b c)) (= (dv-op x) (dop phi)))
+               (dotimes (k (dv-c x))
+                 (let ((z (dec-value-of (dec-arg x k))))
+                   (declare (type (unsigned-byte 32) z))
+                   (when (and (= (dv-op z) (dop add)) (= (dv-block z) b) (= (dec-value-of (dv-a z)) x) (dec-const-p (dv-b z))) (setq y z))))
+               (when (/= y 0)
+                 (let ((n (dec-new-value (dv-op c) 1 y (dec-const (dv-width x) (wrap 64 (+ (dv-imm (dv-b c)) (dv-imm (dv-b y))))) 0 0)))
+                   (declare (type (unsigned-byte 32) n))
+                   (when (/= n 0)
+                     (setf (dv-pc n) (dv-pc c))
+                     (dec-append b n)
+                     (dec-replace c n)
+                     (setf (db-cond b) n)))))))
+  nil)
+
 (defun dec-idioms ()
   "the current function's values made plainer -> how many are left"
   (dec-id-unreached)
@@ -1857,4 +1880,5 @@
         (dec-id-demand-sweep)
         (setq left (dec-settle)))
       (when (or (= *dec-id-changes* 0) (dec-full-p)) (return)))
+    (unless (dec-full-p) (dec-id-stepped) (setq left (dec-settle)))
     left))

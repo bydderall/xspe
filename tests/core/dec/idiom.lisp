@@ -411,6 +411,20 @@
     (setq *here* b3)
     (finish s)))
 
+(defun count-down (w)
+  "s = 0; i = a | 1; do { s += i; old = i; i = old - 2; } while (old != 1)"
+  (begin w)
+  (let* ((b1 *here*) (b2 (dec-new-block 4)) (b3 (dec-new-block 8)) (n (build '(or (and a 31) 1) w)) (i 0) (s 0))
+    (jump b1 b2)
+    (setq i (phi-of b2 w 0 0) s (phi-of b2 w 0 0) *here* b2)
+    (push (cons 'i i) *env*) (push (cons 's s) *env*)
+    (dec-set-arg i 0 n) (dec-set-arg s 0 (dec-const w 0))
+    (dec-set-arg s 1 (build '(add s i) w))
+    (branch b2 (build '(ne i 1) 1) b2 b3)
+    (dec-set-arg i 1 (build '(add i -2) w))
+    (setq *here* b3)
+    (finish s)))
+
 (format t "-- branches~%")
 (dolist (w '(8 32)) (branch-quotient w) (check-blocks "x / 8 by a branch" w))
 (dolist (w '(8 32)) (branch-remainder w) (check-blocks "x % 8 by branches" w))
@@ -430,6 +444,10 @@
 (check-blocks "a count" 64)
 (loop for v from 1 to (dv-count)
       do (when (and (/= (dv-block v) 0) (= (dv-width v) 64)) (format t "64 bits still: ~(~S~)~%" (show v))))
+(count-down 8)
+(check-blocks "a count down" 8)
+(loop for b from 1 to (db-count)
+      do (when (= (db-end b) +dec-end-if+) (format t "asks: ~(~S~)~%" (show (db-cond b)))))
 
 ;;; ---- at random -------------------------------------------------------------------------------------------------
 
