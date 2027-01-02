@@ -690,8 +690,28 @@
                                (push (list (cdr hit) p nil nil) pairs))))))))
         (nreverse pairs))))
 
+  (defun x86-trap-cc-jcc (plan)
+    "the x86-64 host hook of a single-comparison :trap plan: Jcc rel32 on its live EFLAGS"
+    (when (and (eq (rec-host-key) :x86-64)
+               (fboundp 'fb-x86-host-info)
+               (consp plan) (eq (car plan) :op) (eq (third plan) :i64)
+               (consp (second plan)) (eq (car (second plan)) :cc))
+      (let ((steps (op-steps (second plan))))
+        (when (= (length steps) 2)
+          (let* ((s0 (first steps)) (s1 (second steps))
+                 (c0 (isel::x86-constraints (getf s0 :form))))
+            (when (and (null (getf s0 :to)) (getf c0 :flags-out)
+                       (null (getf s0 :ins)) (null (getf s0 :setup)) (null (getf s0 :from))
+                       (eq (getf s1 :to) :out))
+              (let* ((info (funcall (symbol-function 'fb-x86-host-info)))
+                     (setcc (x86f-name (getf s1 :form)))
+                     (jcc (car (rassoc setcc (getf info :setcc) :test #'eq))))
+                (when jcc
+                  `(rec-trap-jcc (rec-form ,jcc))))))))))
+
   (setq *rec-gen-shared-cc-fn* #'x86-shared-cc-info
-        *rec-gen-flag-vals-fn* #'x86-variant-flag-val-pairs)
+        *rec-gen-flag-vals-fn* #'x86-variant-flag-val-pairs
+        *rec-gen-trap-cc-fn* #'x86-trap-cc-jcc)
 
   (defun gen-x86-op (p kind want new-var emit operands node const-slot)
     "x86-64/IA-32 :op emitter callback for GEN-PLAN-CORE"

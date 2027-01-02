@@ -104,27 +104,6 @@
             (setq *fb-x86-host-info*
                   (list :jccs jccs :setcc (nreverse jcc-setcc) :invert inv :flag-syms flag-syms))))))
 
-  (defun x86-trap-cc-jcc (plan)
-    "the x86-64 host hook of a single-comparison :trap plan: Jcc rel32 on its live EFLAGS"
-    (when (and (consp plan) (eq (car plan) :op) (eq (third plan) :i64)
-               (consp (second plan)) (eq (car (second plan)) :cc))
-      (let ((steps (op-steps (second plan))))
-        (when (= (length steps) 2)
-          (let* ((s0 (first steps)) (s1 (second steps))
-                 (c0 (isel::x86-constraints (getf s0 :form))))
-            (when (and (null (getf s0 :to)) (getf c0 :flags-out)
-                       (null (getf s0 :ins)) (null (getf s0 :setup)) (null (getf s0 :from))
-                       (eq (getf s1 :to) :out))
-              (let* ((info (fb-x86-host-info))
-                     (setcc (fb-call :isa.x86 "X86F-NAME" (getf s1 :form)))
-                     (pred (car (rassoc setcc (getf info :setcc) :test #'eq)))
-                     (jcc (and pred (assoc pred (getf info :jccs)) pred)))
-                (when jcc
-                  `(rec-trap-jcc (rec-form ,jcc))))))))))
-
-  (when (eq (rec-host-key) :x86-64)
-    (setq *rec-gen-trap-cc-fn* #'x86-trap-cc-jcc))
-
   (defun fb-x86-producer-info (form-name)
     "If x86-64 FORM-NAME is a 2-operand 32/64-bit integer flag-setting form (no mem/fixed/trap),
      return (values width flag-alist writes-dest-p); else nil."
