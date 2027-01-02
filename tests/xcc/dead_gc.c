@@ -174,6 +174,37 @@ again:
 	return n;
 }
 
+/* what is behind an arm that leaves and one that is never taken, but entered: it runs */
+__attribute__((noinline))
+static int
+unw_behind(int x)
+{
+	int n = 0;
+
+	do {
+		if (unw_off) {
+in:
+			n += 1;
+		} else {
+			if (x == 1)
+				goto in;
+			break;
+		}
+		n += 10;
+	} while (0);
+	switch (x) {
+	case 2:
+		if (!unw_off) {
+			break;
+		} else {
+	case 3:
+			n += 100;
+		}
+		n += 1000;
+	}
+	return n;
+}
+
 __attribute__((noinline))
 static int
 unw_may_change(int step)
@@ -441,6 +472,10 @@ main(void)
 	if (unw_known(3) != 3 + 1 + 254 + 7 || unw_entered(1) != 6001 || unw_entered(2) != 2 * 7002 + 6002) {
 		fprintf(stderr, "FAIL: unw_known(3)=%d unw_entered(1)=%d unw_entered(2)=%d\n", unw_known(3), unw_entered(1), unw_entered(2));
 		return 6;
+	}
+	if (unw_behind(1) != 11 || unw_behind(2) != 0 || unw_behind(3) != 1100) {
+		fprintf(stderr, "FAIL: unw_behind(1)=%d (2)=%d (3)=%d\n", unw_behind(1), unw_behind(2), unw_behind(3));
+		return 9;
 	}
 	if (unw_may_change(1) != 1001 + 2001 + 3001 + 4001 + 1) {
 		fprintf(stderr, "FAIL: unw_may_change(1)=%d\n", unw_may_change(1));

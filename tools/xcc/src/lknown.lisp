@@ -173,7 +173,8 @@
                              do (let ((c (ca lst (+ (ca a n) i)))) (declare (type (unsigned-byte 32) c)) %form)))))
 
 (defun kn-leaves-p (n)
-  "does the statement N, folded, never go on to the one after it"
+  "does the statement N, folded, never go on to the one after it. An arm that is never taken goes on all the same where it
+   stayed, since a label in it is gone to"
   (declare (type (unsigned-byte 32) n))
   (let ((k (ca kind n)))
     (declare (type (unsigned-byte 32) k))
@@ -182,8 +183,10 @@
           ((= k +ca-if+)
            (let ((known (kn-truth (ca a n))))
              (declare (type (unsigned-byte 32) known))
-             (and (or (= known 1) (kn-leaves-p (ca b n)))
-                  (or (= known 2) (and (/= (ca c n) 0) (kn-leaves-p (ca c n)))))))
+             (and (or (and (= known 1) (= (ca kind (ca b n)) +ca-empty+)) (kn-leaves-p (ca b n)))
+                  (if (= (ca c n) 0)
+                      (= known 2)
+                      (or (and (= known 2) (= (ca kind (ca c n)) +ca-empty+)) (kn-leaves-p (ca c n)))))))
           (t nil))))
 
 (defun kn-fold (n)

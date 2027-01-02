@@ -1,14 +1,24 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# randprog.py SEED prints a C program for randprog.cmake: integer expressions, branches, loops and switches
-# over checked array indexes, so two compilers must print the same.
+# randprog.py SEED [known] prints a C program for randprog.cmake: integer expressions, branches, loops and switches
+# over checked array indexes, so two compilers must print the same. With "known" a third of the statements are about
+# objects that nobody writes, or that only look so (tools/xcc/src/lknown.lisp), and the arms that they decide.
 import random,sys
-seed=int(sys.argv[1]); R=random.Random(seed)
+seed=int(sys.argv[1]); R=random.Random(seed); KNOWN=sys.argv[2:]==['known']
 T=['unsigned','int','unsigned char','signed char','unsigned short','short','unsigned long','long']
 W={'unsigned':32,'int':32,'unsigned char':8,'signed char':8,'unsigned short':16,'short':16,'unsigned long':64,'long':64}
 def const():
     return R.choice(['0','1','2','3','7','8','15','16','31','32','63','64','100','127','128','255','256','511','512','65535','65536','0x7fffffffu','0x80000000u','0xffffffffu','0xfffffffful','0x100000000ul','0x7ffffffffffffffful','0x8000000000000000ul','0xfffffffffffffffful'])
+# the statics: name, type, initialiser, what writes it. dead: an arm that the one before it decides; uncalled: a function
+# that nobody calls; by address: a call has it, byte by byte; table: an initialiser has its address; once: an arm that runs
+B=T+['_Bool']
+G=[(f'g{i}',R.choice(T if by=='address' else B),R.choice([const(),const(),'-1','-128','(3 - 7)',None]),by) for i,by in
+    enumerate(['','','dead','dead','uncalled','address','table','once'])] if KNOWN else []
+def is_init(g): return f'({g[0]} == ({g[1]}){g[2] or 0})'
+def decided(g):
+    return R.choice([is_init(g),is_init(g),f'(!{is_init(g)})',f'({g[0]} != ({g[1]}){g[2] or 0})',g[0],f'(!{g[0]})',
+        f'({g[0]} {R.choice(["<",">","=="])} {const()})'])
 class F:
-    def __init__(s,k): s.k=k; s.v=[]; s.o=[]; s.d=0; s.loops=0
+    def __init__(s,k): s.k=k; s.v=[]; s.o=[]; s.d=0; s.loops=0; s.labels=0
     def var(s): return R.choice(s.v)
     def ex(s,d=0):
         r=R.random()
@@ -38,7 +48,40 @@ class F:
         return f'(!{s.cond(d+1)})'
     def blk(s,n,ind):
         for _ in range(n): s.st(ind)
+    def known(s,ind):
+        # a statement about an object that nobody writes, or that one place writes: never a read of what has no value
+        p='\t'*ind; w=R.choice([v for v in s.v if v[2]])[0]; g=R.choice(G); t=R.choice(B); c=const(); k=R.randrange(19)
+        q=f'(q {R.choice(["==","!=","<",">"])} {R.choice([c,const()])})'; j=f'j{ind}'; n=R.randrange(99); d=decided(g)
+        if k==0: o=f'{{ {t} q; q = {c}; if ({q}) {w} = {s.ex()}; else {w} = {s.ex()}; {w} ^= q; }}'
+        elif k==1: o=f'{{ {t} q; if ({s.cond()}) {{ q = {c}; if ({q}) hit({n}); {w} += q; }} else {w} = {s.ex()}; }}'
+        elif k==2: o=f'{{ {t} q; for (int {j} = 0; {j} < 4; {j}++) {{ if ({j}) {w} ^= q + {j}; q = {c}; if ({s.cond()}) hit({n}); }} }}'
+        elif k==3: o=f'{{ {t} q = {c}; if ({q} && {s.cond()}) {w} = {s.ex()}; else {w} += q; }}'
+        elif k==4: o=f'{{ {t} q = {c}; for (int {j} = 0; {j} < 3; {j}++) {{ if ({q}) {w} = {s.ex()}; q{R.choice(["++" if t!="_Bool" else " += 1"," -= 3"," = "+s.ex()])}; }} {w} ^= q; }}'
+        elif k==5: o=f'{{ {t} q; q = {c}; {t} *at = &q; if ({s.cond()}) *at = {s.ex()}; if ({q}) hit({n}); {w} ^= q; }}'
+        elif k==6: o=f'{{ static {t} q = {c}; if ({q}) hit({n}); {w} ^= q;{R.choice([""," q += 3;"," if (!q) q = 5;"])} }}'
+        elif k==7:
+            s.labels+=1; l=f'in{s.labels}'
+            o=f'{{ int {j} = 0; if ({d}) {{ hit({n}); {l}: {w} = {s.ex()}; {j}++; }} if ({j} < 1 && {s.cond()}) goto {l}; }}'
+        elif k==8: o=f'switch ((unsigned){s.ex()} & 3) {{ case 0: if ({d}) {{ hit({n}); case 1: {w} = {s.ex()}; }} break; case 2: {w} ^= 9; default: ; }}'
+        elif k==9: o=f'do {{ if ({d}) break; {w} = {s.ex()}; }} while (0);'
+        elif k==10: o=f'for (int {j} = 0; {d}; {w} += {j}) {{ if ({j}++ > 3) break; if ({s.cond()}) continue; {w} = {s.ex()}; }}'
+        elif k==11: o=f'{{ int {j} = 0; while ({d}) {{ {w} ^= {s.ex()}; if (++{j} > 3) break; }} }}'
+        elif k==12: o=f'if ({d} {R.choice(["&&","||"])} ({w} = {s.ex()}, {s.cond()})) hit({n}); else {w} ^= {g[0]};'
+        elif k==13: o=f'{w} = {d} ? {s.ex()} : ({w} ^= 5, {s.ex()});'
+        elif k==14: o=f'{w} = ({{ {t} q; q = {c}; {q} ? {s.ex()} : {s.ex()}; }});'
+        elif k==15: o=f'{w} ^= {g[0]} * {R.randrange(3,99)}ul;'
+        elif k==16:
+            s.labels+=1; l=f'in{s.labels}'
+            o=f'do {{ if ({d}) {{ hit({n}); {l}: {w} = {s.ex()}; }} else {{ if ({s.cond()}) goto {l}; break; }} {w} ^= {s.ex()}; }} while (0);'
+        elif k==17: o=f'switch ((unsigned){s.ex()} & 3) {{ case 0: if ({d}) {{ hit({n}); case 1: {w} = {s.ex()}; }} else break; {w} ^= 9; }}'
+        else:
+            i=R.randrange(2,len(G)); h=G[i]; v=f'({h[1]}){s.ex()}'
+            o={'dead':f'if ({G[R.choice([0,i-1])][0]} != ({{0}}){{1}}) {h[0]} = {v}; else {w} += {h[0]};','uncalled':f'{w} ^= {h[0]};',
+               'address':f'put(&{h[0]}, sizeof {h[0]}, {s.ex()});','table':f'if ({s.cond()}) *tab = {v};','once':f'if ({s.cond()}) {h[0]} = {v};'}[h[3]]
+            if h[3]=='dead': a=next(a for a in G if o.startswith(f'if ({a[0]} ')); o=o.format(a[1],a[2] or 0)
+        s.o.append(p+o)
     def st(s,ind):
+        if KNOWN and R.random()<.33: return s.known(ind)
         p='\t'*ind; r=R.random(); s.d+=1
         w=[v for v in s.v if v[2]]
         if ind>4 or r<.4: s.o.append(f'{p}{R.choice(w)[0]} = {s.ex()};')
@@ -94,6 +137,14 @@ static void miss(void) { bad++; }
 static void hit(int k) { H = H * 31 + k; }
 static unsigned long __attribute__((noinline)) ext(unsigned long x) { return x * 0x9E3779B97F4A7C15ul >> 7; }
 static inline long idx(long i, unsigned long n) { if (!(i >= 0 && (unsigned long)i < n)) { miss(); return 0; } return i; }
+''')
+if KNOWN:
+    for n,t,c,_ in G: print(f'static {t} {n}'+(f' = {c};' if c else ';'))
+    print(f'static {G[6][1]} *const tab = &g6;\nstatic void uncalled(void) {{ g4 = 77; }}')
+    print('''static void __attribute__((noinline)) put(void *to, unsigned long n, unsigned long v)
+{
+\tfor (unsigned char *p = to; n; n--, v >>= 8) *p++ = (unsigned char)v;
+}
 ''')
 N=5
 for k in range(N): print(F(k).make())
