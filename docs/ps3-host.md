@@ -10,7 +10,7 @@ The long-term goal is **zero hand-written glue and zero external SDK/compiler lo
 - Reuse the declarative descriptions already in the tree (`src/isa/ppc/`, `src/isa/spu/`, `src/sys/ps3/lv2/`,
   `src/dev/gpu/rsx/`) rather than wrapping third-party SDKs (no mandatory PSL1GHT or `ppu-gcc`).
 - Bootstrap Phase 1 with freestanding Clang + `ld.lld` (the same pattern as `cmake/dosplat.cmake`), then retire
-  the Clang dependency in Phase 2 once `src/rec/emitppc.lisp` enables `XSPE_KIT_CC=xcc` + `cbcaot_ppc64` for
+  the Clang dependency in Phase 2 once `src/rec/emitppc.lisp` enables `XSPE_KIT_CC=xcc` + `cbcaot_ppc64v2` for
   self-contained cross-target builds to any PPC64 system.
 
 What is there of the plan below:
@@ -152,7 +152,9 @@ objects with no error and then branches to a function's descriptor instead of it
 ([lv2sc.h](../tools/ctil/resolute/lv2/lv2sc.h)): the entry, a thread's entry, a callback (`LV2_OPD`), and the
 functions the kit imports from a module. A call into a module leaves ELFv1's frame below it (48 bytes of links and 64
 for the parameters), which an ELFv2 caller does not. Phase 2's recompiler (`src/rec/emitppc.lisp`) writes ELFv1 code
-today, so its blocks need the same care at their entry.
+today, so its blocks need the same care at their entry. The ahead-of-time compiler has both: `cbcaot_ppc64` writes ELFv1
+for other systems, and `cbcaot_ppc64v2` (`:ppc-elfv2` in `src/core/abi.lisp`) writes what the kit inside is, so that
+`ld.lld` links its objects with Clang's (`xcc -t ppc64-elfv2 --tu-obj`, `tests/lv2/object.cmake`).
 
 ### Memory budget and arena layout
 
@@ -238,7 +240,8 @@ cmake -S . -B build-lv2 -G Ninja -DCMAKE_C_COMPILER=clang \
   -DXSPE_MACHINE=ps1 -DXSPE_MODE=hle
 cmake --build build-lv2 --target kit
 
-# planned, refused today: xcc and cbcaot_ppc64, no clang
+# planned, refused today: xcc and cbcaot_ppc64v2, no clang. xcc -t ppc64-elfv2 --tu-obj makes a kit's object already,
+# but for the scalar float operations; the core and the link are still clang's
 cmake -S . -B build-lv2-xcc -G Ninja \
   -DXSPE_PLATFORM=lv2 -DXSPE_KIT_CC=xcc -DXSPE_GPU=sw \
   -DXSPE_MACHINE=gc -DXSPE_MODE=hle
@@ -264,7 +267,7 @@ RSX where the machine says that it draws with it (`XSPE_MACHINE_GPUS`), else the
 |---|---|---|
 | `XSPE_PLATFORM` | `unix` | Set to `lv2` for PS3 GameOS (`cmake/lv2plat.cmake`, `tools/ctil/resolute/lv2/`); use `unix` on OtherOS Linux `ppc64be` |
 | `XSPE_HOST` | auto (`ppc` on `lv2`) | Derived automatically from `src/isa/ppc/cpuhost.cmake` |
-| `XSPE_KIT_CC` | `cc` (`xcc` in Phase 2+) | Freestanding Clang + `ld.lld` in Phase 1; self-contained `xcc` + `cbcaot_ppc64` in Phase 2+ |
+| `XSPE_KIT_CC` | `cc` (`xcc` in Phase 2+) | Freestanding Clang + `ld.lld` in Phase 1; self-contained `xcc` + `cbcaot_ppc64v2` in Phase 2+ |
 | `XSPE_GPU` | `sw` (`rsx` in Phase 3) | Phase 1 software rasterizer into RSX framebuffer; Phase 3 adds raw `rsx` |
 
 ## Back ends

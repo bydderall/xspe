@@ -86,8 +86,9 @@ frame end to show 16.6 to 1.7 ms (sw) and 15.0 to 3.0 ms (vk).
 
 [docs/ps3-host.md](../ps3-host.md).
 
-1. **`cbcaot_ppc64`**: the ahead-of-time compiler and an xcc link for PowerPC 64, so that a kit needs no clang
-   (`tools/cbcaot`; the emitter is `src/rec/emitppc.lisp`), checked against `qemu-ppc64`.
+1. **A kit without clang**: `xcc -t ppc64-elfv2` and `cbcaot_ppc64v2` make the object of a kit's C. What is missing:
+   plans for the bitcode's scalar float operations on PowerPC 64, the core's own C, the link (`tools/lv2/lv2elf.lisp`),
+   and the speed of the code (3.4 times clang's instructions).
 2. **`subleq` on LV2**: the machine declares no `(OWN-STAGING BYTES)`, so its kit does not build.
 
 ## The Switch as a host
