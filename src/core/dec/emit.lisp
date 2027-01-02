@@ -490,17 +490,46 @@
          (dec-shape +dec-sh-int+ (- 1 u) u u bits 0)
          (dec-shape +dec-sh-int+ 0 0 u bits 0))))
 
+;; what is called and is no function of the program: where, or its name, and what it gives back as the first call took it
+(defconstant +dec-em-asked-cap+ 4096)
+(defconstant +dec-em-asked-text+ (ash 1 63)) ; a name of the program's text, not an address
+(declaim (type (simple-array (unsigned-byte 64) (4096)) *dec-em-asked*) (type (simple-array (unsigned-byte 32) (4096)) *dec-em-asked-type*)
+         (type (unsigned-byte 32) *dec-em-asked-n*))
+(defparameter *dec-em-asked* (make-array 4096 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *dec-em-asked-type* (make-array 4096 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *dec-em-asked-n* 0)
+
+(defun dec-em-ask (what v)
+  "WHAT is called by V, or is V's name -> the type that the header declares for what it gives back: a float or a word"
+  (declare (type (unsigned-byte 64) what) (type (unsigned-byte 32) v))
+  (let ((ty 0))
+    (declare (type (unsigned-byte 32) ty))
+    (dotimes (k *dec-em-asked-n*)
+      (when (= (aref *dec-em-asked* k) what) (setq ty (aref *dec-em-asked-type* k)) (return)))
+    (when (= ty 0)
+      (setq ty (if (= (dec-em-kind (dv-type v)) +dec-ty-float+)
+                   (dec-em-plain +dec-ty-float+ (ash (dv-width v) -3))
+                   (dec-em-word *dec-address-bits*)))
+      (when (< *dec-em-asked-n* +dec-em-asked-cap+)
+        (setf (aref *dec-em-asked* *dec-em-asked-n*) what (aref *dec-em-asked-type* *dec-em-asked-n*) ty)
+        (setq *dec-em-asked-n* (1+ *dec-em-asked-n*))))
+    ty))
+
 (defun dec-em-call-type (v)
   "the type that the call V gives back"
   (declare (type (unsigned-byte 32) v))
   (let* ((to (dv-a v)) (f (if (and (/= to 0) (dec-em-pointer-value-p to)) (dec-func-at (dv-imm to)) 0))
          (ty (if (/= f 0) (df-type f) 0)))
     (declare (type (unsigned-byte 32) to f ty))
-    (when (and (= f 0) (/= to 0) (= (dv-var to) 0) (= (dec-em-kind (dv-type to)) +dec-ty-ptr+))
+    (when (and (= f 0) (/= to 0) (not (dec-em-pointer-value-p to)) (= (dv-var to) 0) (= (dec-em-kind (dv-type to)) +dec-ty-ptr+))
       (setq ty (dec-em-elem (dv-type to))))
     (cond ((and (= (dec-em-kind ty) +dec-ty-func+) (/= (dec-em-kind (dt-elem ty)) 0)
                 (/= (dec-em-kind (dt-elem ty)) +dec-ty-void+))
            (dt-elem ty))
+          ;; one that is not in the program, or whose type is not known: what it is declared with
+          ((and (= f 0) (or (= to 0) (dec-em-pointer-value-p to)))
+           (dec-em-ask (if (= to 0) +dec-em-asked-text+ (logandc2 (dv-imm to) +dec-em-asked-text+)) v))
+          ((/= f 0) (dec-em-word 32))
           ((/= (dv-type v) 0) (dv-type v))
           (t (dec-em-word (dv-width v))))))
 
@@ -1422,9 +1451,9 @@
     (declare (type (unsigned-byte 32) to f ty m))
     (cond
       ((/= f 0) (dec-em-func-name f))
-      ((= to 0) (dec-em-ask +dec-em-asked-text+) (dec-say "UNKNOWN"))
+      ((= to 0) (dec-em-ask +dec-em-asked-text+ v) (dec-say "UNKNOWN"))
       ((dec-em-pointer-value-p to)      ; code that is no function yet
-       (dec-em-ask (logandc2 (dv-imm to) +dec-em-asked-text+))
+       (dec-em-ask (logandc2 (dv-imm to) +dec-em-asked-text+) v)
        (dec-say "func_" (dec-em-address (dv-imm to))))
       (t (let ((s (dec-em-shape to)))
            (declare (type (unsigned-byte 64) s))
@@ -1474,23 +1503,6 @@
         ((dec-em-float-op-p (dv-op v)) (dec-em-plain +dec-ty-float+ (ash (dv-width v) -3)))
         (t (dec-em-word (dv-width v)))))
 
-(defconstant +dec-em-asked-cap+ 4096)
-(defconstant +dec-em-asked-text+ (ash 1 63)) ; what is asked for is a name of the program's text, not an address
-(declaim (type (simple-array (unsigned-byte 64) (4096)) *dec-em-asked*) (type (unsigned-byte 32) *dec-em-asked-n*))
-(defparameter *dec-em-asked* (make-array 4096 :element-type '(unsigned-byte 64) :initial-element 0)
-  "the functions that are called and that the program has not: where, or the name; the header declares them")
-(defparameter *dec-em-asked-n* 0)
-
-(defun dec-em-ask (what)
-  "WHAT is called and is no function of the program"
-  (declare (type (unsigned-byte 64) what))
-  (let ((new t))
-    (dotimes (k *dec-em-asked-n*) (when (= (aref *dec-em-asked* k) what) (setq new nil)))
-    (when (and new (< *dec-em-asked-n* +dec-em-asked-cap+))
-      (setf (aref *dec-em-asked* *dec-em-asked-n*) what)
-      (setq *dec-em-asked-n* (1+ *dec-em-asked-n*))))
-  nil)
-
 (defun dec-em-spelt (i)
   "the text I as a name of C"
   (declare (type (unsigned-byte 32) i))
@@ -1509,7 +1521,7 @@
   (let ((i (logand (dv-imm v) #xFFFFFFFF)))
     (declare (type (unsigned-byte 32) i))
     (dec-em-spelt i)
-    (dec-em-ask (logior +dec-em-asked-text+ i))
+    (dec-em-ask (logior +dec-em-asked-text+ i) v)
     (dec-say "(")
     (dotimes (k (dec-nargs v))
       (when (> k 0) (dec-say ", "))
@@ -2385,7 +2397,7 @@
   (dotimes (k *dec-em-asked-n*)
     (let ((x (aref *dec-em-asked* k)))
       (declare (type (unsigned-byte 64) x))
-      (dec-say "uint32_t ")
+      (dec-say (dec-em-type-name (aref *dec-em-asked-type* k)) " ")
       (if (logtest x +dec-em-asked-text+)
           (dec-em-spelt (logand x #xFFFFFFFF))
           (dec-say "func_" (dec-em-address x)))

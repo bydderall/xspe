@@ -2271,6 +2271,11 @@
                    (let ((to (dec-value-of (dv-a c)))) (declare (type (unsigned-byte 32) to))
                      (or (/= (dv-op to) (dop addr)) (= (dec-func-at (dv-imm to)) 0))))
              (dec-lf-trim c)))
+  ;; what a call spoilt is no value that a program may read
+  (loop for v of-type (unsigned-byte 32) from 1 to (dv-count)
+        do (when (and (= (dv-op v) (dop clobber)) (/= (dv-block v) 0) (= (dv-to v) 0))
+             (dec-replace v (dec-new-value (dop undef) (dv-width v) 0 0 0 0))
+             (dec-unlink v)))
   (dec-settle)
   (dec-lf-note-entries)
   (dec-lf-results)

@@ -137,9 +137,9 @@ struct Actor {
 
 
 uint32_t call_result();
-uint32_t tlb_wi();
-uint32_t func_80000900();
-uint32_t func_80000600();
+uint64_t tlb_wi();
+uint64_t func_80000900();
+uint64_t func_80000600();
 /* actor.c, from 80000100 */
 #include "types.h"
 
