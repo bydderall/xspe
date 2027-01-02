@@ -149,11 +149,13 @@
   (isa-encode 'spu name :rt 3 :ra 4 :rb 5 :rc 6 :i7 5 :i8 150 :i10 7 :i16 #x1234 :i18 #x2345 :ca 1 :sa 2))
 
 (defun emit-one (insn)
-  "INSN's code alone, then the pool -> where the code ends"
+  "INSN's code alone, with the stores of what it holds in vector registers (a block's exit writes them), then the
+   pool -> where the code ends"
   (setq *rec-pos* 0 *rec-insn-pc* #x100 *rec-insn-index* 0)
   (rec-begin)
   (rec-begin-insn)
   (unless (rec-native insn t) (error "~X is not native" insn))
+  (rec-vc-barrier)
   (let ((end *rec-pos*))
     (rec-pool-flush)
     end))

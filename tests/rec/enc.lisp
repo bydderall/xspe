@@ -204,11 +204,12 @@
   (setq *rec-dirty* 0))
 
 (defun emit-one (insn)
-  ;; a block of its own: no constant from the one before in the pool
+  ;; a block of its own: no constant from the one before in the pool, and what it holds in vector registers is
+  ;; written to the state at its end, as a block's exit does (vec.lisp's cache)
   (setq *rec-pos* 0 *rec-npool* 0 *rec-nfix* 0)
   (rec-begin)
   (rec-begin-insn)
-  (rec-native insn t))
+  (prog1 (rec-native insn t) (rec-vc-barrier)))
 
 (defvar *largest* 0 "the most bytes an emitter wrote")
 
