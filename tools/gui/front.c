@@ -239,10 +239,7 @@ int resolve_src_path(const char *path, char *out, size_t size)
 	}
 	size_t n = strlen(pbuf);
 	snprintf(out, size, "%s%s%s", pbuf, n && path_sep(pbuf[n - 1], GUI_PATH_DOS) ? "" : "/", copy + name);
-	/* the '/' of realpath's paths on Windows (win/winport.c), also where getcwd gave '\' */
-	for (char *c = out; GUI_PATH_DOS && *c; c++)
-		if (*c == '\\')
-			*c = '/';
+	path_slashes(out, GUI_PATH_DOS); /* as realpath's paths on Windows (win/winport.c), also where getcwd gave '\' */
 	return 0;
 }
 
@@ -521,6 +518,7 @@ int front_build(const char *self, const char *src, const char *machine, const ch
 			if (getcwd(cwd, sizeof cwd))
 				snprintf(outbuf, sizeof outbuf, "%s/%s", cwd, out);
 		}
+		path_slashes(outbuf, GUI_PATH_DOS);
 	}
 	setvbuf(stdout, NULL, _IOLBF, 0);
 	BuildOpts o = {src, outbuf, machine, mode, optfmt && vkset != 1 ? NULL : vk, self, jobs > 0 ? jobs : ncpu(),

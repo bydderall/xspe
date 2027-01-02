@@ -35,6 +35,14 @@ static inline int path_sep(char c, int dos)
 {
 	return c == '/' || (dos && c == '\\');
 }
+/* P with '/' alone, as CMake writes a path: the build puts it into C strings (-D), and there the "\x" of "D:\xspe" is
+   the start of a number */
+static inline void path_slashes(char *p, int dos)
+{
+	for (; dos && *p; p++)
+		if (*p == '\\')
+			*p = '/';
+}
 /* the length of P's root: "/", and with DOS "\", "X:", "X:/" or "X:\"; 0 when P is relative */
 static inline size_t path_root(const char *p, int dos)
 {

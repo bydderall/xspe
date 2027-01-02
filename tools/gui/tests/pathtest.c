@@ -169,9 +169,33 @@ static int kit_cases(void)
 	return bad;
 }
 
+static int slash_cases(void)
+{
+	static const struct {
+		const char *path, *want;
+		int dos;
+	} c[] = {
+		{"D:\\a\\xspe\\xspe/kit-ucrt", "D:/a/xspe/xspe/kit-ucrt", 1},
+		{"\\\\host\\share\\kit", "//host/share/kit", 1},
+		{"/home/a\\b/kit", "/home/a\\b/kit", 0}, /* a letter of a name */
+		{"", "", 1},
+	};
+	int bad = 0;
+	for (size_t i = 0; i < sizeof c / sizeof c[0]; i++) {
+		char got[48];
+		snprintf(got, sizeof got, "%s", c[i].path);
+		path_slashes(got, c[i].dos);
+		if (strcmp(got, c[i].want)) {
+			printf("FAIL slashes \"%s\": \"%s\", want \"%s\"\n", c[i].path, got, c[i].want);
+			bad++;
+		}
+	}
+	return bad;
+}
+
 int main(void)
 {
-	int bad = prog_cases() + msys_cases() + kit_cases();
+	int bad = prog_cases() + msys_cases() + kit_cases() + slash_cases();
 	size_t n = sizeof cases / sizeof cases[0];
 	for (size_t i = 0; i < n; i++) {
 		const char *p = cases[i].path;
