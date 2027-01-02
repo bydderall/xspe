@@ -30,13 +30,34 @@ set(flash)
 if(FLASH)
     set(flash --flash ${FLASH})
 endif()
-# the recipe RECIPE from make.state STATE ("": there is none) to the menu: the programs that ran are RAN, make.log is LOG and
-# make.state then LEFT. A program whose end starts no other ends it too
+# make.state's line STATE ("go N" or "at N") for RECIPE, with its length and its sum (FNV-1a) -> OUT; "" stays
+function(state_of out state recipe)
+    set(${out} "" PARENT_SCOPE)
+    if(NOT state)
+        return()
+    endif()
+    string(HEX "${recipe}" hex)
+    string(REGEX MATCHALL ".." hex "${hex}")
+    list(LENGTH hex n)
+    set(sum 2166136261)
+    foreach(byte IN LISTS hex)
+        math(EXPR sum "((${sum} ^ 0x${byte}) * 16777619) & 0xFFFFFFFF")
+    endforeach()
+    set(${out} "${state} ${n} ${sum}\n" PARENT_SCOPE)
+endfunction()
+# the recipe RECIPE from make.state STATE ("": there is none), left by it or by the recipe ARGV6, to the menu: the programs that
+# ran are RAN, make.log is LOG and make.state then LEFT. A program whose end starts no other ends it too
 function(make name recipe state ran log left)
     file(REMOVE ${home}/make.state)
     file(WRITE ${home}/make.txt "${recipe}")
+    set(of "${recipe}")
+    if(ARGC GREATER 6)
+        set(of "${ARGV6}")
+    endif()
+    state_of(state "${state}" "${of}")
+    state_of(left "${left}" "${recipe}")
     if(state)
-        file(WRITE ${home}/make.state "${state}\n")
+        file(WRITE ${home}/make.state "${state}")
     endif()
     set(program make)
     set(did)
@@ -93,18 +114,26 @@ said(2 "the run is over, status 0\n")
 said(3 "an option: 0\nan option: another\nkit: the run is over")
 # one that fails ends it, and the next time begins with it
 make(fails "${first}step second 30 two.self\n--status 3\n" "" "make;one;make;two;make;bar"
-    "\\[1/2\\] first: needs 20 ${free}\n\\[2/2\\] second: needs 30 ${free}\nmake: second ended with status 3: make.2.log" "go 2\n")
-make(again "${first}step second 30 two.self\n--status 0\n" "go 2" "make;two;make;bar"
-    "\\[2/2\\] second: needs 30 ${free}\nmake: done" "")
+    "\\[1/2\\] first: needs 20 ${free}\n\\[2/2\\] second: needs 30 ${free}\nmake: second ended with status 3: make.2.log" "go 2")
+set(two "${first}step second 30 two.self\n--status 0\n")
+file(REMOVE ${home}/two.self)
+make(absent "${two}" "" "make;one;make;bar"
+    "\\[1/2\\] first: needs 20 ${free}\n\\[2/2\\] second: needs 30 ${free}\nmake: there is no /app_home/two.self" "go 2")
+file(COPY_FILE ${OUT}/two.elf ${home}/two.self)
+make(again "${two}" "go 2" "make;two;make;bar" "\\[2/2\\] second: needs 30 ${free}\nmake: done" "")
+# what another recipe left, a longer one or a shorter one, by a step that failed or by one that is gone: from the first step
+set(whole "\\[1/2\\] first: needs 20 ${free}\n\\[2/2\\] second: needs 30 ${free}\nmake: done")
+make(shorter "${two}" "go 3" "make;one;make;two;make;bar" "${whole}" "" "${two}${two}")
+make(longer "${two}" "go 2" "make;one;make;two;make;bar" "${whole}" "" "${first}")
+make(other "${two}" "at 2" "make;one;make;two;make;bar" "${whole}" "" "${two}step third 20 one.self\n")
+make(beyond "${first}" "at 5" "make;bar" ".*make: make.state names step 5 of 1" "")
 # one that is gone without the word of its end: LV2 starts nothing then, and the menu is opened by hand and starts make.self
 make(dies "${first}step second 30 two.self\n--dies\n" "" "make;one;make;two"
-    "\\[1/2\\] first: needs 20 ${free}\n\\[2/2\\] second: needs 30 ${free}" "at 2\n")
+    "\\[1/2\\] first: needs 20 ${free}\n\\[2/2\\] second: needs 30 ${free}" "at 2")
 make(dead "${first}step second 30 two.self\n--dies\n" "at 2" "make;bar"
-    "\\[1/2\\] first: needs 20 ${free}\n\\[2/2\\] second: needs 30 ${free}\nmake: second did not come to its end: make.2.log" "go 2\n")
+    "\\[1/2\\] first: needs 20 ${free}\n\\[2/2\\] second: needs 30 ${free}\nmake: second did not come to its end: make.2.log" "go 2")
 # what needs more than there is isn't started, and both numbers are said
-make(large "step large 705 one.self\n" "" "make;bar" "\\[1/1\\] large: needs 705 ${free}\nmake: no room for large: not started" "go 1\n")
-make(absent "step gone 1 gone.self\n" "" "make;bar" "\\[1/1\\] gone: needs 1 ${free}\nmake: there is no /app_home/gone.self" "go 1\n")
-make(other "${first}" "at 5" "make;bar" ".*make: make.state is of another recipe" "")
+make(large "step large 705 one.self\n" "" "make;bar" "\\[1/1\\] large: needs 705 ${free}\nmake: no room for large: not started" "go 1")
 make(empty "" "" "make;bar" "make: make.txt has no step" "")
 make(crooked "${first}step second two.self\n" "" "make;bar" "make: line 4 of make.txt is no \"step NAME MIB PROGRAM\"" "")
 make(early "--status 0\n${first}" "" "make;bar" "make: line 1 of make.txt stands before the first step" "")

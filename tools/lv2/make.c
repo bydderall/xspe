@@ -9,7 +9,8 @@
  *   make.txt     the recipe, written by who starts it. "step NAME MIB PROGRAM" opens a step, and the lines below it are
  *                PROGRAM's file of options as they stand (lv2.c, NAME.txt). MIB is the memory that the step takes.
  *   make.state   "at N": step N was started, and its log says how it ended. "go N": begin with step N; without the file,
- *                with the first. A recipe that failed leaves "go N" of the step that failed.
+ *                with the first. A recipe that failed leaves "go N" of the step that failed. The recipe's length and sum
+ *                stand behind N: with another recipe the file says nothing, and that one begins with its first step.
  *   make.log     a line "[N/ALL] NAME ..." for each step, which is how the menu's builder says it on a PC
  *                (tools/gui/build.c), and at last "make: done" or why not.
  *   make.N.log   what step N said.
@@ -34,7 +35,7 @@ struct step {
 };
 
 static char dir[PATH_BYTES], recipe[RECIPE_BYTES], tail[TAIL_BYTES], said[4096];
-static uint32_t dir_n, recipe_n, said_n;
+static uint32_t dir_n, recipe_n, recipe_sum, said_n;
 
 static uint32_t length(const char *s)
 {
@@ -130,14 +131,22 @@ static void start(const char *path)
 	sys_game_process_exitspawn2(lv2_ptr(path), 0, 0, 0, 0, 1001, 0x70);
 }
 
-/* make.state: WHAT ("go " or "at ") and N */
+/* make.state's line: WHAT ("go " or "at "), N and which recipe it is of */
+static void say_state(const char *what, uint32_t n)
+{
+	say(what);
+	say_number(n);
+	say(" ");
+	say_number(recipe_n);
+	say(" ");
+	say_number(recipe_sum);
+	say("\n");
+}
 static int state(const char *what, uint32_t n)
 {
 	uint32_t from = said_n;
 	int r;
-	say(what);
-	say_number(n);
-	say("\n");
+	say_state(what, n);
 	r = put(file("make.state"), NEW, said + from, said_n - from);
 	said_n = from;
 	return r;
@@ -169,6 +178,24 @@ static int begins(const char *s, const char *stop, const char *with)
 	while (*with && s < stop && *s == *with)
 		s++, with++;
 	return !*with;
+}
+
+/* make.state -> the step that it names, with *AT whether that one was started; 0 when it is of another recipe or there is
+ * none */
+static uint32_t stood(int *at)
+{
+	int32_t got = get(file("make.state"), tail, sizeof tail, 0);
+	uint32_t n = 0, i;
+	*at = got > 0 && begins(tail, tail + got, "at ");
+	if (got > 3)
+		number(tail + 3, tail + got, &n);
+	say_state(*at ? "at " : "go ", n);
+	for (i = 0; i < said_n && (int32_t)i < got && said[i] == tail[i]; i++)
+		;
+	n = i == said_n && (int32_t)i == got ? n : 0;
+	*at = *at && n;
+	said_n = 0;
+	return n;
 }
 
 /* the recipe's step WANT in *S -> how many there are; 0 and a word of it when a line is none */
@@ -260,8 +287,9 @@ int main(int argc, char **argv, char **envp)
 		uint32_t total, free;
 	} memory = { 0, 0 };
 	struct step s = { 0, 0, 0, 0, 0, 0, 0 };
-	uint32_t i, n = 1, all, fd = 0;
+	uint32_t i, n, all, fd = 0;
 	int32_t got;
+	int at;
 	const char *path;
 	(void)envp;
 	for (i = 0; argc > 0 && argv[0][i] && i < sizeof dir; i++) {
@@ -269,16 +297,14 @@ int main(int argc, char **argv, char **envp)
 		if (dir[i] == '/')
 			dir_n = i + 1;
 	}
-	got = get(file("make.state"), tail, sizeof tail, 0);
-	if (got > 3)
-		number(tail + 3, tail + got, &n);
-	i = got > 3 && begins(tail, tail + got, "at ");
-	if (!i) { /* a start by the menu, not by a step's end */
-		LV2_SC(sys_fs_unlink, lv2_ptr(file("make.log")));
-		n = n ? n : 1;
-	}
 	got = get(file("make.txt"), recipe, sizeof recipe, 0);
 	recipe_n = got < 0 ? 0 : (uint32_t)got;
+	for (i = 0, recipe_sum = 2166136261u; i < recipe_n; i++) /* (FNV-1a) */
+		recipe_sum = (recipe_sum ^ (uint8_t)recipe[i]) * 16777619u;
+	n = stood(&at);
+	if (!at) /* a start by the menu, not by a step's end */
+		LV2_SC(sys_fs_unlink, lv2_ptr(file("make.log")));
+	n = n ? n : 1;
 	if (got < 0 || recipe_n == sizeof recipe) {
 		say(got < 0 ? "make: there is no make.txt" : "make: make.txt has 65536 bytes or more, and 65535 fit");
 		return end(0);
@@ -286,11 +312,14 @@ int main(int argc, char **argv, char **envp)
 	all = steps(n, &s);
 	if (!all)
 		return end(0);
-	if (i) {
-		if (!n || n > all) {
-			say("make: make.state is of another recipe");
-			return end(0);
-		}
+	if (n > all) {
+		say("make: make.state names step ");
+		say_number(n);
+		say(" of ");
+		say_number(all);
+		return end(0);
+	}
+	if (at) {
 		if (!ended(n, &s))
 			return end(n);
 		n++;
