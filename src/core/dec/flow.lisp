@@ -1,10 +1,10 @@
 ;;;; flow.lisp - a function's flow graph: reverse postorder, dominators, post-dominators, the nesting of its loops.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; (DEC-FLOW), after DEC-LINK-PREDS. The function starts at block 1. A block that nothing reaches keeps the order 0, and
-;;;; no pass after this one reads it. Dominators are [COOPER01]'s, over the reverse postorder; post-dominators the same over
-;;;; the edges reversed, from an exit that is no block (0). A block that ends the function has an edge to it, and so has
-;;;; one block of each part that never ends (an endless loop's last), so that every block has a post-dominator.
+;;;; (DEC-FLOW), after DEC-LINK-PREDS. The function starts at block 1. A block that nothing reaches keeps the order 0,
+;;;; and no pass after this one reads it. Dominators are [COOPER01]'s, over the reverse postorder; post-dominators the
+;;;; same over the edges reversed, from an exit that is no block (0). A block that ends the function has an edge to it,
+;;;; and so has one block of each part that never ends (an endless loop's last): every block has a post-dominator.
 ;;;;
 ;;;; A loop is a natural one: its header dominates the blocks that go back to it. An edge that goes back to a block that
 ;;;; does not dominate its source makes no loop: its target gets +DEC-BLK-IRREDUCIBLE+ in DB-FLAGS.
@@ -19,12 +19,12 @@
           (defparameter ,name (make-array ,n :element-type ',type :initial-element 0) ,doc)))
 
 (define-dec-fl-array *dec-fl-rpo* 8192 (unsigned-byte 32) "the block at a place of the reverse postorder, from 1")
-(define-dec-fl-array *dec-fl-stack* 32768 (unsigned-byte 32) "the walks' stack; a walk puts at most one cell for an edge")
+(define-dec-fl-array *dec-fl-stack* 32768 (unsigned-byte 32) "the walks' stack; a walk needs a cell for an edge")
 (define-dec-fl-array *dec-fl-at* 8192 (unsigned-byte 32) "the next edge in of a block on the stack")
-(define-dec-fl-array *dec-fl-mark* 8192 (unsigned-byte 8) "1 seen, 2 has an edge to the exit, 4 its post-dominator is known")
+(define-dec-fl-array *dec-fl-mark* 8192 (unsigned-byte 8) "1 seen, 2 has an edge to the exit, 4 has DB-IPDOM")
 (define-dec-fl-array *dec-fl-end* 8192 (unsigned-byte 32) "a block's place in the postorder of the edges reversed")
 (define-dec-fl-array *dec-fl-list* 8192 (unsigned-byte 32) "the block at such a place")
-(define-dec-fl-array *dec-loop-outer* 8192 (unsigned-byte 32) "of a loop's header: the header of the loop around it, 0 none")
+(define-dec-fl-array *dec-loop-outer* 8192 (unsigned-byte 32) "of a header: that of the loop around its loop, 0 none")
 
 (defun dec-fl-next-succ (b)
   "the block after B not seen yet, of several the one that is last in the program: it finishes first, so the reverse
@@ -106,7 +106,7 @@
           (setq x (db-idom x)))))
 
 (defun dec-fl-back-from (root n)
-  "the blocks from which ROOT is reached and that were not seen: their places after the first N -> how many places are taken"
+  "the blocks from which ROOT is reached and that were not seen, at the places after N -> the last place taken"
   (declare (type (unsigned-byte 32) root n))
   (let ((sp 1) (m n))
     (declare (type (unsigned-byte 32) sp m))
