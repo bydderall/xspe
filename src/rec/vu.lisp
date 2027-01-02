@@ -740,29 +740,41 @@
         (rec-load-gpr a g))))
   nil)
 
+(defun vu-rec-unstored-p ()
+  "may a register's value be in a host register alone: an alias's, or a written entry's of the vector cache (vec.lisp)?"
+  (or (vu-rec-aliases-p) (/= *rec-vc-dirty* 0)))
+
+(defun vu-rec-state-only (off)
+  "the 128 bits at OFF in the state and in no entry of the vector cache: what comes next copies them there"
+  (declare (type u32 off))
+  (rec-mov (rec-reg :context) (rec-sched-state-reg))
+  (rec-vslot-flush-range off 16)
+  nil)
+
 (defun vu-rec-sync-out ()
-  "before an exit: every alias written into the state, the code after the exit's test still holding them
-   written (their dirty bits kept)"
-  (when (vu-rec-aliases-p)
-    (let ((d *rec-dirty*) (vd *rec-vdirty*))
-      (declare (type u64 d) (type u32 vd))
+  "before an exit: every alias and cache entry written into the state, the code after the exit's test still holding
+   them written (their dirty bits kept)"
+  (when (vu-rec-unstored-p)
+    (let ((d *rec-dirty*) (vd *rec-vdirty*) (vcd *rec-vc-dirty*))
+      (declare (type u64 d) (type u32 vd vcd))
       (rec-mov (rec-reg :context) (rec-sched-state-reg))
       (vu-rec-store-gprs 1)
       (rec-vflush-dirty)
-      (setq *rec-dirty* d *rec-vdirty* vd)))
+      (setq *rec-dirty* d *rec-vdirty* vd *rec-vc-dirty* vcd)))
   nil)
 
 (defun vu-rec-call-around (entry word vi)
   "the call of the bare entry ENTRY with WORD, the block's aliases around it (the section's header): VI 1 when
-   the instruction touches a VI"
+   the instruction touches a VI. The vector cache is empty behind it"
   (declare (type u64 entry) (type u32 word) (type u8 vi))
-  (let ((sync (vu-rec-aliases-p)))
+  (let ((sync (vu-rec-unstored-p)))
     (when sync
       (setq *vu-rec-syncs* (wrap 64 (+ *vu-rec-syncs* 1)))
       (rec-mov (rec-reg :context) (rec-sched-state-reg))
       (vu-rec-store-gprs vi)
       (rec-vflush-dirty))
     (rec-sched-call2 entry word 0)
+    (rec-vc-invalidate-all)
     (when sync
       (rec-mov (rec-reg :context) (rec-sched-state-reg))
       (vu-rec-load-gprs vi)
@@ -797,8 +809,9 @@
   (declare (type u8 lower vi) (type u32 word pc rem total) (type u64 entry))
   (let* ((why (cond ((not (vu-rec-plan-p lower word)) 0)
                     ((> (+ *rec-pos* +vu-rec-insn-max-bytes+ (* 384 rem) (* 128 total)
-                           ;; each pair's two calls may store and load every alias around them
-                           (* 48 rem (+ *rec-nalias* *rec-valias-n*))
+                           ;; each pair's two calls may store and load every alias around them, and the vector cache's
+                           ;; entries are stored at the next call and at each exit
+                           (* 48 (+ (* rem (+ *rec-nalias* *rec-valias-n*)) +rec-nvscratch+))
                            (* 16 (+ *rec-npool* (rec-pool-insn-room))) 256)
                         +vu-rec-code-limit+)
                      2)
@@ -867,20 +880,20 @@
       (rec-sched-advance-pc (vu-off npc) (vu-off tpc) (vu-off nnpc) *vu-rec-pc-owed* +vu-rec-pc-mask+)
       (setq *vu-rec-pc-owed* 0))
     ;; ---- the upper, its destination kept for the lower where S says so (the header), the lower
-    (when keep (rec-sched-copy16 0 vfd 1 0))
+    (when keep (vu-rec-state-only vfd) (rec-sched-copy16 0 vfd 1 0))
     (setq *rec-dead-fields* (vu-rec-flags-dead j n))
     (unless (< ui 0)
       (unless (= *rec-dead-fields* 0) (setq *vu-rec-flags-out* (wrap 64 (+ *vu-rec-flags-out* (aref *vu-rec-upper-mac* ui)))))
       (vu-rec-emit-insn 0 upper pc (- n j) n (vu-rec-u-address ui) (aref *vu-rec-upper-vi* ui)))
     (setq *rec-dead-fields* 0)
-    (when keep (rec-sched-copy16 0 vfd 1 16) (rec-sched-copy16 1 0 0 vfd))
+    (when keep (vu-rec-state-only vfd) (rec-sched-copy16 0 vfd 1 16) (rec-sched-copy16 1 0 0 vfd))
     (cond ((logbitp 63 w) (rec-sched-store-u32 (vu-off i) lower))
           ((>= li 0)
            ;; a call keeps the state's npc: a branch's goal in a delay slot (the block's first or last pair)
            (setq *rec-pc-exact* (if (or first last (logbitp 2 facts) (logbitp 6 facts)) 1 0))
            (vu-rec-emit-insn 1 lower pc (- n j) n (vu-rec-l-address li) (aref *vu-rec-lower-vi* li))
            (setq *rec-pc-exact* 0)))
-    (when keep (rec-sched-copy16 1 16 0 vfd))
+    (when keep (vu-rec-state-only vfd) (rec-sched-copy16 1 16 0 vfd))
     ;; ---- VU-PAIR-RETIRE
     (when (vu-rec-hist-live-p j now n) (vu-rec-flags-to-hist now))
     (let ((x (logior (ldb (byte 9 36) s) (ash (ldb (byte 9 45) s) 9))))
@@ -962,6 +975,7 @@
   (setq *rec-track-off* (vu-off mac) *rec-track-mask* #xFFFFFFFF *rec-dead-fields* 0)
   (setq *rec-counting* 0 *rec-alias-scratch* 0 *rec-reserved* 0 *rec-npool* 0 *rec-nfix* 0
         *rec-valias-n* 0 *rec-valias-slots* 0 *rec-valias-mask* 0 *rec-vdirty* 0)
+  (rec-vc-invalidate-all)
   ;; its extent: to a branch's delay slot, the pair after an E bit, or the most a block holds
   (let ((n 0) (last 0))
     (declare (type u32 n) (type u8 last))
