@@ -1,0 +1,63 @@
+ok 4.19.1, 6.4.2.3 attach dev-alpha on USB 2 port 3: PSCE Port ID=3, PORTSC CCS|PP|Polling|HS|CSC
+ok 4.19.1, 5.4.8 USB 2 port 3 reset: PED=1, PLS=U0, PRC=1, PSCE posted
+ok 4.19.1.2 attach dev-beta on USB 3 port 1: auto-enabled PED=1, PLS=U0, Speed=SS, PSCE Port ID=1
+ok 4.6.3 Enable Slot: slots 1 and 2 allocated
+ok 4.6.5 Address Device slot 1 (port 3): Success, Slot State=Addressed(2), Addr=1, EP0 State=Running(1)
+ok 4.6.5 Address Device slot 2 BSR=1: Success, Slot State=Default(1), Addr=0, EP0 Running(1)
+ok 4.6.5 EP0 GET_DESCRIPTOR(8B) on dev-beta in Default state (BSR=1): bMaxPacketSize0=9
+ok 4.6.7, 4.6.11, 4.6.5 Default state: Evaluate=Success, Reset Device=Context State Error(19), BSR=1=Context State Error(19)
+ok 4.6.5 Address Device slot 2 BSR=0 from Default: Success, Slot State=Addressed(2), Addr=2
+ok 4.6.7 Evaluate Context slot 1 EP0 MPS=64
+ok 4.7 doorbell only marks endpoint: NO Transfer Event before microframe boundary; xhci-to-event=500 (125 us)
+ok 4.11.2.2 EP0 GET_DESCRIPTOR(Device) on dev-alpha: Success at microframe, VID=1234h PID=0001h
+ok dense CASE dispatch: EP0 GET_DESCRIPTOR(Device) on dev-beta (port 1): VID=5678h PID=0002h
+ok 4.10.1.1 EP0 short GET_DESCRIPTOR(Config, 64 -> 39 bytes): Short Packet (residual 25) + Status Success
+ok defusb-device :asked (vendor IN 4 bytes)
+ok 6.4.1.2.2 EP0 OUT Data Stage with IDT=1: :told saw 4 immediate bytes D1..D4
+ok SET_CONFIGURATION(1) on both devices
+ok 4.6.6 Configure Endpoint slot 1 (Bulk OUT/IN + Intr IN): Success, Slot State=Configured(3)
+ok 4.6.6 Configure Endpoint slot 2 (Bulk IN): Success
+ok Bulk OUT doorbell does not run inline
+ok 6.4.1.1 Bulk OUT chained (8+4) + IDT (4) = 16 bytes 01h..10h received in order
+ok 4.9.2, 6.4.4.1 Bulk OUT Transfer Ring Link TRB wrap + cycle bit toggle (6 TRBs across wrap)
+ok Bulk IN with NAK: no event, endpoint sleeps (dequeue pointer unchanged)
+ok sleeping endpoint is NOT polled on idle microframes
+ok XHCI-WAKE touches only wake marks: no event before next microframe; xhci-to-event=500 (125 us)
+ok 4.10.1.1 XHCI-WAKE runs Bulk IN at next microframe: Short Packet (10 of 16, residual 6)
+ok dev-beta (port 1) Bulk IN NAK sleeps
+ok dev-beta (port 1) Bulk IN after XHCI-WAKE: 8 bytes B0h..B7h
+ok 4.10.1.1, 6.4.4.2 Interrupt IN chained short packet + Event Data TRB: ED=1, 6 bytes transferred, skipped middle TRB
+ok 4.10.1.1 chained Bulk IN exact TRB boundary (+USB-END+) with Event Data: 1 :in call, 8B, TRB2 skipped
+ok 4.10.1.1 chained Bulk IN exact TRB boundary (+USB-END+) without Event Data: Short Packet residual=8, 1 :in call
+ok 4.10.1 chained Bulk OUT exact TRB boundaries + ZLP: 3 :out calls (8,8,0), 16B delivered in order
+ok Bulk OUT NAK sleeps at stuck TRB
+ok 4.6.9 Stop Endpoint on sleeping Bulk OUT: Stopped-Len-Inv Transfer Event + Command Success, EP State=Stopped(3)
+ok 4.6.10 Set TR Dequeue Pointer on Stopped endpoint: Success
+ok 4.8.3 doorbell resumes Stopped endpoint -> Running and delivers 77h (skipped EEh)
+ok 4.10.2.1 Bulk IN Stall: Stall Error(6), EP State=Halted(2), dequeue at stalled TRB
+ok 4.6.10 Set TR Dequeue while Halted -> Context State Error(19)
+ok 4.6.8 Reset Endpoint: Halted -> Stopped(3)
+ok CLEAR_FEATURE(ENDPOINT_HALT) on EP0: Success
+ok Set TR Dequeue after Reset Endpoint: Success
+ok Bulk IN recovered after Stall + Reset Endpoint: 4 bytes 30h..33h
+ok 4.10.2.1 EP0 Stall on unknown descriptor: Stall Error(6), EP0 State=Halted(2)
+ok EP0 recovery via Reset Endpoint + Set TR Dequeue
+ok Bulk IN sleeping before detach
+ok 4.19.3, 6.4.2.3 detach port 3 mid-transfer: PSCE Port ID=3, PORTSC CCS=0 PED=0 RxDetect CSC=1
+ok 4.10.2.3 in-flight Bulk IN after detach: USB Transaction Error(4), EP Halted(2)
+ok 4.6.11 Reset Device slot 2: Success, Slot State=Default(1), Addr=0, DCI 3 Disabled(0)
+ok 4.6.6 unsupported Isoch EP, MaxPStreams>0, Interrupter!=0 all return Parameter Error(17)
+ok Tegra XUSB layout caps: CAPLENGTH=20h, HCCPARAMS1 xECP=610h/4, DBOFF=C00h, RTSOFF=800h, xcap@610h
+ok Tegra XUSB PORTSC[0]@420h after attach on port 1
+ok Tegra XUSB live EP0 GET_DESCRIPTOR through 20h/800h/C00h layout: VID=5678h PID=0002h
+ok hostile indices: OOB port/slot/DCI never fault and return Slot Not Enabled(11)
+xhci: a transfer ring still has TRBs after its visit bound: its service stops there
+ok hostile ring: self-linking Transfer Ring Link TRB bounded without hang
+ok hostile TRB: length 65537 (> 64 KiB) -> TRB Error(5), EP Halted(2)
+ok hostile TRB: IDT on IN and IDT len=9 on OUT both -> TRB Error(5)
+ok hostile TRB: Isoch TRB on Bulk ring -> TRB Error(5)
+xhci: a transfer ring chain exceeded its visit bound: endpoint service stops there
+ok hostile chain: infinite CH=1 loop during short-packet skip bounded without hang
+ok hostile DMA: 64-bit wraparound buffer address raises HSE, clears RS and halts controller
+ok hostile context: 64-bit wraparound Input Context pointer raises HSE and halts
+[exit 0]
