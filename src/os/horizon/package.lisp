@@ -15,7 +15,7 @@
     #:+aspace-bits+ #:+code-base+ #:+code-end+ #:+stack-size-default+ #:+max-modules+ #:+tls-base+ #:+shm-base+ #:+codemem-base+ #:+hook-base+ #:+alloc-lo+ #:+alloc-hi+
     #:+aslr-region-base+ #:+aslr-region-end+ #:+alias-region-base+ #:+alias-region-size+ #:+heap-region-base+
     #:+heap-region-size+ #:+stack-region-base+ #:+stack-region-size+ #:+heap-size-max+ #:+application-pool+
-    #:+acid-magic+ #:+acid-magic-other+ #:*acid-other* #:+nrr-header-size+ #:+nrr-size-at+ #:+nrr-pattern-check+
+    #:+acid-magic+ #:+acid-magic-other+ #:+acid-accept-other+ #:*acid-other* #:+nrr-header-size+ #:+nrr-size-at+ #:+nrr-pattern-check+
     #:+npad-max+ #:+npad-hotplug+ #:*hotplug* #:+am-events+ #:+npad-entries+ #:+nv-fds+ #:+nv-ctrl-slots+ #:+nv-fd-events+ #:+ev-requests+ #:+ev-am+
     #:+ev-hid+ #:+ev-nv-ctrl+ #:+ev-nv-fd+ #:+vi-events+ #:+ev-vi+ #:+ev-devices+ #:+event-max+
     #:+audio-in-microphone+ #:+am-graphics-supervisor+ #:*am-gsv-other*
@@ -33,7 +33,7 @@
     #:module-clear
     #:nso-load #:nro-load #:mod0-read
     ;; NPDM (loader/npdm.lisp)
-    #:npdm-read #:npdm-default #:*npdm-is64* #:*npdm-aspace* #:*npdm-prio* #:*npdm-core* #:*npdm-stack*
+    #:npdm-read #:npdm-default #:*npdm-is64* #:*npdm-aspace* #:*npdm-prio* #:*npdm-core* #:*npdm-ounce* #:*npdm-stack*
     #:*npdm-title* #:*npdm-name* #:*npdm-sysres* #:*npdm-core-mask* #:*npdm-prio-mask*
     #:aspace-end #:aspace-say #:aspace-code-end #:aspace-aslr-base #:aspace-aslr-size
     #:aspace-alias-base #:aspace-alias-size #:aspace-heap-base #:aspace-heap-size

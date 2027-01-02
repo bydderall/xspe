@@ -9,7 +9,8 @@
 ;;;; user's keys, src/os/horizon/loader/dump.lisp), or an ExeFS folder
 ;;;; (main.npdm, rtld, main, subsdk*, sdk):
 ;;;; Horizon's loader (src/os/horizon/loader) places and relocates it in the
-;;;; wide space, and refuses an NPDM of the Switch by name (params.lisp). The
+;;;; wide space, accepting both native Switch 2 NPDMs (ACID at +0x300) and
+;;;; Switch 1 compat / Switch 2 Edition NPDMs (ACID at +0x200; params.lisp). The
 ;;;; main thread starts at the first module's base, its stack pointer at
 ;;;; +CODE-BASE+ (the stack grows down below the code).
 ;;;;

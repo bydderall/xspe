@@ -10,8 +10,11 @@
 ;;;; What differs now, from [SCARLETNX] (docs/platforms/nx/ounce.md, and the
 ;;;; files named at each constant):
 ;;;;
-;;;;   * the ACID's magic at 0x300, not 0x200 (a signature and a key of
-;;;;     0x180 bytes each), and a Switch NPDM refused by name
+;;;;   * the ACID's magic at 0x300 for native Switch 2 programs (a signature
+;;;;     and a key of 0x180 bytes each), plus Switch 1 compat / Switch 2
+;;;;     Edition NPDMs with ACID magic at 0x200 accepted via
+;;;;     +ACID-ACCEPT-OTHER+ (ounce stays strictly HLE/MLE + SM86; retail
+;;;;     compat-mode capability details UNVERIFIED)
 ;;;;   * an NRR's fields 0x180 bytes further on, for the same reason
 ;;;;   * the 128 GiB alias region, the 12 GiB heap region and the 9152 MiB
 ;;;;     application pool that GetInfo gives a Switch 2 program
@@ -72,19 +75,25 @@
 (defconstant +heap-size-max+ (ash 12 30)) ; SetHeapSize asks for less: [SCARLETNX] svc_mem.c, large()
 (defconstant +application-pool+ (* 9152 (ash 1 20)))
 
-;;; The NPDM's ACID tells the Switch 2's programs from the Switch's. A
-;;; Switch 2 ACID starts with a signature and a key of 0x180 bytes each, so
-;;; its magic "ACID" is at 0x300 of the ACID; a Switch ACID's is at 0x200
-;;; ([SCARLETNX] src/nx/loader/ounce.h, snx_npdm_ounce, and
-;;; docs/platforms/nx/ounce.md; [SWITCHBREW] "NPDM"). This build reads the
-;;; ACID's magic at +ACID-MAGIC+ and refuses a Switch NPDM, its magic at
-;;; +ACID-MAGIC-OTHER+, by *ACID-OTHER*'s name (loader/npdm.lisp).
+;;; The NPDM's ACID tells the Switch 2's native programs from Switch 1
+;;; backward-compatible / Switch 2 Edition programs. A Switch 2 ACID starts
+;;; with a signature and a key of 0x180 bytes each, so its magic "ACID" is
+;;; at 0x300 of the ACID; a Switch 1 ACID's is at 0x200 ([SCARLETNX]
+;;; src/nx/loader/ounce.h, snx_npdm_ounce, and docs/platforms/nx/ounce.md;
+;;; [SWITCHBREW] "NPDM"). This build accepts native Switch 2 NPDMs at
+;;; +ACID-MAGIC+ (setting *NPDM-OUNCE* = 1) and also accepts Switch 1
+;;; compat / Switch 2 Edition NPDMs at +ACID-MAGIC-OTHER+
+;;; (+ACID-ACCEPT-OTHER+ = 1, leaving *NPDM-OUNCE* = 0; ounce remains
+;;; strictly HLE/MLE + SM86 with its 12 GiB heap / 128 GiB alias / 9152 MiB
+;;; pool and GetOperationMode/GetPerformanceConfiguration services; retail
+;;; SW1-compat hardware behavior UNVERIFIED).
 
 (defconstant +acid-magic+ #x300)
 (defconstant +acid-magic-other+ #x200)
+(defconstant +acid-accept-other+ 1)
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (defparameter *acid-other* "a Switch program's (its ACID's magic at 0x200): XSPE_MACHINE=nx runs it"
-    "what the refusal of the other machine's NPDM says"))
+  (defparameter *acid-other* ""
+    "not said: this machine accepts Switch 1 compat / Switch 2 Edition NPDMs"))
 
 ;;; An NRR (the list of the hashes of the NROs that nn::ro may load) of the
 ;;; Switch 2 has its fields 0x180 bytes further on than the Switch's, past

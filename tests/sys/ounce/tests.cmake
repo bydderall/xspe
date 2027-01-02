@@ -2,9 +2,10 @@
 # The Switch 2 machine (src/sys/ounce). ounce_load, in every build: Horizon's
 # loader with the Switch 2's parameters (src/sys/ounce/params.lisp) on the
 # programs of tests/os/horizon (its horizon_fix fixture, mkfix.cmake): the
-# NRO, the ExeFS with a Switch 2 NPDM (exefs2/) loaded and run to their SVC,
-# the ExeFS with a Switch NPDM (exefs/) refused. Without llvm-mc or ld.lld
-# the tests are not added.
+# NRO, the ExeFS with a native Switch 2 NPDM (exefs2/) and the ExeFS with a
+# Switch 1 compat / Switch 2 Edition NPDM (exefs/) loaded and run to their
+# SVC, plus malformed NPDMs rejected. Without llvm-mc or ld.lld the tests
+# are not added.
 if(XSPE_LLVM_MC AND XSPE_LD_LLD)
     set(oz_t ${CMAKE_CURRENT_LIST_DIR})
     set(oz_fix ${CMAKE_CURRENT_BINARY_DIR}/horizon)
@@ -122,10 +123,11 @@ xspe_eval_test(ounce_sm86_comp ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/tests/dev/gpu/
     ${XSPE_NVMME_MME2} ${XSPE_DEV_GPU_NVGPU_GA10F} ${XSPE_NVSASS_SM86} ${XSPE_SPIRV} ${XSPE_ISEL_CORE} ${XSPE_VK_PINNED} ${XSPE_PRESENT_VK}
     ${XSPE_ISEL_HANDLES} ${XSPE_ISEL_MXGFX} ${PROJECT_SOURCE_DIR}/src/sys/nx/gpucomp.lisp ${CMAKE_CURRENT_LIST_DIR}/sm86_comp.lisp)
 # In a build of the Switch 2 (XSPE_MACHINE=ounce): the emulator binary loads
-# the NRO and the Switch 2 ExeFS, which run on the kernel to their
+# the NRO, the native Switch 2 ExeFS (exefs2/), and the Switch 1 compat /
+# Switch 2 Edition ExeFS (exefs/), which run on the kernel to their
 # ExitProcess (without the kernel, the A64 interpreter runs them to that
-# SVC), and refuses the Switch's ExeFS by name. A build of the Switch has the
-# other refusal (kit_nx_ounce_refused, tests/os/horizon).
+# SVC). A build of the Switch still refuses Switch 2 NPDMs by name
+# (kit_nx_ounce_refused, tests/os/horizon).
 if(XSPE_LLVM_MC AND XSPE_LD_LLD AND TARGET ${XSPE_PREFIX} AND XSPE_MACHINE STREQUAL "ounce")
     if(XSPE_SERVICES)
         set(oz_kit_nro "the program relocates itself, as on the console\nfs: an NRO has no game folder: no RomFS\nnx: the process exited")
@@ -134,22 +136,21 @@ if(XSPE_LLVM_MC AND XSPE_LD_LLD AND TARGET ${XSPE_PREFIX} AND XSPE_MACHINE STREQ
         set(oz_kit_nro "the program relocates itself, as on the console\nounce: svc #07 ExitProcess at [0-9A-F]+: no kernel in this build")
         set(oz_kit_exefs2 "${oz_kit_nro}")
     endif()
-    set(oz_kit_exefs "npdm: refused: the NPDM is a Switch program's [^\n]*XSPE_MACHINE=nx runs it\nrun: [^\n]*exefs did not boot: -7, a valid file this loader cannot handle yet")
+    set(oz_kit_exefs "${oz_kit_exefs2}")
     foreach(p hello.nro exefs2 exefs)
         string(REPLACE "." "_" pn ${p})
         set(name kit_ounce_${pn})
         if(p STREQUAL "exefs2")
             set(name kit_ounce_exefs)
         elseif(p STREQUAL "exefs")
-            set(name kit_ounce_nx_refused)
+            set(name kit_ounce_exefs_compat)
         endif()
         add_test(NAME ${name} COMMAND $<TARGET_FILE:${XSPE_PREFIX}> --headless --no-gpu
             --fs-root ${CMAKE_CURRENT_BINARY_DIR}/horizon/kitfs ${CMAKE_CURRENT_BINARY_DIR}/horizon/${p})
         set_tests_properties(${name} PROPERTIES FIXTURES_REQUIRED horizon_fix
             PASS_REGULAR_EXPRESSION "${oz_kit_${pn}}")
     endforeach()
-    # the Switch 2 ExeFS in an NSP (mknsp.c's nsp2/, made-up keys), read in place; the Switch's NSP (nsp/) is
-    # refused by its NPDM after it is read
+    # the Switch 2 ExeFS in an NSP (mknsp.c's nsp2/, made-up keys) and the Switch 1 compat NSP (nsp/), read in place
     add_test(NAME kit_ounce_nsp COMMAND $<TARGET_FILE:${XSPE_PREFIX}> --headless --no-gpu
         --fs-root ${CMAKE_CURRENT_BINARY_DIR}/horizon/kitfs --keys ${CMAKE_CURRENT_BINARY_DIR}/horizon/nsp2/nsp.keys
         ${CMAKE_CURRENT_BINARY_DIR}/horizon/nsp2/game.nsp)
@@ -159,12 +160,11 @@ if(XSPE_LLVM_MC AND XSPE_LD_LLD AND TARGET ${XSPE_PREFIX} AND XSPE_MACHINE STREQ
         set(oz_kit_nsp "${oz_kit_nro}")
     endif()
     set_tests_properties(kit_ounce_nsp PROPERTIES FIXTURES_REQUIRED horizon_fix PASS_REGULAR_EXPRESSION "${oz_kit_nsp}")
-    add_test(NAME kit_ounce_nsp_nx_refused COMMAND $<TARGET_FILE:${XSPE_PREFIX}> --headless --no-gpu
+    add_test(NAME kit_ounce_nsp_compat COMMAND $<TARGET_FILE:${XSPE_PREFIX}> --headless --no-gpu
         --fs-root ${CMAKE_CURRENT_BINARY_DIR}/horizon/kitfs --keys ${CMAKE_CURRENT_BINARY_DIR}/horizon/nsp/nsp.keys
         ${CMAKE_CURRENT_BINARY_DIR}/horizon/nsp/game.nsp)
-    set(oz_kit_nsp_nx_refused "npdm: refused: the NPDM is a Switch program's [^\n]*XSPE_MACHINE=nx runs it\nrun: [^\n]*nsp/game\\.nsp did not boot: -7, a valid file this loader cannot handle yet")
-    set_tests_properties(kit_ounce_nsp_nx_refused PROPERTIES FIXTURES_REQUIRED horizon_fix
-        PASS_REGULAR_EXPRESSION "${oz_kit_nsp_nx_refused}")
+    set_tests_properties(kit_ounce_nsp_compat PROPERTIES FIXTURES_REQUIRED horizon_fix
+        PASS_REGULAR_EXPRESSION "${oz_kit_nsp}")
     if(XSPE_SERVICES)
         set(oz_kit_nortld "relocated by the loader \\(no rtld\\)\nfs: the game has no RomFS [^\n]*\nnx: the process exited")
     else()

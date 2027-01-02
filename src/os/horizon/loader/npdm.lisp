@@ -15,9 +15,11 @@
 ;;;;
 ;;;; The ACID tells the machine (params.lisp, +ACID-MAGIC+): its magic at
 ;;;; this build's offset is this machine's program; at the other machine's
-;;;; (+ACID-MAGIC-OTHER+) it is refused by name, once, FMT-E-UNSUPPORTED;
-;;;; at neither, the NPDM is malformed. An NPDM with no ACID (a size of 0)
-;;;; tells no machine, and is read as this one's.
+;;;; (+ACID-MAGIC-OTHER+) it is accepted when +ACID-ACCEPT-OTHER+ is
+;;;; non-zero (Switch 2 backward-compat / Switch 2 Edition NPDMs on ounce),
+;;;; or otherwise refused by name, once, FMT-E-UNSUPPORTED; at neither, the
+;;;; NPDM is malformed. An NPDM with no ACID (a size of 0) tells no
+;;;; machine, and is read as this one's.
 
 (in-package :os.horizon)
 
@@ -50,8 +52,10 @@
   (and (>= acid-size (+ at 4)) (bytes= (+ f acid at) "ACID")))
 
 (defun npdm-acid-check (f size)
-  "the ACID of the NPDM of SIZE bytes staged at F: this machine's, or none ->
-   FMT-OK; the other machine's -> FMT-E-UNSUPPORTED (said); else FMT-E-FORMAT"
+  "the ACID of the NPDM of SIZE bytes staged at F: this machine's, an
+   accepted compat ACID (+ACID-ACCEPT-OTHER+), or none -> FMT-OK; an
+   unaccepted other machine's -> FMT-E-UNSUPPORTED (said); else
+   FMT-E-FORMAT"
   (declare (type u32 f size))
   (let ((acid (f32 f #x78)) (acid-size (f32 f #x7C)))
     (when (and (/= acid-size 0) (<= acid size) (<= acid-size (- size acid))
@@ -60,7 +64,10 @@
     (cond ((= acid-size 0) fmt-ok)
           ((or (> acid size) (> acid-size (- size acid))) fmt-e-format)
           ((npdm-acid-at f acid acid-size +acid-magic+) fmt-ok)
-          ((npdm-acid-at f acid acid-size +acid-magic-other+) (say-acid-other) fmt-e-unsupported)
+          ((npdm-acid-at f acid acid-size +acid-magic-other+)
+           (if (/= +acid-accept-other+ 0)
+               fmt-ok
+               (progn (say-acid-other) fmt-e-unsupported)))
           (t fmt-e-format))))
 
 (defun npdm-caps-read (base aci-size)

@@ -82,11 +82,12 @@
 ;;; ([SCARLETNX] src/nx/loader/ounce.h, snx_npdm_ounce, and
 ;;; docs/platforms/nx/ounce.md; [SWITCHBREW] "NPDM"). This build reads the
 ;;; ACID's magic at +ACID-MAGIC+ and refuses an NPDM with the magic at
-;;; +ACID-MAGIC-OTHER+, the other machine's, by *ACID-OTHER*'s name
-;;; (loader/npdm.lisp).
+;;; +ACID-MAGIC-OTHER+ (+ACID-ACCEPT-OTHER+ = 0), the other machine's, by
+;;; *ACID-OTHER*'s name (loader/npdm.lisp).
 
 (defconstant +acid-magic+ #x200)
 (defconstant +acid-magic-other+ #x300)
+(defconstant +acid-accept-other+ 0)
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defparameter *acid-other* "a Switch 2 program's (its ACID's magic at 0x300): XSPE_MACHINE=ounce runs it"
     "what the refusal of the other machine's NPDM says"))

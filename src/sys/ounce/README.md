@@ -34,7 +34,7 @@ addresses").
 | File | What |
 |---|---|
 | `machine.cmake`, `files.cmake` | the guests, the CPU model, `XSPE_MACHINE_GPUS` (`vk`, `dx12`, `mtl`), `XSPE_NN_HOOK_AREAS` (`sys/nx/nvn`), and the areas; Horizon's area first (`XSPE_MACHINE_BASE os/horizon`) with this machine's `params.lisp` (`XSPE_HORIZON_PARAMS`), then `../nx/gpudraw.lisp` and `../nx/gpuvk-prog.lisp` (or `../nx/gpupresent.lisp` when `-DXSPE_GPU=dx12`, or `../nx/presentgen.lisp` on Metal) |
-| `params.lisp` | the Switch 2's constants of the shared area (in `OS.HORIZON`): the ACID's magic at 0x300 and the Switch's at 0x200 refused, an NRR's fields 0x180 bytes further on, the regions and the application pool that GetInfo gives; the other values are the Switch's for now |
+| `params.lisp` | the Switch 2's constants of the shared area (in `OS.HORIZON`): native ACID magic at 0x300 plus Switch 1 compat / Switch 2 Edition ACID magic at 0x200 accepted (`+acid-accept-other+`), an NRR's fields 0x180 bytes further on, the regions and the application pool that GetInfo gives; the other values are the Switch's for now |
 | `package.lisp` | `SYS.OUNCE` and its exports |
 | `main.lisp` | the binary's entry, from `src/sys/nx/main.lisp` with no lle mode: an NRO, an NSP or XCI, or an ExeFS loaded, then run on the kernel, reporting presented frames (`*VI-SHOWN*`) and `--log 4` NVN lookups (`nvn-lookups-say`) |
 
@@ -76,15 +76,14 @@ without loading SM53.
 A Switch 2 ACID has a signature and a key of 0x180 bytes each, where a
 Switch ACID's are 0x100 bytes, so its magic "ACID" is at 0x300 of the
 ACID, not at 0x200 ([SCARLETNX] `src/nx/loader/ounce.h`; [SWITCHBREW]
-"NPDM"). The offset is a parameter (`+acid-magic+`), not a run-time
-test: the `ounce` build reads the magic at 0x300 and refuses a Switch
-NPDM by name, and the `nx` build reads it at 0x200 and refuses a Switch 2
-NPDM by name (src/os/horizon/loader/npdm.lisp):
-
-```
-npdm: refused: the NPDM is a Switch program's (its ACID's magic at 0x200): XSPE_MACHINE=nx runs it
-run: exefs did not boot: -7, a valid file this loader cannot handle yet
-```
+"NPDM"). The offset and compatibility policy are compile-time parameters
+(`+acid-magic+`, `+acid-magic-other+`, `+acid-accept-other+`), not a
+run-time machine check: the `ounce` build accepts both native Switch 2
+NPDMs (magic at 0x300, `*npdm-ounce*` = 1) and Switch 1 backward-compat /
+Switch 2 Edition NPDMs (magic at 0x200, `*npdm-ounce*` = 0; `ounce`
+stays strictly HLE/MLE + SM86, retail compat-mode HW details `UNVERIFIED`),
+while the `nx` build reads the magic at 0x200 and refuses a Switch 2 NPDM
+by name (src/os/horizon/loader/npdm.lisp).
 
 An NPDM with no ACID tells no machine, and each build reads it as its own.
 An NRO has no NPDM, so each build loads it.
@@ -157,12 +156,15 @@ offset (the allocator's own start past it). The test is
 ExeFS of `tests/os/horizon` with this machine's parameters, the ExeFS
 with a Switch 2 NPDM (`nxpack npdm2`, its ACID's magic at 0x300), checks
 the module table, runs each program in the A64
-interpreter to its `svc #0x7`, and checks that the Switch's NPDM is
-refused. In a build of this machine, `kit_ounce_nro`, `kit_ounce_exefs`,
-`kit_ounce_nortld`, and `kit_ounce_zbic` run them in the binary to their exit (`ounce_nortld`
-runs the no-`rtld` bootstrap test in every build, `ounce_zbic` the ZBIC-compressed NSO test), and `kit_ounce_nx_refused` checks
-the refusal of the Switch's ExeFS by name; a build of `nx` has
-`kit_nx_ounce_refused` for the other way (tests/os/horizon).
+interpreter to its `svc #0x7`, and checks that a Switch 1 compat /
+Switch 2 Edition NPDM (`exefs/`, ACID magic at 0x200) also loads cleanly
+while malformed NPDMs are rejected. In a build of this machine,
+`kit_ounce_nro`, `kit_ounce_exefs`, `kit_ounce_exefs_compat`,
+`kit_ounce_nsp`, `kit_ounce_nsp_compat`, `kit_ounce_nortld`, and
+`kit_ounce_zbic` run them in the binary to their exit (`ounce_nortld`
+runs the no-`rtld` bootstrap test in every build, `ounce_zbic` the
+ZBIC-compressed NSO test); a build of `nx` has `kit_nx_ounce_refused`
+for the other way (tests/os/horizon).
 `ounce_getinfo` (in every build) checks GetInfo's answers with this
 machine's parameters against ScarletNX's values (`info.lisp`;
 `horizon_getinfo` has the Switch's), and `ounce_counter` and

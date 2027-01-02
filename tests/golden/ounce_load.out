@@ -1,5 +1,6 @@
 the ACID's magic at                      0000000000000300
 the Switch's ACID magic at               0000000000000200
+compat ACID accepted                     0000000000000001
 an NRR's header                          00000000000004D0
 an NRR's size at                         00000000000004B8
 load hello.nro                           0000000000000000
@@ -11,6 +12,7 @@ x1: counter                              0123456789ABCDEF
 table[0], RELR, the base one time        0000000008002008
 load the Switch 2 ExeFS                  0000000000000000
 npdm: 64-bit                             0000000000000001
+npdm: ounce                              0000000000000001
 npdm: stack                              0000000000040000
 npdm: program id                         0100000000001234
 modules                                  0000000000000003
@@ -22,9 +24,22 @@ x0: helper_fn(5) = 5 * 3 + 0x40          000000000000004F
 x1: helper_value through main's GOT      0000000000000040
 x2: main's own data, RELATIVE            3333333333333333
 x3: helper_value through main's table, ABS64 0000000000000040
-npdm: refused: the NPDM is a Switch program's (its ACID's magic at 0x200): XSPE_MACHINE=nx runs it
-a Switch NPDM refused                    00000000000000-7
-  no module loaded                       0000000000000000
+load SW1 compat ExeFS on ounce           0000000000000000
+compat npdm: 64-bit                      0000000000000001
+compat npdm: ounce flag                  0000000000000000
+compat npdm: stack                       0000000000040000
+compat npdm: program id                  0100000000001234
+compat modules                           0000000000000003
+  stopped at svc                         0000000000000002
+  svc #0x7                               0000000000000007
+compat x0: helper_fn(5)                  000000000000004F
+bad META magic refused                   00000000000000-2
+truncated NPDM refused                   00000000000000-2
+oob ACI0 refused                         00000000000000-2
+bad ACI0 magic refused                   00000000000000-2
+oob ACID refused                         00000000000000-2
+truncated ACID refused                   00000000000000-2
+bad ACID magic refused                   00000000000000-2
 npdm: 6-core mask (0..5)                 000000000000003F
 npdm: prio 28 allowed                    0000000000000001
 npdm: prio 27 refused                    0000000000000000
