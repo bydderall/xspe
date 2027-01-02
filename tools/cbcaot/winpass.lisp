@@ -30,6 +30,11 @@
     (or (atom x) (eq (car x) :reg)
         (and (member (car x) *win-operators*) (every #'win-integer-p (cdr x)))))
 
+  (defun win-fpreg-p ()
+    "has this host's translator fpreg.lisp and the loop idioms (CB_HAS_OPT in CMakeLists.txt)? Else this pass folds the
+     constants a block loads too, and cmpbr.lisp writes a comparison's window with its branch"
+    (or (aot-host-is :x86-64) (aot-host-is :a64) (aot-host-is :rv64)))
+
   (defun win-entry (name)
     "the place + 1 of instruction NAME in AOT-VN-TABLE's entries, its number there"
     (let ((p (position name (first (aot-vn-table)) :key (lambda (e) (insn-name (first e))))))
@@ -71,7 +76,8 @@
     "whether window W, (NAME BASE OPERAND), is worth its word on this host: T where its plan is no dearer than BASE's, which
      has the constant in a register; :BRANCH where it is dearer but a comparison's, which its branch takes with it
      (REC-AOT-WIN-OWN); nil. On AArch64, fpreg.lisp emits direct immediate forms for comparisons, ALU/shifts, neg, and zero stores."
-    (destructuring-bind (name base operand) w
+    (destructuring-bind (name base operand &rest field) w
+      (declare (ignore field))
       (let ((c (win-cost name)) (b (win-cost base)) (compare (win-compare-p base)))
         (cond ((or (null c) (null b)) nil)
               ((aot-host-is :a64)
@@ -79,7 +85,7 @@
                      ((/= (win-a64-kind base operand) 0) t)
                      ((<= c b) t)
                      (t nil)))
-              ((and compare (not (aot-host-is :x86-64))) nil)
+              ((and compare (aot-host-is :rv64)) nil)    ; its branch compares registers alone
               ((<= c b) t)
               (compare :branch)))))
 
@@ -172,15 +178,18 @@
              (declare (type u64 w))
              (if (= (aot-win-value ,(car li) w 0 0) v) w 0)))
          (defun aot-win-li-p (k) "1 when K loads a constant" (declare (type u32 k)) (if (= k ,(car li)) 1 0))
-         (defun aot-win-of (k j)
-           "the window of instruction K with source J a constant, 0 none" (declare (type u32 k j) (ignorable j))
+         (defun aot-win-of (k j q)
+           "the window of instruction K with source J a constant, 0 none: with a narrow constant, signed (Q 0) or not (1), or
+            with one of 32 bits (2)"
+           (declare (type u32 k j q) (ignorable j q))
            (case k
              ,@(loop for base in (remove-duplicates (mapcar #'second (remove-if #'keywordp ws :key #'third)))
                      collect `(,(win-entry base)
-                               (case j
+                               (case (+ (* 4 j) q)
                                  ,@(loop for w in ws for n from 1
                                          when (and (eq (second w) base) (not (keywordp (third w))))
-                                           collect `(,(position (third w) (third (second (nth (1- (win-entry base)) entries))))
+                                           collect `(,(+ (* 4 (position (third w) (third (second (nth (1- (win-entry base)) entries)))))
+                                                         (case (first (fourth w)) (:s 0) (:u 1) (t 2)))
                                                      ,n))
                                  (t 0))))
              (t 0)))
@@ -242,7 +251,16 @@
                                        when (eq operand :av) collect `(,n ,(win-operand-width base 'isa.cbc::rb)))
                          (t 0))))
                (declare (type u32 vw xw))
-               (if (and (= (logand (logxor (wrap 64 (sext 32 (ldb (byte 32 0) v))) v) (win-low-bits vw)) 0)
+               (if (and (= (logand (logxor (case n ,@(loop for (nil nil nil field) in ws for n from 1
+                                                           for bits = `(ldb (byte ,(second field) 0) v)
+                                                           when field
+                                                             collect `(,n ,(if (eq (first field) :s)
+                                                                               `(wrap 64 (sext ,(second field) ,bits))
+                                                                               bits)))
+                                             (t (wrap 64 (sext 32 (ldb (byte 32 0) v)))))
+                                           v)
+                                   (win-low-bits vw))
+                           0)
                         (= (logand (logxor (wrap 64 (sext 24 (ldb (byte 24 0) x))) x) (win-low-bits xw)) 0))
                    made 0))))
          (defun aot-win-nreg (w)
@@ -265,6 +283,15 @@
                                            ,(put b 'isa.cbc::rd (get i 'isa.cbc::rd 'w))
                                            ,(put b 'isa.cbc::ra (get i 'isa.cbc::ra 'w))))))
              (t 0)))
+         (defun aot-win-constant (w)
+           "the constant of W, a comparison's window, as 32 bits that a sign extension makes it of"
+           (declare (type u64 w))
+           (case (ldb (byte 8 56) w)
+             ,@(loop for (name base nil field) in ws
+                     when (and (win-compare-p base) (eq (first field) :s))
+                       collect `(,(ldb (byte 8 56) (insn-match (find-insn 'isa.cbc::cbc name)))
+                                 (wrap 32 (sext ,(second field) (ldb (byte ,(second field) 0) w)))))
+             (t (ldb (byte 32 0) w))))
          (defun aot-win-a64-ok-p (n v)
            "on AArch64, true when constant V encodes cheaply for window N (so expensive constants stay hoisted); else T"
            (declare (type u32 n) (type u64 v) (ignorable n v))
@@ -306,6 +333,9 @@
   (if (>= n 64) #xFFFFFFFFFFFFFFFF (- (ash 1 n) 1)))
 
 (define-aot-win)
+
+(defmacro win-fpreg () "WIN-FPREG-P, in the code" (win-fpreg-p))
+(defmacro when-win-fpreg (&body body) "BODY where the host's translator has fpreg.lisp, else nothing" (if (win-fpreg-p) `(progn ,@body) nil))
 
 ;;; ---- the state: what is known in a block ----------------------------------------------------------------------------
 
@@ -608,7 +638,7 @@
   (declare (type u64 i end w))
   (let ((k (aot-vn-insn w)))
     (declare (type u32 k))
-    (when (or (= k 0) (= (aot-win-access k 0) 0)) (return-from win-access w))
+    (when (or (= k 0) (= (aot-win-access k 0) 0) (= *rec-aot-data-be* 1)) (return-from win-access w))
     ;; a value of the floating registers' keeps the instruction fpreg.lisp gives one
     (let ((v (if (= (aot-vn-kind k) 1) (aot-vn-dst k w) (aot-vn-src k 1 w))))
       (declare (type u64 v))
@@ -701,8 +731,9 @@
 
 (defun win-fix-idioms (lo)
   "the words of each loop idiom.lisp takes whole, left as they are"
-  (declare (type u64 lo))
-  (dotimes (b *win-n*)
+  (declare (type u64 lo) (ignorable lo))
+  (when-win-fpreg
+   (dotimes (b *win-n*)
     (let ((i (aref *win-at* b)))
       (declare (type u64 i))
       (when (and (/= (logand (mem-read 8 (+ *aot-mark-ea* i)) 32) 0)
@@ -716,7 +747,7 @@
                      (let ((l (aot-lv-insn (aot-word (+ *aot-load-ea* (* 8 j))))))
                        (declare (type u32 l))
                        (setq j (+ j 1))
-                       (when (or (= l 0) (/= (aot-lv-flow l) 0) (>= (+ *aot-base* (* 8 j)) *aot-fn-hi*)) (setq go 0)))))))))
+                       (when (or (= l 0) (/= (aot-lv-flow l) 0) (>= (+ *aot-base* (* 8 j)) *aot-fn-hi*)) (setq go 0))))))))))
   nil)
 
 (defun win-branch-p (i d)
@@ -745,17 +776,23 @@
     (let ((n (aot-vn-nsrc k)))
       (declare (type u32 n))
       (dotimes (j0 n)
-        (let* ((j (- n 1 j0)) (r (aot-vn-src k j w)) (win (aot-win-of k j)))
-          (declare (type u32 j win) (type u64 r))
-          (when (and (/= win 0) (win-bit *win-k* r)
+        (let* ((j (- n 1 j0)) (r (aot-vn-src k j w)))
+          (declare (type u32 j) (type u64 r))
+          (when (and (win-bit *win-k* r)
+                     ;; a window's memory is little-endian as the bitcode's; REC-AOT-MEM-BE has no store of a constant
+                     (or (= (aot-vn-kind k) 1) (= *rec-aot-data-be* 0))
                      ;; a store's value no fusion of fpreg.lisp's starts from
-                     (or (not (win-bit *win-here* r)) (/= (aot-vn-kind k) 1))
-                     (or (= (aot-win-branch-only win) 0) (win-branch-p i (aot-vn-dst k w)))
-                     (aot-win-a64-ok-p win (aref *win-v* (logand r 255))))
-            (let ((x (aot-win-word win w (aref *win-v* (logand r 255)))))
-              (declare (type u64 x))
-              (when (and (/= x 0) (rec-native x nil))
-                (return-from win-rewrite x))))))))
+                     (or (not (win-fpreg)) (not (win-bit *win-here* r)) (/= (aot-vn-kind k) 1)))
+            (dotimes (q 3)
+              (let ((win (aot-win-of k j q)))
+                (declare (type u32 win))
+                (when (and (/= win 0)
+                           (or (= (aot-win-branch-only win) 0) (win-branch-p i (aot-vn-dst k w)))
+                           (aot-win-a64-ok-p win (aref *win-v* (logand r 255))))
+                  (let ((x (aot-win-word win w (aref *win-v* (logand r 255)))))
+                    (declare (type u64 x))
+                    (when (and (/= x 0) (rec-native x nil))
+                      (return-from win-rewrite x)))))))))))
   w)
 
 (defun win-rewrite-all (lo hi)
@@ -810,7 +847,7 @@
   (when (= *win-ninto* #xFFFFFFFF) (win-find-into))
   (when (or (> *win-ninto* 256) (> (- hi lo) +win-words+) (= (win-blocks-of lo hi) 0))
     (return-from rec-aot-windows nil))
-  (setq *id-live-fn-lo* (wrap 32 lo))
+  (when-win-fpreg (setq *id-live-fn-lo* (wrap 32 lo)))
   (win-fix-idioms lo)
   (dotimes (b *win-n*) (when (win-entered-p (aref *win-at* b) lo) (win-unknown b)))
   (win-flow lo hi)
@@ -856,13 +893,17 @@
 
 ;;; ---- a comparison's window and the branch on it --------------------------------------------------------------------------
 
+(defmacro win-cmp-br (&rest args)
+  "the writer of a comparison with its branch: fpreg.lisp's, or every host's (AOT-CMP-BR)"
+  (if (win-fpreg-p) `(fp-emit-fused-int-cmp-br ,@args) `(aot-cmp-br ,@args)))
+
 (defun rec-aot-win-own-p (pc idx w)
-  "is W a window handled directly by fpreg.lisp (fused cmp+branch on all hosts, plus AArch64 immediate windows)?"
+  "is W a window written here and not by its plan (a comparison with its branch on every host, and AArch64's immediates)?"
   (declare (type u64 pc w) (type u32 idx))
   (let ((b (aot-win-compare w)))
     (declare (type u64 b))
     (cond
-      ((/= b 0) (or (aot-host-is :a64) (fp-can-fuse-cmp-br-p pc idx b)))
+      ((/= b 0) (or (aot-host-is :a64) (aot-cmp-br-p pc idx b)))
       ((aot-host-is :a64)
        (let* ((info (aot-win-a64-alu w))
               (kind (ash info -16)))
@@ -877,7 +918,7 @@
   (let ((b (aot-win-compare w)))
     (declare (type u64 b))
     (cond
-      ((and (/= b 0) (fp-can-fuse-cmp-br-p pc i b))
+      ((and (/= b 0) (aot-cmp-br-p pc i b))
        (let* ((op (ldb (byte 8 56) b)) (wc (ldb (byte 4 52) b)) (ra (ldb (byte 8 16) b))
               (pc1 (+ pc 8)) (w1 (rec-fetch pc1)) (inv (if (= (ldb (byte 8 56) w1) #x32) 1 0))
               (tgt (wrap 64 (+ pc1 (sext 32 (ldb (byte 32 0) w1))))) (fall (wrap 64 (+ pc1 8))))
@@ -886,22 +927,23 @@
          (when (and (= (logand b 1) 1) (>= op #x12))
            (setq op (case op (#x12 #x14) (#x13 #x15) (#x14 #x12) (t #x13)) inv (- 1 inv)))
          (setq *rec-insn-word* w1)
-         (fp-emit-fused-int-cmp-br op wc ra 0 1 (ldb (byte 32 0) w) inv tgt fall (+ i 2))
+         (win-cmp-br op wc ra 0 1 (aot-win-constant w) inv tgt fall (+ i 2))
          (setq *rec-aot-fused* 1 *rec-aot-ended* 1)))
       ((/= b 0)
        (let ((op (ldb (byte 8 56) b)) (wc (ldb (byte 4 52) b))
              (rd (ldb (byte 8 32) b)) (ra (ldb (byte 8 16) b))
              (swapped (logand b 1)))
-         (declare (type u8 op wc rd ra swapped))
-         (fp-emit-int-cmp-imm-val op wc rd ra (ldb (byte 32 0) w) swapped)))
+         (declare (type u8 op wc rd ra swapped) (ignorable op wc rd ra swapped))
+         (when-win-fpreg (fp-emit-int-cmp-imm-val op wc rd ra (ldb (byte 32 0) w) swapped))))
       (t
        (let* ((info (aot-win-a64-alu w))
               (kind (ash info -16))
               (wc (logand (ash info -8) #xFF))
               (op (logand info #xFF)))
-         (declare (type u32 info) (type u8 kind wc op))
-         (case kind
-           (1 (fp-emit-a64-alu-imm op wc (ldb (byte 8 32) w) (ldb (byte 8 40) w) (ldb (byte 32 0) w)))
-           (2 (fp-emit-a64-neg wc (ldb (byte 8 32) w) (ldb (byte 8 40) w)))
-           (3 (fp-emit-a64-st-zero wc (ldb (byte 8 32) w) (sext 16 (ldb (byte 16 40) w)))))))))
+         (declare (type u32 info) (type u8 kind wc op) (ignorable kind wc op))
+         (when-win-fpreg
+          (case kind
+            (1 (fp-emit-a64-alu-imm op wc (ldb (byte 8 32) w) (ldb (byte 8 40) w) (ldb (byte 32 0) w)))
+            (2 (fp-emit-a64-neg wc (ldb (byte 8 32) w) (ldb (byte 8 40) w)))
+            (3 (fp-emit-a64-st-zero wc (ldb (byte 8 32) w) (sext 16 (ldb (byte 16 40) w))))))))))
   nil)

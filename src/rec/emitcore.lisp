@@ -1236,8 +1236,9 @@
 ;;; Wanted: image byte order as a fact of the CBC ISA declaration, with tilings proved for it.
 
 (defmacro define-rec-aot-mem-be (&key (pred t) base-mem ip0 ip1 add-reg add-imm fence
-                                      (membase-p '(= *rec-mem-flat* 0)) fast-alias)
-  "define REC-AOT-MEM-BE-P and REC-AOT-EMIT-MEM-BE for native big-endian CBC loads/stores (#x20..#x23)"
+                                      (membase-p '(= *rec-mem-flat* 0)) fast-alias disp-p)
+  "define REC-AOT-MEM-BE-P and REC-AOT-EMIT-MEM-BE for native big-endian CBC loads/stores (#x20..#x23). DISP-P: whether an
+   access of SZ bytes holds the displacement IMM itself (where no base is added)"
   (flet ((emit-add (d a b)
            (if (symbolp add-reg)
                `(,add-reg ,d ,a ,b)
@@ -1256,15 +1257,18 @@
               `(let* ((sz (ash 1 (logand wc 3)))
                       (load-p (if (or (= op #x20) (= op #x22)) 1 0))
                       (a-alias (aref *rec-alias* ra))
-                      (base-r (if (/= a-alias +no-reg+) a-alias ,ip0)))
-                 (declare (type u8 sz load-p a-alias base-r))
+                      (base-r (if (/= a-alias +no-reg+) a-alias ,ip0))
+                      (disp 0))
+                 (declare (type u8 sz load-p a-alias base-r) (type u32 disp))
                  (when (= a-alias +no-reg+) (rec-load-gpr ,ip0 ra))
-                 (when (/= imm 0)
-                   ,(if add-imm
-                        (emit-addi ip0 'base-r 'imm)
-                        `(progn (rec-mov-imm ,ip1 (wrap 64 imm))
-                                ,(emit-add ip0 'base-r ip1)))
-                   (setq base-r ,ip0))
+                 (cond ((= imm 0) nil)
+                       ,@(when disp-p `(((and (not ,membase-p) ,disp-p) (setq disp (wrap 32 imm)))))
+                       (t
+                        ,(if add-imm
+                             (emit-addi ip0 'base-r 'imm)
+                             `(progn (rec-mov-imm ,ip1 (wrap 64 imm))
+                                     ,(emit-add ip0 'base-r ip1)))
+                        (setq base-r ,ip0)))
                  (when ,membase-p
                    ,(emit-add ip0 '(rec-reg :membase) 'base-r)
                    (setq base-r ,ip0))
@@ -1272,7 +1276,7 @@
                      (let* ((d-alias (aref *rec-alias* rd))
                             (dst-r (if (/= d-alias +no-reg+) d-alias ,ip1)))
                        (declare (type u8 d-alias dst-r))
-                       (,base-mem sz 1 dst-r base-r 0)
+                       (,base-mem sz 1 dst-r base-r disp)
                        ,@(when fence `((when (= op #x22) ,fence)))
                        (if (/= d-alias +no-reg+)
                            (setq *rec-dirty* (logior *rec-dirty* (ash 1 (rec-alias-slot d-alias))))
@@ -1282,7 +1286,7 @@
                        (declare (type u8 b-alias val-r))
                        (when (= b-alias +no-reg+) (rec-load-gpr ,ip1 rb))
                        ,@(when fence `((when (= op #x23) ,fence)))
-                       (,base-mem sz 0 val-r base-r 0))))
+                       (,base-mem sz 0 val-r base-r disp))))
               `(let ((addr-r (rec-temp))
                      (sz (ash 1 (logand wc 3)))
                      (load-p (if (or (= op #x20) (= op #x22)) 1 0)))
@@ -1396,9 +1400,10 @@
        ,host-store-body
        nil)))
 
-(defmacro define-rec-aot-branch-ops (&key jump cmp-npc-jne branch-z-skip branch-z extend-ret)
+(defmacro define-rec-aot-branch-ops (&key jump cmp-npc-jne branch-z-skip branch-z cmp-branch-skip cmp-branch extend-ret)
   "define REC-AOT-EMIT-JUMP, REC-AOT-CMP-NPC-JNE, REC-AOT-EMIT-BRANCH-Z-SKIP, REC-AOT-EMIT-BRANCH-Z,
-   and REC-AOT-EXTEND-RET from host single-instruction primitives"
+   REC-AOT-EMIT-CMP-BRANCH-SKIP and REC-AOT-EMIT-CMP-BRANCH (tools/cbcaot/cmpbr.lisp), and REC-AOT-EXTEND-RET
+   from host single-instruction primitives"
   `(progn
      ,@(when jump
          `((defun rec-aot-emit-jump (pc kind)
@@ -1422,6 +1427,19 @@
              "branch directly to TARGET (noted as KIND) when REG /= 0 (NZ = 1) or REG = 0 (NZ = 0)"
              (declare (type u8 reg nz kind) (type u64 target))
              ,branch-z
+             nil)))
+     ,@(when cmp-branch-skip
+         `((defun rec-aot-cmp-branch-p () t)
+           (defun rec-aot-emit-cmp-branch-skip (pred wc ra rb imm-p imm)
+             "emit a skip branch when PRED (CORE:LOOPRES-CMP-BRANCH-COND, 0 to 9) holds of RA and RB, or of RA and IMM where
+              IMM-P is 1, in width class WC (2 = 32 bits, 3 = 64) -> patch pos"
+             (declare (type u8 pred wc ra rb imm-p) (type u64 imm) (ignorable imm-p imm))
+             ,cmp-branch-skip)))
+     ,@(when cmp-branch
+         `((defun rec-aot-emit-cmp-branch (pred wc ra rb imm-p imm target kind)
+             "branch directly to TARGET (noted as KIND) when PRED holds (REC-AOT-EMIT-CMP-BRANCH-SKIP)"
+             (declare (type u8 pred wc ra rb imm-p kind) (type u64 imm target))
+             ,cmp-branch
              nil)))
      ,@(when extend-ret
          `((defun rec-aot-extend-ret (kind)

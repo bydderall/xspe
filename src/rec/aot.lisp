@@ -166,7 +166,7 @@
                     rec-aot-arena-top rec-aot-recolour-room rec-aot-recolour-set-tables
                     rec-aot-recolour rec-aot-switches rec-aot-switch
                     rec-aot-win-tables-p rec-aot-win-set-tables
-                    rec-aot-windows rec-aot-window-weight rec-aot-peephole))
+                    rec-aot-windows rec-aot-window-weight rec-aot-win-own-p rec-aot-win-own rec-aot-peephole))
 (defun syslin-reset () nil)
 (defun rec-aot-sys-native (k) (declare (type u32 k) (ignore k)) nil)
 (defun idiom-reset () nil)
@@ -196,6 +196,8 @@
 (defun rec-aot-win-set-tables (in-ea in-v-ea scratch-ea) (declare (type u64 in-ea in-v-ea scratch-ea) (ignore in-ea in-v-ea scratch-ea)) nil)
 (defun rec-aot-windows (lo hi) (declare (type u64 lo hi) (ignore lo hi)) nil)
 (defun rec-aot-window-weight (w wt) (declare (type u64 w) (type u32 wt) (ignore w wt)) nil)
+(defun rec-aot-win-own-p (pc idx w) (declare (type u64 pc w) (type u32 idx) (ignore pc idx w)) nil)
+(defun rec-aot-win-own (pc i w) (declare (type u64 pc w) (type u32 i) (ignore pc i w)) nil)
 (defun rec-aot-peephole (n) (declare (type u32 n) (ignore n)) nil)
 
 (defun aot-word (a)
@@ -6450,6 +6452,7 @@
       (aot-opt-all))
     (aot-shrink-frames)
     (setq *rec-aot-object* (if (and (= *aot-tu-obj* 1) (aot-direct-entry-p) (not (aot-win64-active-p))) 1 0))
+    (when (= *rec-aot-object* 1) (setq *rec-mem-flat* (wrap 8 (logand *aot-flags* 1))))
     (setq *rec-aot* 1 *rec-chain* 0 *rec-aot-frame* 0 *rec-aot-internal* 0
           *rec-aot-data-be* (if (aot-image-be-p) 1 0)
           *aot-tramp-off* #xFFFFFFFF

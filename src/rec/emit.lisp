@@ -231,7 +231,7 @@
                     rec-aot-emit-link-store rec-aot-emit-link-load rec-aot-emit-link-return rec-aot-callr-pointer
                     rec-aot-switch-p rec-aot-emit-switch rec-aot-switch-entry rec-aot-jump-notes rec-aot-text-align
                     rec-aot-or-reg rec-aot-store-ret-hi rec-aot-atomic-p rec-aot-emit-atomic rec-aot-mem-be-p rec-aot-emit-mem-be rec-aot-veneer-word
-                    rec-aot-callr-outside))
+                    rec-aot-callr-outside rec-aot-cmp-branch-p rec-aot-emit-cmp-branch-skip rec-aot-emit-cmp-branch))
 (defun rec-aot-jump-notes ()
   "number of relocation notes recorded by one unconditional rec-aot-emit-jump (1 by default; 2 for 2-insn pairs)"
   1)
@@ -261,6 +261,12 @@
 (defun rec-aot-emit-mem-be (op wc rd ra rb imm)
   "default stub for big-endian CBC load/store emission (overridden by BE host emitters)"
   (declare (type u8 op wc rd ra rb) (type (signed-byte 32) imm) (ignore op wc rd ra rb imm)) nil)
+;; a comparison and the branch on it as one (tools/cbcaot/cmpbr.lisp), on a host whose emitter says how
+(defun rec-aot-cmp-branch-p () nil)
+(defun rec-aot-emit-cmp-branch-skip (pred wc ra rb imm-p imm)
+  (declare (type u8 pred wc ra rb imm-p) (type u64 imm) (ignore pred wc ra rb imm-p imm)) 0)
+(defun rec-aot-emit-cmp-branch (pred wc ra rb imm-p imm target kind)
+  (declare (type u8 pred wc ra rb imm-p kind) (type u64 imm target) (ignore pred wc ra rb imm-p imm target kind)) nil)
 ;; a jump by a table (tools/cbcaot/switch.lisp), on a host that writes one
 (defun rec-aot-switch-p () nil)
 (defun rec-aot-emit-switch (x wide low n out)

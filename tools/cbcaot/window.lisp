@@ -21,6 +21,12 @@
 ;;;;   OP:8 0:6 s:2 ra:8 rd:8 k:32  a load into rd at ra * 2^s + K (NAME-AX)
 ;;;;   OP:8 rb:8 ra:8 0:6 s:2 k:32  a store of rb there (NAME-AX)
 ;;;;
+;;;; On a host whose immediates are of 16 bits (:narrow-constants, CB_HAS_WIN in CMakeLists.txt) each operation's window is there
+;;;; with a constant that fits one too, for the search to find the one instruction of it: signed (-KS, -AS) and unsigned
+;;;; (-KU, -AU), and a shift with its count (-KN). Which are of use the plans' prices say (winpass.lisp).
+;;;;
+;;;;   OP:8 0:8 ra:8 rd:8 0:16 k:16  (a count in the low 6 bits or 5)
+;;;;
 ;;;; rd is where the bitcode's own instructions have it, so what reads that field alone reads a window right.
 ;;;; Loaded before the executor (src/isa/cbc/exec.lisp), whose decoder and semantics then hold the windows too.
 
@@ -28,18 +34,22 @@
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defvar *cbc-windows* nil
-    "((NAME BASE OPERAND) ...): each window, the instruction it is made from and what it holds in the place of an operand: a
-     register field of BASE its constant is for, or an address, :AK a constant, :AV one with a constant stored and :AX a scaled register and a constant")
+    "((NAME BASE OPERAND FIELD) ...): each window, the instruction it is made from and what it holds in the place of an operand: a
+     register field of BASE its constant is for, or an address, :AK a constant, :AV one with a constant stored and :AX a scaled register and a constant.
+     FIELD the constant's: nil 32 bits, signed; (:S N) or (:U N) N bits, signed or not")
 
   (defparameter *window-operators*
     '(+ - * logand logior logxor lognot ash wrap sext if = /= < <= > >= reg)
     "the operators of an integer value a window is made of")
+
+  (defun window-narrow-p () "has the host immediates of 16 bits?" (member :narrow-constants (core::build-features)))
 
   (defun window-open (x)
     "X, an instruction's form, with the bitcode's own macros (DST, SRC, SSRC) expanded"
     (cond ((atom x) x)
           ((and (symbolp (car x)) (eq (symbol-package (car x)) (find-package :isa.cbc)) (macro-function (car x)))
            (window-open (macroexpand-1 x)))
+          ((and (window-narrow-p) (eq (car x) '-) (every #'integerp (cdr x))) (apply #'- (cdr x)))
           (t (mapcar #'window-open x))))
 
   (defun window-width (insn) "the width in bits INSN's word names" (ash 8 (ldb (byte 4 52) (insn-match insn))))
@@ -92,23 +102,44 @@
                      (t (cons (car y) (mapcar #'walk (cdr y)))))))
       (walk x)))
 
+  (defun search-form (x y) "is X a part of Y?" (or (equal x y) (and (consp y) (some (lambda (z) (search-form x z)) y))))
+
   (defun window-list ()
-    "each window -> (NAME BASE OPERAND SHAPE BODY): SHAPE its fields after the opcode"
+    "each window -> (NAME BASE OPERAND FIELD SHAPE BODY): SHAPE its fields after the opcode"
     (let ((k '(wrap 64 (sext 32 k))) (out nil))
       (flet ((win (insn operand suffix shape body)
                (push (list (intern (format nil "~A-~A" (symbol-name (insn-name insn)) suffix) :isa.cbc)
-                           (insn-name insn) operand shape body)
-                     out)))
+                           (insn-name insn) operand nil shape body)
+                     out))
+             ;; V with a constant of FIELD's bits as OPERAND, the other register ra
+             (narrow (insn v operand suffix field)
+               (let* ((n (second field)) (c (if (eq (first field) :s) `(wrap 64 (sext ,n k)) 'k))
+                      (x (if (eq operand 'rb)
+                             (subst c '(reg gpr rb) v :test #'equal)
+                             (subst '(reg gpr ra) '(reg gpr rb) (subst c '(reg gpr ra) v :test #'equal) :test #'equal))))
+                 (push (list (intern (format nil "~A-~A" (symbol-name (insn-name insn)) suffix) :isa.cbc)
+                             (insn-name insn) operand field
+                             (format nil "00000000 ra:8 rd:8 ~A k:~D" (make-string (- 32 n) :initial-element #\0) n)
+                             `(set-reg gpr rd ,(window-tidy x)))
+                       out)))
+             (count-bits (v w)                    ; those of a shift's count that the instruction reads, else nil
+               (and (search-form `(logand (reg gpr rb) ,(1- w)) v) (integer-length (1- w)))))
         (dolist (i (isa-insn-list 'cbc) (nreverse out))
           (let ((v (window-value i)) (b (and (null (cdr (insn-body i))) (window-open (first (insn-body i))))))
             (cond
               ;; the operations of 32 and 64 bits
+              ((and v (>= (window-width i) 32) (count-bits v (window-width i)))
+               (narrow i v 'rb "KN" (list :u (count-bits v (window-width i)))))
               ((and v (>= (window-width i) 32))
                (win i 'rb "KB" "00000000 ra:8 rd:8 k:32" `(set-reg gpr rd ,(window-tidy (subst k '(reg gpr rb) v :test #'equal))))
                (unless (window-commutes-p v)
                  (win i 'ra "KA" "00000000 ra:8 rd:8 k:32"
                       `(set-reg gpr rd ,(window-tidy (subst '(reg gpr ra) '(reg gpr rb)
-                                                            (subst k '(reg gpr ra) v :test #'equal) :test #'equal))))))
+                                                            (subst k '(reg gpr ra) v :test #'equal) :test #'equal)))))
+               (when (window-narrow-p)
+                 (loop for (kind suffix) in '((:s "S") (:u "U"))
+                       do (narrow i v 'rb (format nil "K~A" suffix) (list kind 16))
+                          (unless (window-commutes-p v) (narrow i v 'ra (format nil "A~A" suffix) (list kind 16))))))
               ;; a store, but one another thread orders (atomic.lisp)
               ((and (consp b) (eq (first b) 'set-mem) (find 'imm (insn-fields i) :key #'first)
                     (find 'rb (insn-fields i) :key #'first))
@@ -131,8 +162,8 @@
     (when (> (+ +window-op+ (length ws)) 256) (error "~D windows, past the opcodes from ~D" (length ws) +window-op+))
     `(progn
        (eval-when (:compile-toplevel :load-toplevel :execute)
-         (setq *cbc-windows* ',(mapcar (lambda (w) (subseq w 0 3)) ws)))
-       ,@(loop for (name base operand shape body) in ws for op from +window-op+
+         (setq *cbc-windows* ',(mapcar (lambda (w) (subseq w 0 4)) ws)))
+       ,@(loop for (name base operand nil shape body) in ws for op from +window-op+
                collect `(definsn cbc ,name ,(format nil "~A ~A" (cbc-bits op 8) shape)
                           (:doc ,(format nil "~(~A~) with a constant for ~(~A~)" base operand))
                           ,body)))))

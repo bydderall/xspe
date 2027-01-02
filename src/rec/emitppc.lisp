@@ -269,24 +269,25 @@
 ;;; ---- state and guest memory accesses ----------------------------------------------------------------
 
 (defun rec-ppc-base-mem (size load r base off)
-  "load (LOAD 1, zero-extended) or store SIZE bytes (1/2/4/8) of register R at [BASE + OFF] (BASE =/= 0)"
+  "load (LOAD 1, zero-extended) or store SIZE bytes (1/2/4/8) of register R at [BASE + OFF] (BASE =/= 0), OFF 32 bits of a
+   signed displacement"
   (declare (type u8 size load r base) (type u32 off))
-  (if (and (< off 32768) (or (/= size 8) (= (logand off 3) 0)))
+  (if (and (< (wrap 32 (+ off #x8000)) #x10000) (or (/= size 8) (= (logand off 3) 0)))
       (rec-ppc
        (if (= load 1)
            (case size
-             (1 (ppcw lbz :rt r :ra base :d off))
-             (2 (ppcw lhz :rt r :ra base :d off))
-             (4 (ppcw lwz :rt r :ra base :d off))
-             (t (ppcw ld  :rt r :ra base :ds (ash off -2))))
+             (1 (ppcw lbz :rt r :ra base :d (ldb (byte 16 0) off)))
+             (2 (ppcw lhz :rt r :ra base :d (ldb (byte 16 0) off)))
+             (4 (ppcw lwz :rt r :ra base :d (ldb (byte 16 0) off)))
+             (t (ppcw ld  :rt r :ra base :ds (ldb (byte 14 2) off))))
            (case size
-             (1 (ppcw stb :rs r :ra base :d off))
-             (2 (ppcw sth :rs r :ra base :d off))
-             (4 (ppcw stw :rs r :ra base :d off))
-             (t (ppcw std :rs r :ra base :ds (ash off -2))))))
+             (1 (ppcw stb :rs r :ra base :d (ldb (byte 16 0) off)))
+             (2 (ppcw sth :rs r :ra base :d (ldb (byte 16 0) off)))
+             (4 (ppcw stw :rs r :ra base :d (ldb (byte 16 0) off)))
+             (t (ppcw std :rs r :ra base :ds (ldb (byte 14 2) off))))))
       (let ((addr (if (or (= base +ppc-ip0+) (and (= load 0) (= r +ppc-ip0+))) +ppc-ip1+ +ppc-ip0+)))
         (declare (type u8 addr))
-        (rec-mov-imm addr off)
+        (rec-mov-imm addr (wrap 64 (sext 32 off)))
         (rec-ppc (ppcw add :rt addr :ra base :rb addr))
         (rec-ppc-base-mem size load r addr 0)))
   nil)
@@ -1288,8 +1289,44 @@
 
 ;; rec-aot-patch-branch is derived above by DEFINE-REC-RELOC-PATCHER from DEFABI-RELOCS + DEFINSN.
 
+;; the comparison of one predicate and the CR0 bit that says it: cmpw and cmpd read the low half or all of a register, so
+;; nothing is widened. The constant is one of the immediate's where either form holds it
+(defun rec-ppc-cmp-pred (pred wc ra rb imm-p imm)
+  "compare RA with RB, or with IMM (32 bits of a signed constant) where IMM-P is 1, for PRED of 0 to 9 in width class WC"
+  (declare (type u8 pred wc ra rb imm-p) (type u64 imm))
+  (let* ((l (if (= wc 3) 1 0)) (v (wrap 64 (sext 32 (ldb (byte 32 0) imm)))) (u (if (= l 1) v (ldb (byte 32 0) v))))
+    (declare (type u8 l) (type u64 v u))
+    (cond ((and (= imm-p 1) (< pred 6) (= v (wrap 64 (sext 16 (ldb (byte 16 0) v)))))
+           (rec-ppc (ppcw cmpi :bf 0 :l l :ra ra :si (ldb (byte 16 0) v))))
+          ((and (= imm-p 1) (or (< pred 2) (>= pred 6)) (< u #x10000))
+           (rec-ppc (ppcw cmpli :bf 0 :l l :ra ra :ui u)))
+          (t
+           (let ((b (if (= imm-p 1) +ppc-ip0+ rb)))
+             (declare (type u8 b))
+             (when (= imm-p 1) (rec-mov-imm +ppc-ip0+ v))
+             (if (>= pred 6)
+                 (rec-ppc (ppcw cmpl :bf 0 :l l :ra ra :rb b))
+                 (rec-ppc (ppcw cmp :bf 0 :l l :ra ra :rb b)))))))
+  nil)
+
+(defun rec-ppc-pred-bi (pred)
+  "the CR0 bit that PRED reads"
+  (declare (type u8 pred))
+  (case pred ((0 1) +ppc-bi-eq+) ((2 3 6 7) +ppc-bi-lt+) (t +ppc-bi-gt+)))
+
+(defun rec-ppc-pred-bo (pred)
+  "whether PRED is that bit set or clear"
+  (declare (type u8 pred))
+  (case pred ((0 2 5 6 9) +ppc-bo-true+) (t +ppc-bo-false+)))
+
 (define-rec-aot-branch-ops
   :jump (rec-ppc-b 0 0)
+  :cmp-branch-skip (progn (rec-ppc-cmp-pred pred wc ra rb imm-p imm)
+                          (rec-ppc-bc (rec-ppc-pred-bo pred) (rec-ppc-pred-bi pred) 0)
+                          *rec-pos*)
+  :cmp-branch (progn (rec-ppc-cmp-pred pred wc ra rb imm-p imm)
+                     (rec-ppc-bc-long (rec-ppc-pred-bo pred) (rec-ppc-pred-bi pred))
+                     (rec-aot-note target kind))
   :cmp-npc-jne (progn (rec-mov-imm +ppc-ip0+ pc)
                       (rec-ppc (ppcw cmp :bf 0 :l 1 :ra +ppc-ip1+ :rb +ppc-ip0+))
                       (rec-ppc-bc +ppc-bo-false+ +ppc-bi-eq+ 0)
@@ -1430,6 +1467,7 @@
   :add-reg (rec-ppc (ppcw add :rt :dst :ra :a :rb :b))
   :add-imm (rec-ppc (ppcw addi :rt :dst :ra :a :si (logand :imm #xFFFF)))
   :fence (rec-ppc-lwsync)
+  :disp-p (or (/= sz 8) (= (logand imm 3) 0))
   :fast-alias t)
 
 (defun rec-ppc-bswap-le (wc dst src t1 t2)

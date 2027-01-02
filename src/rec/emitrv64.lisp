@@ -675,6 +675,37 @@
 
 (define-rec-aot-branch-ops
   :cmp-npc-jne (progn (rec-mov-imm +rv64-ip0+ pc) (rec-rv64-branch-ne +rv64-ip1+ +rv64-ip0+))
+  :cmp-branch-skip (let ((xa ra) (xb rb))
+                     (declare (type u8 xa xb))
+                     ;; a 32-bit comparison is of the low halves, widened as its predicate reads them
+                     (when (= wc 2)
+                       (if (>= pred 6)
+                           (progn
+                             (rec-rv64 (rv64w slli :rd +rv64-ip0+ :rs1 ra :shamtd 32))
+                             (rec-rv64 (rv64w srli :rd +rv64-ip0+ :rs1 +rv64-ip0+ :shamtd 32))
+                             (rec-rv64 (rv64w slli :rd +rv64-ip1+ :rs1 rb :shamtd 32))
+                             (rec-rv64 (rv64w srli :rd +rv64-ip1+ :rs1 +rv64-ip1+ :shamtd 32)))
+                           (progn
+                             (rec-rv64 (rv64w addiw :rd +rv64-ip0+ :rs1 ra :imm12 0))
+                             (rec-rv64 (rv64w addiw :rd +rv64-ip1+ :rs1 rb :imm12 0))))
+                       (setq xa +rv64-ip0+ xb +rv64-ip1+))
+                     (rec-rv64 (case pred
+                                 (0 (rv64-branch beq  xa xb 0))
+                                 (1 (rv64-branch bne  xa xb 0))
+                                 (2 (rv64-branch blt  xa xb 0))
+                                 (3 (rv64-branch bge  xa xb 0))
+                                 (4 (rv64-branch bge  xb xa 0))    ; a <= b is b >= a
+                                 (5 (rv64-branch blt  xb xa 0))
+                                 (6 (rv64-branch bltu xa xb 0))
+                                 (7 (rv64-branch bgeu xa xb 0))
+                                 (8 (rv64-branch bgeu xb xa 0))
+                                 (t (rv64-branch bltu xb xa 0))))
+                     *rec-pos*)
+  :cmp-branch (let ((over (rec-aot-emit-cmp-branch-skip (logxor pred 1) wc ra rb imm-p imm)))
+                (declare (type u32 over))
+                (rec-rv64-jump-raw 0)
+                (rec-aot-note target kind)
+                (rec-patch-rel32 over))
   :branch-z (let ((over (rec-aot-emit-branch-z-skip reg (- 1 nz))))
               (declare (type u32 over))
               (rec-rv64-jump-raw 0)

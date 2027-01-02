@@ -66,7 +66,7 @@ xspe_cbcaot_x86_files(cbcaot_x86_isa cbcaot_i386_isa)
 # (specialized emit<host>/gen<host> when present, else generic emitisa/genisa derived from DEFINSN + DEFABI).
 set(cbcaot_backends)
 function(xspe_cbcaot_backend target host)
-    cmake_parse_arguments(CB "HAS_VEC;HAS_EH;HAS_WIN64;HAS_OPT;USE_CBCX86;HOST_EXE" "EXE_SUFFIX;SWITCH" "ISA_FILES;ISEL_FILES;EXTRA_REC" ${ARGN})
+    cmake_parse_arguments(CB "HAS_VEC;HAS_EH;HAS_WIN64;HAS_OPT;HAS_WIN;USE_CBCX86;HOST_EXE" "EXE_SUFFIX;SWITCH" "ISA_FILES;ISEL_FILES;EXTRA_REC" ${ARGN})
     # cbcaot_exe, the runtime that cbcaot --exec copies into each executable (src/rec/elfexe.lisp, src/rec/peexe.lisp);
     # kept out of cbcaot*.c (cbcaot_paths.c) so the generated C and its objects are identical across worktrees
     if(CB_HOST_EXE)
@@ -129,21 +129,31 @@ function(xspe_cbcaot_backend target host)
     endif()
     list(APPEND _lisp ${PROJECT_SOURCE_DIR}/src/rec/frame.lisp ${PROJECT_SOURCE_DIR}/src/rec/aot.lisp
         ${CMAKE_CURRENT_SOURCE_DIR}/recolour.lisp
-        ${CMAKE_CURRENT_SOURCE_DIR}/switch.lisp)
+        ${CMAKE_CURRENT_SOURCE_DIR}/switch.lisp ${CMAKE_CURRENT_SOURCE_DIR}/cmpbr.lisp)
     # the systems' call numbers, which syslin.lisp and elfstandalone.lisp look up by name
     list(APPEND _lisp ${PROJECT_SOURCE_DIR}/src/os/unix/package.lisp ${PROJECT_SOURCE_DIR}/src/os/unix/model.lisp
         ${PROJECT_SOURCE_DIR}/src/os/linux/gen/x64.lisp ${PROJECT_SOURCE_DIR}/src/os/linux/gen/a64.lisp)
     if(CB_HAS_OPT)
         list(APPEND _lisp ${CMAKE_CURRENT_SOURCE_DIR}/syslin.lisp ${PROJECT_SOURCE_DIR}/src/rec/idiom.lisp
-            ${CMAKE_CURRENT_SOURCE_DIR}/idiom.lisp ${CMAKE_CURRENT_SOURCE_DIR}/fpreg.lisp
-            ${CMAKE_CURRENT_SOURCE_DIR}/winpass.lisp)
+            ${CMAKE_CURRENT_SOURCE_DIR}/idiom.lisp ${CMAKE_CURRENT_SOURCE_DIR}/fpreg.lisp)
+    endif()
+    # the windows need a host whose search has their plans; without fpreg.lisp the pass folds a block's own constants too
+    if(CB_HAS_OPT OR CB_HAS_WIN)
+        list(APPEND _lisp ${CMAKE_CURRENT_SOURCE_DIR}/winpass.lisp)
     endif()
     list(APPEND _lisp ${CMAKE_CURRENT_SOURCE_DIR}/elfstandalone.lisp ${CMAKE_CURRENT_SOURCE_DIR}/main.lisp)
-    # an ABI that is a switch of its host's: the translator's own build model has it
-    if(CB_SWITCH)
-        set(cbcaot_switch " :${CB_SWITCH}")
-        configure_file(model.lisp.in ${cbcaot_gen}/model_${CB_SWITCH}.lisp @ONLY)
-        list(TRANSFORM _lisp REPLACE "^${cbcaot_gen}/model\\.lisp$" "${cbcaot_gen}/model_${CB_SWITCH}.lisp")
+    # an ABI that is a switch of its host's, and a host whose windows have narrow constants (window.lisp): the translator's
+    # own build model has it
+    set(_switches ${CB_SWITCH})
+    if(CB_HAS_WIN)
+        list(APPEND _switches narrow-constants)
+    endif()
+    if(_switches)
+        list(JOIN _switches " :" cbcaot_switch)
+        string(PREPEND cbcaot_switch " :")
+        list(JOIN _switches "_" _switches)
+        configure_file(model.lisp.in ${cbcaot_gen}/model_${_switches}.lisp @ONLY)
+        list(TRANSFORM _lisp REPLACE "^${cbcaot_gen}/model\\.lisp$" "${cbcaot_gen}/model_${_switches}.lisp")
     endif()
     set(${target}_lisp "${_lisp}" PARENT_SCOPE)
     set(cbcaot_prefix_${target} ${XSPE_PREFIX} PARENT_SCOPE)
@@ -279,6 +289,8 @@ macro(xspe_cabi_target name)
                 endif()
                 if(_cb_host MATCHES "^(x86|a64|rv64)$")
                     list(APPEND _cb_flags HAS_OPT)
+                elseif(_cb_host STREQUAL "ppc")
+                    list(APPEND _cb_flags HAS_WIN)
                 endif()
                 if(_cb_host STREQUAL "x86")
                     list(APPEND _cb_flags HAS_EH HAS_WIN64 USE_CBCX86)
