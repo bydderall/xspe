@@ -3,7 +3,7 @@
 (defbusmap t1 (:bits 16 :sizes (8) :open 0) (ram #xFF00 #x200 :ram 0))
   DEFBUSMAP T1: RAM lies at 65280, 512 bytes, in 16 address bits
 (defbusmap t1 (:bits 16 :sizes (8) :open 0) (ram 0 #x100 :ram 0 :bank 3))
-  DEFBUSMAP T1: RAM has no word :BANK (:RAM :ROM :MAP :VALUE :STORE-MASK :READ :WRITE :ACCESS :MIRROR :FROM :WRAPS :LIMIT :WHEN :ALSO :WIDTH :PART :BEFORE-READ :BEFORE-WRITE :BEFORE :AFTER-READ :AFTER-WRITE :AFTER :QUIET :PEEK :SHARE :LANE :SIZES :WINDOW :COUNT :STRIDE :WIDE :FLAT :FETCH)
+  DEFBUSMAP T1: RAM has no word :BANK (:RAM :ROM :MAP :VALUE :STORE-MASK :READ :WRITE :ACCESS :MIRROR :FROM :WRAPS :LIMIT :WHEN :ALSO :WIDTH :PART :BEFORE-READ :BEFORE-WRITE :BEFORE :AFTER-READ :AFTER-WRITE :AFTER :QUIET :PEEK :SHARE :LANE :SIZES :WINDOW :COUNT :STRIDE :WIDE :FLAT :FETCH :APPEND)
 (defbusmap t1 (:bits 16 :sizes (8) :open 0) (ram 0 #x100 :ram 0 :read (foo off)))
   DEFBUSMAP T1: RAM is one of :ram, :rom, :map, and a :value with :read and :write, not (:RAM :DEVICE)
 (defbusmap t1 (:bits 16 :sizes (8) :open 0) (ram 0 #x100 :ram 0 :mirror 100))
