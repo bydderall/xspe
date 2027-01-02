@@ -1961,6 +1961,7 @@ foreach(area
         dev/irq/aia
         dev/irq/gic
         dev/irq/loongson
+        dev/net/ax88179
         dev/net/bt
         dev/net/c3705
         dev/net/e1000

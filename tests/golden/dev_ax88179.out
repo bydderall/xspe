@@ -1,0 +1,376 @@
+ok HS Enable Slot
+ok HS Address Device
+ok HS GET_DESC Device
+ok HS VID=0B95h
+ok HS PID=1790h
+ok HS bcdUSB
+ok HS bMaxPacketSize0
+ok HS GET_DESC Config len
+ok HS Config wTotalLength
+ok HS EP1 IN = 81h
+ok HS EP2 IN = 82h
+ok HS EP2 Bulk MPS
+ok HS GET_DESC BOS len
+ok HS BOS bDescriptorType=0Fh
+ok HS BOS bNumDeviceCaps=2
+ok HS DevQual 10B at HS/FS
+ok HS String 2 len=16
+ok HS String 2 starts 'A','X'
+ok HS SET_SEL
+ok HS SET_CONFIGURATION 1
+ok HS SET_INTERFACE 0
+ok HS GET_INTERFACE -> 0
+ok HS Configure Endpoint
+ok vendor IN cmd=01h wval=0003h
+ok HS GSR AX_SECLD set
+ok vendor IN cmd=01h wval=0002h
+ok HS PLSR matches USB speed
+ok vendor OUT cmd=01h wval=0026h
+ok vendor OUT cmd=01h wval=0026h
+ok vendor OUT cmd=01h wval=0033h
+ok vendor OUT cmd=01h wval=0054h
+ok vendor OUT cmd=01h wval=0055h
+ok vendor OUT cmd=01h wval=0034h
+ok vendor OUT cmd=01h wval=0035h
+ok vendor IN cmd=01h wval=0010h
+ok HS MAC NODE_ID
+ok vendor IN cmd=04h wval=0000h
+ok HS EEPROM bytes 0..5
+ok vendor IN cmd=05h wval=0000h
+ok HS eFuse bytes 0..5
+ok vendor IN cmd=01h wval=0091h
+ok HS unknown MAC 91h default 0
+ok vendor OUT cmd=01h wval=0091h
+ok vendor IN cmd=01h wval=0091h
+ok HS unknown MAC 91h readback
+ok vendor IN cmd=02h wval=0003h
+ok HS PHY BMSR link up
+ok vendor IN cmd=02h wval=0003h
+ok HS PHY PHYSR 1000M FD link
+ok vendor OUT cmd=01h wval=002Eh
+ok vendor OUT cmd=01h wval=0022h
+ok vendor OUT cmd=01h wval=000Bh
+ok HS EP1 Intr IN initial link up
+ok HS EP1 Intr IN sleeps when unchanged
+ok HS EP1 Intr IN wakes on link down
+ok HS EP1 Intr IN wakes on link up
+ok HS outside SYN queued in port ring only
+ok HS outside SYN 0 sockets before tick
+ok HS outside SYN refused count=1
+ok HS outside SYN 0 host sockets opened
+ok HS outside SYN 0 host socket calls
+ok HS outside SYN RST received
+ok HS outside RST flags=RST|ACK
+ok HS outside RST ack=seq+1
+ok HS outside RST RXHDR TCP + no csum err
+ok HS ARP reply pkt_cnt=1
+ok HS ARP reply opcode=2 SPA=10.0.2.2
+ok HS DHCP OFFER arrived
+ok HS DHCP OFFER YIADDR=10.0.2.15 no DNS
+ok HS DHCP OFFER RXHDR UDP + no csum err
+ok HS DHCP ACK arrived
+ok HS DHCP ACK lease=10.0.2.15 no DNS
+ok HS ICMP echo reply arrived
+ok HS ICMP echo reply type=0 id=1790h seq=1
+ok HS add TCP forward 19179->8080
+ok HS host TCP connect to forward
+ok HS inbound TCP SYN arrived
+ok HS inbound SYN dst=8080 flags=SYN
+ok HS inbound handshake ACK
+ok HS handshake ACK flags
+ok HS host sends 13B TCP data
+ok HS multi-frame Bulk IN pkt_cnt=2
+ok HS multi-frame[0] ICMP seq=2
+ok HS multi-frame[1] TCP data
+ok HS multi-frame[1] RXHDR TCP valid csum
+ok HS exact MPS-multiple TX len
+ok HS ACK for MPS-multiple TX
+ok HS host received MPS-multiple TCP payload
+ok HS host TCP payload 0 mismatches
+ok HS host received 'BYE!' after ZLP
+ok HS 'BYE!' bytes
+ok SS Enable Slot
+ok SS Address Device
+ok SS GET_DESC Device
+ok SS VID=0B95h
+ok SS PID=1790h
+ok SS bcdUSB
+ok SS bMaxPacketSize0
+ok SS GET_DESC Config len
+ok SS Config wTotalLength
+ok SS EP1 IN = 81h
+ok SS EP2 IN = 82h
+ok SS EP2 Bulk MPS
+ok SS GET_DESC BOS len
+ok SS BOS bDescriptorType=0Fh
+ok SS BOS bNumDeviceCaps=2
+ok SS DevQual stalls at SS
+ok SS String 2 len=16
+ok SS String 2 starts 'A','X'
+ok SS SET_SEL
+ok SS SET_CONFIGURATION 1
+ok SS SET_INTERFACE 0
+ok SS GET_INTERFACE -> 0
+ok SS Configure Endpoint
+ok vendor IN cmd=01h wval=0003h
+ok SS GSR AX_SECLD set
+ok vendor IN cmd=01h wval=0002h
+ok SS PLSR matches USB speed
+ok vendor OUT cmd=01h wval=0026h
+ok vendor OUT cmd=01h wval=0026h
+ok vendor OUT cmd=01h wval=0033h
+ok vendor OUT cmd=01h wval=0054h
+ok vendor OUT cmd=01h wval=0055h
+ok vendor OUT cmd=01h wval=0034h
+ok vendor OUT cmd=01h wval=0035h
+ok vendor IN cmd=01h wval=0010h
+ok SS MAC NODE_ID
+ok vendor IN cmd=04h wval=0000h
+ok SS EEPROM bytes 0..5
+ok vendor IN cmd=05h wval=0000h
+ok SS eFuse bytes 0..5
+ok vendor IN cmd=01h wval=0091h
+ok SS unknown MAC 91h default 0
+ok vendor OUT cmd=01h wval=0091h
+ok vendor IN cmd=01h wval=0091h
+ok SS unknown MAC 91h readback
+ok vendor IN cmd=02h wval=0003h
+ok SS PHY BMSR link up
+ok vendor IN cmd=02h wval=0003h
+ok SS PHY PHYSR 1000M FD link
+ok vendor OUT cmd=01h wval=002Eh
+ok vendor OUT cmd=01h wval=0022h
+ok vendor OUT cmd=01h wval=000Bh
+ok SS EP1 Intr IN initial link up
+ok SS EP1 Intr IN sleeps when unchanged
+ok SS EP1 Intr IN wakes on link down
+ok SS EP1 Intr IN wakes on link up
+ok SS outside SYN queued in port ring only
+ok SS outside SYN 0 sockets before tick
+ok SS outside SYN refused count=1
+ok SS outside SYN 0 host sockets opened
+ok SS outside SYN 0 host socket calls
+ok SS outside SYN RST received
+ok SS outside RST flags=RST|ACK
+ok SS outside RST ack=seq+1
+ok SS outside RST RXHDR TCP + no csum err
+ok SS ARP reply pkt_cnt=1
+ok SS ARP reply opcode=2 SPA=10.0.2.2
+ok SS DHCP OFFER arrived
+ok SS DHCP OFFER YIADDR=10.0.2.15 no DNS
+ok SS DHCP OFFER RXHDR UDP + no csum err
+ok SS DHCP ACK arrived
+ok SS DHCP ACK lease=10.0.2.15 no DNS
+ok SS ICMP echo reply arrived
+ok SS ICMP echo reply type=0 id=1790h seq=1
+ok SS add TCP forward 19180->8080
+ok SS host TCP connect to forward
+ok SS inbound TCP SYN arrived
+ok SS inbound SYN dst=8080 flags=SYN
+ok SS inbound handshake ACK
+ok SS handshake ACK flags
+ok SS host sends 13B TCP data
+ok SS multi-frame Bulk IN pkt_cnt=2
+ok SS multi-frame[0] ICMP seq=2
+ok SS multi-frame[1] TCP data
+ok SS multi-frame[1] RXHDR TCP valid csum
+ok SS exact MPS-multiple TX len
+ok SS ACK for MPS-multiple TX
+ok SS host received MPS-multiple TCP payload
+ok SS host TCP payload 0 mismatches
+ok SS host received 'BYE!' after ZLP
+ok SS 'BYE!' bytes
+ok FS Enable Slot
+ok FS Address Device
+ok FS GET_DESC Device
+ok FS VID=0B95h
+ok FS PID=1790h
+ok FS bcdUSB
+ok FS bMaxPacketSize0
+ok FS GET_DESC Config len
+ok FS Config wTotalLength
+ok FS EP1 IN = 81h
+ok FS EP2 IN = 82h
+ok FS EP2 Bulk MPS
+ok FS GET_DESC BOS len
+ok FS BOS bDescriptorType=0Fh
+ok FS BOS bNumDeviceCaps=2
+ok FS DevQual 10B at HS/FS
+ok FS String 2 len=16
+ok FS String 2 starts 'A','X'
+ok FS SET_SEL
+ok FS SET_CONFIGURATION 1
+ok FS SET_INTERFACE 0
+ok FS GET_INTERFACE -> 0
+ok FS Configure Endpoint
+ok vendor IN cmd=01h wval=0003h
+ok FS GSR AX_SECLD set
+ok vendor IN cmd=01h wval=0002h
+ok FS PLSR matches USB speed
+ok vendor OUT cmd=01h wval=0026h
+ok vendor OUT cmd=01h wval=0026h
+ok vendor OUT cmd=01h wval=0033h
+ok vendor OUT cmd=01h wval=0054h
+ok vendor OUT cmd=01h wval=0055h
+ok vendor OUT cmd=01h wval=0034h
+ok vendor OUT cmd=01h wval=0035h
+ok vendor IN cmd=01h wval=0010h
+ok FS MAC NODE_ID
+ok vendor IN cmd=04h wval=0000h
+ok FS EEPROM bytes 0..5
+ok vendor IN cmd=05h wval=0000h
+ok FS eFuse bytes 0..5
+ok vendor IN cmd=01h wval=0091h
+ok FS unknown MAC 91h default 0
+ok vendor OUT cmd=01h wval=0091h
+ok vendor IN cmd=01h wval=0091h
+ok FS unknown MAC 91h readback
+ok vendor IN cmd=02h wval=0003h
+ok FS PHY BMSR link up
+ok vendor IN cmd=02h wval=0003h
+ok FS PHY PHYSR 1000M FD link
+ok vendor OUT cmd=01h wval=002Eh
+ok vendor OUT cmd=01h wval=0022h
+ok vendor OUT cmd=01h wval=000Bh
+ok FS EP1 Intr IN initial link up
+ok FS EP1 Intr IN sleeps when unchanged
+ok FS EP1 Intr IN wakes on link down
+ok FS EP1 Intr IN wakes on link up
+ok FEAT Enable Slot
+ok FEAT Address Device
+ok FEAT GET_DESC Device
+ok FEAT VID=0B95h
+ok FEAT PID=1790h
+ok FEAT bcdUSB
+ok FEAT bMaxPacketSize0
+ok FEAT GET_DESC Config len
+ok FEAT Config wTotalLength
+ok FEAT EP1 IN = 81h
+ok FEAT EP2 IN = 82h
+ok FEAT EP2 Bulk MPS
+ok FEAT GET_DESC BOS len
+ok FEAT BOS bDescriptorType=0Fh
+ok FEAT BOS bNumDeviceCaps=2
+ok FEAT DevQual 10B at HS/FS
+ok FEAT String 2 len=16
+ok FEAT String 2 starts 'A','X'
+ok FEAT SET_SEL
+ok FEAT SET_CONFIGURATION 1
+ok FEAT SET_INTERFACE 0
+ok FEAT GET_INTERFACE -> 0
+ok FEAT Configure Endpoint
+ok vendor IN cmd=01h wval=0003h
+ok FEAT GSR AX_SECLD set
+ok vendor IN cmd=01h wval=0002h
+ok FEAT PLSR matches USB speed
+ok vendor OUT cmd=01h wval=0026h
+ok vendor OUT cmd=01h wval=0026h
+ok vendor OUT cmd=01h wval=0033h
+ok vendor OUT cmd=01h wval=0054h
+ok vendor OUT cmd=01h wval=0055h
+ok vendor OUT cmd=01h wval=0034h
+ok vendor OUT cmd=01h wval=0035h
+ok vendor IN cmd=01h wval=0010h
+ok FEAT MAC NODE_ID
+ok vendor IN cmd=04h wval=0000h
+ok FEAT EEPROM bytes 0..5
+ok vendor IN cmd=05h wval=0000h
+ok FEAT eFuse bytes 0..5
+ok vendor IN cmd=01h wval=0091h
+ok FEAT unknown MAC 91h default 0
+ok vendor OUT cmd=01h wval=0091h
+ok vendor IN cmd=01h wval=0091h
+ok FEAT unknown MAC 91h readback
+ok vendor IN cmd=02h wval=0003h
+ok FEAT PHY BMSR link up
+ok vendor IN cmd=02h wval=0003h
+ok FEAT PHY PHYSR 1000M FD link
+ok vendor OUT cmd=01h wval=002Eh
+ok vendor OUT cmd=01h wval=0022h
+ok vendor OUT cmd=01h wval=000Bh
+ok FEAT EP1 Intr IN initial link up
+ok FEAT EP1 Intr IN sleeps when unchanged
+ok FEAT EP1 Intr IN wakes on link down
+ok FEAT EP1 Intr IN wakes on link up
+ok chained Bulk IN +USB-END+ TRB1 short event
+ok chained Bulk IN +USB-END+ TRB2 tail event
+ok inject bad-csum frame
+ok bad-csum Bulk IN received
+ok RXHDR reports TCP + L3CSUM_ERR + L4CSUM_ERR
+ok DICF keeps IPv4 checksum zeroed in tx-buf
+ok DICF keeps TCP checksum zeroed in tx-buf
+ok wrong unicast MAC filtered
+ok unlisted multicast MAC filtered
+ok vendor OUT cmd=01h wval=0019h
+ok multicast hash match accepted
+ok multicast frame delivered via Bulk IN
+ok hostile TRB 0 completes without hang
+ok hostile TRB 1 completes without hang
+ok hostile TRB 2 completes without hang
+ok hostile TRB 3 completes without hang
+ok hostile TRB 4 completes without hang
+ok hostile TRB 5 completes without hang
+ok hostile TRB 6 completes without hang
+ok hostile TRB 7 completes without hang
+ok hostile TRB 8 completes without hang
+ok hostile Bulk OUT counted 7 bad headers
+ok hostile Bulk OUT transmitted 0 frames
+ok hostile vendor OUT wrong bmRequestType stalls
+ok oversized vendor IN bounded to 256B
+ok vendor IN cmd=02h wval=0007h
+ok invalid PHY ID returns FFFFh
+ok vendor IN cmd=02h wval=0103h
+ok high-byte non-zero PHY ID 0103h returns FFFFh
+ok hostile 0-len vendor IN wrong bmRequestType stalls
+ok hostile 0-len vendor IN unknown bRequest stalls
+ok valid ARP recovers cleanly after hostile headers
+ok recovered ARP reply opcode=2
+ok EP2 Bulk IN sleeps on NAK when RX FIFO empty
+ok EP2 Bulk IN woke via USB-DEV-WAKE without doorbell
+ok chained Bulk OUT + 1B scatter-gather pad completes
+ok chained Bulk OUT ARP reply received
+ok vendor OUT cmd=01h wval=0007h
+ok vendor OUT cmd=01h wval=000Ah
+ok vendor IN cmd=01h wval=0008h
+ok vendor IN cmd=01h wval=0009h
+ok SROM indirect read word 0 matches MAC[0..1]
+ok vendor OUT cmd=04h wval=0000h
+ok vendor OUT cmd=06h wval=0000h
+ok vendor IN cmd=01h wval=0010h
+ok RELOAD_EEPROM updates NODE_ID
+ok vendor IN cmd=02h wval=0003h
+ok PHY PHYSR 100M FD
+ok vendor IN cmd=02h wval=0003h
+ok PHY PHYSR 10M FD
+ok vendor OUT cmd=01h wval=000Bh
+ok IPE=0 + PRO delivers frame without 2B prefix
+ok vendor OUT cmd=01h wval=0007h
+ok vendor OUT cmd=01h wval=000Ah
+ok vendor IN cmd=01h wval=0008h
+ok vendor IN cmd=01h wval=0009h
+ok vendor OUT cmd=01h wval=0007h
+ok vendor OUT cmd=01h wval=000Ah
+ok vendor IN cmd=01h wval=0008h
+ok vendor IN cmd=01h wval=0009h
+ok vendor OUT cmd=01h wval=0007h
+ok vendor OUT cmd=01h wval=000Ah
+ok vendor IN cmd=01h wval=0008h
+ok vendor IN cmd=01h wval=0009h
+ok vendor OUT cmd=01h wval=0007h
+ok vendor OUT cmd=01h wval=000Ah
+ok vendor IN cmd=01h wval=0008h
+ok vendor IN cmd=01h wval=0009h
+ok vendor OUT cmd=01h wval=0007h
+ok vendor OUT cmd=01h wval=000Ah
+ok vendor IN cmd=01h wval=0008h
+ok vendor IN cmd=01h wval=0009h
+ok vendor OUT cmd=01h wval=0007h
+ok vendor OUT cmd=01h wval=000Ah
+ok vendor IN cmd=01h wval=0008h
+ok vendor IN cmd=01h wval=0009h
+ok Linux ax88179_check_eeprom valid checksum
+ok vendor OUT cmd=01h wval=0022h
+ok ax88179_stop clears queued RX FIFO (Bulk IN returns NAK)
+ok RX stays stopped while RECEIVE_EN=0
+ALL AX88179 TESTS PASSED
+[exit 0]
