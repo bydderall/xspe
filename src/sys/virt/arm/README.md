@@ -20,7 +20,7 @@ Virtual ARM reference platforms modelled as `:role :machine` revisions of family
   boards are marked `*(unverified)*` citing `[QEMU]`.
 
 <!-- modes -->
-Modes: `lle` (`-DXSPE_MODE`).
+Modes: `lle`, `hle` (the first is the default; `-DXSPE_MODE`). The hle build runs one static Linux program (below).
 
 <!-- options -->
 | Option | Default | |

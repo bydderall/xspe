@@ -25,7 +25,8 @@ modelled as `:role :machine` revision `microvm` of family `virt_microvm`
 - MicroVM MMIO/IO map and GSI assignments follow QEMU's `hw/i386/microvm.c` *(unverified)* `[QEMU]`.
 
 <!-- modes -->
-Modes: `lle` (`-DXSPE_MODE`).
+Modes: `lle`, `hle` (the first is the default; `-DXSPE_MODE`). The hle build runs one static Linux program
+([src/os/linux](../../../os/linux/README.md)).
 
 <!-- options -->
 | Option | Default | |
