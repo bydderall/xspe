@@ -193,14 +193,21 @@ static int lazy_more(uint32_t *i, uint64_t bytes)
 	return 1;
 }
 
-/* BYTES of LAZY_TAKE's at AT are given back, memory and addresses */
+/* BYTES of LAZY_TAKE's at AT are given back, memory and addresses, once: twice would make one place two tables' */
 static void lazy_free(uint32_t at, uint64_t bytes)
 {
 	const struct lazy_area *a = lazy_area_of(at);
+	const char *why = NULL;
 	uint32_t i;
 	bytes = (bytes + LAZY_PAGE - 1) / LAZY_PAGE * LAZY_PAGE;
-	if (at % LAZY_PAGE || !a || bytes > a->at + a->used - at) {
-		lv2_puts(CTIL_NAME ": not of memory on demand: ");
+	if (at % LAZY_PAGE || !a || bytes > a->at + a->used - at)
+		why = ": not of memory on demand: ";
+	for (i = 0; i < lazy_holes_n && !why; i++)
+		if (at - lazy_holes[i].at < lazy_holes[i].bytes || lazy_holes[i].at - at < bytes)
+			why = ": given back already: ";
+	if (why) {
+		lv2_puts(CTIL_NAME);
+		lv2_puts(why);
 		put_num(bytes, 10, 1);
 		lv2_puts(" bytes at ");
 		put_num(at, 16, 8);

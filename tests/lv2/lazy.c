@@ -1,6 +1,6 @@
 /* lazy.c - memory on demand on LV2 (tools/ctil/resolute/lv2/lazy.h): more addresses than the console has memory, zeros where
  * they are touched, by the program and by LV2 itself, and LV2 gives no more than that. With LAZY_ALL it touches more than
- * there is, and the run ends with both numbers.
+ * there is, and the run ends with both numbers; with LAZY_TWICE it gives a part of a table back twice, and ends there.
  * SPDX-License-Identifier: GPL-3.0-or-later */
 #include "check.h"
 
@@ -96,6 +96,10 @@ void CTIL_N(main)(void)
 	CTIL_N(host_write_host_string)(CTIL_UDEC((uint32_t)(lv2_usec() - us)));
 	lv2_puts(" us\n");
 	give_back(t[0], bytes[0]);
+#ifdef LAZY_TWICE
+	CTIL_N(vfree)((void *)(uintptr_t)t[2], 3 * MIB);
+	CTIL_N(vfree)((void *)(uintptr_t)(t[2] + 2 * MIB), 2 * MIB);
+#endif
 #ifdef LAZY_ALL
 	for (k = 0; k < bytes[0]; k += 0x10000u)
 		t[0][k] = 1;
