@@ -3552,7 +3552,7 @@
                         (eql (third (second e)) 64))
                (let ((k (second (second e))) (v (third e)) (low (fourth e)))
                  (when (and (not (static-p k)) (let ((u (uwidth k))) (and u (<= u 8)))
-                            (equal low `(logand ,v (1- (ash 1 ,k))))
+                            (equal low `(logand ,v (- (ash 1 ,k) 1)))
                             (or (let ((u (uwidth v))) (and u (<= u 64)))
                                 (and (consp v) (eq (car v) 'sext) (integerp (second v)) (<= (second v) 64))))
                    (let ((v64 (if (let ((u (uwidth v))) (and u (<= u 64))) v `(wrap 64 ,v))))

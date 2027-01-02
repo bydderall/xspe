@@ -73,6 +73,19 @@
   (assert (poly-identity-p '(wrap 32 (1- (:reg r0))) '(wrap 32 (- (:reg r0) 1)) 32))
   (format t "prove-and-poly: ok~%")
 
+  ;; 5b. vocabulary-alternatives: whether a shift down by a register's count loses a 1 bit is known by its form,
+  ;;     the mask below the count in either spelling (a PowerPC's carry of an algebraic shift: BZHI's and SHLX's ways)
+  (let ((*uwidth-leaf* (lambda (x) (and (consp x) (eq (car x) :reg) 64))))
+    (flet ((lost (mask)
+             (let ((e (simp `(b2i (/= (if (>= (bit-field (:reg r1) 0 7) 64) (:reg r0) (logand (:reg r0) ,mask)) 0)))))
+               (values (vocabulary-alternatives e :i64) e))))
+      (multiple-value-bind (alts e) (lost '(1- (ash 1 (bit-field (:reg r1) 0 7))))
+        (assert (equal alts (lost '(- (ash 1 (bit-field (:reg r1) 0 7)) 1))))
+        (assert (find-if (lambda (a) (mentions-p a '(dpb))) alts))
+        (assert (find-if (lambda (a) (mentions-p a '(bit-at))) alts))
+        (dolist (a alts) (assert (eq (car (prove-same e a)) :proved))))))
+  (format t "lost-bits: ok~%")
+
   ;; 6. isel:egraph (eg-add and eg-pattern unify 1+/1-/evenp/oddp)
   (let* ((g (eg-new))
          (c1 (eg-add g '(1+ (:reg r0))))

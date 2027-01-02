@@ -3,6 +3,7 @@ simp: ok
 canon: ok
 symexec: ok
 prove-and-poly: ok
+lost-bits: ok
 egraph: ok
 core-algebra-and-lanes: ok
 vmap-cellvec: ok

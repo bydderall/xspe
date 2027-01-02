@@ -1,4 +1,8 @@
-ppu gaps: 28/28 planned, 0 refusals
+ppu gaps: 32/32 planned, 0 refusals
+  sraw: 2
+  srawi: 2
+  srad: 2
+  sradi: 2
   fcmpu: 1
   fcmpo: 1
   vmaxfp: 2

@@ -992,7 +992,7 @@ add_test(NAME isel_searchpack
 xspe_eval_test(isel_x86tileof ${isel_ppcx86_lisp} ${CMAKE_CURRENT_LIST_DIR}/x86tileof.lisp)
 # RDTSC implicit-pair tiles and SAT-proved MFTB -> RDTSC solver lowering
 xspe_eval_test(isel_x86rdtsc ${isel_ppcx86_lisp} ${PROJECT_SOURCE_DIR}/src/sys/ps3/start.lisp ${CMAKE_CURRENT_LIST_DIR}/x86rdtsc.lisp)
-# SAT-proved x86-64 plans for PPU fcmp, VMX float, rotate, shift, CR6 compare and element load/store
+# SAT-proved x86-64 plans for PPU algebraic shifts, fcmp, VMX float, rotate, shift, CR6 compare and element load/store
 xspe_eval_test(isel_ppugaps ${isel_ppcx86_lisp} ${CMAKE_CURRENT_LIST_DIR}/ppugaps.lisp)
 set_tests_properties(isel_ppugaps PROPERTIES PROCESSORS ${XSPE_CTIL_WORKERS})
 xspe_ctil_opts(TESTS isel_ppugaps OPTS --workers ${XSPE_CTIL_WORKERS})

@@ -1,10 +1,11 @@
-;;;; ppugaps.lisp - verify SAT-proved x86-64 plans for PPU fcmp, VMX float, rotate, shift, cmp-CR6 and element load/store.
+;;;; ppugaps.lisp - verify SAT-proved x86-64 plans for PPU algebraic shifts, fcmp, VMX float, rotate, shift, cmp-CR6 and element load/store.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (in-package :isel)
 
 (let ((host (isel-host :x86))
-      (names '(isa.ppc::fcmpu isa.ppc::fcmpo
+      (names '(isa.ppc::sraw isa.ppc::srawi isa.ppc::srad isa.ppc::sradi
+               isa.ppc::fcmpu isa.ppc::fcmpo
                isa.ppc::vmaxfp isa.ppc::vminfp isa.ppc::vnmsubfp
                isa.ppc::vrlb isa.ppc::vrlh isa.ppc::vrlw isa.ppc::vsrab
                isa.ppc::vcmpequb isa.ppc::vcmpequh isa.ppc::vcmpequw
