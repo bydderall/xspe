@@ -1659,6 +1659,9 @@ xspe_eval_test(present_mtl_no_attach_pass ${XSPE_CORE} ${present_t}/mtlvfmt.lisp
 # Metal dynamic-state dirty bitmask, shared bufcache, and dirty-band texture upload parity
 xspe_eval_test(present_mtl_opt_parity ${XSPE_CORE} ${present_t}/mtlvfmt.lisp ${XSPE_AIR} ${present_mtl_pinned} ${XSPE_PRESENT_MTL}
     ${present_t}/mtl_opt_parity.lisp)
+# Metal upload capacity across consecutive batches before present (issue #6271)
+xspe_eval_test(present_mtl_upload_batches ${XSPE_CORE} ${present_t}/mtlvfmt.lisp ${XSPE_AIR} ${present_mtl_pinned} ${XSPE_PRESENT_MTL}
+    ${present_t}/mtl_upload_batches.lisp)
 if(APPLE AND xspe_mtl_probe_ok)
     add_test(NAME present_mtl_gpu
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/present_mtl_gpu.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
