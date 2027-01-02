@@ -3,4 +3,4 @@
 ;; and a release order the accesses around them where the host does not (src/core/order.lisp: AArch64, RISC-V)
 (in-package :core)
 
-(defmodel build :family build :role :build :features (:cbc-native :threads-host) :rec-slot-bits 8)
+(defmodel build :family build :role :build :features (:cbc-native :threads-host@cbcaot_switch@) :rec-slot-bits 8)

@@ -20,9 +20,13 @@ xspe_cabi_target(ppc64le-elfv2
     ENDIAN little
     PREDEF __powerpc__ 1 __powerpc64__ 1 __PPC__ 1 __PPC64__ 1 __LITTLE_ENDIAN__ 1 _CALL_ELF 2)
 
+# its translator is a second one: the ABI is a switch of the host's (src/core/abi.lisp, :host :ppc-elfv2)
 xspe_cabi_target(ppc64-elfv2
     ABI ppc64-elfv2
     DEFISA util.lisp
+    AOT_MODEL cell
+    AOT_TARGET cbcaot_ppc64v2
+    AOT_SWITCH ppc-elfv2
     PREDEF __powerpc__ 1 __powerpc64__ 1 __PPC__ 1 __PPC64__ 1 __BIG_ENDIAN__ 1 _CALL_ELF 2)
 
 xspe_cabi_target(ppc32-sysv

@@ -1198,6 +1198,12 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
                 -DSRC=${PROJECT_SOURCE_DIR} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_ppc64_obj
                 -P ${cc_t}/ppc64obj.cmake)
     endif()
+    if(TARGET cbcaot_ppc64v2)
+        add_test(NAME xcc_ppc64_v2
+            COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DCBCAOT=$<TARGET_FILE:cbcaot_ppc64v2>
+                -DCBCAOT_V1=$<TARGET_FILE:cbcaot_ppc64> -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_ppc64_v2
+                -P ${cc_t}/ppc64v2.cmake)
+    endif()
     foreach(_arch_spec
             "cbcaot_i386|i386|i386-sysv|7f454c460101|0100|0300"
             "cbcaot_a32|a32|arm-aapcs|7f454c460101|0100|2800"
