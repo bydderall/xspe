@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Registers saved over calls that hold a constant (tools/xcc/src/optsaves.lisp): constant_saves.c prints at -O0, -O1 and
-# -O2 what the build's C compiler makes of it. In its listing at -O2 the reloads right behind each call are counted: in
-# stepped one, the sum's, as the address that lives over its calls is made again; in the others what they have to keep.
+# -O2 what the build's C compiler makes of it. In its listing at -O2 the reloads right behind each call are counted, with
+# the constants made again among them passed over: in stepped one, the sum's, as the address that lives over its calls is
+# made again; in the others what they have to keep.
 # cmake -DXCC=... -DCC=<the build's C compiler> -DSRC=<tests/xcc/constant_saves.c> -DOUT=<dir> -P constant_saves.cmake
 cmake_minimum_required(VERSION 3.28)
 file(MAKE_DIRECTORY "${OUT}")
@@ -35,7 +36,7 @@ foreach(e stepped:2:2 two_values:1:2 counted:1:2 narrowed:1:2)
     if(NOT body)
         message(FATAL_ERROR "no function ${f} in the listing")
     endif()
-    string(REGEX MATCHALL " call [^\n]*(\n[^\n]* ld[0-9]+ r[0-9]+, [0-9]+\\(r255\\))*" behind "${body}")
+    string(REGEX MATCHALL " call [^\n]*(\n[^\n]* (ld[0-9]+ r[0-9]+, [0-9]+\\(r255\\)|lih? r[0-9]+, [^\n]*))*" behind "${body}")
     list(LENGTH behind n)
     string(REGEX MATCHALL " ld[0-9]+ r[0-9]+, [0-9]+\\(r255\\)" l "${behind}")
     list(LENGTH l nl)

@@ -2,7 +2,7 @@
 /* Registers saved over calls that hold a constant (constant_saves.cmake; tools/xcc/src/optsaves.lisp). In stepped the
  * address of cpu is set once and lives over two calls of a loop. The others have to keep their saves: two_values
  * comes to its call with one of two constants, counted changes what it saves, narrowed has values narrower than a
- * register. */
+ * register, each written after its initialiser: one that nobody writes is a number in the code (lknown.lisp). */
 #include <stdint.h>
 #include <stdio.h>
 
@@ -67,11 +67,15 @@ counted(int n)
 NOINLINE uint64_t
 narrowed(int32_t x)
 {
-	int32_t k = -7;
-	int8_t b = -3;
-	uint16_t h = 65000;
-	uint64_t u = fetch((uint32_t)x);
+	int32_t k = 0;
+	int8_t b = 0;
+	uint16_t h = 0;
+	uint64_t u;
 
+	k = -7;
+	b = -3;
+	h = 65000;
+	u = fetch((uint32_t)x);
 	return (uint64_t)(uint32_t)k * (u + 1) + ((uint64_t)(uint32_t)k ^ (uint64_t)(uint32_t)x)
 	    + (uint64_t)(uint8_t)b * (u + 2) + ((uint64_t)(uint8_t)b ^ u)
 	    + (uint64_t)(uint16_t)h * (u + 3) + ((uint64_t)(uint16_t)h ^ (u + 1));
