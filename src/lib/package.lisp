@@ -195,6 +195,10 @@
     #:+cckd-images+ #:+cckd-raw+ #:+cckd-comp+ #:+cckd-first+ #:cckd-open #:cckd-read-track #:cckd-null-track
     #:cckd-heads #:cckd-cyls #:cckd-trksize #:cckd-devtype #:cckd-kind #:cckd-tracks
     #:keyfile-stage #:keyfile-find #:keyfile-find-name #:keyfile-hex #:*keyfile-len* #:*keyfile-size* #:*keyfile-state*
+    ;; IPS, IPS32 and PCHTXT patches (patch.lisp)
+    #:*patch-file-bid* #:*patch-staged-size* #:patch-write8 #:patch-sep-p #:patch-space-p #:patch-hex-val
+    #:patch-stage-file #:patch-place-check #:patch-place #:patch-parse-build-id #:patch-bid-eq-p
+    #:patch-ends-with-ips-p #:patch-ends-with-pchtxt-p #:patch-ips-apply #:pchtxt-build-id #:patch-pchtxt-apply
     ;; PNG (png.lisp)
     #:png-parse #:png-raw-size #:png-decode #:png-crc #:*png-width* #:*png-height* #:*png-depth*
     #:*png-ctype* #:*png-interlace* #:*png-idat-size* #:*png-chunks-head* #:*png-chunks* #:*png-text*

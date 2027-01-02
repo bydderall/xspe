@@ -1,0 +1,31 @@
+ips flat: rc: ok
+ips flat: standard record: ok
+ips flat: RLE record: ok
+ips flat: header bytes untouched: ok
+ips header-skip: rc: ok
+ips header-skip: straddle record: ok
+ips header-skip: standard record: ok
+ips header-skip: RLE record: ok
+ips header-skip: header bytes untouched: ok
+ips32 header-skip: rc: ok
+ips32 header-skip: standard record: ok
+ips32 header-skip: RLE record: ok
+ips32 flat: rc: ok
+ips32 flat: standard record: ok
+ips32 flat: RLE record: ok
+ips OOB: rc: ok
+ips OOB: earlier record not written: ok
+pchtxt: build ID found: ok
+pchtxt: build ID bytes: ok
+pchtxt: rc: ok
+pchtxt: @disabled skipped: ok
+pchtxt: hex overwrite and offset_shift: ok
+pchtxt: string escapes and negative offset_shift: ok
+pchtxt: @stop ignored trailing lines: ok
+pchtxt: build ID absent: ok
+pchtxt flat: rc: ok
+pchtxt flat: hex records: ok
+pchtxt OOB: rc: ok
+pchtxt OOB: earlier record not written: ok
+lib_patch: 0 failures
+[exit 0]

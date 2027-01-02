@@ -68,6 +68,7 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/chd.lisp
     ${CMAKE_CURRENT_LIST_DIR}/cckd.lisp
     ${CMAKE_CURRENT_LIST_DIR}/keyfile.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/patch.lisp
     ${CMAKE_CURRENT_LIST_DIR}/png.lisp
     ${CMAKE_CURRENT_LIST_DIR}/truetype.lisp
     ${CMAKE_CURRENT_LIST_DIR}/elf.lisp
