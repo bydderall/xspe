@@ -1143,7 +1143,7 @@ static void test_pipeline_pending(void)
 		ctil_gpu_limits(1, 0);
 		ctil_engine_par_for(crash_cpu_fn, expected, 64);
 		ctil_gpu_for(crash_cpu_fn, out, 64, &kd, 0, 0, 0);
-		if (memcmp(expected, out, sizeof out) || !sd->pipes[0].job)
+		if (vk_budget_ns != g_gpu_wait_ns || memcmp(expected, out, sizeof out) || !sd->pipes[0].job)
 			_exit(2);
 		while (!gpu_atomic_load_i(&compiler_entered))
 			sched_yield();

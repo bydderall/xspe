@@ -8911,7 +8911,8 @@ void ctil_gpu_for(void (*fn)(void *, uint32_t), void *ctx, uint32_t n,
 		req.groups_z = 1u;
 		req.est_ns = gpu_total / UINT64_C(1000000);
 		req.most_ns = force_gpu ? UINT64_MAX : CTIL_GPU_MOST_NS;
-		vk_budget_ns = cpu_total > gpu_total ? (cpu_total - gpu_total) / UINT64_C(1000000) : 0;
+		vk_budget_ns = force_gpu ? g_gpu_wait_ns
+		                        : (cpu_total > gpu_total ? (cpu_total - gpu_total) / UINT64_C(1000000) : 0);
 		vk_compiling = 0;
 		vk_compile_ns = 0;
 		g_gpu_long_ns = 0;
