@@ -1250,8 +1250,16 @@ static int64_t cbc_sys_process(uint32_t k, uint64_t a0, uint64_t a1, uint64_t a2
 	}
 	case 28: /* touch (fd): its times now */
 		return futimens((int)a0, NULL) == 0 ? 0 : cbc_err(errno);
-	case 29: { /* exec (path, argv): argv the bitcode's array of 64-bit string addresses, ended by 0; at most
-		    * 255 arguments of 4095 bytes each. The environment is this process's */
+	case 29: { /* exec (path, argv), inheriting this process's environment */
+#if CTIL_WMEM_NATIVE && UINTPTR_MAX == UINT64_MAX
+		/* Native CBC already uses the host's null-terminated vector of pointers.
+		 * Leave argument count and length limits to the kernel. */
+		fflush(stdout);
+		fflush(stderr);
+		execv((const char *)(uintptr_t)a0, (char *const *)(uintptr_t)a1);
+		return cbc_err(errno);
+#else
+		/* With translated memory, copy the vector and each string to host storage. */
 		static char arg[256][4096];
 		char *av[257];
 		uint64_t ea;
@@ -1275,6 +1283,7 @@ static int64_t cbc_sys_process(uint32_t k, uint64_t a0, uint64_t a1, uint64_t a2
 		fflush(stderr);
 		execv(p0, av);
 		return cbc_err(errno);
+#endif
 	}
 	case 30: /* umask (mask) -> the mask before */
 		return (int64_t)umask((mode_t)(a0 & 0777));
