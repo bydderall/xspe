@@ -1782,6 +1782,13 @@ xspe_eval_test(rec_a64host_flagbranch ${XSPE_CORE} ${XSPE_CORE_FLAGCC} ${XSPE_CB
     ${rec_core}/emita64.lisp ${rec_core}/vec.lisp ${rec_core}/space.lisp
     ${rec_gen} ${rec_core}/gena64.lisp ${rec_core}/emitflagbranch.lisp ${rec_core}/flagbranch.lisp
     ${rec_t}/a64hostfb.lisp)
+# fused single-comparison :trap branch on A64 (rec_trapjcc_a64)
+xspe_eval_test(rec_trapjcc_a64 ${XSPE_CORE} ${XSPE_CORE_FLAGCC} ${XSPE_CBC} ${XSPE_A64_EL0}
+    ${XSPE_ISEL_CORE} ${XSPE_ISEL_A64}
+    ${rec_core}/package.lisp ${rec_core}/regmap.lisp
+    ${rec_a64idiom_regmap} ${rec_core}/hosts.lisp ${rec_core}/emit.lisp ${rec_core}/emitcore.lisp
+    ${rec_core}/emita64.lisp ${rec_core}/vec.lisp ${rec_core}/space.lisp
+    ${rec_gen} ${rec_core}/gena64.lisp ${rec_t}/trapjca.lisp)
 # RV64 host emitter (src/rec/emitrv64.lisp) and plan generator (src/rec/genrv64.lisp): executes emitted RV64G
 # machine words through isa.rv64's interpreter and checks AOT hooks (thunk, atomics, indirect link, hcall)
 xspe_rv64_files(rec_rv64emit_isa rv64g)
@@ -2102,6 +2109,10 @@ xspe_eval_test(rec_unfit ${XSPE_CORE} ${XSPE_SPU} ${XSPE_X86} ${XSPE_ISEL_CORE} 
 xspe_eval_test(rec_calltrap ${XSPE_CORE} ${XSPE_SPU} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${rec_core}/package.lisp
     ${rec_core}/regmap.lisp ${rec_t}/unfitm.lisp ${rec_core}/hosts.lisp ${rec_core}/emit.lisp ${rec_emitx86} ${rec_core}/vec.lisp
     ${rec_core}/space.lisp ${rec_gen} ${rec_core}/genx86.lisp ${rec_t}/calltrap.lisp)
+# fused single-comparison :trap branch on x86-64 (rec_trapjcc)
+xspe_eval_test(rec_trapjcc ${XSPE_CORE} ${XSPE_CORE_FLAGCC} ${XSPE_SPU} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${rec_core}/package.lisp
+    ${rec_core}/regmap.lisp ${rec_t}/unfitm.lisp ${rec_core}/hosts.lisp ${rec_core}/emit.lisp ${rec_emitx86} ${rec_core}/vec.lisp
+    ${rec_core}/space.lisp ${rec_gen} ${rec_core}/genx86.lisp ${rec_core}/emitflagbranch.lisp ${rec_t}/trapjcc.lisp)
 # which seeds are known behind an instruction whose first variant leaves cases to others
 xspe_eval_test(rec_seedforget ${XSPE_CORE} ${XSPE_SPU} ${XSPE_PPC} ${XSPE_A64_EL0} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86}
     ${rec_core}/package.lisp ${rec_core}/regmap.lisp ${rec_t}/unfitm.lisp ${rec_core}/hosts.lisp ${rec_core}/emit.lisp ${rec_emitx86}

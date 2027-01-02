@@ -311,9 +311,13 @@
     "optional host hook (p shared-p-fn) -> (values inner-idx other-idx) for shared-producer :cc CSE")
   (defvar *rec-gen-flag-vals-fn* nil
     "optional host hook (order share max-pairs) -> flag/value reuse pair list")
+  (defvar *rec-gen-trap-cc-fn* nil
+    "optional host hook (plan) -> branch form reading live host flags for a single-comparison :trap plan")
+  (defvar *rec-gen-trap-cc-root* nil
+    "bound to the :trap plan cons cell during GEN-PLAN when emitting its comparison alone")
 
   (defun gen-steps (steps params args okinds want new-var emit call constraints widen
-                    &key skip-first keep-mid)
+                    &key skip-first keep-mid flags-only)
     "the forms (through EMIT) of a tile that runs STEPS (isel's X86-TILE-STEPS: a flag pair, a form with
      fixed registers, an 8-bit result) on ARGS (its PARAMS' values, of OKINDS) -> the variable holding
      its result (or (values res mid) when KEEP-MID is true); WANT the preferred result register.
@@ -335,8 +339,10 @@
          has no byte form (IA-32's ESI and EDI).
      NEW-VAR makes a variable of a type, CALL the form emitting a form on its operands' values (in its
      operand order)"
-    (let* ((run-steps (if skip-first (cdr steps) steps))
-           (res (funcall new-var 'u8)) (mid nil) (prev nil) (early nil)
+    (let* ((run-steps (cond (flags-only (list (first steps)))
+                            (skip-first (cdr steps))
+                            (t steps)))
+           (res (unless flags-only (funcall new-var 'u8))) (mid nil) (prev nil) (early nil)
            (regs (loop for a in args for k in okinds when (and a (eq k :i64)) collect a))
            (mask (reduce #'logior
                          (loop for s in run-steps
@@ -464,10 +470,10 @@
             (loop for (x . sv) in saved do (funcall emit `(rec-restore-if ,x ,sv)))
             (setq prev (and (null target) (remove-if-not #'symbolp reads)))))
         (when (and keep-mid mid) (funcall emit `(rec-pin ,mid)))
-        (when (and mid (not keep-mid)) (funcall emit `(rec-temp-free ,mid ,res)))
+        (when (and mid (not keep-mid)) (funcall emit `(rec-temp-free ,mid ,(or res 255))))
         (loop for a in args for k in okinds
-              when (and a (eq k :i64)) do (funcall emit `(rec-temp-free ,a ,res)))
-        (if keep-mid (values res mid) res))))
+              when (and a (eq k :i64)) do (funcall emit `(rec-temp-free ,a ,(or res 255))))
+        (cond (flags-only nil) (keep-mid (values res mid)) (t res)))))
 
   (defun shared-cc-info (p &optional shared-p-fn)
     "dispatch to the host's *REC-GEN-SHARED-CC-FN* hook when registered"
@@ -4299,13 +4305,10 @@
            (reordered-p (eq (third emitted) t)) (kept-order-p (eq (third emitted) :kept))
            ;; a trap condition (isel's (:trap) write): its value's register once its plan ran,
            ;; its register class (:i64 or :v128), and where its test's jump to the cold/interpreter way is
-           (trap (and (find :trap writes :key #'caar) t)) (trap-root nil) (trap-kind :i64) (trap-tested nil)
+           (trap (and (find :trap writes :key #'caar) t)) (trap-w (and trap (find :trap order :key #'caar)))
+           (trap-root nil) (trap-kind :i64) (trap-tested nil)
            ;; what the tests of single registers (isel's (:trap R) writes) that were written here have found, or'ed
            (tests-root (and (find-if #'register-test-p writes) (gensym "TESTS")))
-           (trap-check (lambda ()
-                         (cond ((not (eq trap-kind :v128)) `(rec-trap-check ,trap-root))
-                               (tests-root `(rec-vtrap-check (rec-vtrap-or ,tests-root ,trap-root)))
-                               (t `(rec-vtrap-check ,trap-root)))))
            (slow (and trap (gensym "SLOW")))
            (slow2 (and trap *rec-gen-store-watch* (find :store writes :key #'caar) (gensym "SLOW2")))
            (use-cold (and trap (gensym "TCOLD")))
@@ -4318,6 +4321,27 @@
            (early (trap-first-p writes early-trap))
            (has-gpr-write (and (> (length main) 1) (some (lambda (w) (eq (caar w) :gpr)) main)))
            (flag-vals (variant-flag-val-pairs order share (flag-val-headroom writes order share)))
+           (trap-jcc
+             (when (and trap-w
+                        (null tests-root)
+                        *rec-gen-trap-cc-fn*
+                        (eq (plan-kind (car trap-w) (cdr trap-w)) :i64)
+                        (not (plan-root-shared-p (cdr trap-w) share))
+                        (not (some (lambda (fv)
+                                     (or (eq (first fv) (cdr trap-w))
+                                         (eq (second fv) (cdr trap-w))))
+                                   flag-vals))
+                        (or early
+                            (null (loop for w in (cdr (member trap-w order :test #'eq))
+                                        until (eq (caar w) :store)
+                                        when (not (then-write-p w)) collect w))))
+               (funcall *rec-gen-trap-cc-fn* (cdr trap-w))))
+           (trap-check (lambda ()
+                         (if trap-jcc
+                             trap-jcc
+                             (cond ((not (eq trap-kind :v128)) `(rec-trap-check ,trap-root))
+                                   (tests-root `(rec-vtrap-check (rec-vtrap-or ,tests-root ,trap-root)))
+                                   (t `(rec-vtrap-check ,trap-root))))))
            (fv-split-w (and allow-fv-split (not trap) (not calls) flag-vals
                             (not (and share (getf (cdr share) :spill)))
                             (find-if (lambda (w)
@@ -4713,28 +4737,29 @@
                            (return-from emit-write acc)))))
                    (unless (eq same t)
                      (multiple-value-bind (forms root vs)
-                         (gen-plan plan kind
-                                   (cond (single
-                                          (if (eq kind :v128) `(rec-vec-want ,(second target)) `(rec-gpr-want ,(second target))))
-                                         ((and (not trap) (not calls) (not no-commit) (not same)
-                                               (eq kind :v128) (eq (car target) :slot)
-                                               (not (member (second target)
-                                                            (writes-slot-reads (remove w order :test #'eq))
-                                                            :test #'eq)))
-                                          `(rec-vslot-want (rec-state-off ,(second target))))
-                                         ((and (not trap) (not calls) (not no-commit) (not same)
-                                               (eq kind :v128) (eq (car target) :rf) (gen-vec-file-p (second target))
-                                               (not (member target
-                                                            (mapcan (lambda (ow)
-                                                                      (plan-vec-file-elems (cdr ow)
-                                                                                           (plan-kind (car ow) (cdr ow)) t))
-                                                                    (remove w order :test #'eq))
-                                                            :test #'equal)))
-                                          `(rec-vslot-want (rec-file-off ,(second target) ,(third target))))
-                                         (t 255))
-                                   share
-                                   ;; a write left out under a static test: what it computes is not there for the others
-                                   (and same (list (list plan :same))))
+                         (let ((*rec-gen-trap-cc-root* (and trap-jcc (eq (car target) :trap) plan)))
+                           (gen-plan plan kind
+                                     (cond (single
+                                            (if (eq kind :v128) `(rec-vec-want ,(second target)) `(rec-gpr-want ,(second target))))
+                                           ((and (not trap) (not calls) (not no-commit) (not same)
+                                                 (eq kind :v128) (eq (car target) :slot)
+                                                 (not (member (second target)
+                                                              (writes-slot-reads (remove w order :test #'eq))
+                                                              :test #'eq)))
+                                            `(rec-vslot-want (rec-state-off ,(second target))))
+                                           ((and (not trap) (not calls) (not no-commit) (not same)
+                                                 (eq kind :v128) (eq (car target) :rf) (gen-vec-file-p (second target))
+                                                 (not (member target
+                                                              (mapcan (lambda (ow)
+                                                                        (plan-vec-file-elems (cdr ow)
+                                                                                             (plan-kind (car ow) (cdr ow)) t))
+                                                                      (remove w order :test #'eq))
+                                                              :test #'equal)))
+                                            `(rec-vslot-want (rec-file-off ,(second target) ,(third target))))
+                                           (t 255))
+                                     share
+                                     ;; a write left out under a static test: what it computes is not there for the others
+                                     (and same (list (list plan :same)))))
                        ;; one plan's variables apart from another's
                        (let ((alist (mapcar (lambda (v) (cons (car v) (gensym (symbol-name (car v))))) vs)))
                          (setq forms (rename-vars alist forms) root (rename-vars alist root)
@@ -4857,8 +4882,9 @@
                  "the trap conditions' value and its test, before what may not run where they hold"
                  (when tests-root (error "~S: tests of single registers beside what may not run before its own" writes))
                  (emit-write (find :trap order :key #'caar))
-                 (push `(setq ,slow ,(if (eq trap-kind :v128) `(rec-vtrap-check ,trap-root) `(rec-trap-check ,trap-root))) emit)
-                 (push (if (eq trap-kind :v128) `(rec-vtemp-free ,trap-root 255) `(rec-temp-free ,trap-root 255)) emit)
+                 (push `(setq ,slow ,(funcall trap-check)) emit)
+                 (unless trap-jcc
+                   (push (if (eq trap-kind :v128) `(rec-vtemp-free ,trap-root 255) `(rec-temp-free ,trap-root 255)) emit))
                  (setq trap-tested t)))
         (when call-trap (emit-trap-first))
         (when calls

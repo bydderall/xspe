@@ -1,0 +1,11 @@
+64-ne: fused -> b.cond(1)
+64-sl: fused -> b.cond(11)
+64-ul: fused -> b.cond(3)
+32-sl: fused -> b.cond(11)
+early-trap: fused
+guard-intervening-write: unfused
+guard-shared-root: unfused
+guard-fcc: unfused
+exec: signed/unsigned + ADDS-clobber OK (bytes: fused=8 unfused=12 saved=4)
+trapjca: OK
+[exit 0]

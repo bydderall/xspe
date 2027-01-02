@@ -709,6 +709,11 @@
          (declare (ignore rkind))
          (let ((steps (op-steps op))
                (fv-prod (find-if (lambda (e) (and (eq (first e) p) (null (third e)))) *rec-gen-flag-vals*)))
+           (when (eq p *rec-gen-trap-cc-root*)
+             (gen-steps steps (getf (tile-of op) :params) (funcall operands p) okinds 255
+                        new-var emit (lambda (form vals) (gen-x86-form-call (x86f-name form) vals))
+                        #'isel::x86-constraints nil :flags-only t)
+             (return-from gen-x86-op nil))
            (multiple-value-bind (inner-idx other-idx) (shared-cc-info p *rec-gen-shared-p*)
              (if inner-idx
                  (let* ((v-inner (funcall node (nth inner-idx children) (nth inner-idx okinds) 255))

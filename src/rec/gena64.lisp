@@ -57,6 +57,17 @@
     "does KIND live in an A64 SIMD/FP V register?"
     (member kind '(:v128 :f32 :f64)))
 
+  (defun a64-trap-cc-jcc (plan)
+    "the A64 host hook of a single-comparison :trap plan: B.cond on its live NZCV"
+    (when (and (consp plan) (eq (car plan) :op) (eq (third plan) :i64)
+               (consp (second plan)) (eq (car (second plan)) :cc)
+               (eq (sixth (second plan)) :cset))
+      (let ((code (getf (tile-of (second plan)) :cond)))
+        (when (integerp code)
+          `(rec-a64-bcond ,code)))))
+
+  (setq *rec-gen-trap-cc-fn* #'a64-trap-cc-jcc)
+
   (defun gen-a64-op (p kind want new-var emit operands node const-slot)
     "A64 :op emitter callback for GEN-PLAN-CORE"
     (declare (ignore kind node const-slot))
@@ -65,12 +76,17 @@
                      do (cond ((eq k :i64) (funcall emit `(rec-temp-free ,a ,gpr-keep)))
                               ((a64-vec-kind-p k) (funcall emit `(rec-vtemp-free ,a ,vec-keep))))))
              (cc-node ()
-               (let ((tile (tile-of (second p))) (args (funcall operands p)) (r (funcall new-var 'u8)))
+               (let* ((tile (tile-of (second p))) (args (funcall operands p)))
                  (funcall emit `(rec-a64 ,(a64-cc-word tile (first args) (second args))))
-                 (funcall emit `(setq ,r (rec-dest ,want 255 255 255)))
-                 (funcall emit `(rec-a64 ,(a64-consumer-word tile r args)))
-                 (free-operands args (fourth p) r 255)
-                 r))
+                 (if (eq p *rec-gen-trap-cc-root*)
+                     (progn
+                       (free-operands args (fourth p) 255 255)
+                       nil)
+                     (let ((r (funcall new-var 'u8)))
+                       (funcall emit `(setq ,r (rec-dest ,want 255 255 255)))
+                       (funcall emit `(rec-a64 ,(a64-consumer-word tile r args)))
+                       (free-operands args (fourth p) r 255)
+                       r))))
              (fcc-node ()
                (let* ((tile (tile-of (second p)))
                       (args (funcall operands p))

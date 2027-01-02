@@ -1,0 +1,10 @@
+64-ne: fused -> JNE.REL32 (unfused uses SETNE.R/M8 + rec-trap-check)
+64-sl: fused -> JL.REL32 (unfused uses SETL.R/M8 + rec-trap-check)
+64-ul: fused -> JB.REL32 (unfused uses SETB.R/M8 + rec-trap-check)
+32-sl: fused -> JL.REL32 (unfused uses SETL.R/M8 + rec-trap-check)
+early-trap: fused
+guard-intervening-add: unfused
+guard-shared-root: unfused
+bytes: fused=9 unfused=17 saved=8
+trapjcc: OK
+[exit 0]

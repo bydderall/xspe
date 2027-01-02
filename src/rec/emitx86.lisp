@@ -1616,6 +1616,12 @@
   (rec-x86 (rec-form jne.rel32) 0 0 0 0)
   *rec-pos*)
 
+(defun rec-trap-jcc (form-idx)
+  "jump to the interpreter's way on live EFLAGS (Jcc rel32 form FORM-IDX) -> where its rel32 ends"
+  (declare (type u32 form-idx))
+  (rec-x86 form-idx 0 0 0 0)
+  *rec-pos*)
+
 (defun rec-cond-skip (r)
   "the test of a predicate condition's value in register R (its low 32 bits):
    a jump past the instruction's body where it is 0 -> where that jump's
