@@ -123,12 +123,12 @@ if(TARGET xcc)
             ${PROJECT_SOURCE_DIR}/tools/ctil/c/pool.c)
     # builtin.c alone, not linked: its clock is Windows' own but under xcc, whose libc has clock_gettime
     add_test(NAME tools_cc_win32_builtin_xcc
-        COMMAND $<TARGET_FILE:xcc> -c -o ${CMAKE_CURRENT_BINARY_DIR}/tools_cc_win32_builtin.o
+        COMMAND $<TARGET_FILE:xcc> --syslib -c -o ${CMAKE_CURRENT_BINARY_DIR}/tools_cc_win32_builtin.o
             -DCTIL_NO_POOL -DCTIL_NO_GPU -D_WIN32=1
             -I${PROJECT_SOURCE_DIR}/tools/btil/src -I${PROJECT_SOURCE_DIR}/tools/ctil/c -I${PROJECT_SOURCE_DIR}/tools/ctil/resolute/common
             ${PROJECT_SOURCE_DIR}/tools/btil/src/builtin.c)
     add_test(NAME tools_cc_gpudisp_xcc
-        COMMAND $<TARGET_FILE:xcc> -c -o ${CMAKE_CURRENT_BINARY_DIR}/tools_cc_gpudisp.o
+        COMMAND $<TARGET_FILE:xcc> --syslib -c -o ${CMAKE_CURRENT_BINARY_DIR}/tools_cc_gpudisp.o
             -DCTIL_HAVE_VULKAN_H=1 -D__linux__=1 -D__unix__=1
             -I${PROJECT_SOURCE_DIR}/tools/btil/src -I${PROJECT_SOURCE_DIR}/tools/ctil/c -I${PROJECT_SOURCE_DIR}/tools/ctil/resolute/common
             -I${PROJECT_SOURCE_DIR}/tools/ctil/resolute/vulkan
