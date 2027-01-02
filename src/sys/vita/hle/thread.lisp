@@ -554,6 +554,15 @@
           ((timeout-now-p timeout) +kerr-wait-timeout+)
           (t (thread-block kind key (timeout-usec timeout)) 0))))
 
+(defun mutex-handoff (o kind key)
+  "release mutex O and hand it to the longest-waiting thread on (KIND KEY)"
+  (declare (type u32 o kind key))
+  (setf (aref *obj-a* o) 0 (aref *obj-resv* o) 0)
+  (let ((w (thread-wake-first kind key)))
+    (declare (type u32 w))
+    (when (< w +max-threads+) (setf (aref *obj-resv* o) (+ w 1))))
+  nil)
+
 (defun mutex-unlock (o kind key count)
   "unlock mutex O COUNT times; the last unlock hands it to the thread that has waited longest, as the kernel
    does, so the unlocking thread cannot take it back before that thread runs"
@@ -562,10 +571,7 @@
         ((< (aref *obj-b* o) count) (if (= kind +w-mutex+) +kerr-mutex-unlocked+ +kerr-lwmutex-unlocked+))
         (t (setf (aref *obj-b* o) (- (aref *obj-b* o) count))
            (when (= (aref *obj-b* o) 0)
-             (setf (aref *obj-a* o) 0 (aref *obj-resv* o) 0)
-             (let ((w (thread-wake-first kind key)))
-               (declare (type u32 w))
-               (when (< w +max-threads+) (setf (aref *obj-resv* o) (+ w 1)))))
+             (mutex-handoff o kind key))
            0)))
 
 (defvhle "sceKernelCreateMutex" :ret :u32 :args ((name :addr) (attr :u32) (count :i32))
@@ -586,7 +592,8 @@
         (mutex-lock o +w-mutex+ uid count 0)
         #x80028145)))                                        ; SCE_KERNEL_ERROR_MUTEX_FAILED_TO_OWN
 (defvhle "sceKernelUnlockMutex" :ret :u32 :args ((uid :u32) (count :i32)) (with-mutex (o uid) (mutex-unlock o +w-mutex+ uid count)))
-(defvhle "sceKernelDeleteMutex" :ret :u32 :args ((uid :u32)) (with-mutex (o uid) (obj-delete o) (thread-wake +w-mutex+ uid) 0))
+(defvhle "sceKernelDeleteMutex" :ret :u32 :args ((uid :u32))
+  (with-mutex (o uid) (setf (aref *obj-resv* o) 0) (obj-delete o) (thread-wake +w-mutex+ uid) 0))
 
 ;;; ---- lightweight mutexes: a mutex whose UID is the first word of the guest's work area ------------------
 
@@ -616,7 +623,7 @@
 (defvhle "sceKernelUnlockLwMutex" :ret :u32 :args ((work :u32) (count :i32)) (with-lwmutex (o work) (mutex-unlock o +w-lwmutex+ work count)))
 (defvhle "sceKernelUnlockLwMutex2" :ret :u32 :args ((work :u32) (count :i32)) (with-lwmutex (o work) (mutex-unlock o +w-lwmutex+ work count)))
 (defvhle "sceKernelDeleteLwMutex" :ret :u32 :args ((work :addr))
-  (with-lwmutex (o work) (obj-delete o) (mem-write 32 work 0 :le) (thread-wake +w-lwmutex+ work) 0))
+  (with-lwmutex (o work) (setf (aref *obj-resv* o) 0) (obj-delete o) (mem-write 32 work 0 :le) (thread-wake +w-lwmutex+ work) 0))
 
 ;;; ---- event flags: a the pattern, b the attributes ---------------------------------------------------
 
@@ -680,17 +687,17 @@
       (0 (if (/= (aref *obj-a* o) (1+ i))
              (if (= mkind +w-mutex+) +kerr-mutex-not-owned+ +kerr-lwmutex-not-owned+)
              (progn
-               (setf (aref *thr-saved* i) (aref *obj-b* o) (aref *obj-a* o) 0 (aref *obj-b* o) 0
+               (setf (aref *thr-saved* i) (aref *obj-b* o) (aref *obj-b* o) 0
                      (aref *thr-signaled* i) 0 (aref *thr-result* i) 0)
-               (thread-wake mkind mkey)
+               (mutex-handoff o mkind mkey)
                (if (= (thread-block-once ckind cobj (wait-end (timeout-usec timeout))) 1)
                    0
-                   (progn (setf (aref *obj-a* o) (1+ i) (aref *obj-b* o) (aref *thr-saved* i)) 0)))))
+                   (progn (setf (aref *obj-a* o) (1+ i) (aref *obj-b* o) (aref *thr-saved* i) (aref *obj-resv* o) 0) 0)))))
       (t
        (when (and (= (thread-phase) 1) (= (thread-timed-out-p) 1)) (setf (aref *thr-result* i) +kerr-wait-timeout+))
        (set-thread-phase 2)
-       (if (= (aref *obj-a* o) 0)
-           (progn (setf (aref *obj-a* o) (1+ i) (aref *obj-b* o) (aref *thr-saved* i))
+       (if (and (= (aref *obj-a* o) 0) (= (lock-reserved-p o (1+ i)) 0))
+           (progn (setf (aref *obj-a* o) (1+ i) (aref *obj-b* o) (aref *thr-saved* i) (aref *obj-resv* o) 0)
                   (set-thread-phase 0)
                   (aref *thr-result* i))
            (progn (thread-block mkind mkey 0) 0))))))
