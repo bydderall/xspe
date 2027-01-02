@@ -1,4 +1,4 @@
-;;;; struct.lisp - a function's blocks as C's statements: if, loops, switch, break, continue, return, a goto for the rest.
+;;;; struct.lisp - a function's blocks as C's statements: if, loops, switch, break, continue, return, or else goto.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; (DEC-STRUCTURE), after DEC-FLOW and the types, -> the function's first statement (DS-).
@@ -1133,21 +1133,20 @@
     (loop (when (or (= v 0) (dec-stmt-value-p v)) (return v)) (setq v (dv-prev v)))))
 
 (defun dec-sr-edge-phi (e x)
-  "the phi that the edge E sets and whose variable is X (0: any), if that is by itself: no other reads X, it reads none"
+  "the phi that the edge E sets and whose variable is X, if it can be the last: it reads no other that E sets. 0: none"
   (declare (type (unsigned-byte 32) e x))
   (let ((v (db-first (dec-sr-to e))) (cell (dec-sr-cell e)) (found 0) (w 0))
     (declare (type (unsigned-byte 32) v cell found w))
     (setq w v)
     (loop
       (when (or (= v 0) (/= (dv-op v) (dop phi))) (return))
-      (when (and (dec-sr-copy-p v (dec-arg v cell)) (or (= x 0) (= (dv-var v) x))) (setq found v) (return))
+      (when (and (dec-sr-copy-p v (dec-arg v cell)) (= (dv-var v) x)) (setq found v) (return))
       (setq v (dv-next v)))
     (when (/= found 0)
       (loop
         (when (or (= w 0) (/= (dv-op w) (dop phi))) (return))
         (when (and (/= w found) (dec-sr-copy-p w (dec-arg w cell))
-                   (or (dec-sr-has-var-p (dec-arg w cell) (dv-var found) 0)
-                       (dec-sr-has-var-p (dec-arg found cell) (dv-var w) 0)))
+                   (dec-sr-has-var-p (dec-arg found cell) (dv-var w) 0))
           (setq found 0)
           (return))
         (setq w (dv-next w))))
@@ -1180,42 +1179,51 @@
            (if (and (/= v 0) (= (dv-var v) x)) (dec-sr-value-stmt v) 0)))
         (t 0)))
 
+(defun dec-sr-step-phi (e c)
+  "the phi that the edge E sets to a step of itself, that the condition C reads and that can be the last; 0: none"
+  (declare (type (unsigned-byte 32) e c))
+  (let ((v (db-first (dec-sr-to e))) (cell (dec-sr-cell e)))
+    (declare (type (unsigned-byte 32) v cell))
+    (loop
+      (when (or (= v 0) (/= (dv-op v) (dop phi))) (return 0))
+      (let ((x (dv-var v)))
+        (declare (type (unsigned-byte 32) x))
+        (when (and (dec-sr-copy-p v (dec-arg v cell)) (dec-sr-has-var-p (dec-arg v cell) x 0) (dec-sr-has-var-p c x 0)
+                   (= (dec-sr-edge-phi e x) v))
+          (return v)))
+      (setq v (dv-next v)))))
+
 (defun dec-sr-for (s p)
   "the while S as a for, if its last statement steps a variable that its condition reads, and P, before it, sets that"
   (declare (type (unsigned-byte 32) s p))
   (let* ((h (ds-block s)) (latch (aref *dec-sr-latch* h)) (last (dec-sr-last (ds-body s))) (kind (ds-kind last))
-         (var 0) (v 0) (only nil) (from 0)
+         (e (logand (ds-value last) #xFFFFFFFF)) (var 0) (v 0) (phi 0) (only nil) (from 0)
          (skips (if (= latch 0) 0 (dec-sr-count (ds-body s) +dec-st-continue+ latch 0))))
-    (declare (type (unsigned-byte 32) h latch last var v from skips) (type (unsigned-byte 8) kind))
+    (declare (type (unsigned-byte 32) h latch last e var v phi from skips) (type (unsigned-byte 8) kind))
     (cond ((= last 0) nil)
           ((and (= kind +dec-st-block+) (= (aref *dec-sr-emits* (ds-block last)) 1))
            (setq from (ds-block last) v (dec-sr-last-value from) only (= (aref *dec-sr-stmts* from) 1))
            (when (/= v 0)
-             (setq var (dv-var v))
              (let ((reads nil))
                (dotimes (k (dec-sr-nreads v))
-                 (when (dec-sr-has-var-p (dec-sr-operand v k) var 0) (setq reads t)))
-               (unless reads (setq var 0)))))
-          ((and (= kind +dec-st-edge+) (= (dec-sr-copies (logand (ds-value last) #xFFFFFFFF)) 1))
-           (let* ((e (logand (ds-value last) #xFFFFFFFF)) (phi (dec-sr-edge-phi e 0)))
-             (declare (type (unsigned-byte 32) e phi))
-             (setq from (dec-sr-from e) only (= (aref *dec-sr-stmts* from) 0))
-             (when (and (/= phi 0) (dec-sr-has-var-p (dec-arg phi (dec-sr-cell e)) (dv-var phi) 0))
-               (setq var (dv-var phi))))))
+                 (when (and (/= (dv-var v) 0) (dec-sr-has-var-p (dec-sr-operand v k) (dv-var v) 0)) (setq reads t)))
+               (when reads (setq var (dv-var v))))))
+          ((and (= kind +dec-st-edge+) (= (ds-init last) 0) (= (ds-step last) 0))
+           (setq from (dec-sr-from e) phi (dec-sr-step-phi e (ds-cond s)) var (if (= phi 0) 0 (dv-var phi))
+                 only (and (= (aref *dec-sr-stmts* from) 0) (= (dec-sr-copies e) 1)))))
     (when (and (/= var 0) (dec-sr-has-var-p (ds-cond s) var 0)
                (= (dec-sr-count (ds-body s) +dec-st-continue+ h 0) 0)
                (or (= skips 0) (and only (= from latch))))
-      (let ((init (dec-sr-init p var)) (before 0))
-        (declare (type (unsigned-byte 32) init before))
+      (let ((init (dec-sr-init p var)) (step 0))
+        (declare (type (unsigned-byte 32) init step))
         (when (or (/= init 0) (> skips 0))
           (setf (ds-kind s) +dec-st-for+ (ds-init s) init)
           (when (> skips 0) (decf (aref *dec-sr-gotos* latch) skips))
-          (if (and (/= v 0) (not only))
-              (setf (ds-step s) (dec-sr-value-stmt v))
-              (progn
-                (setq before (dec-sr-before (ds-body s) last))
-                (if (= before 0) (setf (ds-body s) 0) (setf (ds-next before) 0))
-                (setf (ds-step s) (if (/= v 0) (dec-sr-value-stmt v) last))))))))
+          ;; the step out of the last statement, which then says nothing if that was all of it
+          (cond ((/= v 0) (setq step (dec-sr-value-stmt v)))
+                (t (setq step (dec-sr-new +dec-st-edge+))
+                   (when (/= step 0) (setf (ds-value step) e (ds-init step) phi (ds-step last) phi))))
+          (setf (ds-step s) step)))))
   nil)
 
 (defun dec-sr-shape (s p)
