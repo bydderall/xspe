@@ -115,6 +115,7 @@
 (defconstant +dec-end-switch+ 3)  ; COND a value: SWITCHES' cells (DW-) from S0, S1 of them; the default is S2
 (defconstant +dec-end-return+ 4)  ; COND the value given back, 0: none
 (defconstant +dec-end-never+ 5)   ; a call that does not come back, a trap
+(defconstant +dec-block-pad+ 64)       ; DB-FLAGS: an exception's landing pad, which no edge reaches (cxx.lisp)
 (defconstant +dec-blk-irreducible+ 128) ; DB-FLAGS: an edge goes back to this block from one that it does not dominate
 (define-soa (dec-block :conc-name db-) 8191
   (pc (unsigned-byte 32)) (end (unsigned-byte 8)) (flags (unsigned-byte 8))

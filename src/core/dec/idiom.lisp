@@ -494,7 +494,7 @@
         ;; a multiplier with a bit more than the register: the product with M - 2^w, and x added back
         (dec-id-match t0 (add (mulhs x (:c m)) x) (when (half m) (return-from rules (values x m 0 (+ w k)))))
         (dec-id-match t0 (sub (mulhs x (:c m)) x)
-          (unless (half m) (return-from rules (values x (- (ash 1 (min w 64)) m) 1 (+ w k)))))
+          (unless (or (= m 0) (half m)) (return-from rules (values x (- (ash 1 (min w 64)) m) 1 (+ w k)))))
         (when (> k 0)                             ; |x| <= 2^(s-1), so the product fits when |m| < 2^(w-s)
           (dec-id-match t0 (mul x (:c m))
             (let ((size (if (half m) (dec-id-cut w (dec-id-minus m)) m)))
@@ -666,7 +666,7 @@
                           (dec-id-match c (ne r2 (:c 0))
                             (when (and (dec-id-same-p r2 r) (= (db-s1 b2) here) (= (db-s0 b2) b3)) (setq right t)))
                           (when (and right (= found 0) (dec-id-same-p r r0) (dec-id-same-p x1 x) (< 0 k (1- w))
-                                     (= (dec-id-cut w (+ n m 1)) 0))
+                                     (= (dec-id-cut w (wrap 64 (+ n m 1))) 0))
                             (setq found (dec-id-make srem w x (dec-id-k w (ash 1 (logand k 63)))))))))))))))))
     found))
 
@@ -1478,12 +1478,14 @@
       ((= op (dop load))
        (let ((a (dv-a v)))                        ; the same byte, however the machine makes the address wider
          (declare (type (unsigned-byte 32) a))
-         (when (and (dec-id-is a zext sext) (= (dv-width (dv-a a)) 32)) (dec-set-arg v 0 (dv-a a))))
+         (when (and (= *dec-address-bits* 32) (dec-id-is a zext sext) (= (dv-width (dv-a a)) 32))
+           (dec-set-arg v 0 (dv-a a))))
        0)
       ((= op (dop store))
        (let ((a (dv-a v)))
          (declare (type (unsigned-byte 32) a))
-         (when (and (dec-id-is a zext sext) (= (dv-width (dv-a a)) 32)) (dec-set-arg v 0 (dv-a a))))
+         (when (and (= *dec-address-bits* 32) (dec-id-is a zext sext) (= (dv-width (dv-a a)) 32))
+           (dec-set-arg v 0 (dv-a a))))
        0)
       ((or (= w 0) (dec-op-effect-p op)) 0)
       (t
@@ -1859,6 +1861,21 @@
                      (setf (db-cond b) n)))))))
   nil)
 
+(defun dec-id-unwrap-results ()
+  "point every result/clobber directly at its call if demand narrowing wrapped the call in a cast"
+  (loop for b of-type (unsigned-byte 32) from 1 to (db-count)
+        do (let ((v (db-first b)))
+             (declare (type (unsigned-byte 32) v))
+             (loop
+               (when (= v 0) (return))
+               (when (and (= (dv-to v) 0) (dec-id-is v result clobber))
+                 (let ((c (dec-value-of (dv-a v))))
+                   (declare (type (unsigned-byte 32) c))
+                   (when (and (dec-id-is c zext sext trunc) (= (dv-op (dv-a c)) (dop call)))
+                     (dec-set-arg v 0 (dv-a c)))))
+               (setq v (dv-next v)))))
+  nil)
+
 (defun dec-idioms ()
   "the current function's values made plainer -> how many are left"
   (dec-id-unreached)
@@ -1878,6 +1895,8 @@
       (when (< *dec-id-changes* 4)                ; the exact rules are nearly done: what is not read may go
         (dec-id-demand)
         (dec-id-demand-sweep)
+        (setq left (dec-settle))
+        (dec-id-unwrap-results)
         (setq left (dec-settle)))
       (when (or (= *dec-id-changes* 0) (dec-full-p)) (return)))
     (unless (dec-full-p) (dec-id-stepped) (setq left (dec-settle)))

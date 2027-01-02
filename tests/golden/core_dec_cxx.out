@@ -101,5 +101,5 @@ library: 3 named
   10020 - score 0 flags 0
   10030 stop score 1000 flags 72
   parameters of copy: 2, the second n
-  landing pads: 0 128
+  landing pads: 0 64
 [exit 0]

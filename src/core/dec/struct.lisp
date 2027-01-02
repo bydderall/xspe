@@ -229,7 +229,12 @@
     (when (= op (dop arg)) (dec-sr-param v))
     ;; nothing reads it: it reads nothing either
     (when (and (= uses 0) (not (dec-op-effect-p op)))
-      (dotimes (k (dec-nargs v)) (decf (aref *dec-sr-uses* (dec-arg v k))))
+      (dotimes (k (dec-nargs v))
+        (let ((x (dec-arg v k)))
+          (declare (type (unsigned-byte 32) x))
+          (when (and (/= x 0) (> (aref *dec-sr-uses* x) 0)
+                     (or (/= op (dop phi)) (/= (db-order (de-from (+ (db-preds b) k))) 0)))
+            (decf (aref *dec-sr-uses* x)))))
       (return-from dec-sr-hold-value nil))
     (when (and (= (dv-var v) 0) (> uses 0))
       (setq inside (dec-sr-inside-p v))

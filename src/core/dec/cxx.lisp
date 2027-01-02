@@ -70,7 +70,6 @@
 
 ;; where the unwind tables go on: a landing pad's address
 (define-soa (dec-cx-pad :conc-name cxp-) 65535 (addr (unsigned-byte 64)))
-(defconstant +dec-block-pad+ 128) ; DB-FLAGS: an exception's landing pad, which no edge reaches
 
 ;;; ---- tables of one function ------------------------------------------------------------------------------------
 
@@ -180,8 +179,9 @@
         (when (and (= kind +dec-ty-ptr+) (= (aref *dec-cx-prims* (* 16 +dec-ty-void+)) 0))
           (let ((v (dt-alloc)))
             (declare (type (unsigned-byte 32) v))
-            (setf (dt-kind v) +dec-ty-void+ (dt-size v) 0 (dt-elem v) 0 (dt-len v) 0 (dt-fields v) 0 (dt-base v) 0
-                  (dt-name v) 0 (dt-flags v) 0 (aref *dec-cx-prims* (* 16 +dec-ty-void+)) v)))
+            (when (/= v 0)
+              (setf (dt-kind v) +dec-ty-void+ (dt-size v) 0 (dt-elem v) 0 (dt-len v) 0 (dt-fields v) 0 (dt-base v) 0
+                    (dt-name v) 0 (dt-flags v) 0 (aref *dec-cx-prims* (* 16 +dec-ty-void+)) v))))
         (when (= kind +dec-ty-ptr+) (setf (dt-elem ty) (aref *dec-cx-prims* (* 16 +dec-ty-void+))))))
     ty))
 
@@ -452,7 +452,9 @@
           nil)
       (loop (let ((c (dec-image-byte at)))
               (declare (type (unsigned-byte 8) c))
-              (when (or (= c 64) (= c 0) (> (- at start) 1024)) (return))
+              (when (or (= c 64) (= c 0) (> (- at start) 1024))
+                (when (/= c 64) (setq ok 0))
+                (return))
               (unless (= (dec-image-byte start) 63) (dec-text-put c))
               (setq at (wrap 64 (1+ at)))))
       (setf (aref *dec-cx-stack* n) (dec-text-done))

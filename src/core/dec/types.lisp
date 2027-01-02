@@ -943,12 +943,14 @@
                    (dec-ty-unify (dec-ty-cell (tl-node top) at 0 0) (tl-node i))
                    (setf (tl-top i) top (tl-size top) (max (tl-size top) (wrap 32 (+ at (tl-size i))))))
                  (progn
-                   ;; one whose address went out may go on up to the next
+                   ;; one whose address went out may go on up to the next, clamped at sp+0 for negative local slots
                    (when (and (/= top 0) (= (tl-open top) 1) (/= (tl-node top) 0)
                               (let ((c (tn-first (dec-ty-find (tl-node top))))) (declare (type (unsigned-byte 32) c))
-                                (or (= c 0) (/= (tn-step (dec-ty-find (tl-node top))) 0) (/= (tc-stride c) 0)))
-                              (< (- (tl-imm i) (tl-imm top)) 65536))
-                     (setf (tl-size top) (wrap 32 (- (tl-imm i) (tl-imm top)))))
+                                (or (= c 0) (/= (tn-step (dec-ty-find (tl-node top))) 0) (/= (tc-stride c) 0))))
+                     (let ((cap (if (and (< (tl-imm top) 0) (> (tl-imm i) 0)) 0 (tl-imm i))))
+                       (declare (type (signed-byte 64) cap))
+                       (when (< (- cap (tl-imm top)) 65536)
+                         (setf (tl-size top) (max (tl-size top) (wrap 32 (- cap (tl-imm top))))))))
                    (setf (tl-top i) i)
                    (setq top i)))))
   nil)
@@ -1675,9 +1677,11 @@
   "the bytes of the type TY, which may be a structure whose members are not made yet"
   (declare (type (unsigned-byte 32) ty))
   (if (and (= (dt-kind ty) +dec-ty-struct+) (/= (aref *dec-ty-owner* ty) 0))
-      (let* ((o (dec-ty-find (aref *dec-ty-owner* ty))) (a (dec-ty-align-of o)))
-        (declare (type (unsigned-byte 32) o a))
-        (if (/= (tn-step o) 0) (tn-step o) (wrap 32 (* a (ceiling (dec-ty-extent o) a)))))
+      (let* ((o (dec-ty-find (aref *dec-ty-owner* ty))) (a (dec-ty-align-of o)) (ext (dec-ty-extent o)))
+        (declare (type (unsigned-byte 32) o a ext))
+        (if (and (/= (tn-step o) 0) (>= (tn-step o) ext) (= 0 (mod (tn-step o) a)))
+            (tn-step o)
+            (wrap 32 (* a (ceiling ext a)))))
       (dt-size ty)))
 
 (defun dec-ty-fill-struct (o)
@@ -1701,13 +1705,16 @@
           (setq ty (if (/= size 0) (dec-ty-type in 1) (dec-ty-object-type in 1)))
           (cond
             ((/= (tc-stride c) 0)
-             ;; as many elements as there is room before what comes next; 0: nothing tells
+             ;; as many elements as there is room before what comes next; 0: nothing tells (valid only as trailing FAM)
              (let ((len (if (> next at) (floor (- next at) (tc-stride c)) 0)) (one (dec-ty-size-of ty)))
                (declare (type (unsigned-byte 32) len one))
-               (when (or (= one 0) (/= one (tc-stride c)))     ; the element's size is not what its members say
-                 (when (or (= one 0) (> one (tc-stride c)))
-                   (setq ty (dec-ty-make +dec-ty-array+ (tc-stride c) (dec-ty-make +dec-ty-uint+ 1 0 0)
-                                         (tc-stride c)))))
+               (when (/= one (tc-stride c))     ; the element's size must match tc-stride
+                 (setq ty (dec-ty-make +dec-ty-array+ (tc-stride c) (dec-ty-make +dec-ty-uint+ 1 0 0)
+                                       (tc-stride c))))
+               (when (and (= len 0)
+                          (or (= at 0) (< (1+ i) n)
+                              (and (/= (tn-step o) 0) (> (tn-step o) (+ at (tc-stride c))))))
+                 (setq len 1))
                (setq size (wrap 32 (* (max len 1) (tc-stride c))) align (max align (dec-ty-align (tc-stride c)))
                      ty (dec-ty-make +dec-ty-array+ (wrap 32 (* len (tc-stride c))) ty len))))
             ((= size 0)
@@ -1719,7 +1726,10 @@
             (t (setq align (max align (dec-ty-align size)))))
           (setq last (dec-ty-member at ty last) end (+ at size))
           (when (= (dt-fields type) 0) (setf (dt-fields type) last)))))
-    (setf (dt-size type) (if (/= (tn-step o) 0) (tn-step o) (wrap 32 (* align (ceiling end align))))))
+    (setf (dt-size type)
+          (if (and (/= (tn-step o) 0) (>= (tn-step o) end) (= 0 (mod (tn-step o) align)))
+              (tn-step o)
+              (wrap 32 (* align (ceiling end align))))))
   nil)
 
 (defun dec-ty-fill ()
@@ -2135,9 +2145,11 @@
 (defun dec-ty-join (v w)
   "the webs of the values V and W are one, if both are held and nothing of one clashes with the other"
   (declare (type (unsigned-byte 32) v w))
-  (let ((p (aref *dec-ty-id* v)) (q (aref *dec-ty-id* w)))
+  (let ((p (aref *dec-ty-id* v)) (q (aref *dec-ty-id* w))
+        (fv (and (/= (dv-type v) 0) (= (dt-kind (dv-type v)) +dec-ty-float+)))
+        (fw (and (/= (dv-type w) 0) (= (dt-kind (dv-type w)) +dec-ty-float+))))
     (declare (type (unsigned-byte 32) p q))
-    (when (and (/= p 0) (/= q 0) (= (dv-width v) (dv-width w)))
+    (when (and (/= p 0) (/= q 0) (= (dv-width v) (dv-width w)) (eq fv fw))
       (setq p (dec-ty-web-of p) q (dec-ty-web-of q))
       (when (and (/= p q) (dec-ty-apart-p p q))
         (setf (aref *dec-ty-web* q) p)

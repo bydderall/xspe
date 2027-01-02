@@ -25,6 +25,9 @@
 (defun dec-image-add (addr size at flags name)
   "the SIZE bytes at AT of *DEC-BYTES* are at ADDR -> the segment, 0: no room"
   (declare (type (unsigned-byte 64) addr size) (type (unsigned-byte 32) at name) (type (unsigned-byte 8) flags))
+  (when (and (not (logtest flags +dec-seg-zero+))
+             (or (> at +dec-image-cap+) (> size (- +dec-image-cap+ at))))
+    (return-from dec-image-add 0))
   (let ((g (dg-alloc)))
     (declare (type (unsigned-byte 32) g))
     (when (/= g 0)

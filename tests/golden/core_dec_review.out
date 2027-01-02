@@ -1,0 +1,16 @@
+db-flags-disjoint: 1
+image-oob-at: 0
+image-oob-size: 0
+image-zero-ok: 1
+msvc-nul-stop: 0
+fmt-trailing-pct-stop: 0 0
+sfloor-m0-rejected: 1
+load64-keeps-zext: 1
+load32-strips-zext: 1
+dead-phi-no-underflow: 1 -> 0
+join-float-int-apart: 1
+stack-clamp-sp0: 16
+frame-sub-range: -24..0
+struct-no-mid-fam: 1
+ptr-compound-huge-rejected: 1
+[exit 0]
