@@ -37,6 +37,7 @@ for a in "$@"; do
 	case "$a" in
 	--libc-dir|--cbcaot|--cbcaot-a64) skip=1 ;;
 	-static|--aot-shared) ;;
+	--syslib) echo "$a" >> "$(dirname "$0")/../bundled_args.log" ;;
 	*kit.c)
 		echo "xcc: a capacity is full (7, xcc-out (16777216))" >&2
 		exit 1
@@ -74,7 +75,9 @@ int main(int argc, char **argv)
 			i++;
 			continue;
 		}
-		if (!strcmp(argv[i], "-static") || !strcmp(argv[i], "--aot-shared"))
+		if (log && !strcmp(argv[i], "--syslib"))
+			fprintf(log, "%s\\n", argv[i]);
+		if (!strcmp(argv[i], "-static") || !strcmp(argv[i], "--aot-shared") || !strcmp(argv[i], "--syslib"))
 			continue;
 		out[n++] = argv[i];
 	}
@@ -129,6 +132,10 @@ grep -q "rebuilding xcc in $tmp/build/.xcc-host" "$tmp/log1" || { cat "$tmp/log1
 grep -q "using rebuilt xcc: $tmp/build/.xcc-host/tools/xcc/xcc (XCC 9.9)" "$tmp/log1" || { cat "$tmp/log1"; echo "FAIL: missing rebuilt xcc message"; exit 1; }
 grep -q -- "--libc-dir $tmp/src/tools/xcc/libc" "$tmp/rebuilt_args.log" || { cat "$tmp/rebuilt_args.log"; echo "FAIL: synced libc not passed"; exit 1; }
 grep -q -- "--cbcaot $tmp/dist/cbcaot" "$tmp/rebuilt_args.log" || { cat "$tmp/rebuilt_args.log"; echo "FAIL: cbcaot not forwarded"; exit 1; }
+# --syslib is xcc's own: no cc takes it, and without it xcc's library leaves out the names that are not of standard C
+for l in bundled rebuilt; do
+	grep -qx -- "--syslib" "$tmp/${l}_args.log" || { cat "$tmp/${l}_args.log"; echo "FAIL: the $l xcc got no --syslib"; exit 1; }
+done
 kit1=$(sed -n 's/^== made //p' "$tmp/log1" | tail -n 1)
 [ "$("$kit1")" = "kit built ok" ] || { echo "FAIL: bad kit1 output"; exit 1; }
 
