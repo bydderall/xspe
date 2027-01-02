@@ -2201,6 +2201,8 @@
          (type (simple-array u32 (512)) *rec-aot-rel-pos*) (type (simple-array u64 (512)) *rec-aot-rel-addr*)
          (type (simple-array u8 (512)) *rec-aot-rel-kind*))
 (defparameter *rec-aot* 0 "1: blocks go to the ahead-of-time object (aot.lisp)")
+(declaim (type u8 *rec-aot-no-step*))
+(defparameter *rec-aot-no-step* 0 "1: nothing of the code may go by the interpreter's step: an object for a linker, which has none")
 (defparameter *rec-aot-nrel* 0 "the entry addresses the block being written holds")
 (defparameter *rec-aot-rel-pos* (make-array 512 :element-type '(unsigned-byte 32) :initial-element 0)
   "each one's place in *rec-code*: 256 for a block's own words, 256 for a table at its end (tools/cbcaot/switch.lisp)")

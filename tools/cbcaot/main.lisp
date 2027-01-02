@@ -537,7 +537,7 @@
               ((aot-arg-is n "--tu-obj")
                (when (and (/= exec #xFFFFFFFF) (= *aot-obj* 0))
                  (host-write-string "cbcaot: --exec, --obj, --shared, --dos and --macho cannot be combined") (host-newline) (setq bad 1))
-               (setq i (+ i 1) exec i *aot-obj* 1 *aot-tu-obj* 1))
+               (setq i (+ i 1) exec i *aot-obj* 1 *aot-tu-obj* 1 *rec-aot-no-step* 1))
               ((aot-arg-is n "--shared")
                (when (and (/= exec #xFFFFFFFF) (= *aot-shared* 0))
                  (host-write-string "cbcaot: --exec, --obj, --shared, --dos and --macho cannot be combined") (host-newline) (setq bad 1))

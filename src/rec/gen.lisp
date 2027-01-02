@@ -7244,6 +7244,11 @@
         (multiple-value-bind (more left) (variant-cases-left u fit)
           (setq cases (append cases (list u) more) open (or open left))))))
 
+  (defun variant-closed-p (v fit)
+    "does a case of FIT behind V, a trapped one, take all that V leaves? Code with no interpreter to leave for takes that
+     case at once (*REC-AOT-NO-STEP*): an ahead-of-time block has no cold end"
+    (and (variant-traps-p v) (not (nth-value 1 (variant-cases-left v fit)))))
+
   (defun variants-seed-forgets (v fit)
     "the forms that forget the seeds (REC-SEED-FORGET) in what V, a variant of FIT, and the cases that it leaves
      (VARIANT-CASES-LEFT) write of the state's slots: nothing where a slot keeps its value (PLAN-SAME) in all that run. Of
@@ -7543,7 +7548,7 @@
                                                                 (t
                                                                  '((rec-clear-const-gpr))))
                                                           (variants-seed-forgets v fit))))
-                                 `((and ,@(variant-cond-guards v))
+                                 `((and ,@(and (variant-closed-p v fit) '((= *rec-aot-no-step* 0))) ,@(variant-cond-guards v))
                                    (if emit
                                        (let ,(mapcar (lambda (v) `(,(car v) 0)) vars)
                                          (declare ,@(mapcar (lambda (v) `(type ,(cdr v) ,(car v))) vars)
