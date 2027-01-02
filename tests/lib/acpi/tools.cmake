@@ -127,7 +127,10 @@ endforeach()
 # ASL read by acpiasm and by iasl with its optimizations off (-oa: no constant folding, no shorter NamePaths,
 # 0x01 not made One): the same AML, the header's creator made iasl's (INTL, its version) for it: the samples,
 # asl20.asl, and acpidis's ASL of the set's DSDT
-set(intl --acpi-creator-id INTL --acpi-creator-revision 0x20250807)
+# (the version is in the header's last 4 bytes, little-endian, and another one with each iasl)
+file(READ ${OUT}/sample1.aml rev OFFSET 32 LIMIT 4 HEX)
+string(REGEX REPLACE "^(..)(..)(..)(..)$" "0x\\4\\3\\2\\1" rev "${rev}")
+set(intl --acpi-creator-id INTL --acpi-creator-revision ${rev})
 foreach(f ${SRC}/sample1.asl ${SRC}/sample2.asl ${SRC}/asl20.asl ${OUT}/DSDT.dsl)
     get_filename_component(b ${f} NAME_WE)
     run(- ${IASL} -oa -p ${OUT}/${b}-oa ${f})
