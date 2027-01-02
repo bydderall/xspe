@@ -8,9 +8,13 @@
 
 (in-package :rec)
 
-;; asked by spuunit.lisp, before which a test's file may set them
+;; asked by spuunit.lisp, before which a test's file or gen/spuunitpl.lisp may set them
 (defvar *spu-unit-names* nil "the instructions to search a plan for, nil for all")
 (defvar *spu-unit-prove* t "T: only plans that are proved. A test that runs every block may do without")
+(defvar *spu-unit-pregen-pair* nil "pre-generated *SPU-UNIT-PAIR* from cmake/spuunit.lisp")
+(defvar *spu-unit-pregen-forms* nil "pre-generated top-level forms from cmake/spuunit.lisp")
+(defvar *spu-unit-capture* nil "when T, SPU-UNIT-EMIT records expanded top-level forms in *SPU-UNIT-CAPTURED*")
+(defvar *spu-unit-captured* nil "reversed list of expanded top-level forms captured for cmake/spuunit.lisp")
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defvar *spu-host-tiles* nil "operation -> tile")

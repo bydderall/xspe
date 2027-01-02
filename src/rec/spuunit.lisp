@@ -48,6 +48,7 @@
   (defconstant +spu-unit-code-mask+ (- +spu-unit-code-bytes+ 4))
   (defparameter *spu-unit-registers* (unit-words (spu-unit-name)) "((function (number [mask]) ...) ...): UNIT-WORDS")
   (defparameter *spu-unit-reg-writes* (unit-register-writes (spu-unit-name)) "declarative register state-writes: UNIT-REGISTER-WRITES")
+  (dolist (s (getf *spu-unit-reg-writes* :slots)) (unit-reg-slot-sym (first s) (third s)))
 
   (defun spu-unit-model-p (form) "a form over the models of the unit's ISA, T or none" (or (null form) (let ((core::*isa-context* *spu-guest*)) (core::static-value form nil))))
   (defun spu-unit-misfit ()
@@ -149,6 +150,7 @@
 (defmacro code-word (pc) "and the word's number" `(ash (code-pc ,pc) -2))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
+  (defvar *spu-unit-from-pregen* nil "T once DEFINE-SPU-UNIT-PREGEN installed pre-generated forms")
   (defvar *spu-unit-pair* nil "SPU-UNIT-PAIR's answer")
   (defun spu-unit-pair (isa)
     "the plans of ISA on the SPU, ((name variant ...) ...), searched once in the search cache; those refused are said"
@@ -160,6 +162,25 @@
                   (format t "~(~A~) on the SPU: ~D instructions with proved plans; refused, whole or in part: ~{~(~A~)~^ ~}~%" (core::isa-key isa) (length plans) (mapcar #'first refused)) plans)
                 (isel::guest-search isa (isel::isel-host :spu) :names *spu-unit-names* :why t :seeds (isel::guest-seeds isa) :failed (lambda (name why) (list name :refused why)))))))))
   (defvar *spu-unit-plain* nil "the instructions of plans alone that have an emitter"))
+
+(defmacro define-spu-unit-pregen ()
+  "When cmake/spuunit.lisp already pre-generated the unit's proved SPU emitters, tables, and jobs,
+   install *SPU-UNIT-PAIR* and splice those forms directly without invoking isel/satcore."
+  (when *spu-unit-pregen-forms*
+    (let ((forms *spu-unit-pregen-forms*))
+      (setq *spu-unit-pair* *spu-unit-pregen-pair*
+            *spu-unit-pregen-pair* nil
+            *spu-unit-pregen-forms* nil
+            *spu-unit-from-pregen* t)
+      `(progn ,@forms))))
+
+(defmacro spu-unit-emit (form)
+  "Expand FORM once unless DEFINE-SPU-UNIT-PREGEN already supplied it; when *SPU-UNIT-CAPTURE* is T,
+   record the expanded form for cmake/spuunit.lisp."
+  (unless *spu-unit-from-pregen*
+    (let ((exp (macroexpand-1 form)))
+      (when *spu-unit-capture* (push exp *spu-unit-captured*))
+      exp)))
 
 (defmacro define-spu-unit-plans (&aux (isa *spu-guest*) (*rec-gen-step* '(rec-caller-step insn)))
   "an emitter for each instruction of ISA that is no branch, has a plan that fits, and writes something or by its
@@ -173,7 +194,6 @@
           (push (first r) *spu-unit-plain*)
           (push (gen-emitter (intern (format nil "SPU-UNIT/~A" (symbol-name (first r))) :rec) (find-insn isa (first r)) vs) out))))
     `(progn ,@(reverse out))))
-(define-spu-unit-plans)
 
 (defmacro define-spu-unit-branches (&aux (isa *spu-guest*) (*rec-gen-step* '(rec-caller-step insn)))
   "the branches of ISA, whose plans have a goal: (spu-unit-branch insn emit), their emitter, which leaves the condition or
@@ -202,11 +222,12 @@
             (defun spu-unit-branch-kind (insn) (declare (type u32 insn)) (cond ,@kinds (t 0)))
             (defun spu-unit-branch-target (insn) (declare (type u32 insn)) (cond ,@targets (t 0)))
             (defun spu-unit-links-p (insn) (declare (type u32 insn)) (or ,@links nil)))))
-(define-spu-unit-branches)
-(defmacro define-spu-unit-tables-and-steps ()
-  `(progn (define-rotated-table-emitters spu-unit ,*spu-guest* :spu :plain-var *spu-unit-plain* :prove ,*spu-unit-prove*)
-          (define-rec-spu-steps spu-unit ,*spu-guest*)))
-(define-spu-unit-tables-and-steps)
+
+(defmacro define-spu-unit-rotated-tables ()
+  (macroexpand-1 `(define-rotated-table-emitters spu-unit ,*spu-guest* :spu :plain-var *spu-unit-plain* :prove ,*spu-unit-prove*)))
+
+(defmacro define-spu-unit-steps ()
+  (macroexpand-1 `(define-rec-spu-steps spu-unit ,*spu-guest*)))
 
 ;;; ---- who runs them ----------------------------------------------------------------------------------------------
 ;;; The local store: a job's memory at 0, the state's page and the programs from +SPU-PROGRAM+ on (genspu.lisp) up to the shuffle
@@ -225,27 +246,31 @@
               (end (:leave #x102)))))
   (defun spu-unit-below (at bytes) "the last line of 128 bytes from which there are BYTES up to AT" (* 128 (floor (- at bytes) 128)))
   (defconstant +spu-unit-jobs-own+ (spu-unit-below (getf (core::costm-props (core::find-cost-model 'isa.spu:cell-spu)) :local-store-bytes) 512))
-  ;; the program is as long wherever it lies
-  (defconstant +spu-unit-jobs+ (spu-unit-below +spu-unit-jobs-own+ (* 4 (length (spu-jobs-words (spu-unit-jobs-given +spu-program+ +spu-unit-jobs-own+))))))
-  (defconstant +spu-unit-tables+ (spu-unit-below +spu-unit-jobs+ +rec-spu-table-bytes+))
   (defun spu-unit-crowded ()
     "what of the unit declared has no room in these places, nil when all has"
     (let ((code (second (spu-unit-has :code))) (end (spu-unit-registers-end)))
       ;; the table of the code's addresses, and at least 64 KiB for what is written of it
       (cond ((> (+ +spu-program+ code 65536) +spu-unit-tables+) (format nil "its :code of ~D bytes leaves less than 64 KiB of the local store for what is written of it" code))
-            ((> end (- +spu-line+ +spu-state+)) (format nil "its state and registers end at ~X of their page, behind the caller's line at ~X" end (- +spu-line+ +spu-state+))))))
-  (let ((why (spu-unit-crowded))) (when why (error "the unit ~A cannot be written for an SPU: ~A" (spu-unit-name) why))))
+            ((> end (- +spu-line+ +spu-state+)) (format nil "its state and registers end at ~X of their page, behind the caller's line at ~X" end (- +spu-line+ +spu-state+)))))))
 
-(defmacro define-spu-unit-jobs () `(define-spu-jobs spu-unit-jobs ,@(spu-unit-jobs-given +spu-unit-jobs+ +spu-unit-jobs-own+)))
-(define-spu-unit-jobs)
+(defmacro define-spu-unit-layout ()
+  ;; the program is as long wherever it lies
+  (let* ((jobs (spu-unit-below +spu-unit-jobs-own+ (* 4 (length (spu-jobs-words (spu-unit-jobs-given +spu-program+ +spu-unit-jobs-own+))))))
+         (tables (spu-unit-below jobs +rec-spu-table-bytes+)))
+    `(eval-when (:compile-toplevel :load-toplevel :execute)
+       (defconstant +spu-unit-jobs+ ,jobs)
+       (defconstant +spu-unit-tables+ ,tables)
+       (let ((why (spu-unit-crowded))) (when why (error "the unit ~A cannot be written for an SPU: ~A" (spu-unit-name) why))))))
+
+(defmacro define-spu-unit-jobs ()
+  (macroexpand-1 `(define-spu-jobs spu-unit-jobs ,@(spu-unit-jobs-given +spu-unit-jobs+ +spu-unit-jobs-own+))))
 
 ;;; ---- the instructions that reach devices, and blocks ---------------------------------------------------------------
 
 ;; device register accesses derived from DEFDEVREG (core/devreg.lisp) and lowered through gen.lisp's host-neutral cover & (:trap) side exits
 (defmacro define-spu-unit-registers ()
-  `(define-unit-registers spu-unit ,*spu-guest* *spu-unit-reg-writes* :spu :plain-var *spu-unit-plain* :prove ,*spu-unit-prove*
-     :step (rec-caller-step insn)))
-(define-spu-unit-registers)
+  (macroexpand-1 `(define-unit-registers spu-unit ,*spu-guest* *spu-unit-reg-writes* :spu :plain-var *spu-unit-plain* :prove ,*spu-unit-prove*
+                    :step (rec-caller-step insn))))
 
 (defmacro define-spu-unit-native (&aux (isa *spu-guest*))
   "(spu-unit-native insn emit): the emitter of the word INSN, nil when it has none or that takes it not"
@@ -255,7 +280,6 @@
                                                                :key #'symbol-name :test #'string=)
                    when fn collect `((= (logand insn ,(insn-mask i)) ,(insn-match i)) (,fn insn emit)))
            (t nil))))
-(define-spu-unit-native)
 
 (defmacro define-spu-unit-goes-on (&aux (isa *spu-guest*))
   "(spu-unit-goes-on-p insn): does the instruction after INSN run next, whoever runs INSN: it is no branch and raises nothing"
@@ -265,7 +289,17 @@
           (not (or ,@(loop for i in (isa-insn-list isa)
                            when (assoc '(:effect raise) (isel::guest-writes i (isel::guest-assumptions i)) :test #'equal)
                              collect `(= (logand insn ,(insn-mask i)) ,(insn-match i))))))))
-(define-spu-unit-goes-on)
+
+(define-spu-unit-pregen)
+(spu-unit-emit (define-spu-unit-plans))
+(spu-unit-emit (define-spu-unit-branches))
+(spu-unit-emit (define-spu-unit-rotated-tables))
+(spu-unit-emit (define-spu-unit-steps))
+(spu-unit-emit (define-spu-unit-layout))
+(spu-unit-emit (define-spu-unit-jobs))
+(spu-unit-emit (define-spu-unit-registers))
+(spu-unit-emit (define-spu-unit-native))
+(spu-unit-emit (define-spu-unit-goes-on))
 
 ;;; ---- a block ------------------------------------------------------------------------------------------------
 
