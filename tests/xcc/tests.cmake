@@ -969,10 +969,11 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
 
         # These drivers link with xcc's sibling cbcaot without passing its path to CTest.
         foreach(name IN ITEMS
-                c2host cas128_wait ccline constant_saves decls divwidths dwarf dynelf_custom dynelf_own dynelf_system exec
-                exec_said float_home fp_loop_res frame frame_values goto_loop hostcode hostind hostos_waitprobe ir_inline_sqrt
-                itimer_stat_dir ldsink local_color mainret noreturn opt opts oslibc qsort_malloc randprog range realpath rlimit_cpuid
-                runtime_above_image stream_lex switch switchgen sys_ext syslib sysctl system tail thread tls_align uapi weak)
+                c2host cas128_wait ccline constant_saves decls divwidths dwarf dynelf_custom dynelf_own dynelf_system
+                exec exec_said float_home fp_loop_res frame frame_values goto_loop hostcode hostind hostos_waitprobe
+                ir_inline_sqrt itimer_stat_dir ldsink local_color mainret noreturn opt opts oslibc qsort_malloc
+                r2_cbcaot_lib randprog range realpath rlimit_cpuid runtime_above_image start_dispatch stream_lex
+                switch switchgen sys_ext sysctl syslib system tail thread tls_align uapi weak)
             if(TEST xcc_${name})
                 set_property(TEST xcc_${name} APPEND PROPERTY LABELS build:cbcaot)
             endif()

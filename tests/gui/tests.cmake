@@ -244,7 +244,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_CROSSCOMPILING AND NOT CMAKE
             COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURCE_DIR} -DBIN=${CMAKE_BINARY_DIR} -DCC=${CMAKE_C_COMPILER}
                 -DMENU_CC=$<TARGET_FILE:xcc> "-DMENU_FLAGS=--syslib;-static" -DOUT=${CMAKE_CURRENT_BINARY_DIR}/gui-linux-release-xcc
                 -P ${CMAKE_CURRENT_LIST_DIR}/linux_release.cmake)
-        set_tests_properties(gui_linux_release_xcc PROPERTIES RUN_SERIAL TRUE)
+        set_tests_properties(gui_linux_release_xcc PROPERTIES RUN_SERIAL TRUE LABELS build:cbcaot)
     endif()
 endif()
 if((CMAKE_SYSTEM_NAME STREQUAL "Linux" OR CMAKE_SYSTEM_NAME STREQUAL "Darwin")
