@@ -1,0 +1,7 @@
+ptr (300), count (600), dst (550), end (650), i (800), highscore (600), ret (400), lives (600), j (800)
+ptr (300), count2 (600), dst (550), end (650), i (800), count (1000), ret (400), flags (600), j (800)
+ptr (300), count (600), dst (550), end (650), i (800), err2 (500), ret (400), flags (600), j (800)
+count (600) flags (600) next (500) prev (400) 
+player_count:player+count  gPlayerMaxHP2:g+HP  HTTPServer:HTTP+Server  x:x+x  
+no file: NIL
+[exit 0]

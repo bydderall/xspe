@@ -1,0 +1,38 @@
+== 80001000 size 28 lifted, arguments 11 0 0, gives 1
+B1 @0 preds 0 GOTO B2
+   v51:32 arg
+   v52:32 arg #1
+B2 @0 preds 1 RETURN v54
+   v53:32 add v51 $4
+   v32:32 call &80001040 of v53
+   v54:32 add v32 v52
+== 80001040 size 24 lifted, arguments 1 0 0, gives 1
+B1 @0 preds 0 GOTO B2
+   v48:32 arg
+B2 @0 preds 1 GOTO B3
+B3 @8 preds 2 IF v49 B3 B4
+   v6:32 phi $0 v10
+   v4:32 phi $0 v8
+   v8:32 add v4 v6
+   v10:32 add v6 $1
+   v49:1 slt v10 v48
+B4 @1C preds 1 RETURN v8
+== 80001070 size 18 lifted, arguments 10 0 0, gives 0
+B1 @0 preds 0 GOTO B2
+   v488:32 arg #1
+B2 @0 preds 1 IF v489 B4 B3
+   v489:1 eq v488 $0
+B3 @8 preds 1 GOTO B5
+B4 @8 preds 1 GOTO B5
+B5 @10 preds 2 RETURN
+== 80001090 size 38 lifted, arguments 1 0 0, gives 1
+B1 @0 preds 0 GOTO B2
+   v84:32 arg
+B2 @0 preds 1 IF v85 B3 B4
+   v85:1 ule $2 v84
+B3 @30 preds 1 RETURN $0
+B4 @C preds 1 SWITCH v84 B5 B6
+B5 @20 preds 1 RETURN $7
+B6 @28 preds 1 RETURN $9
+instructions that are a call of their name: 30
+[exit 0]

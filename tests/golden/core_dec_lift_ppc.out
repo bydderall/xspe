@@ -1,0 +1,113 @@
+== 10000 size 34 lifted, arguments 11 0 0, gives 1
+B1 @0 preds 0 GOTO B2
+   v102:32 arg
+   v103:32 arg #1
+B2 @0 preds 1 RETURN v105
+   v104:32 add v102 $4
+   v42:32 call &20000 of v104 v103
+   v105:32 add v42 v103
+== 10034 size 2C lifted, arguments 11 0 0, gives 1
+B1 @0 preds 0 GOTO B2
+   v144:32 arg
+   v145:32 arg #1
+B2 @0 preds 1 IF v146 B3 B4
+   v146:1 sle v145 $0
+B3 @24 preds 1 RETURN $0
+B4 @8 preds 1 GOTO B5
+   v147:32 add v144 $FFFFFFFC
+   v148:64 zext v145
+B5 @14 preds 2 IF v71 B5 B6
+   v65:64 phi v148 v70
+   v57:32 phi $0 v59
+   v51:32 phi v147 v54
+   v54:32 add v51 $4
+   v55:32 load v54
+   v59:32 add v55 v57
+   v66:32 trunc v65
+   v69:32 add v66 $FFFFFFFF
+   v70:64 zext v69
+   v71:1 ne v66 $1
+B6 @20 preds 1 RETURN v59
+== 10060 size 14 lifted, arguments 1 0 0, gives 1
+B1 @0 preds 0 GOTO B2
+   v55:32 arg
+B2 @0 preds 1 RETURN v60
+   v56:64 zext v55
+   v57:64 mul v56 $CCCCCCCD
+   v59:32 bits v57 $20
+   v60:32 shr v59 $3
+== 10074 size 10 lifted, arguments 11 0 0, gives 1
+B1 @0 preds 0 GOTO B2
+   v94:32 arg
+   v95:32 arg #1
+B2 @0 preds 1 IF v96 B3 B4
+   v96:1 slt v94 v95
+B3 @4 preds 1 RETURN v94
+B4 @8 preds 1 RETURN v97
+   v97:32 add v95 $1
+== 10084 size 14 lifted, arguments 0 11 0, gives 100
+B1 @0 preds 0 GOTO B2
+   v256:64 arg
+   v257:64 arg #1
+B2 @0 preds 1 RETURN v260
+   v7:32 load $20154
+   v258:64 fmul v256 v257
+   v259:32 ftof v258
+   v260:32 fadd v259 v7
+== 10098 size 8C lifted, arguments 11 0 0, gives 1
+B1 @0 preds 0 GOTO B2
+   v565:32 arg
+   v566:32 arg #1
+B2 @0 preds 1 IF v568 B3 B4
+   v567:1 eq v565 $3
+   v568:1 sle $3 v565
+B3 @40 preds 1 IF v567 B5 B6
+B4 @1C preds 1 IF v571 B7 B8
+   v569:1 ult v565 $0
+   v570:1 ne v565 $0
+   v571:1 or v569 v570
+B5 @68 preds 1 GOTO B9
+   v572:32 add v566 $FFFFFFF7
+B6 @44 preds 1 IF v573 B10 B11
+   v573:1 eq v565 $4
+B7 @24 preds 1 IF v576 B12 B13
+   v574:1 eq v565 $0
+   v575:1 ult $1 v565
+   v576:1 or v574 v575
+B8 @60 preds 1 GOTO B9
+   v577:32 add v566 $3
+B9 @7C preds 8 RETURN v544
+   v544:32 phi v572 v577 v578 $0 $0 v581 v238 v261
+B10 @78 preds 1 GOTO B9
+   v578:32 xor v566 $4D
+B11 @4C preds 1 IF v579 B9 B14
+   v579:1 ne v565 $5
+B12 @2C preds 1 IF v580 B9 B15
+   v580:1 ne v565 $2
+B13 @70 preds 1 GOTO B9
+   v581:32 mul v566 $5
+B14 @54 preds 1 GOTO B9
+   v582:32 add v566 $1
+   v238:32 call &20000 of v582 v566 v565
+B15 @34 preds 1 GOTO B9
+   v261:32 call &20000 of v566 v566 v565
+== 10124 size 30 lifted, arguments 1 0 0, gives 1
+B1 @0 preds 0 GOTO B2
+   v138:32 arg
+B2 @0 preds 1 IF v10 B3 B4
+   v5:16 load v138
+   v10:1 slt v5 $4
+B3 @28 preds 2 RETURN v42
+   v139:32 add v138 $4
+   v42:32 load v139
+B4 @C preds 1 IF v69 B5 B3
+   v140:32 add v138 $2
+   v58:8 load v140
+   v62:1 ult v58 $0
+   v63:1 ne v58 $0
+   v69:1 or v62 v63
+B5 @18 preds 1 RETURN $1
+   v141:32 add v138 $4
+   v89:0 store v141 $7
+instructions that are a call of their name: 31
+[exit 0]

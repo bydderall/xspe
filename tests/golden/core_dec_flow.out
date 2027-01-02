@@ -1,0 +1,36 @@
+diamond: 4 reached
+  1: order 1 idom 0 ipdom 4 head 0 depth 0
+  2: order 2 idom 1 ipdom 4 head 0 depth 0
+  3: order 3 idom 1 ipdom 4 head 0 depth 0
+  4: order 4 idom 1 ipdom 0 head 0 depth 0
+  5: order 0 idom 0 ipdom 0 head 0 depth 0
+two returns: 4 reached
+  1: order 1 idom 0 ipdom 0 head 0 depth 0
+  2: order 2 idom 1 ipdom 0 head 0 depth 0
+  3: order 3 idom 1 ipdom 4 head 0 depth 0
+  4: order 4 idom 3 ipdom 0 head 0 depth 0
+nested loops: 7 reached
+  1: order 1 idom 0 ipdom 2 head 0 depth 0
+  2: order 2 idom 1 ipdom 7 head 2 depth 1
+  3: order 3 idom 2 ipdom 4 head 2 depth 1
+  4: order 4 idom 3 ipdom 5 head 4 depth 2
+  5: order 5 idom 4 ipdom 2 head 2 depth 1
+  6: order 6 idom 5 ipdom 2 head 2 depth 1
+  7: order 7 idom 2 ipdom 0 head 0 depth 0
+endless: 4 reached
+  1: order 1 idom 0 ipdom 0 head 0 depth 0
+  2: order 2 idom 1 ipdom 3 head 2 depth 1
+  3: order 3 idom 2 ipdom 0 head 2 depth 1
+  4: order 4 idom 1 ipdom 0 head 0 depth 0
+irreducible: 4 reached
+  1: order 1 idom 0 ipdom 3 head 0 depth 0
+  2: order 3 idom 1 ipdom 3 head 0 depth 0
+  3: order 2 idom 1 ipdom 4 head 0 depth 0 irreducible
+  4: order 4 idom 3 ipdom 0 head 0 depth 0
+switch: 5 reached
+  1: order 1 idom 0 ipdom 5 head 0 depth 0
+  2: order 2 idom 1 ipdom 3 head 0 depth 0
+  3: order 3 idom 1 ipdom 5 head 0 depth 0
+  4: order 4 idom 1 ipdom 5 head 0 depth 0
+  5: order 5 idom 1 ipdom 0 head 0 depth 0
+[exit 0]

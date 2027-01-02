@@ -413,6 +413,44 @@ they belong to.
   and the result by 2^+15360 (`_fpu_subnormal_bias1`, `_fpu_subnormal_bias2`),
   so that a subnormal result is rounded once. The evidence for the x87
   sequences of an IEEE double product and quotient.
+- **[CYTRON91]** R. Cytron, J. Ferrante, B. K. Rosen, M. N. Wegman, F. K. Zadeck, "Efficiently Computing Static
+  Single Assignment Form and the Control Dependence Graph", *ACM TOPLAS* 13(4), 1991, doi:10.1145/115372.115320:
+  dead values found by marking what is needed (`src/core/dec/table.lisp`).
+- **[BRAUN13]** M. Braun, S. Buchwald, S. Hack, R. Leissa, C. Mallon, A. Zwinkau, "Simple and Efficient Construction
+  of Static Single Assignment Form", CC 2013, doi:10.1007/978-3-642-37051-9_6: the phis of `src/core/dec/lift.lisp`.
+- **[BOISSINOT09]** B. Boissinot, A. Darte, F. Rastello, B. Dupont de Dinechin, C. Guillon, "Revisiting Out-of-SSA
+  Translation for Correctness, Code Quality, and Efficiency", CGO 2009, doi:10.1109/CGO.2009.19: the variables of
+  `src/core/dec/types.lisp`.
+- **[COOPER01]** K. Cooper, T. Harvey, K. Kennedy, "A Simple, Fast Dominance Algorithm", Rice University TR-06-33870,
+  2001: `src/core/dec/flow.lisp`.
+- **[YAKDAN15]** K. Yakdan, S. Eschweiler, E. Gerhards-Padilla, M. Smith, "No More Gotos: Decompilation Using
+  Pattern-Independent Control-Flow Structuring and Semantics-Preserving Transformations", NDSS 2015,
+  doi:10.14722/ndss.2015.23185: `src/core/dec/struct.lisp`.
+- **[LEE11]** J. Lee, T. Avgerinos, D. Brumley, "TIE: Principled Reverse Engineering of Types in Binary Programs",
+  NDSS 2011: `src/core/dec/types.lisp`.
+- **[GRANLUND94]** T. Granlund, P. Montgomery, "Division by Invariant Integers using Multiplication", PLDI 1994,
+  doi:10.1145/178243.178249: the divisions that `src/core/dec/idiom.lisp` reads back.
+- **[BURGER96]** R. G. Burger, R. K. Dybvig, "Printing Floating-Point Numbers Quickly and Accurately", PLDI 1996,
+  doi:10.1145/231379.231397: the float constants of `src/core/dec/emit.lisp`.
+- **[HE18]** J. He, P. Ivanov, P. Tsankov, V. Raychev, M. Vechev, "Debin: Predicting Debug Information in Stripped
+  Binaries", CCS 2018, doi:10.1145/3243734.3243866: `src/core/dec/names.lisp`.
+- **[RAYCHEV15]** V. Raychev, M. Vechev, A. Krause, "Predicting Program Properties from 'Big Code'", POPL 2015,
+  doi:10.1145/2676726.2677009: names as a conditional random field (`src/core/dec/names.lisp`).
+- **[BESAG75]** J. Besag, "Statistical Analysis of Non-Lattice Data", *The Statistician* 24(3), 1975,
+  doi:10.2307/2987782: the pseudo-likelihood that `src/core/dec/namefit.lisp` fits.
+- **[PEARL88]** J. Pearl, *Probabilistic Reasoning in Intelligent Systems*, Morgan Kaufmann, 1988: belief propagation.
+- **[GUO17]** C. Guo, G. Pleiss, Y. Sun, K. Q. Weinberger, "On Calibration of Modern Neural Networks", ICML 2017,
+  https://arxiv.org/abs/1706.04599: the temperature that makes a name's score a probability.
+- **[JACKSON05]** B. Jackson et al., "An Algorithm for Optimal Partitioning of Data on an Interval", *IEEE Signal
+  Processing Letters* 12(2), 2005, doi:10.1109/LSP.2001.838216: the cuts of `src/core/dec/units.lisp`.
+- **[RABINER89]** L. R. Rabiner, "A Tutorial on Hidden Markov Models and Selected Applications in Speech Recognition",
+  *Proceedings of the IEEE* 77(2), 1989, doi:10.1109/5.18626: how likely each cut is.
+- **[DEMPSTER77]** A. P. Dempster, N. M. Laird, D. B. Rubin, "Maximum Likelihood from Incomplete Data via the EM
+  Algorithm", *Journal of the Royal Statistical Society B* 39(1), 1977: the weights of the cuts.
+- **[FREDMAN75]** M. L. Fredman, "On Computing the Length of Longest Increasing Subsequences", *Discrete Mathematics*
+  11(1), 1975, doi:10.1016/0012-365X(75)90103-X: the order of a unit's data.
+- **[KARRER11]** B. Karrer, M. E. J. Newman, "Stochastic Blockmodels and Community Structure in Networks", *Physical
+  Review E* 83, 016107, 2011, doi:10.1103/PhysRevE.83.016107: how much more than chance two functions share.
 - **[FIGUEROA95]** S. A. Figueroa. "When is double rounding innocuous?",
   *ACM SIGNUM Newsletter* 30(3), 1995, doi:10.1145/221332.221334: a single's
   + - * / and square root computed at 53 bits and rounded again to 24 give

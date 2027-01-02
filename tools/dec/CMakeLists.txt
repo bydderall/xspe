@@ -7,7 +7,11 @@ endif()
 xspe_mips_files(dec_isa_mips-vr4300 vr4300 OFF)
 set(dec_isa_mips-vr4300 ${PROJECT_SOURCE_DIR}/tests/isa/mips/vrhle.lisp ${dec_isa_mips-vr4300})
 set(dec_guest_mips-vr4300 ${PROJECT_SOURCE_DIR}/src/isel/guest-mips.lisp)
-foreach(g mips-vr4300)
+xspe_a64_files(dec_isa_a64 el0)
+set(dec_guest_a64)
+xspe_ppc_files(dec_isa_ppc-gekko gekko OFF)
+set(dec_guest_ppc-gekko ${PROJECT_SOURCE_DIR}/src/isel/guest-ppc.lisp)
+foreach(g mips-vr4300 a64 ppc-gekko)
     set(lisp ${XSPE_CORE} ${dec_isa_${g}} ${XSPE_ISEL_CORE} ${dec_guest_${g}} ${XSPE_CORE_ADDRSPACE} ${XSPE_CORE_DOD}
         ${PROJECT_SOURCE_DIR}/src/lib/package.lisp ${PROJECT_SOURCE_DIR}/src/lib/util.lisp ${PROJECT_SOURCE_DIR}/src/lib/hosts.lisp
         ${XSPE_CORE_DEC} ${CMAKE_CURRENT_SOURCE_DIR}/load.lisp ${CMAKE_CURRENT_SOURCE_DIR}/guest.lisp

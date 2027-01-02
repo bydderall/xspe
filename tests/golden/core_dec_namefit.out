@@ -1,0 +1,18 @@
+no weights: of 288 names right 0, token F1 0, calibration error 15 (of 1000)
+unary: loss 2.773 -> 0.586, 198 weights
+  as fitted: of 288 names right 381, token F1 389, calibration error 83 (of 1000)
+  temperature 229/256
+  calibrated: of 288 names right 381, token F1 389, calibration error 92 (of 1000)
+pairwise: loss 2.773 -> 0.218, 291 weights
+  as fitted: of 288 names right 659, token F1 669, calibration error 111 (of 1000)
+  temperature 365/256
+  calibrated: of 288 names right 659, token F1 669, calibration error 72 (of 1000)
+the pairwise factors help: T
+open_angle (528) hinge (557) num (605) enemy (941) angle (759) index (519) 
+- (0) - (0) count (600) ptr (300) - (0) i (800) 
+1587 bytes, loaded: T
+open_angle (528) hinge (557) num (605) enemy (941) angle (759) index (519) 
+cut short: NIL
+player_init player_use enemy_init enemy_use item_init item_use door_init door_use player_init_2200 player_use_2240 
+speed lives lives speed 
+[exit 0]

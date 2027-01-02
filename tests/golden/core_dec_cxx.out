@@ -1,0 +1,105 @@
+type information: 3 classes
+  class zoo::Animal, 12 bytes
+    +0 kind 6 of 8 __vptr
+    +8 kind 12 of 4
+  class zoo::Dog<int>, 40 bytes : zoo::Animal
+    +16 kind 9 of 12 base_Walker
+    +32 kind 4 of 4
+    +36 kind 12 of 4
+  class Walker, 12 bytes
+    +0 kind 6 of 8 __vptr
+    +8 kind 12 of 4
+  10010 zoo::Animal::~Animal score 950 flags 10 of zoo::Animal slot 0
+  10020 zoo::Animal::~Animal score 950 flags 10 of zoo::Animal slot 1
+  10040 zoo::Animal::vf3 score 300 flags 2 of zoo::Animal slot 3
+  10050 zoo::Dog<int>::~Dog score 950 flags 10 of zoo::Dog<int> slot 0
+  10060 zoo::Dog<int>::~Dog score 950 flags 10 of zoo::Dog<int> slot 1
+  10070 zoo::Dog<int>::vf2 score 300 flags 2 of zoo::Dog<int> slot 2
+  10080 zoo::Dog<int>::m_10080 score 300 flags 0 of zoo::Dog<int>
+  10090 __pure_virtual score 700 flags 0
+  100A0 Walker::vf0 score 300 flags 2 of Walker slot 0
+  100B0 - score 0 flags 6 of zoo::Dog<int> slot 0
+  100C0 operator delete score 850 flags 4
+  100D0 - score 0 flags 0
+  virtual call: zoo::Dog<int>->vf3 at +0, score 950
+  thunk to 10070 by -16; full NIL
+none: 2 classes
+  class Class_20004, 8 bytes
+    +0 kind 6 of 4 __vptr
+    +4 kind 12 of 4
+  class Class_20014, 20 bytes : Class_20004
+    +8 kind 4 of 4
+    +12 kind 12 of 4
+  10010 Class_20004::vf0 score 300 flags 2 of Class_20004 slot 0
+  10020 Class_20004::vf1 score 300 flags 2 of Class_20004 slot 1
+  10030 Class_20014::vf0 score 300 flags 2 of Class_20014 slot 0
+  10040 Class_20014::vf2 score 300 flags 2 of Class_20014 slot 2
+  10050 Class_20004::Class_20004 score 800 flags 0 of Class_20004
+  10060 Class_20014::Class_20014 score 900 flags 0 of Class_20014
+  10070 Class_20014::m_10070 score 300 flags 0 of Class_20014
+  10080 - score 0 flags 0
+  10090 - score 0 flags 0
+Microsoft's: 2 classes
+  class shop::Item, 12 bytes
+    +0 kind 6 of 8 __vptr
+    +8 kind 12 of 4
+  class shop::Book, 12 bytes : shop::Item
+  10010 shop::Item::~Item score 950 flags 10 of shop::Item slot 0
+  10020 shop::Item::vf1 score 300 flags 2 of shop::Item slot 1
+  10030 shop::Book::~Book score 950 flags 10 of shop::Book slot 0
+  10040 - score 0 flags 0
+parts: 4 classes
+  class Class_20010, 12 bytes
+    +0 kind 6 of 8 __vptr
+    +8 kind 12 of 4
+  class Class_20030, 12 bytes
+    +0 kind 6 of 8 __vptr
+    +8 kind 12 of 4
+  class Class_20050, 44 bytes : Class_20010
+    +16 kind 9 of 12 base_Class_20030
+    +32 kind 9 of 12
+  class Class_200B0, 12 bytes
+    +0 kind 6 of 8 __vptr
+    +8 kind 12 of 4
+  10010 Class_20010::vf0 score 300 flags 2 of Class_20010 slot 0
+  10020 Class_20030::vf0 score 300 flags 2 of Class_20030 slot 0
+  10030 Class_20050::vf0 score 300 flags 2 of Class_20050 slot 0
+  10040 Class_20050::vf1 score 300 flags 2 of Class_20050 slot 1
+  10050 Class_200B0::vf0 score 300 flags 2 of Class_200B0 slot 0
+  10060 Class_20050::Class_20050 score 800 flags 0 of Class_20050
+  10070 Class_20050::~Class_20050 score 850 flags 0 of Class_20050
+  10080 Class_20010::~Class_20010 score 800 flags 0 of Class_20010
+3Foo: Foo, Foo
+PKc: char const*, char
+St6vectorIN1a1bESaIS1_EE: std::vector<a::b, std::allocator<a::b>>, vector
+NSt3__16vectorIiNS_9allocatorIiEEEE: std::__1::vector<int, std::__1::allocator<int>>, vector
+3FooILi5ELb1EPKcE: Foo<5, true, char const*>, Foo
+N12_GLOBAL__N_11XE: (anonymous namespace)::X, X
+5TupleIJicEE: Tuple<int, char>, Tuple
+Z4mainE1X: not read
+S_: not read
+3Fo: not read
+shapes 1
+  std::string::size of +40
+  std::string::data of +40
+  std::string::is_long of +40, not
+shapes 2
+  std::string::data of +0
+  std::string::is_long of +0
+shapes 3
+  std::vector::size of +0, elements of 24
+  std::vector::is_full of +0
+shapes 4
+shapes 5
+  virtual call: ?->vf2 at +0, score 950
+  virtual call: ?->vf3 at +0, score 950
+  std::_Sp_counted_base::release of +0
+  std::_Sp_counted_base::release_weak of +0
+library: 3 named
+  10000 copy score 600 flags 64
+  10010 fill score 600 flags 64
+  10020 - score 0 flags 0
+  10030 stop score 1000 flags 72
+  parameters of copy: 2, the second n
+  landing pads: 0 128
+[exit 0]

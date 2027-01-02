@@ -1,0 +1,159 @@
+if else
+  B1
+  if !c1
+    B2
+  else
+    B3
+  B4
+early return
+  B1
+  if c1
+    return 2
+  B2
+  if !c2
+    B3
+    return 2
+  return 1
+and or
+  B1
+  if (c1 || c2)
+    B3
+  B4
+while
+  B1
+  for x0
+    B3
+  B4
+while and
+  B1
+  for (x0 && c3)
+    B4
+  B5
+do
+  B1
+  do ... while c3
+    B2
+    B3
+  B4
+two exits
+  B1
+  for x0
+    B3
+    if c3
+      B4
+      break
+    B5
+  B6
+return from a loop
+  B1
+  for x0
+    B3
+    if c3
+      return 1
+    B4
+  B5
+  return 2
+nested
+  B1
+  for x0
+    B3
+    for x0
+      B5
+    B6
+  B7
+continue
+  B1
+  while c2
+    B3
+    if !c3
+      B4
+      if !c4
+        B5
+  B6
+for with a continue
+  B1
+  for x0
+    B3
+    if !c3
+      B4
+  B6
+early outs
+  B1
+  if !c1
+    B2
+    if !c2
+      B3
+      if !c3
+        B4
+        if !c4
+          B5
+          set 5->6
+        else
+          set 4->6
+      else
+        set 3->6
+    else
+      set 2->6
+  else
+    set 1->6
+  B6
+  return x1
+a loop in a switch in a loop
+  B1
+  while c2
+    B3
+    switch
+      case 0
+        B4
+        break
+      case 1
+        set 3->5
+        do ... while x0
+          B5
+        break
+      case 2
+        B6
+        B9
+        return
+      default
+        B7
+        continue
+    B8
+  B9
+switch
+  B1
+  switch
+    case 0
+      B2
+      break
+    case 1
+    case 2
+      B3
+    case 3
+      B4
+      break
+  B5
+irreducible
+  B1
+  if c1
+    goto 2
+  3:
+  B3
+  if !c3
+    B4
+    return
+  2:
+  B2
+  goto 3
+a way across
+  B1
+  if c1
+    B2
+    if c2
+      B5
+      return
+    B3
+  B4
+  B5
+random graphs 1..400: 0 differ, 522 gotos
+[exit 0]

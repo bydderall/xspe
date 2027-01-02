@@ -22,6 +22,7 @@ Each pass reads what the ones before it wrote in the tables of `table.lisp`, who
 | `types.lisp` | `dec-types f`, `dec-types-program` | values | `DV-TYPE`, `DV-VAR`, variables (`DX-`), `DF-TYPE`, structs |
 | `cxx.lisp` | `dec-cxx-program`, `dec-cxx f` | the image, RTTI | classes, methods (`DF-CLASS`, `-SLOT`), library calls |
 | `names.lisp` | `dec-names f`, `dec-names-program` | all of it | `DX-NAME`, `DF-NAME`, `DM-NAME`, each with its score |
+| `namefit.lisp` | `dec-namefit-fit` | programs whose names are known | the weights `names.lisp` guesses with |
 | `units.lisp` | `dec-units` | functions, calls, data uses | translation units (`DU-`, `DF-UNIT`) |
 | `struct.lisp` | `dec-structure` | blocks | statements (`DS-`) -> the first one |
 | `emit.lisp` | `dec-emit-func f s`, `dec-emit-unit u` | all of it | text, a character at a time to `dec-out` |
@@ -43,16 +44,7 @@ walks over all the functions: the first fills the calls, the data uses and the t
 
 ## Literature
 
-* [BRAUN13] M. Braun, S. Buchwald, S. Hack, R. Leissa, C. Mallon, A. Zwinkau, "Simple and Efficient Construction of
-  Static Single Assignment Form", CC 2013, https://doi.org/10.1007/978-3-642-37051-9_6: the lifter's phis.
-* [COOPER01] K. Cooper, T. Harvey, K. Kennedy, "A Simple, Fast Dominance Algorithm", Rice University TR-06-33870:
-  `flow.lisp`.
-* [YAKDAN15] K. Yakdan, S. Eschweiler, E. Gerhards-Padilla, M. Smith, "No More Gotos: Decompilation Using
-  Pattern-Independent Control-Flow Structuring and Semantics-Preserving Transformations", NDSS 2015,
-  https://doi.org/10.14722/ndss.2015.23185: `struct.lisp`.
-* [LEE11] J. Lee, T. Avgerinos, D. Brumley, "TIE: Principled Reverse Engineering of Types in Binary Programs", NDSS
-  2011: `types.lisp`.
-* [GRANLUND94] T. Granlund, P. Montgomery, "Division by Invariant Integers using Multiplication", PLDI 1994,
-  https://doi.org/10.1145/178243.178249: the divisions `idiom.lisp` reads back.
-* [HE18] J. He, P. Ivanov, P. Tsankov, V. Raychev, M. Vechev, "Debin: Predicting Debug Information in Stripped
-  Binaries", CCS 2018, https://doi.org/10.1145/3243734.3243866: `names.lisp`.
+Each file's header says what it takes from where; the entries are in [refs.md](../../../docs/refs.md): [CYTRON91],
+[BRAUN13], [COOPER01], [BOISSINOT09] (SSA form in and out), [GRANLUND94], [FIGUEROA95], [HD13] (arithmetic), [YAKDAN15]
+(statements), [LEE11] (types), [ITANIUMCXX] (classes), [RAYCHEV15], [HE18], [BESAG75], [PEARL88], [GUO17] (names),
+[JACKSON05], [RABINER89], [DEMPSTER77], [FREDMAN75], [KARRER11] (translation units), [BURGER96] (constants).

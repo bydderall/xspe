@@ -1,0 +1,31 @@
+-- types
+a list, its length and its sum: two functions that see one structure
+  f1: s32 (S1 *)
+  f2: f32 (S1 *)
+  S1, 12 bytes: 0: S1 *; 4: s16; 8: f32
+an array of structures by an index, and one of its elements given to a function
+  f1: s32 (S1 *, w32)
+  f2: void (S1 *)
+  S1, 12 bytes: 0: s32; 4: s32; 8: f32
+a count and an array after it, a table of data, a byte's pointer that goes on
+  f1: w32 (S1 *, u32)
+  f2: w8 * (w8 *)
+  S1, 28 bytes: 0: u32; 4: u16[10]; 24: w32
+  the datum: w32[0]
+a structure on the stack, filled and given away; a truth value; a pointer to a function
+  f1: w32 (w32)
+    stack -24, 12 bytes: S1
+    stack -8, 4 bytes: w32
+  f2: bool (S1 *)
+  f3: w32 (S2 *, w32)
+  S1, 12 bytes: 0: s32; 4: s32; 8: s32
+  S2, 8 bytes: 4: w32 (S2 *, w32) *
+a structure that holds pointers to itself and to its own kind of array
+  f1: void (S1 *, w32)
+  S1, 16 bytes: 8: S2 *; 12: S2 * *
+  S2, 20 bytes: 4: S1 *; 16: w16
+count down and add up: 2 variables, 0 copies
+swap: 3 variables, 1 copies
+the value before the last: 4 variables, 1 copies
+-- out of SSA: 150 functions, 3411 values, 993 copies for phis and 50 more, 0 wrong
+[exit 0]

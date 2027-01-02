@@ -1,0 +1,106 @@
+-- sums and bits
+constants: (add a -1)
+nested constants: (add a 1)
+neg not: (neg a)
+not neg: (add a -5)
+cancel: a
+xor twice: b
+times 10: (mul a 10)
+times 7: (mul a 7)
+times -15: (mul a -15)
+x - 5 y: (sub a (mul b 5))
+stack: (stack 18446744073709551612)
+address: (add a (addr 2147487776))
+constant outside: (add (sub a b) 5)
+field: (and (shr a 6) 4194303) (and (shr a 6) 18014398509481983)
+low byte: (zext16 (trunc8 a)) (zext32 (trunc8 a)) (zext64 (trunc8 a))
+signed byte: (sext16 (trunc8 a)) (sext32 (trunc8 a)) (sext64 (trunc8 a))
+signed byte * 4: (shl (sext16 (trunc8 a)) 2) (shl (sext32 (trunc8 a)) 2) (sext64 (shl (sext32 (trunc8 a)) 2))
+align: (and a -8)
+masks: (and a 12) (sext64 (and a 12))
+rotate: (rol a 3)
+mask of a bool: (select (ne a 0) b 0)
+demanded: (zext32 (trunc8 (add a b)))
+-- widths
+sext32 of add: (sext64 (add a b))
+64-bit sum read in 32: (sext64 (add (mul a b) -12))
+or of sext: (sext64 (or a b))
+shift of zext: (zext64 (shr a 5))
+trunc zext: (sext32 (trunc8 a))
+bits: (zext32 (trunc8 (shr a 8)))
+concat: a
+high half: (mulhs a b)
+high half, unsigned: (mulhu a b)
+high half of 128: (mulhs a b)
+-- compares
+sub == 0: (eq a b)
+xor == 0: (eq a b)
+x < 1: (eq a 0)
+0 < x: (ne a 0)
+slt tested: (sle b a)
+slt ^ 1: (slt 0 a)
+ult tested: (ult a b)
+lnot sle: (slt b a)
+lnot of a word: (eq a 0)
+seqz by a shift: (eq a 0)
+snez by the sign: (ne a 0)
+sign != overflow: (slt a b)
+sign == overflow: (sle b a)
+sign ^ overflow, one word: (slt a b)
+sign != overflow of a constant: (slt a 5)
+overflow by a wider sum: (slt a b)
+borrow of a wider difference: (ult a b)
+carry of a + ~b + 1: (ule b a)
+carry of 128 bits: (ule b a)
+carry of a constant: (ule 5 a)
+carry by a compare: (ule -5 a)
+borrow by a compare: (ult a b)
+below or equal: (ule a b)
+above: (ult b a)
+compare of sext: (slt a b)
+unsigned compare of sext: (ult a b)
+a byte's compare: (ult (trunc8 a) 100)
+select: (slt a b)
+float <=: (fle a b)
+float not >: (lnot (fle b a))
+float >= and ordered: (fle b a)
+float not <: (lnot (flt a b))
+-- divisions
+signed / 8: (sdiv a 8)
+signed / 2: (sdiv a 2)
+signed / 8, masked: (sdiv a 8)
+signed / 8, select: (sdiv a 8)
+signed / -4: (sdiv a -4)
+shift and carry: (sdiv a 8)
+signed % 8: (srem a 8)
+signed % 8, masked: (srem a 8)
+signed % 8, biased: (srem a 8)
+not by 3: one bit off: (shr (mulhu a 2863311529) 1)
+8 bits: 224 of 224 read back
+16 bits: 42 of 42 read back
+32 bits: 98 of 98 read back
+64 bits: 42 of 42 read back
+a byte / 10 in an int: (udiv (zext32 (trunc8 a)) 10)
+/ 10 by a 64-bit product: (udiv a 10)
+signed / 10 by a 64-bit product: (sdiv a 10)
+signed / 7 by a 64-bit product: (sdiv a 7)
+/ 14, shifted first: (udiv a 14)
+% 3 == 0: (eq (urem a 3) 0)
+% 6 != 0: (ne (urem a 6) 0)
+-- branches
+x / 8 by a branch: (sdiv a 8), 1 edges into the last block
+x / 8 by a branch: (sdiv a 8), 1 edges into the last block
+x % 8 by branches: (srem a 8), 1 edges into the last block
+x % 8 by branches: (srem a 8), 1 edges into the last block
+asked again: 3, 1 edges into the last block
+(sle b a) after a < b: asks 1 times
+asked again: 3, 1 edges into the last block
+(slt a b) after a < b: asks 1 times
+asked again: 3, 1 edges into the last block
+(eq a b) after a < b: asks 2 times
+a count: (sext64 (phi)), 1 edges into the last block
+64 bits still: (sext64 (phi))
+64 bits still: (slt (add (phi) 1) (zext32 (trunc4 a)))
+-- 250 functions at random, 195 made smaller
+0 wrong
+[exit 0]

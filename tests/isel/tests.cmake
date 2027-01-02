@@ -2436,7 +2436,15 @@ if(isel_airval_live)
     set_tests_properties(isel_airgpu PROPERTIES RUN_SERIAL TRUE)
 endif()
 # the decompiler's lifter (src/core/dec/lift.lisp) on a few functions of an ISA each: tests/core/dec/lift/<isa>.lisp
-xspe_mips_files(dec_vr vr4300 OFF)
-xspe_eval_test(core_dec_lift_mips ${XSPE_CORE} ${xspe_tests}/isa/mips/vrhle.lisp ${dec_vr} ${XSPE_ISEL_CORE}
-    ${PROJECT_SOURCE_DIR}/src/isel/guest-mips.lisp ${XSPE_CORE_DOD} ${XSPE_CORE_DEC}
-    ${PROJECT_SOURCE_DIR}/tools/dec/guest.lisp ${PROJECT_SOURCE_DIR}/tools/dec/mips-vr4300.lisp ${xspe_tests}/core/dec/lift/dump.lisp ${xspe_tests}/core/dec/lift/mips.lisp)
+xspe_mips_files(dec_isa_mips vr4300 OFF)
+list(PREPEND dec_isa_mips ${xspe_tests}/isa/mips/vrhle.lisp)
+xspe_a64_files(dec_isa_a64 el0)
+xspe_ppc_files(dec_isa_ppc gekko OFF)
+set(dec_guest_mips ${PROJECT_SOURCE_DIR}/src/isel/guest-mips.lisp ${PROJECT_SOURCE_DIR}/tools/dec/mips-vr4300.lisp)
+set(dec_guest_a64 ${PROJECT_SOURCE_DIR}/tools/dec/a64.lisp)
+set(dec_guest_ppc ${PROJECT_SOURCE_DIR}/src/isel/guest-ppc.lisp ${PROJECT_SOURCE_DIR}/tools/dec/ppc-gekko.lisp)
+foreach(i mips a64 ppc)
+    xspe_eval_test(core_dec_lift_${i} ${XSPE_CORE} ${dec_isa_${i}} ${XSPE_ISEL_CORE} ${XSPE_CORE_DOD} ${XSPE_CORE_DEC}
+        ${PROJECT_SOURCE_DIR}/tools/dec/guest.lisp ${dec_guest_${i}} ${xspe_tests}/core/dec/lift/dump.lisp
+        ${xspe_tests}/core/dec/lift/${i}.lisp)
+endforeach()

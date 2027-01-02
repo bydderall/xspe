@@ -1,0 +1,26 @@
+all seed 1: 143 functions, 20 units, found 19; precision 1000 recall 947 F1 972
+all seed 2: 111 functions, 20 units, found 17; precision 1000 recall 842 F1 914
+all: mean F1 943
+no padding seed 1: 143 functions, 20 units, found 13; precision 916 recall 578 F1 709
+no padding seed 2: 111 functions, 20 units, found 11; precision 1000 recall 526 F1 689
+no padding: mean F1 699
+no data seed 1: 143 functions, 20 units, found 16; precision 1000 recall 789 F1 882
+no data seed 2: 111 functions, 20 units, found 15; precision 1000 recall 736 F1 848
+no data: mean F1 865
+padding only seed 1: 143 functions, 20 units, found 16; precision 1000 recall 789 F1 882
+padding only seed 2: 111 functions, 20 units, found 15; precision 1000 recall 736 F1 848
+padding only: mean F1 865
+calls only seed 1: 143 functions, 20 units, found 7; precision 666 recall 210 F1 320
+calls only seed 2: 111 functions, 20 units, found 7; precision 833 recall 263 F1 400
+calls only: mean F1 360
+nothing seed 1: 143 functions, 20 units, found 1; precision 1000 recall 0 F1 0
+nothing seed 2: 111 functions, 20 units, found 1; precision 1000 recall 0 F1 0
+nothing: mean F1 0
+12 units: the mean score 963, right 1000; 658 of 658 uses are of data with a unit; 47 static functions
+the two sums agree: T
+shares 1.00 0.50; private data 0.84 0.57 0.56, functions 0.40
+fitted, no padding seed 1: 143 functions, 20 units, found 19; precision 1000 recall 947 F1 972
+fitted, no padding seed 2: 111 functions, 20 units, found 20; precision 1000 recall 1000 F1 1000
+fitted, no padding: mean F1 986
+no function: 0 units; 1: 1; 2: 2; the score of a segment's start 1000
+[exit 0]

@@ -109,41 +109,47 @@ set_property(CACHE XSPE_A64_MODEL PROPERTY STRINGS ${xspe_a64_models})
 if(NOT XSPE_A64_MODEL IN_LIST xspe_a64_models)
     message(FATAL_ERROR "XSPE_A64_MODEL=${XSPE_A64_MODEL}: no such model (${xspe_a64_models})")
 endif()
-set(XSPE_A64
-    ${CMAKE_CURRENT_LIST_DIR}/a64/package.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/a64/model/${XSPE_A64_MODEL}.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/a64/sreg.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/a64/state.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/a64/el.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/a64/bus.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/a64/mmu.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/a64/defa.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/a64/gen/enc.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/a64/int.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/a64/move.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/a64/cond.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/a64/mul.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/a64/branch.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/a64/ldst.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/a64/lse.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/a64/pauth.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/a64/sys.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/a64/mte.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/a64/sve.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/a64/fp.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/a64/fpmode.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/a64/fpu.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/a64/vldst.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/a64/simd.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/a64/vint.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/a64/vlong.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/a64/vshift.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/a64/vperm.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/a64/vfp.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/a64/crypto.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/a64/exec.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/a64/cost.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/a64/abi.lisp)
+# xspe_a64_files(<var> <model>): the description's files for MODEL in load order
+function(xspe_a64_files var model)
+    set(d ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/a64)
+    set(${var}
+        ${d}/package.lisp
+        ${d}/model/${model}.lisp
+        ${d}/sreg.lisp
+        ${d}/state.lisp
+        ${d}/el.lisp
+        ${d}/bus.lisp
+        ${d}/mmu.lisp
+        ${d}/defa.lisp
+        ${d}/gen/enc.lisp
+        ${d}/int.lisp
+        ${d}/move.lisp
+        ${d}/cond.lisp
+        ${d}/mul.lisp
+        ${d}/branch.lisp
+        ${d}/ldst.lisp
+        ${d}/lse.lisp
+        ${d}/pauth.lisp
+        ${d}/sys.lisp
+        ${d}/mte.lisp
+        ${d}/sve.lisp
+        ${d}/fp.lisp
+        ${d}/fpmode.lisp
+        ${d}/fpu.lisp
+        ${d}/vldst.lisp
+        ${d}/simd.lisp
+        ${d}/vint.lisp
+        ${d}/vlong.lisp
+        ${d}/vshift.lisp
+        ${d}/vperm.lisp
+        ${d}/vfp.lisp
+        ${d}/crypto.lisp
+        ${d}/exec.lisp
+        ${d}/cost.lisp
+        ${d}/abi.lisp
+        PARENT_SCOPE)
+endfunction()
+xspe_a64_files(XSPE_A64 ${XSPE_A64_MODEL})
 
 # Pair-model registration for src/isel/files.cmake: a32 and a64 pairs (a32x86, a64x86, a64a64, ...)
 set(XSPE_PAIR_MODELS_arm a32 a64)
