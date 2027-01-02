@@ -1122,7 +1122,10 @@
     (dxil-patch-arg m br-cond 1 l-merge)
     (dxil-patch-arg m br-init 0 l-merge)
     (dxil-emit-barrier m 9)
-    (dxil-emit-atomicrmw m (cond ((= op 0) 1) ((= op 1) 3) (t 5)) ptr pbit)
+    (dxil-emit-atomicrmw m (case op
+                             (0 1)
+                             (1 3)
+                             (t 5)) ptr pbit)
     (dxil-emit-barrier m 9)
     (dxil-emit-load m +ty-i32+ ptr)))
 
@@ -1221,7 +1224,11 @@
                       ((= dom (gfx-code tess-domain isoline)) 2)
                       ((= wd (gfx-code tess-winding cw)) 3)
                       (t 4)))
-         (ncp (if (and (> cp 0) (<= cp 32)) cp (if (= ddom 3) 4 (if (= ddom 1) 2 3)))))
+         (ncp (cond
+                ((and (> cp 0) (<= cp 32)) cp)
+                ((= ddom 3) 4)
+                ((= ddom 1) 2)
+                (t 3))))
     (declare (type u32 dom sp wd pm cp ddom dpart dtopo ncp))
     (setf (dxm-tess-domain m) (wrap 8 ddom)
           (dxm-tess-partition m) (wrap 8 dpart)
@@ -1338,14 +1345,17 @@
   "Map core:shade-dim + sample flags + sample what to DXIL resource shape, or 0 if unsupported.
    Flag 8 selects Texture2DMS only for texel fetch (WHAT = 1); for plain samples it is +shade-sample-texels+."
   (declare (type u32 dim flags what))
-  (cond ((= dim 0) +dxil-shape-tex1d+)
-        ((= dim 1)
-         (if (and (= what 1) (logtest flags 8))
-             (if (logtest flags 4) +dxil-shape-tex2dmsarray+ +dxil-shape-tex2dms+)
-             (if (logtest flags 4) +dxil-shape-tex2darray+ +dxil-shape-tex2d+)))
-        ((= dim 2) +dxil-shape-tex3d+)
-        ((= dim 3) (if (logtest flags 4) +dxil-shape-texcubearray+ +dxil-shape-texcube+))
-        (t 0)))
+  (case dim
+    (0 +dxil-shape-tex1d+)
+    (1
+      (cond
+        ((and (= what 1) (logtest flags 8))
+          (if (logtest flags 4) +dxil-shape-tex2dmsarray+ +dxil-shape-tex2dms+))
+        ((logtest flags 4) +dxil-shape-tex2darray+)
+        (t +dxil-shape-tex2d+)))
+    (2 +dxil-shape-tex3d+)
+    (3 (if (logtest flags 4) +dxil-shape-texcubearray+ +dxil-shape-texcube+))
+    (t 0)))
 
 (defun dxil-setup-viewid-full (m in-scalars out-scalars &optional (pc-scalars 0))
   "Populate full-dependency dx.viewIdState on M (appending 3 zero stream counts for GS, or patch table for HS/DS)."
@@ -1367,7 +1377,10 @@
           (let ((base (+ 2 (* k out-words))))
             (dotimes (w out-words)
               (let* ((bits (min 32 (if (> out-scalars (* w 32)) (- out-scalars (* w 32)) 0)))
-                     (wmask (cond ((= bits 0) 0) ((= bits 32) #xFFFFFFFF) (t (- (ash 1 bits) 1)))))
+                     (wmask (case bits
+                              (0 0)
+                              (32 #xFFFFFFFF)
+                              (t (- (ash 1 bits) 1)))))
                 (when (< (+ base w) +dxil-max-viewid+) (setf (aref vv (+ base w)) wmask))))))
         (cond (gs-p
                (when (<= (+ pos 3) +dxil-max-viewid+)
@@ -1384,7 +1397,10 @@
                  (dotimes (k rows)
                    (dotimes (w cwords)
                      (let* ((bits (min 32 (if (> cols (* w 32)) (- cols (* w 32)) 0)))
-                            (wmask (cond ((= bits 0) 0) ((= bits 32) #xFFFFFFFF) (t (- (ash 1 bits) 1)))))
+                            (wmask (case bits
+                                     (0 0)
+                                     (32 #xFFFFFFFF)
+                                     (t (- (ash 1 bits) 1)))))
                        (when (< pos +dxil-max-viewid+)
                          (setf (aref vv pos) wmask)
                          (setq pos (1+ pos)))))))))
@@ -2355,9 +2371,12 @@
       (when (= (aref uav-used b) 1)
         (when (/= add-res 0)
           (let* ((nf (aref uav-fmt b))
-                 (ext (cond ((= nf 6) (logior +dxil-elem-u32+ #x100)) ((= nf 7) (logior +dxil-elem-i32+ #x100))
-                            ((or (= nf 9) (= nf 14)) +dxil-elem-i32+)
-                            ((or (= nf 8) (= nf 10) (= nf 11) (= nf 13)) +dxil-elem-u32+) (t 0))))
+                 (ext (case nf
+                        (6 (logior +dxil-elem-u32+ #x100))
+                        (7 (logior +dxil-elem-i32+ #x100))
+                        ((9 14) +dxil-elem-i32+)
+                        ((8 10 11 13) +dxil-elem-u32+)
+                        (t 0))))
             (declare (type u32 nf ext))
             (dxil-add-res m +dxil-res-uav+ uid b (if (= (aref uav-shape b) 0) 12 (aref uav-shape b)) ext)))
         (setf (aref uav b) (dxil-emit-create-handle m +dxil-res-uav+ uid b))
@@ -2390,35 +2409,46 @@
           (setq s (dxil-emit-binop m +binop-sdiv+ +ty-f32+ s q)
                 tt (dxil-emit-binop m +binop-sdiv+ +ty-f32+ tt q)
                 r (dxil-emit-binop m +binop-sdiv+ +ty-f32+ r q)))
-        (cond ((= dim 0) (setq c0 s c1 (if (= use-iface 1) (dxil-const-f32 m #x3F000000) uf)))
-              ((= dim 1) (setq c0 s c1 tt c2 (if (logtest flags 4) r uf)))
-              (t (setq c0 s c1 tt c2 r c3 (if (and (= dim 3) (logtest flags 4)) (if (= what 4) (dxil-const-f32 m 0) q) uf))))
-        (let ((eff-lod (if (= what 4) 3 (if (and (= use-iface 1) (= frag 0) (<= lod 1)) 2 lod))))
+        (case dim
+          (0 (setq c0 s c1 (if (= use-iface 1) (dxil-const-f32 m #x3F000000) uf)))
+          (1 (setq c0 s c1 tt c2 (if (logtest flags 4) r uf)))
+          (t
+            (setq c0 s c1 tt c2 r c3 (if (and (= dim 3) (logtest flags 4)) (if (= what 4) (dxil-const-f32 m 0) q) uf))))
+        (let ((eff-lod (cond
+                         ((= what 4) 3)
+                         ((and (= use-iface 1) (= frag 0) (<= lod 1)) 2)
+                         (t lod))))
           (declare (type u32 eff-lod))
-          (if (logtest flags 2)
+          (cond
+            ((logtest flags 2)
               (let ((cmp (if (or (= use-iface 1) (not (and (= dim 1) (not (logtest flags 4))))) q r)))
                 (declare (type u32 cmp))
                 (if (= eff-lod 2)
                     (dxil-emit-sample-cmplz m srv smp c0 c1 c2 c3 cmp)
-                    (dxil-emit-sample-cmp m srv smp c0 c1 c2 c3 cmp)))
-              (cond ((= eff-lod 0) (dxil-emit-sample m srv smp c0 c1 c2 c3))
-                    ((= eff-lod 1)
-                     (if (< nargs 5) #xFFFFFFFF (dxil-emit-sample-bias m srv smp c0 c1 c2 c3 a4)))
-                    ((= eff-lod 2)
-                     (dxil-emit-sample-level m srv smp c0 c1 c2 c3 (if (>= nargs 5) a4 (dxil-const-f32 m 0))))
-                    ((= eff-lod 3)
-                     (if (< nargs 9)
-                         #xFFFFFFFF
-                         (let ((g0 (if (= what 4) q a4)) (g1 (if (= what 4) a4 a5)) (g2 (if (= what 4) a5 a6))
-                               (g3 (if (= what 4) a6 a7)) (g4 (if (= what 4) a7 a8)) (g5 (if (= what 4) a8 a9)))
-                           (declare (type u32 g0 g1 g2 g3 g4 g5))
-                           (dxil-emit-sample-grad m srv smp c0 c1 c2 c3 g0
-                                                  (if (> dim 0) g1 (if (= use-iface 1) (dxil-const-f32 m 0) uf))
-                                                  (if (> dim 1) g2 uf)
-                                                  g3
-                                                  (if (> dim 0) g4 (if (= use-iface 1) (dxil-const-f32 m 0) uf))
-                                                  (if (> dim 1) g5 uf)))))
-                    (t #xFFFFFFFE)))))))
+                    (dxil-emit-sample-cmp m srv smp c0 c1 c2 c3 cmp))))
+            ((= eff-lod 0) (dxil-emit-sample m srv smp c0 c1 c2 c3))
+            ((= eff-lod 1) (if (< nargs 5) #xFFFFFFFF (dxil-emit-sample-bias m srv smp c0 c1 c2 c3 a4)))
+            ((= eff-lod 2)
+              (dxil-emit-sample-level m srv smp c0 c1 c2 c3 (if (>= nargs 5) a4 (dxil-const-f32 m 0))))
+            ((= eff-lod 3)
+              (if (< nargs 9)
+                  #xFFFFFFFF
+                  (let ((g0 (if (= what 4) q a4)) (g1 (if (= what 4) a4 a5)) (g2 (if (= what 4) a5 a6))
+                        (g3 (if (= what 4) a6 a7)) (g4 (if (= what 4) a7 a8)) (g5 (if (= what 4) a8 a9)))
+                    (declare (type u32 g0 g1 g2 g3 g4 g5))
+                    (dxil-emit-sample-grad m srv smp c0 c1 c2 c3 g0
+                                           (cond
+                                             ((> dim 0) g1)
+                                             ((= use-iface 1) (dxil-const-f32 m 0))
+                                             (t uf))
+                                           (if (> dim 1) g2 uf)
+                                           g3
+                                           (cond
+                                             ((> dim 0) g4)
+                                             ((= use-iface 1) (dxil-const-f32 m 0))
+                                             (t uf))
+                                           (if (> dim 1) g5 uf)))))
+            (t #xFFFFFFFE))))))
 
 (defun dxil-reemit-pcf-allocas (m slots slot-n has-local)
   "Re-emit gamma/theta alloca slots and optional local array alloca inside HS @pcf -> new local-ptr."
@@ -2433,7 +2463,10 @@
   (let ((d (dxm-tess-domain m)))
     (declare (type u8 d))
     (cond ((= kind (gfx-code shade-slot patch-varying)) (< comp 4))
-          ((= kind (gfx-code shade-slot tess-level-outer)) (< comp (if (= d 3) 4 (if (= d 1) 2 3))))
+          ((= kind (gfx-code shade-slot tess-level-outer)) (< comp (case d
+                                                                     (3 4)
+                                                                     (1 2)
+                                                                     (t 3))))
           ((= kind (gfx-code shade-slot tess-level-inner)) (and (/= d 1) (< comp (if (= d 3) 2 1))))
           (t nil))))
 
@@ -2656,7 +2689,13 @@
                           (and (= (aref in-mask slot) 0) (not (and ds-p (or (= k (gfx-code shade-slot tess-level-outer)) (= k (gfx-code shade-slot tess-level-inner)) (= k (gfx-code shade-slot patch-varying))))))
                           (and (or gs-p ts-p) (or (= k (gfx-code shade-slot primitive-id)) (= k (gfx-code shade-slot invocation-id)) (= k (gfx-code shade-slot tess-coord)) (= k (gfx-code shade-slot patch-vertices-in)))))
                 (cond ((and ds-p (= k (gfx-code shade-slot tess-level-outer)))
-                       (let* ((d (dxm-tess-domain m)) (nr (if (= d 3) 4 (if (= d 1) 2 3))) (sv (if (= d 3) 11 (if (= d 1) 15 13))))
+                       (let* ((d (dxm-tess-domain m)) (nr (case d
+                                                            (3 4)
+                                                            (1 2)
+                                                            (t 3))) (sv (case d
+                                                                                                 (3 11)
+                                                                                                 (1 15)
+                                                                                                 (t 13))))
                          (declare (type u8 d nr sv))
                          (setf (aref sig-in slot) (add-pc +dxil-sem-sv-tessfactor+ 0 sv #x01 (if (/= (aref in-mask slot) 0) 1 0) nr))))
                       ((and ds-p (= k (gfx-code shade-slot tess-level-inner)))
@@ -2693,7 +2732,13 @@
              (declare (type u8 k idx))
              (cond ((= k (gfx-code shade-slot none)) nil)
                    ((= k (gfx-code shade-slot tess-level-outer))
-                    (let* ((d (dxm-tess-domain m)) (nr (if (= d 3) 4 (if (= d 1) 2 3))) (sv (if (= d 3) 11 (if (= d 1) 15 13))))
+                    (let* ((d (dxm-tess-domain m)) (nr (case d
+                                                         (3 4)
+                                                         (1 2)
+                                                         (t 3))) (sv (case d
+                                                                                              (3 11)
+                                                                                              (1 15)
+                                                                                              (t 13))))
                       (declare (type u8 d nr sv))
                       (setf (aref sig-out slot) (add-pc +dxil-sem-sv-tessfactor+ 0 sv #x01 1 nr))))
                    ((= k (gfx-code shade-slot tess-level-inner))
@@ -3406,7 +3451,9 @@
     (1 3) ; f32 -> float32
     (2 1) ; u32 -> uint32
     (3 2) ; i32 -> sint32
-    (otherwise (if (or (= sv 4) (= sv 5) (= sv 6) (= sv 7) (= sv 8) (= sv 9) (= sv 10) (= sv 25) (= sv 69)) 1 3)))) ; 1=uint32, 3=float32
+    (otherwise (case sv
+                 ((4 5 6 7 8 9 10 25 69) 1)
+                 (t 3))))) ; 1=uint32, 3=float32
 
 (defun dxil-md-comp-ty (sv cty)
   (declare (type (unsigned-byte 8) sv cty))
@@ -3414,9 +3461,10 @@
     (1 9) ; f32
     (2 5) ; u32
     (3 4) ; i32
-    (otherwise (cond ((= sv 25) 1)
-                     ((or (= sv 4) (= sv 5) (= sv 6) (= sv 7) (= sv 8) (= sv 9) (= sv 10) (= sv 69)) 5)
-                     (t 9))))) ; 1=i1, 5=u32, 9=f32
+    (otherwise (case sv
+                 (25 1)
+                 ((4 5 6 7 8 9 10 69) 5)
+                 (t 9))))) ; 1=i1, 5=u32, 9=f32
 
 (defun dxil-mask-cols (mask)
   (declare (type (unsigned-byte 8) mask))
@@ -4308,7 +4356,8 @@
             (dxil-rec2 m +md-value+ +ty-i32+ (+ cst-base c-ty))     ; 14
             (dxil-rec2 m +md-value+ +ty-i32+ (+ cst-base c-tz))     ; 15
             (dxil-rec3 m +md-node+ 14 15 16)                        ; 16: !{tx, ty, tz}
-            (if (> (dxm-res-n m) 0)
+            (cond
+              ((> (dxm-res-n m) 0)
                 (let ((n 17) (res-n (dxm-res-n m)) (res-md (dxm-res-md m))
                       (c0 (+ cst-base c-0)) (c1 (+ cst-base c-1))
                       (uav-refs (dxm-tmp-in m)) (uav-n 0)
@@ -4475,38 +4524,39 @@
                       (dxil-rec-str m +md-name+ "dx.valver")      (dxil-rec1 m +md-named-node+ 6)
                       (dxil-rec-str m +md-name+ "dx.shaderModel") (dxil-rec1 m +md-named-node+ 9)
                       (dxil-rec-str m +md-name+ "dx.resources")   (dxil-rec1 m +md-named-node+ (1- ref-res))
-                      (dxil-rec-str m +md-name+ "dx.entryPoints") (dxil-rec1 m +md-named-node+ (1- ref-ep)))))
-                (if (> (dxm-uav-count m) 0)
-                    (progn
-                      (dxil-rec2 m +md-value+ +ty-i64+ (+ cst-base c-shf))  ; 17: i64 16
-                      (dxil-rec4 m +md-node+ 4 18 13 17)                    ; 18: !{0, i64 16, 4, !16}
-                      (dxil-rec2 m +md-value+ +ty-uav-ptr+ (+ cst-base c-uav)) ; 19: uav* undef
-                      (dxil-rec-str m +md-string+ "")                       ; 20: !""
-                      (dxil-rec2 m +md-value+ +ty-i32+ (+ cst-base c-12))   ; 21: i32 12
-                      (dxil-rec2 m +md-value+ +ty-i1+ (+ cst-base c-i1-0))  ; 22: i1 false
-                      (dxil-rec2 m +md-node+ 3 13)                          ; 23: !{1, 4}
-                      ;; 24: !{0, uav* undef, !"", 0, 0, 1, 12, false, false, false, !23}
-                      (dxil-rec-hdr m +md-node+ 11)
-                      (dxil-rec-op m 4) (dxil-rec-op m 20) (dxil-rec-op m 21) (dxil-rec-op m 4)
-                      (dxil-rec-op m 4) (dxil-rec-op m 3) (dxil-rec-op m 22) (dxil-rec-op m 23)
-                      (dxil-rec-op m 23) (dxil-rec-op m 23) (dxil-rec-op m 24)
-                      (dxil-rec1 m +md-node+ 25)                            ; 25: !{!24}
-                      (dxil-rec4 m +md-node+ 0 26 0 0)                      ; 26: !{null, !25, null, null}
-                      (dxil-rec5 m +md-node+ 11 12 0 27 19)                 ; 27: !{@main, "main", null, !26, !18}
-                      (dxil-rec-str m +md-name+ "llvm.ident")     (dxil-rec1 m +md-named-node+ 1)
-                      (dxil-rec-str m +md-name+ "dx.version")     (dxil-rec1 m +md-named-node+ 4)
-                      (dxil-rec-str m +md-name+ "dx.valver")      (dxil-rec1 m +md-named-node+ 6)
-                      (dxil-rec-str m +md-name+ "dx.shaderModel") (dxil-rec1 m +md-named-node+ 9)
-                      (dxil-rec-str m +md-name+ "dx.resources")   (dxil-rec1 m +md-named-node+ 26)
-                      (dxil-rec-str m +md-name+ "dx.entryPoints") (dxil-rec1 m +md-named-node+ 27))
-                    (progn
-                      (dxil-rec2 m +md-node+ 13 17)                         ; 17: !{4, !16}
-                      (dxil-rec5 m +md-node+ 11 12 0 0 18)                  ; 18: !{@main, "main", null, null, !17}
-                      (dxil-rec-str m +md-name+ "llvm.ident")     (dxil-rec1 m +md-named-node+ 1)
-                      (dxil-rec-str m +md-name+ "dx.version")     (dxil-rec1 m +md-named-node+ 4)
-                      (dxil-rec-str m +md-name+ "dx.valver")      (dxil-rec1 m +md-named-node+ 6)
-                      (dxil-rec-str m +md-name+ "dx.shaderModel") (dxil-rec1 m +md-named-node+ 9)
-                      (dxil-rec-str m +md-name+ "dx.entryPoints") (dxil-rec1 m +md-named-node+ 18))))
+                      (dxil-rec-str m +md-name+ "dx.entryPoints") (dxil-rec1 m +md-named-node+ (1- ref-ep))))))
+              ((> (dxm-uav-count m) 0)
+                (progn
+                  (dxil-rec2 m +md-value+ +ty-i64+ (+ cst-base c-shf))  ; 17: i64 16
+                  (dxil-rec4 m +md-node+ 4 18 13 17)                    ; 18: !{0, i64 16, 4, !16}
+                  (dxil-rec2 m +md-value+ +ty-uav-ptr+ (+ cst-base c-uav)) ; 19: uav* undef
+                  (dxil-rec-str m +md-string+ "")                       ; 20: !""
+                  (dxil-rec2 m +md-value+ +ty-i32+ (+ cst-base c-12))   ; 21: i32 12
+                  (dxil-rec2 m +md-value+ +ty-i1+ (+ cst-base c-i1-0))  ; 22: i1 false
+                  (dxil-rec2 m +md-node+ 3 13)                          ; 23: !{1, 4}
+                  ;; 24: !{0, uav* undef, !"", 0, 0, 1, 12, false, false, false, !23}
+                  (dxil-rec-hdr m +md-node+ 11)
+                  (dxil-rec-op m 4) (dxil-rec-op m 20) (dxil-rec-op m 21) (dxil-rec-op m 4)
+                  (dxil-rec-op m 4) (dxil-rec-op m 3) (dxil-rec-op m 22) (dxil-rec-op m 23)
+                  (dxil-rec-op m 23) (dxil-rec-op m 23) (dxil-rec-op m 24)
+                  (dxil-rec1 m +md-node+ 25)                            ; 25: !{!24}
+                  (dxil-rec4 m +md-node+ 0 26 0 0)                      ; 26: !{null, !25, null, null}
+                  (dxil-rec5 m +md-node+ 11 12 0 27 19)                 ; 27: !{@main, "main", null, !26, !18}
+                  (dxil-rec-str m +md-name+ "llvm.ident")     (dxil-rec1 m +md-named-node+ 1)
+                  (dxil-rec-str m +md-name+ "dx.version")     (dxil-rec1 m +md-named-node+ 4)
+                  (dxil-rec-str m +md-name+ "dx.valver")      (dxil-rec1 m +md-named-node+ 6)
+                  (dxil-rec-str m +md-name+ "dx.shaderModel") (dxil-rec1 m +md-named-node+ 9)
+                  (dxil-rec-str m +md-name+ "dx.resources")   (dxil-rec1 m +md-named-node+ 26)
+                  (dxil-rec-str m +md-name+ "dx.entryPoints") (dxil-rec1 m +md-named-node+ 27)))
+              (t
+                (progn
+                  (dxil-rec2 m +md-node+ 13 17)                         ; 17: !{4, !16}
+                  (dxil-rec5 m +md-node+ 11 12 0 0 18)                  ; 18: !{@main, "main", null, null, !17}
+                  (dxil-rec-str m +md-name+ "llvm.ident")     (dxil-rec1 m +md-named-node+ 1)
+                  (dxil-rec-str m +md-name+ "dx.version")     (dxil-rec1 m +md-named-node+ 4)
+                  (dxil-rec-str m +md-name+ "dx.valver")      (dxil-rec1 m +md-named-node+ 6)
+                  (dxil-rec-str m +md-name+ "dx.shaderModel") (dxil-rec1 m +md-named-node+ 9)
+                  (dxil-rec-str m +md-name+ "dx.entryPoints") (dxil-rec1 m +md-named-node+ 18))))
             (dxil-exit-block m)))
 
       ;; Value Symbol Table Block (14)
@@ -4846,11 +4896,11 @@
             (reg (aref (dxm-sig-prim-reg m) i)))
         (when (/= reg #xFFFFFFFF)
           (setq psv-prim-vecs (max psv-prim-vecs (wrap 32 (1+ reg)))))
-        (if (or (= sv 0) (= sv 25))
-            (progn
-              (setf (aref prim-stroff i) str-raw)
-              (setq str-raw (+ str-raw (dxil-sem-len (aref (dxm-sig-prim-sem m) i)))))
-            (setf (aref prim-stroff i) 0))))
+        (case sv
+          ((0 25)
+            (setf (aref prim-stroff i) str-raw)
+            (setq str-raw (+ str-raw (dxil-sem-len (aref (dxm-sig-prim-sem m) i)))))
+          (t (setf (aref prim-stroff i) 0)))))
     (dotimes (i n-pc)
       (let ((sv (aref (dxm-sig-pc-sysval m) i))
             (reg (aref (dxm-sig-pc-reg m) i))
@@ -5035,7 +5085,10 @@
         (let* ((sv (aref (dxm-sig-in-sysval m) i))
                (cols (if ext (dxil-mask-cols (aref (dxm-sig-in-mask m) i)) 4))
                (srow (if (= sv 10) 0 (ldb (byte 8 0) (aref (dxm-sig-in-reg m) i))))
-               (colbyte (if (= sv 10) cols (if ext (logior cols #x40) #x44)))
+               (colbyte (cond
+                          ((= sv 10) cols)
+                          (ext (logior cols #x40))
+                          (t #x44)))
                (cty (if ext (dxil-sig-comp-ty sv (aref (dxm-sig-in-cty m) i)) 3)))
           (dxil-out-u32 m (aref in-stroff i))
           (dxil-out-u32 m (aref sidx-pos i))
@@ -5046,8 +5099,13 @@
       (dotimes (i n-out)
         (let* ((sv (aref (dxm-sig-out-sysval m) i))
                (cols (if ext (dxil-mask-cols (aref (dxm-sig-out-mask m) i)) 4))
-               (srow (if (or (= sv 65) (= sv 69)) 0 (ldb (byte 8 0) (aref (dxm-sig-out-reg m) i))))
-               (colbyte (if (or (= sv 65) (= sv 69)) cols (if ext (logior cols #x40) #x44)))
+               (srow (case sv
+                       ((65 69) 0)
+                       (t (ldb (byte 8 0) (aref (dxm-sig-out-reg m) i)))))
+               (colbyte (cond
+                          ((or (= sv 65) (= sv 69)) cols)
+                          (ext (logior cols #x40))
+                          (t #x44)))
                (cty (if ext (dxil-sig-comp-ty sv (aref (dxm-sig-out-cty m) i)) 3)))
           (dxil-out-u32 m (aref out-stroff i))
           (dxil-out-u32 m (aref sidx-pos (+ n-in i)))

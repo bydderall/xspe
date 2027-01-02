@@ -2163,7 +2163,8 @@
        (let ((sa-lo (aref *grv-p-smin* a)) (sa-hi (aref *grv-p-smax* a))
              (sb-lo (aref *grv-p-smin* b)) (sb-hi (aref *grv-p-smax* b)))
          (declare (type s32 sa-lo sa-hi sb-lo sb-hi))
-         (if (= k (grv-kind "slt"))
+         (cond
+           ((= k (grv-kind "slt"))
              (if (= truth 1)
                  (progn
                    (when (> sb-hi -2147483648)
@@ -2172,16 +2173,15 @@
                      (setq chg (logior chg (grv-p-ref-tighten-signed b (the s32 (+ (the s64 sa-lo) 1)) 2147483647)))))
                  (progn
                    (setq chg (logior chg (grv-p-ref-tighten-signed a sb-lo 2147483647)))
-                   (setq chg (logior chg (grv-p-ref-tighten-signed b -2147483648 sa-hi)))))
-             (if (= truth 1)
-                 (progn
-                   (setq chg (logior chg (grv-p-ref-tighten-signed a -2147483648 sb-hi)))
-                   (setq chg (logior chg (grv-p-ref-tighten-signed b sa-lo 2147483647))))
-                 (progn
-                   (when (< sb-lo 2147483647)
-                     (setq chg (logior chg (grv-p-ref-tighten-signed a (the s32 (+ (the s64 sb-lo) 1)) 2147483647))))
-                   (when (> sa-hi -2147483648)
-                     (setq chg (logior chg (grv-p-ref-tighten-signed b -2147483648 (the s32 (- (the s64 sa-hi) 1)))))))))
+                   (setq chg (logior chg (grv-p-ref-tighten-signed b -2147483648 sa-hi))))))
+           ((= truth 1)
+             (setq chg (logior chg (grv-p-ref-tighten-signed a -2147483648 sb-hi)))
+             (setq chg (logior chg (grv-p-ref-tighten-signed b sa-lo 2147483647))))
+           (t
+             (when (< sb-lo 2147483647)
+               (setq chg (logior chg (grv-p-ref-tighten-signed a (the s32 (+ (the s64 sb-lo) 1)) 2147483647))))
+             (when (> sa-hi -2147483648)
+               (setq chg (logior chg (grv-p-ref-tighten-signed b -2147483648 (the s32 (- (the s64 sa-hi) 1))))))))
          (when (/= chg 0)
            (setq chg (logior chg (grv-p-ref-arith a snap-p (1+ depth))
                              (grv-p-ref-arith b snap-p (1+ depth)))))))
@@ -2247,7 +2247,8 @@
                     (setq chg (grv-p-ref-tighten64 a #x8000000000000000 #xFFFFFFFFFFFFFFFF 0 #x8000000000000000))
                     (setq chg (grv-p-ref-tighten64 a 0 #x7FFFFFFFFFFFFFFF #x8000000000000000 0))))
                ((or (and pos-a pos-b) (and neg-a neg-b))
-                (if (= k (grv-kind "slt64"))
+                (cond
+                  ((= k (grv-kind "slt64"))
                     (if (= truth 1)
                         (progn
                           (when (> (aref *grv-p-umax64* b) 0)
@@ -2256,16 +2257,15 @@
                             (setq chg (logior chg (grv-p-ref-tighten64 b (+ (aref *grv-p-umin64* a) 1) #xFFFFFFFFFFFFFFFF 0 0)))))
                         (progn
                           (setq chg (logior chg (grv-p-ref-tighten64 a (aref *grv-p-umin64* b) #xFFFFFFFFFFFFFFFF 0 0)))
-                          (setq chg (logior chg (grv-p-ref-tighten64 b 0 (aref *grv-p-umax64* a) 0 0)))))
-                    (if (= truth 1)
-                        (progn
-                          (setq chg (logior chg (grv-p-ref-tighten64 a 0 (aref *grv-p-umax64* b) 0 0)))
-                          (setq chg (logior chg (grv-p-ref-tighten64 b (aref *grv-p-umin64* a) #xFFFFFFFFFFFFFFFF 0 0))))
-                        (progn
-                          (when (< (aref *grv-p-umin64* b) #xFFFFFFFFFFFFFFFF)
-                            (setq chg (logior chg (grv-p-ref-tighten64 a (+ (aref *grv-p-umin64* b) 1) #xFFFFFFFFFFFFFFFF 0 0))))
-                          (when (> (aref *grv-p-umax64* a) 0)
-                            (setq chg (logior chg (grv-p-ref-tighten64 b 0 (- (aref *grv-p-umax64* a) 1) 0 0))))))))
+                          (setq chg (logior chg (grv-p-ref-tighten64 b 0 (aref *grv-p-umax64* a) 0 0))))))
+                  ((= truth 1)
+                    (setq chg (logior chg (grv-p-ref-tighten64 a 0 (aref *grv-p-umax64* b) 0 0)))
+                    (setq chg (logior chg (grv-p-ref-tighten64 b (aref *grv-p-umin64* a) #xFFFFFFFFFFFFFFFF 0 0))))
+                  (t
+                    (when (< (aref *grv-p-umin64* b) #xFFFFFFFFFFFFFFFF)
+                      (setq chg (logior chg (grv-p-ref-tighten64 a (+ (aref *grv-p-umin64* b) 1) #xFFFFFFFFFFFFFFFF 0 0))))
+                    (when (> (aref *grv-p-umax64* a) 0)
+                      (setq chg (logior chg (grv-p-ref-tighten64 b 0 (- (aref *grv-p-umax64* a) 1) 0 0)))))))
                ((= k (grv-kind "slt64"))
                 (if (= truth 1)
                     (progn
@@ -3322,14 +3322,14 @@
 (defun grv-p-fold-select-const (ty cond-n v1 v2)
   "Build folded node for SELECT(COND-N, const V1, const V2) of type TY."
   (declare (type u32 ty cond-n v1 v2))
-  (if (= ty +grv-bool+)
+  (cond
+    ((= ty +grv-bool+)
       (cond ((and (= v1 1) (= v2 1)) (grv-make (grv-kind "const") +grv-bool+ 1 0 0 0 0))
             ((and (= v1 0) (= v2 0)) (grv-make (grv-kind "const") +grv-bool+ 0 0 0 0 0))
             ((and (= v1 1) (= v2 0)) cond-n)
-            (t (grv "bnot" cond-n)))
-      (if (= v1 v2)
-          (grv "const" :imm v1)
-          (grv "select" cond-n (grv "const" :imm v1) (grv "const" :imm v2)))))
+            (t (grv "bnot" cond-n))))
+    ((= v1 v2) (grv "const" :imm v1))
+    (t (grv "select" cond-n (grv "const" :imm v1) (grv "const" :imm v2)))))
 
 (defun grv-p-not-pair-p (a b)
   "1 when built node A is (not B) or B is (not A)."
@@ -4014,12 +4014,16 @@
        (when (grv-const-p b)
          (let ((immf (grv-imm-of b)))
            (declare (type u32 immf))
-           (cond ((or (= immf 0) (= immf #x80000000))
-                  (grv-p-act) (return-from grv-p-opt-node (grv "const" :imm 0)))
-                 ((= immf #x3F800000)
-                  (grv-p-act) (return-from grv-p-opt-node a))
-                 ((= immf #xBF800000)
-                  (grv-p-act) (return-from grv-p-opt-node (grv "xor" a (grv "const" :imm #x80000000))))))))
+           (case immf
+             ((0 #x80000000)
+               (grv-p-act)
+               (return-from grv-p-opt-node (grv "const" :imm 0)))
+             (#x3F800000
+               (grv-p-act)
+               (return-from grv-p-opt-node a))
+             (#xBF800000
+               (grv-p-act)
+               (return-from grv-p-opt-node (grv "xor" a (grv "const" :imm #x80000000))))))))
       ((and (= (grv-p-unsafe-float-p) 1) (= k (grv-kind "fadd64")))
        (cond ((and (grv-const-p b) (or (= (grv-imm64-of b) 0) (= (grv-imm64-of b) #x8000000000000000)))
               (grv-p-act) (return-from grv-p-opt-node a))
@@ -4040,12 +4044,16 @@
        (when (grv-const-p b)
          (let ((immf (grv-imm64-of b)))
            (declare (type u64 immf))
-           (cond ((or (= immf 0) (= immf #x8000000000000000))
-                  (grv-p-act) (return-from grv-p-opt-node (grv-const64 0)))
-                 ((= immf #x3FF0000000000000)
-                  (grv-p-act) (return-from grv-p-opt-node a))
-                 ((= immf #xBFF0000000000000)
-                  (grv-p-act) (return-from grv-p-opt-node (grv "xor64" a (grv-const64 #x8000000000000000))))))))
+           (case immf
+             ((0 #x8000000000000000)
+               (grv-p-act)
+               (return-from grv-p-opt-node (grv-const64 0)))
+             (#x3FF0000000000000
+               (grv-p-act)
+               (return-from grv-p-opt-node a))
+             (#xBFF0000000000000
+               (grv-p-act)
+               (return-from grv-p-opt-node (grv "xor64" a (grv-const64 #x8000000000000000))))))))
       ;; 4. 64-bit integer algebraic, narrowing, bitfield, select, compare, and pow2/bounds strength reduction
       ((= k (grv-kind "zext64"))
        (when (and (= (aref *grv-kind* a) (grv-kind "trunc64"))
@@ -5101,11 +5109,12 @@
   (declare (type u32 x))
   (let ((k (aref *grv-kind* x)) (ty (aref *grv-type* x)))
     (declare (type u32 k ty))
-    (if (= (grv-p-atomic-kind-p k) 1)
-        1
-        (if (or (= k (grv-kind "const")) (= k (grv-kind "param")) (= k (grv-kind "group-id"))
-                (= k (grv-kind "local-id")) (= k (grv-kind "arg")) (= ty +grv-state+) (= ty +grv-tuple+))
-            0 1))))
+    (cond
+      ((= (grv-p-atomic-kind-p k) 1) 1)
+      ((or (= k (grv-kind "const")) (= k (grv-kind "param")) (= k (grv-kind "group-id"))
+           (= k (grv-kind "local-id")) (= k (grv-kind "arg")) (= ty +grv-state+) (= ty +grv-tuple+))
+        0)
+      (t 1))))
 
 (defun grv-p-wide-p (x)
   "1 when node X has 64-bit type +GRV-U64+"
@@ -5873,7 +5882,8 @@
                 (when (and (= (aref *grv-region* x) r) (grv-live-p x))
                   (let ((k (aref *grv-kind* x)))
                     (declare (type u32 k))
-                    (if (and (= (aref *grv-p-cg-pure* x) 1) (= (grv-arg-of x 0) p))
+                    (cond
+                      ((and (= (aref *grv-p-cg-pure* x) 1) (= (grv-arg-of x 0) p))
                         (let ((nr (aref *grv-rg-nres* (logand (aref *grv-imm* x) #xFFFF))))
                           (declare (type u32 nr))
                           (if (and (= (grv-p-cg-node-uses-dep-p x) 0)
@@ -5886,18 +5896,19 @@
                                       (aref *grv-p-cg-grp* m) x)
                                 (if (> cx 4) (setq nonsel 1) (setq sel-tot (+ sel-tot cx)))
                                 (setq m (1+ m) tot (+ tot nr)))
-                              (return)))
-                        (if (= (grv-p-cg-node-uses-dep-p x) 1)
-                            (if (or (= (aref *grv-kind-effect* k) 1)
-                                    (= k (grv-kind "gamma"))
-                                    (= k (grv-kind "theta"))
-                                    (= k (grv-kind "join")))
-                                (return)
-                                (setf (aref *grv-p-cg-dep* x) 1))
-                            (when (or (= (aref *grv-kind-effect* k) 1)
-                                      (= k (grv-kind "theta"))
-                                      (and (= k (grv-kind "gamma")) (= (aref *grv-p-cg-pure* x) 0)))
-                              (return))))))
+                              (return))))
+                      ((= (grv-p-cg-node-uses-dep-p x) 1)
+                        (if (or (= (aref *grv-kind-effect* k) 1)
+                                (= k (grv-kind "gamma"))
+                                (= k (grv-kind "theta"))
+                                (= k (grv-kind "join")))
+                            (return)
+                            (setf (aref *grv-p-cg-dep* x) 1)))
+                      (t
+                        (when (or (= (aref *grv-kind-effect* k) 1)
+                                  (= k (grv-kind "theta"))
+                                  (and (= k (grv-kind "gamma")) (= (aref *grv-p-cg-pure* x) 0)))
+                          (return))))))
                 (setq x (1+ x)))
               (if (and (>= m 2) (or (= nonsel 1) (<= sel-tot 4)))
                   (setq *grv-p-cg-n* m *grv-p-cg-reg* r *grv-p-cg-pred* p found 1)

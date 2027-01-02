@@ -232,9 +232,10 @@
     (return-from machine-run +run-fault+))
   (let ((stop (sys.ps2::ps2-run *opt-insns* (+ sys.ps2::*vblanks* 1)
                                 (if (= until #xFFFFFFFFFFFFFFFF) until (* 294 until)))))
-    (cond ((= stop 0) +run-go+)
-          ((= stop 1) +run-exit+)
-          (t +run-fault+))))
+    (case stop
+      (0 +run-go+)
+      (1 +run-exit+)
+      (t +run-fault+))))
 
 (defun machine-trace (frames)
   "the control mode's trace N: a line per GS primitive up to frame FRAMES (src/sys/ps2/present.lisp)"

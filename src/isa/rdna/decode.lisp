@@ -183,9 +183,10 @@
 (defun rdna-sdwa-sdst (f lo sd)
   "VOPC's destination pair with SDWA (SDST with SD, else VCC); #xFFFF without SDWA"
   (declare (type u32 f lo sd) (ignorable sd))
-  (if (= (rdna-sdwa-p f lo) 0)
-      #xFFFF
-      (if (= (rdna-ext-field sdwab sd sd) 1) (rdna-ext-field sdwab sdst sd) +src-vcc-lo+)))
+  (cond
+    ((= (rdna-sdwa-p f lo) 0) #xFFFF)
+    ((= (rdna-ext-field sdwab sd sd) 1) (rdna-ext-field sdwab sdst sd))
+    (t +src-vcc-lo+)))
 
 (defconstant +sdwa-dword+ 6)            ; SRC0_SEL, SRC1_SEL and DST_SEL: the whole dword ([RDNA1ISA] 13.3.7)
 

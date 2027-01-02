@@ -299,11 +299,13 @@
 (defun sps-merge (sh old new mask)
   "NEW in the components of MASK (a constant mask, bit k = component k), OLD elsewhere"
   (declare (type spv-shader sh) (type u32 old new) (type (unsigned-byte 4) mask))
-  (cond ((= mask 15) new)
-        ((= mask 0) old)
-        (t (spv-op (sps-m sh) OpVectorShuffle (sps-t-v4f32 sh) :new old new
-                   (if (logbitp 0 mask) 4 0) (if (logbitp 1 mask) 5 1) (if (logbitp 2 mask) 6 2)
-                   (if (logbitp 3 mask) 7 3)))))
+  (case mask
+    (15 new)
+    (0 old)
+    (t
+      (spv-op (sps-m sh) OpVectorShuffle (sps-t-v4f32 sh) :new old new
+              (if (logbitp 0 mask) 4 0) (if (logbitp 1 mask) 5 1) (if (logbitp 2 mask) 6 2)
+              (if (logbitp 3 mask) 7 3)))))
 
 (defun sps-select (sh cond a b)
   "A where the v4bool COND holds, B elsewhere"
@@ -723,7 +725,8 @@
          (lod (if (= lod 0) (sps-f32 sh 0.0) lod)))
     (when (= (sps-stage sh) (gfx-code shade-stage fragment))
       (unless (= lod-kind (gfx-code shade-lod explicit)) (setf (sif-derivatives (sps-iface sh)) 1)))
-    (if (= shadow 1)
+    (cond
+      ((= shadow 1)
         (let* ((ref (sps-component sh coords (if (= dim (gfx-code shade-dim dim-cube)) 3 2)))
                (r (cond ((= lod-kind (gfx-code shade-lod implicit))
                          (if (= project 1)
@@ -736,23 +739,24 @@
                         (t (if (= project 1)
                                (spv-op m OpImageSampleProjDrefExplicitLod (sps-t-f32 sh) :new si c ref 'Lod lod)
                                (spv-op m OpImageSampleDrefExplicitLod (sps-t-f32 sh) :new si c ref 'Lod lod))))))
-          (sps-splat-of sh r))
-        (cond ((= lod-kind (gfx-code shade-lod implicit))
-               (if (= project 1)
-                   (spv-op m OpImageSampleProjImplicitLod v4 :new si c)
-                   (spv-op m OpImageSampleImplicitLod v4 :new si c)))
-              ((= lod-kind (gfx-code shade-lod bias))
-               (if (= project 1)
-                   (spv-op m OpImageSampleProjImplicitLod v4 :new si c 'Bias lod)
-                   (spv-op m OpImageSampleImplicitLod v4 :new si c 'Bias lod)))
-              ((= lod-kind (gfx-code shade-lod gradient))
-               (let ((gx (sps-coords sh dim dx 0)) (gy (sps-coords sh dim dy 0)))
-                 (if (= project 1)
-                     (spv-op m OpImageSampleProjExplicitLod v4 :new si c 'Grad gx gy)
-                     (spv-op m OpImageSampleExplicitLod v4 :new si c 'Grad gx gy))))
-              (t (if (= project 1)
-                     (spv-op m OpImageSampleProjExplicitLod v4 :new si c 'Lod lod)
-                     (spv-op m OpImageSampleExplicitLod v4 :new si c 'Lod lod)))))))
+          (sps-splat-of sh r)))
+      ((= lod-kind (gfx-code shade-lod implicit))
+        (if (= project 1)
+            (spv-op m OpImageSampleProjImplicitLod v4 :new si c)
+            (spv-op m OpImageSampleImplicitLod v4 :new si c)))
+      ((= lod-kind (gfx-code shade-lod bias))
+        (if (= project 1)
+            (spv-op m OpImageSampleProjImplicitLod v4 :new si c 'Bias lod)
+            (spv-op m OpImageSampleImplicitLod v4 :new si c 'Bias lod)))
+      ((= lod-kind (gfx-code shade-lod gradient))
+        (let ((gx (sps-coords sh dim dx 0)) (gy (sps-coords sh dim dy 0)))
+          (if (= project 1)
+              (spv-op m OpImageSampleProjExplicitLod v4 :new si c 'Grad gx gy)
+              (spv-op m OpImageSampleExplicitLod v4 :new si c 'Grad gx gy))))
+      (t
+        (if (= project 1)
+            (spv-op m OpImageSampleProjExplicitLod v4 :new si c 'Lod lod)
+            (spv-op m OpImageSampleExplicitLod v4 :new si c 'Lod lod))))))
 
 ;;; A sample by scalar coordinates (a guest whose invocation is one lane, SM53: src/isel/spvxl.lisp). The
 ;;; coordinates X Y Z, the reference REF and the level or bias LOD are ids (floats; a fetch's integers); which of
@@ -867,15 +871,16 @@
           (t
            (when (and frag (/= kind (gfx-code shade-lod explicit))) (setf (sif-derivatives (sps-iface sh)) 1))
            (let ((c (sps-tex-coords sh dim flags x y z 0)))
-             (if (logtest flags +shade-sample-shadow+)
+             (cond
+               ((logtest flags +shade-sample-shadow+)
                  (sps-splat-of sh (cond ((= kind (gfx-code shade-lod implicit))
                                          (spv-op m OpImageSampleDrefImplicitLod (sps-t-f32 sh) :new si c ref))
                                         ((= kind (gfx-code shade-lod bias))
                                          (spv-op m OpImageSampleDrefImplicitLod (sps-t-f32 sh) :new si c ref 'Bias lod))
-                                        (t (spv-op m OpImageSampleDrefExplicitLod (sps-t-f32 sh) :new si c ref 'Lod lod))))
-                 (cond ((= kind (gfx-code shade-lod implicit)) (spv-op m OpImageSampleImplicitLod v4 :new si c))
-                       ((= kind (gfx-code shade-lod bias)) (spv-op m OpImageSampleImplicitLod v4 :new si c 'Bias lod))
-                       (t (spv-op m OpImageSampleExplicitLod v4 :new si c 'Lod lod)))))))))
+                                        (t (spv-op m OpImageSampleDrefExplicitLod (sps-t-f32 sh) :new si c ref 'Lod lod)))))
+               ((= kind (gfx-code shade-lod implicit)) (spv-op m OpImageSampleImplicitLod v4 :new si c))
+               ((= kind (gfx-code shade-lod bias)) (spv-op m OpImageSampleImplicitLod v4 :new si c 'Bias lod))
+               (t (spv-op m OpImageSampleExplicitLod v4 :new si c 'Lod lod))))))))
 
 (defun sps-tex-grad (sh unit dim flags x y z dx0 dx1 dx2 dy0 dy1 dy2)
   "texture UNIT sampled at float coords X Y Z with explicit gradients DX0..DX2 along X and
@@ -1326,12 +1331,13 @@
           (spv-op m OpCapability 'SignedZeroInfNanPreserve)
           (spv-op m OpExecutionMode main 'SignedZeroInfNanPreserve 32)
           (when (= float64 1) (spv-op m OpExecutionMode main 'SignedZeroInfNanPreserve 64)))
-        (cond ((= denorm 1)
-               (spv-op m OpCapability 'DenormPreserve)
-               (spv-op m OpExecutionMode main 'DenormPreserve 32))
-              ((= denorm 2)
-               (spv-op m OpCapability 'DenormFlushToZero)
-               (spv-op m OpExecutionMode main 'DenormFlushToZero 32)))
+        (case denorm
+          (1
+            (spv-op m OpCapability 'DenormPreserve)
+            (spv-op m OpExecutionMode main 'DenormPreserve 32))
+          (2
+            (spv-op m OpCapability 'DenormFlushToZero)
+            (spv-op m OpExecutionMode main 'DenormFlushToZero 32)))
         (spv-op m OpExtension "SPV_KHR_float_controls"))
       (when (and (= has-float 1) (or (= denorm-preserve 1) (= nan-preserve 1)))
         (when (= denorm-preserve 1) (spv-op m OpCapability 'DenormPreserve))
@@ -1414,16 +1420,17 @@
     (cond ((= harness 1)
            (spv-op m OpExecutionMode main 'LocalSize 64 1 1))
           (is-compute
-           (if (/= spec-wg 0)
+           (cond
+             ((/= spec-wg 0)
                (let* ((wg-def (if (= spec-wg-default 0) 1 spec-wg-default))
                       (wg-x (spv-op m OpSpecConstant t-u32 :new wg-def))
                       (wg-v (spv-op m OpSpecConstantComposite v3u32 :new wg-x c-one c-one)))
                  (declare (type u32 wg-def wg-x wg-v))
                  (spv-op m OpDecorate wg-x 'SpecId spec-wg-id)
-                 (spv-op m OpDecorate wg-v 'BuiltIn 'WorkgroupSize))
-               (if (> local-x 0)
-                   (spv-op m OpExecutionMode main 'LocalSize local-x (max 1 local-y) (max 1 local-z))
-                   (spv-op m OpExecutionMode main 'LocalSize (ash 1 group-log2) 1 1))))
+                 (spv-op m OpDecorate wg-v 'BuiltIn 'WorkgroupSize)))
+             ((> local-x 0)
+               (spv-op m OpExecutionMode main 'LocalSize local-x (max 1 local-y) (max 1 local-z)))
+             (t (spv-op m OpExecutionMode main 'LocalSize (ash 1 group-log2) 1 1))))
           (is-frag
            (spv-op m OpExecutionMode main 'OriginUpperLeft)
            (when (= depth-out 1) (spv-op m OpExecutionMode main 'DepthReplacing))
@@ -1646,9 +1653,10 @@
     (spv-op m OpBranch merge-lbl)
     (spv-op m OpLabel merge-lbl)
     (spv-op m OpControlBarrier c2 c2 sem-wg)
-    (cond ((= op 0) (spv-op m OpAtomicIAdd t-u32 :new var c2 sem-rel pbit))
-          ((= op 1) (spv-op m OpAtomicAnd t-u32 :new var c2 sem-rel pbit))
-          (t (spv-op m OpAtomicOr t-u32 :new var c2 sem-rel pbit)))
+    (case op
+      (0 (spv-op m OpAtomicIAdd t-u32 :new var c2 sem-rel pbit))
+      (1 (spv-op m OpAtomicAnd t-u32 :new var c2 sem-rel pbit))
+      (t (spv-op m OpAtomicOr t-u32 :new var c2 sem-rel pbit)))
     (spv-op m OpControlBarrier c2 c2 sem-wg)
     (spv-op m OpLoad t-u32 :new var)))
 

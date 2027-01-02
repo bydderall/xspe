@@ -1193,7 +1193,10 @@
       (return-from cover-1
         (if (and *leaf-p* (funcall *leaf-p* expr kind leaves))
             (let ((lp (list :leaf expr)))
-              (values (if *plan-cost* (funcall *plan-cost* lp kind) (if *leaf-cost* (funcall *leaf-cost* expr kind) 0)) lp))
+              (values (cond
+                        (*plan-cost* (funcall *plan-cost* lp kind))
+                        (*leaf-cost* (funcall *leaf-cost* expr kind))
+                        (t 0)) lp))
             (values nil nil))))
     (let* ((eqm (or (gethash :eq-cache memo) (setf (gethash :eq-cache memo) (make-hash-table :test 'eq))))
            (eh (assoc kind (gethash expr eqm) :test #'equal)))
@@ -1239,9 +1242,10 @@
                              (and (consp expr) (not (mentions-p expr leaves))
                                   (not (mentions-p expr '(if)))))))
             (let ((lp (list :leaf expr)))
-              (setq best (if *plan-cost*
-                             (funcall *plan-cost* lp kind)
-                             (if *leaf-cost* (funcall *leaf-cost* expr kind) 0))
+              (setq best (cond
+                           (*plan-cost* (funcall *plan-cost* lp kind))
+                           (*leaf-cost* (funcall *leaf-cost* expr kind))
+                           (t 0))
                     best-plan lp)))
           ;; an immediate that does not fit; a register of an operand file (a kind (:rf F w), host.lisp) is
           ;; covered by tiles as a GPR is
@@ -4564,21 +4568,23 @@
                (let ((u (uwidth sub)))
                  ;; (nor a register's value read with its sign, as an unsigned comparison takes it; an index's
                  ;; arithmetic is below 0 only for lanes that are not there)
-                 (if (and (if u (> u lw) (and (tree-has 'sext sub) (nth-value 0 (const-range sub))))
-                          (multiple-value-bind (lo hi) (const-range sub)
-                            (if u (not (and lo hi (>= lo 0) (< hi (ash 1 lw)))) (< lo 0)))
-                          ;; (a shift by a lane, which is not below 0, is one to the left: what is shifted is
-                          ;; read modulo 2^W, VPSLLVD's SRC1)
-                          (not (modular-only-p var (let ((body `(wrap ,lw ,(getf tile :body))))
-                                                     (if u body
-                                                         (dag-rewrite (lambda (x walk)
-                                                                        (if (and (eq (car x) 'ash) (third x) (symbolp (third x)))
-                                                                            (values `(+ (ash ,(funcall walk (second x)) 1) (%count ,(third x))) t)
-                                                                            (values nil nil)))
-                                                                      body)))
-                                               lw)))
-                     :reject
-                     (if outer (funcall outer tile var kind sub) sub))))
+                 (cond
+                   ((and (if u (> u lw) (and (tree-has 'sext sub) (nth-value 0 (const-range sub))))
+                         (multiple-value-bind (lo hi) (const-range sub)
+                           (if u (not (and lo hi (>= lo 0) (< hi (ash 1 lw)))) (< lo 0)))
+                         ;; (a shift by a lane, which is not below 0, is one to the left: what is shifted is
+                         ;; read modulo 2^W, VPSLLVD's SRC1)
+                         (not (modular-only-p var (let ((body `(wrap ,lw ,(getf tile :body))))
+                                                    (if u body
+                                                        (dag-rewrite (lambda (x walk)
+                                                                       (if (and (eq (car x) 'ash) (third x) (symbolp (third x)))
+                                                                           (values `(+ (ash ,(funcall walk (second x)) 1) (%count ,(third x))) t)
+                                                                           (values nil nil)))
+                                                                     body)))
+                                              lw)))
+                     :reject)
+                   (outer (funcall outer tile var kind sub))
+                   (t sub))))
               (outer (funcall outer tile var kind sub))
               (t sub)))))
 

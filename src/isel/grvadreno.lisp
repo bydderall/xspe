@@ -690,9 +690,10 @@
     (ad-write-async p)
     (macrolet ((word (name)
                  `(isa.adreno:ir3-encode ,name :type "u32" :src1 p :src2 t0 :bindless 1 :base 0 :uav uav)))
-      (ad-put (cond ((= op 1) (word "atomic.b.and"))
-                    ((= op 2) (word "atomic.b.or"))
-                    (t (word "atomic.b.add")))))
+      (ad-put (case op
+                (1 (word "atomic.b.and"))
+                (2 (word "atomic.b.or"))
+                (t (word "atomic.b.add")))))
     (setf (aref *ad-sy* p) 1)
     (ad-mem-pending t0) (ad-mem-pending p) (ad-mem-pending (1+ p))
     (ad-mov-to d (logior #x200000000 p))

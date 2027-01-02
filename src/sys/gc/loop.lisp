@@ -203,11 +203,11 @@
   "try a proven wait turn at the pc (self-loop immediately, or a repeated pc via WAIT-PLACE-WORTH-P) ->
    instructions run or counted, 0 for none"
   (declare (type ppu cpu) (type u32 budget))
-  (let ((cap (if (= *wait-cap* 0)
-                 budget
-                 (if (> *wait-cap* *now*)
-                     (min budget (wrap 32 (min #xFFFFFFFF (floor (- *wait-cap* *now*) *cpi*))))
-                     0))))
+  (let ((cap (cond
+               ((= *wait-cap* 0) budget)
+               ((> *wait-cap* *now*)
+                 (min budget (wrap 32 (min #xFFFFFFFF (floor (- *wait-cap* *now*) *cpi*)))))
+               (t 0))))
     (declare (type u32 cap))
     (when (or (= *idle-skip* 0) (< cap 2) (/= *gc-stop* 0) (interrupt-due-p cpu))
       (return-from gc-wait-try 0))

@@ -237,12 +237,10 @@
   (unless (rsp-side-p) (sp-dma-catchup))
   (let ((cycles (max 8 (floor (* total-bytes 3) 8))))
     (declare (type u32 cycles))
-    (cond ((= *sp-dma-depth* 0)
-           (setq *sp-dma-depth* 1 *sp-dma-rem* cycles))
-          ((= *sp-dma-depth* 1)
-           (setq *sp-dma-depth* 2 *sp-dma-q-rem* cycles))
-          (t
-           (setq *sp-dma-q-rem* (wrap 32 (+ *sp-dma-q-rem* cycles)))))
+    (case *sp-dma-depth*
+      (0 (setq *sp-dma-depth* 1 *sp-dma-rem* cycles))
+      (1 (setq *sp-dma-depth* 2 *sp-dma-q-rem* cycles))
+      (t (setq *sp-dma-q-rem* (wrap 32 (+ *sp-dma-q-rem* cycles)))))
     (sp-dma-update-status)
     (rsp-sp-dma-sync))
   nil)

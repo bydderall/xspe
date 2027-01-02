@@ -1246,9 +1246,10 @@
   (host-write-string "uppers as their plans ") (host-write-udec *vu-rec-native-made*)
   (host-write-string ", lowers as theirs ") (host-write-udec *vu-rec-lower-native-made*)
   (dotimes (k 3)
-    (cond ((= k 0) (host-write-string "; called: no plan "))
-          ((= k 1) (host-write-string ", no room in the buffer "))
-          (t (host-write-string ", none in the pool ")))
+    (case k
+      (0 (host-write-string "; called: no plan "))
+      (1 (host-write-string ", no room in the buffer "))
+      (t (host-write-string ", none in the pool ")))
     (host-write-udec (aref *vu-rec-called* (* 2 k))) (host-write-string " and ")
     (host-write-udec (aref *vu-rec-called* (+ (* 2 k) 1))))
   (host-newline)

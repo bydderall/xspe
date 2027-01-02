@@ -772,36 +772,37 @@
     (dotimes (c 4)
       (let ((j (ldb (byte 2 (* 2 c)) sel)) (v 0))
         (declare (type u32 j v))
-        (cond ((= type 0)
-               (setq v (rsxgrv-lane-fp-operand-lane (if (= fp16 1) (rg-read-h index j) (aref *rg-st* (+ (* 4 index) j)))
-                                                    prec abs neg)))
-              ((= type 1)
-               (if (= (fp-f insn idx) 0)
-                   (let ((i (fp-f insn attr)))
-                     (declare (type u32 i))
-                     (setq v (rsxgrv-lane-fp-operand-lane (if (< i 15) (rg-input-raw i j insn) (rsxgrv-c 0))
-                                                          (if (or (< i 4) (> i 13)) 0 prec) abs neg)))
-                   (let* ((areg (fp-f insn areg))
-                          (al (if (> *rg-loops* 0) (aref *rg-al* (- *rg-loops* 1)) (rsxgrv-c 0)))
-                          (i (grv "add" al (rsxgrv-c (+ 4 areg)))))
-                     (declare (type u32 areg al i))
-                     (setq v (rsxgrv-lane-fp-operand-lane (rsxgrv-c 0) 0 abs neg))
-                     (when (<= areg 10)
-                       (let ((in (grv "ule" al (rsxgrv-c (- 10 areg)))))
-                         (declare (type u32 in))
-                         (dotimes (n 15)
-                           (when (>= n (+ 4 areg))
-                             (setq v (grv "select" (grv "band" in (grv "eq" i (rsxgrv-c n)))
-                                          (rsxgrv-lane-fp-operand-lane (rg-input-raw n j insn)
-                                                                       (if (or (< n 4) (> n 13)) 0 prec) abs neg)
-                                          v)))))))))
-              ((= type 2)
-               (let ((ci (if (= *rg-key-mode* 1)
-                             (+ (* 4 (+ +rsx-fp-params+ (aref *rg-slot-const* (min (+ *rg-ip* 1) 1023)))) j)
-                             (+ (* 4 (logand (+ *rg-ip* 1) 511)) j))))
-                 (declare (type u32 ci))
-                 (setq v (rsxgrv-lane-fp-operand-lane (grv "cbank" (rsxgrv-c ci) :imm 1) prec abs neg))))
-              (t (setq v (rsxgrv-lane-fp-operand-lane (rsxgrv-c 0) prec abs neg))))
+        (case type
+          (0
+            (setq v (rsxgrv-lane-fp-operand-lane (if (= fp16 1) (rg-read-h index j) (aref *rg-st* (+ (* 4 index) j)))
+                                                 prec abs neg)))
+          (1
+            (if (= (fp-f insn idx) 0)
+                (let ((i (fp-f insn attr)))
+                  (declare (type u32 i))
+                  (setq v (rsxgrv-lane-fp-operand-lane (if (< i 15) (rg-input-raw i j insn) (rsxgrv-c 0))
+                                                       (if (or (< i 4) (> i 13)) 0 prec) abs neg)))
+                (let* ((areg (fp-f insn areg))
+                       (al (if (> *rg-loops* 0) (aref *rg-al* (- *rg-loops* 1)) (rsxgrv-c 0)))
+                       (i (grv "add" al (rsxgrv-c (+ 4 areg)))))
+                  (declare (type u32 areg al i))
+                  (setq v (rsxgrv-lane-fp-operand-lane (rsxgrv-c 0) 0 abs neg))
+                  (when (<= areg 10)
+                    (let ((in (grv "ule" al (rsxgrv-c (- 10 areg)))))
+                      (declare (type u32 in))
+                      (dotimes (n 15)
+                        (when (>= n (+ 4 areg))
+                          (setq v (grv "select" (grv "band" in (grv "eq" i (rsxgrv-c n)))
+                                       (rsxgrv-lane-fp-operand-lane (rg-input-raw n j insn)
+                                                                    (if (or (< n 4) (> n 13)) 0 prec) abs neg)
+                                       v)))))))))
+          (2
+            (let ((ci (if (= *rg-key-mode* 1)
+                          (+ (* 4 (+ +rsx-fp-params+ (aref *rg-slot-const* (min (+ *rg-ip* 1) 1023)))) j)
+                          (+ (* 4 (logand (+ *rg-ip* 1) 511)) j))))
+              (declare (type u32 ci))
+              (setq v (rsxgrv-lane-fp-operand-lane (grv "cbank" (rsxgrv-c ci) :imm 1) prec abs neg))))
+          (t (setq v (rsxgrv-lane-fp-operand-lane (rsxgrv-c 0) prec abs neg))))
         (setf (aref *rg-s* (+ (* 4 k) c)) v))))
   nil)
 
@@ -809,10 +810,12 @@
   (declare (type (unsigned-byte 128) insn) (type u32 c))
   (let ((code (fp-cond-code insn)))
     (declare (type u32 code))
-    (cond ((= code 7) (rsxgrv-b 1))
-          ((= code 0) (rsxgrv-b 0))
-          (t (rsxgrv-lane-shade-cond-lane
-              (aref *rg-st* (+ +rg-cc+ (* 4 (fp-f insn ccr)) (fp-csw insn c))) code)))))
+    (case code
+      (7 (rsxgrv-b 1))
+      (0 (rsxgrv-b 0))
+      (t
+        (rsxgrv-lane-shade-cond-lane
+         (aref *rg-st* (+ +rg-cc+ (* 4 (fp-f insn ccr)) (fp-csw insn c))) code)))))
 
 (defun rg-cond-any (insn)
   (declare (type (unsigned-byte 128) insn))
@@ -870,7 +873,9 @@
 
 (defun rg-kind-flags (kind)
   (declare (type u32 kind))
-  (if (or (= kind 4) (= kind 5)) +shade-sample-shadow+ 0))
+  (case kind
+    ((4 5) +shade-sample-shadow+)
+    (t 0)))
 
 (defun rg-sample (insn index)
   (declare (type (unsigned-byte 128) insn) (type s32 index))
@@ -890,8 +895,9 @@
     (when (>= extra 1) (rg-src insn 1))
     (when (= extra 2) (rg-src insn 2))
     (dotimes (k 4) (grv-stage k (aref *rg-s* k)))
-    (cond ((= n 5) (grv-stage 4 (aref *rg-s* 4)))
-          ((= n 10) (dotimes (k 3) (grv-stage (+ 4 k) (aref *rg-s* (+ 4 k))) (grv-stage (+ 7 k) (aref *rg-s* (+ 8 k))))))
+    (case n
+      (5 (grv-stage 4 (aref *rg-s* 4)))
+      (10 (dotimes (k 3) (grv-stage (+ 4 k) (aref *rg-s* (+ 4 k))) (grv-stage (+ 7 k) (aref *rg-s* (+ 8 k))))))
     (let ((smp (grv-sample unit dim lod flags n)))
       (declare (type u32 smp))
       (dotimes (c 4) (setf (aref *rg-s* c) (grv-out smp c +grv-u32+)))
@@ -1175,11 +1181,15 @@
           (let ((v (if (= wide 1) (aref *rg-st* (+ (* 4 r) c)) (rg-read-h (* 2 r) c))))
             (declare (type u32 v))
             (when (and (= srgb 1) (< c 3)) (setq v (rsxgrv-lane-rsxgrv-srgb-encode v)))
-            (cond ((= dbg 1) (setq v (rsxgrv-c (if (or (= c 0) (= c 2) (= c 3)) #x3F800000 0))))
-                  ((= dbg 2)
-                   (setq v (cond ((< c 2) (grv "input" :imm 2))
-                                 ((= c 2) (if (= wide 1) (aref *rg-st* (+ (* 4 r) 3)) (rg-read-h (* 2 r) 3)))
-                                 (t (rsxgrv-c #x3F800000))))))
+            (case dbg
+              (1
+                (setq v (rsxgrv-c (case c
+                                    ((0 2 3) #x3F800000)
+                                    (t 0)))))
+              (2
+                (setq v (cond ((< c 2) (grv "input" :imm 2))
+                              ((= c 2) (if (= wide 1) (aref *rg-st* (+ (* 4 r) 3)) (rg-read-h (* 2 r) 3)))
+                              (t (rsxgrv-c #x3F800000))))))
             (setq s (grv "output" s v :imm (+ (* 4 tg) c)))))))
     (when (logtest ctl #x0E) (setq s (grv "output" s (aref *rg-st* (fp-depth-word)) :imm 16)))
     (grv-root s))
@@ -1459,10 +1469,12 @@
   (declare (type (unsigned-byte 128) insn) (type u32 c))
   (let ((code (vp-f insn ccnd)))
     (declare (type u32 code))
-    (cond ((= code 7) (rsxgrv-b 1))
-          ((= code 0) (rsxgrv-b 0))
-          (t (rsxgrv-lane-shade-cond-lane
-              (aref *rv-st* (+ +rv-cc+ (* 4 (vp-f insn ccs)) (vp-csw insn c))) code)))))
+    (case code
+      (7 (rsxgrv-b 1))
+      (0 (rsxgrv-b 0))
+      (t
+        (rsxgrv-lane-shade-cond-lane
+         (aref *rv-st* (+ +rv-cc+ (* 4 (vp-f insn ccs)) (vp-csw insn c))) code)))))
 
 (defun rv-write-lanes (insn)
   (declare (type (unsigned-byte 128) insn))
@@ -1488,14 +1500,14 @@
         (let ((v (aref *rv-s* c)))
           (declare (type u32 v))
           (when (= (vp-f insn sat) 1) (setq v (rsxgrv-lane-rsxgrv-sat v)))
-          (if (= sca 0)
-              (progn
-                (unless (= tmp 63) (rv-merge (+ (* 4 tmp) c) c v))
-                (when (and (= vres 1) (< dst 16)) (rv-merge (+ +rv-out+ (* 4 dst) c) c v))
-                (when (and (= tmp 63) (= vres 0)) (rv-merge (+ +rv-cc+ (* 4 ccs) c) c v)))
-              (cond ((/= tmp 63) (rv-merge (+ (* 4 tmp) c) c v))
-                    ((= vres 0) (when (< dst 16) (rv-merge (+ +rv-out+ (* 4 dst) c) c v)))
-                    (t (rv-merge (+ +rv-cc+ (* 4 ccs) c) c v))))))))
+          (cond
+            ((= sca 0)
+              (unless (= tmp 63) (rv-merge (+ (* 4 tmp) c) c v))
+              (when (and (= vres 1) (< dst 16)) (rv-merge (+ +rv-out+ (* 4 dst) c) c v))
+              (when (and (= tmp 63) (= vres 0)) (rv-merge (+ +rv-cc+ (* 4 ccs) c) c v)))
+            ((/= tmp 63) (rv-merge (+ (* 4 tmp) c) c v))
+            ((= vres 0) (when (< dst 16) (rv-merge (+ +rv-out+ (* 4 dst) c) c v)))
+            (t (rv-merge (+ +rv-cc+ (* 4 ccs) c) c v)))))))
   nil)
 
 (defun rv-vec (insn)

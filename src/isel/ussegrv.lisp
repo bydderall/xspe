@@ -246,7 +246,10 @@
                      ((eq (car x) 'and)
                       (let ((as (mapcar #'ev (cdr x))))
                         (if (member nil as) nil
-                            (let ((r (remove t as))) (if (null r) t (if (null (cdr r)) (car r) (cons 'and r)))))))
+                            (let ((r (remove t as))) (cond
+                                                       ((null r) t)
+                                                       ((null (cdr r)) (car r))
+                                                       (t (cons 'and r)))))))
                      (t (cons (car x) (mapcar #'ev (cdr x)))))))
       (let* ((lam `(lambda ,params ,(float-literals (ev body))))
              (plan (grv-op-plan lam :u32 (mapcar (constantly :u32) params))))
@@ -581,8 +584,10 @@
   (let* ((o (isa.usse:usse-ops *ug-cpu*)) (bank (aref (isa.usse:uo-bank o) k)) (num (aref (isa.usse:uo-num o) k))
          (raw-ty (aref (isa.usse:uo-type o) k)) (int (if (= bank isa.usse:+b-internal+) 1 0))
          (type (if (= int 1)
-                   (if (isa.usse:usse-float-type-p raw-ty) isa.usse:+t-f32+
-                       (if (isa.usse:usse-signed-type-p raw-ty) isa.usse:+t-i32+ isa.usse:+t-u32+))
+                   (cond
+                     ((isa.usse:usse-float-type-p raw-ty) isa.usse:+t-f32+)
+                     ((isa.usse:usse-signed-type-p raw-ty) isa.usse:+t-i32+)
+                     (t isa.usse:+t-u32+))
                    raw-ty)))
     (declare (type u32 bank num raw-ty int type))
     (cond ((/= (if (isa.usse:usse-float-type-p type) 1 0) float) (ug-fail 5))
@@ -660,7 +665,10 @@
                   (declare (type u32 at c v))
                   (ug-store-word 5 (ash at -2) v))
                 (let ((mask (isa.usse:uo-mask o))
-                      (fl (if (= kind 3) (ug-float-slot-p 0) (if (= kind 1) 1 0))))
+                      (fl (case kind
+                            (3 (ug-float-slot-p 0))
+                            (1 1)
+                            (t 0))))
                   (declare (type u32 mask fl))
                   (dotimes (c 4)
                     (setf (aref *ug-v3* c)
@@ -734,7 +742,9 @@
 
 (defun ug-dual-alu (dst code base count wmask cct)
   (declare (type (simple-array u32 (4)) dst) (type u32 code base count wmask cct))
-  (let* ((dot (if (or (= code 1) (= code 2)) 1 0))
+  (let* ((dot (case code
+                ((1 2) 1)
+                (t 0)))
          (smask (if (<= code 5) (if (= dot 1) (if (= cct 1) 15 7) wmask) 1)))
     (declare (type u32 dot smask))
     (ug-load-vec *ug-v0* base smask 0)
@@ -1184,7 +1194,9 @@
         (when (/= (logand info #x4000F000) #xF000)
           (let* ((id (logand info #x4000F000)) (loc (isa.usse:gxp-varying-location id)) (it (logand info #x30100000))
                  (type (cond ((= it #x20000000) isa.usse:+t-f16+)
-                             ((= it #x100000) (if (or (= id #xA000) (= id #xB000)) isa.usse:+t-f32+ isa.usse:+t-u8+))
+                             ((= it #x100000) (case id
+                                                ((#xA000 #xB000) isa.usse:+t-f32+)
+                                                (t isa.usse:+t-u8+)))
                              ((or (= id #xA000) (= id #xB000)) isa.usse:+t-u8+)
                              (t isa.usse:+t-f32+)))
                  (regs (+ (ldb (byte 2 4) size) 1)) (n (+ (ldb (byte 2 22) info) 1)))

@@ -1072,10 +1072,11 @@
 (defun rec-syscall-before (insn pc)
   "before the fold takes INSN at PC (the first pass): a jump to an entry starts the site, its slot judges it"
   (declare (type u32 insn pc))
-  (cond ((= *rec-sys-state* 1) (setq *rec-sys-state* 3))
-        ((= *rec-sys-state* 0)
-         (let ((e (rec-syscall-entry (rec-fold-jump insn pc))))
-           (unless (= e 255) (setq *rec-sys-entry* e *rec-sys-state* 1)))))
+  (case *rec-sys-state*
+    (1 (setq *rec-sys-state* 3))
+    (0
+      (let ((e (rec-syscall-entry (rec-fold-jump insn pc))))
+        (unless (= e 255) (setq *rec-sys-entry* e *rec-sys-state* 1)))))
   nil)
 
 (defun rec-syscall-after ()

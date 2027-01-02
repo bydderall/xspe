@@ -75,11 +75,10 @@
         ;; evaluate it directly into dest-reg!
         (loop for p in params for k in okinds for sp in subplans do
           (if (eq k :i64)
-              (let ((reg (if (eq p dest-field)
-                             dest-reg
-                             (if (and (eq (car sp) :leaf) (equal (second sp) '(:reg x)))
-                                 1
-                                 (prog1 tmp (incf tmp))))))
+              (let ((reg (cond
+                           ((eq p dest-field) dest-reg)
+                           ((and (eq (car sp) :leaf) (equal (second sp) '(:reg x))) 1)
+                           (t (prog1 tmp (incf tmp))))))
                 (multiple-value-bind (sc nt) (mep-lower-plan sp reg tmp)
                   (setq code (append code sc)
                         tmp nt))

@@ -191,9 +191,11 @@
                    (sw (logand sw-raw #x7777))
                  ;; UNVERIFIED: derived from ScarletNX vk/render.c (z_near/z_far fallback when scale_z=offset_z=0).
                    (use-clip (and (= sz 0.0) (= tz 0.0)))
-                   (zn (mxgfx-clamp01 (if use-clip
-                                          (bits-f32 (dev.gpu.nvgpu::reg-3d ch dev.gpu.nvgpu::set-viewport-clip-min-z i))
-                                          (if from0 tz (- tz sz)))))
+                   (zn (mxgfx-clamp01 (cond
+                                        (use-clip
+                                          (bits-f32 (dev.gpu.nvgpu::reg-3d ch dev.gpu.nvgpu::set-viewport-clip-min-z i)))
+                                        (from0 tz)
+                                        (t (- tz sz)))))
                    (zf (mxgfx-clamp01 (if use-clip
                                           (bits-f32 (dev.gpu.nvgpu::reg-3d ch dev.gpu.nvgpu::set-viewport-clip-max-z i))
                                           (+ tz sz)))))
@@ -832,9 +834,9 @@
   (declare (type (unsigned-byte 8) mode op bank1 bank2) (type (unsigned-byte 32) off1 off2 imm))
   (logior (ash 1 63) (ash (logand mode 7) 60) (ash (logand op 1) 59)
           (logand bank1 31) (ash (logand off1 #x3FFF) 5)
-          (if (or (= mode 3) (= mode 4) (= mode 5))
-              (ash (logand imm #xFFFFFFFF) 20)
-              (logior (ash (logand bank2 31) 20) (ash (logand off2 #x3FFF) 25)))))
+          (case mode
+            ((3 4 5) (ash (logand imm #xFFFFFFFF) 20))
+            (t (logior (ash (logand bank2 31) 20) (ash (logand off2 #x3FFF) 25))))))
 
 (defun mxgfx-btag-mode (tag) (declare (type (unsigned-byte 64) tag)) (ldb (byte 3 60) tag))
 (defun mxgfx-btag-op (tag) (declare (type (unsigned-byte 64) tag)) (ldb (byte 1 59) tag))
@@ -879,28 +881,30 @@
   (declare (type gfx gfx) (type (unsigned-byte 32) stage) (type (unsigned-byte 64) tag))
   (let ((mode (mxgfx-btag-mode tag)) (op (mxgfx-btag-op tag)))
     (declare (type (unsigned-byte 8) mode op))
-    (cond ((= mode 1) (mxgfx-cbuf-word gfx stage (mxgfx-btag-bank1 tag) (mxgfx-btag-off1 tag)))
-          ((= mode 2)
-           (let ((w1 (mxgfx-cbuf-word gfx stage (mxgfx-btag-bank1 tag) (mxgfx-btag-off1 tag)))
-                 (w2 (mxgfx-cbuf-word gfx stage (mxgfx-btag-bank2 tag) (mxgfx-btag-off2 tag))))
-             (declare (type (unsigned-byte 32) w1 w2))
-             (mxgfx-btag-apply op (if (logbitp 58 tag) (logand w1 #xFFFFF) w1)
-                               (if (logbitp 57 tag) (logand w2 #xFFF00000) w2))))
-          ((= mode 3) (mxgfx-btag-imm tag))
-          ((= mode 4)
-           (let ((w1 (mxgfx-cbuf-word gfx stage (mxgfx-btag-bank1 tag) (mxgfx-btag-off1 tag))))
-             (declare (type (unsigned-byte 32) w1))
-             (mxgfx-btag-apply op (cond ((logbitp 58 tag) (logand w1 #xFFFFF))
-                                        ((logbitp 57 tag) (logand w1 #xFFF00000)) (t w1))
-                               (mxgfx-btag-imm tag))))
-          ((= mode 5) (logand (mxgfx-cbuf-word gfx stage (mxgfx-btag-bank1 tag) (mxgfx-btag-off1 tag)) (mxgfx-btag-imm tag)))
-          ((= mode 6)
-           (let ((w1 (mxgfx-cbuf-word gfx stage (ldb (byte 5 0) tag) (ldb (byte 14 5) tag)))
-                 (w2 (mxgfx-cbuf-word gfx stage (ldb (byte 5 19) tag) (ldb (byte 14 24) tag)))
-                 (w3 (mxgfx-cbuf-word gfx stage (ldb (byte 5 38) tag) (ldb (byte 14 43) tag))))
-             (declare (type (unsigned-byte 32) w1 w2 w3))
-             (logior (if (logbitp 57 tag) (logand w1 #xFFFFF) w1) (logand w2 w3))))
-          (t 0))))
+    (case mode
+      (1 (mxgfx-cbuf-word gfx stage (mxgfx-btag-bank1 tag) (mxgfx-btag-off1 tag)))
+      (2
+        (let ((w1 (mxgfx-cbuf-word gfx stage (mxgfx-btag-bank1 tag) (mxgfx-btag-off1 tag)))
+              (w2 (mxgfx-cbuf-word gfx stage (mxgfx-btag-bank2 tag) (mxgfx-btag-off2 tag))))
+          (declare (type (unsigned-byte 32) w1 w2))
+          (mxgfx-btag-apply op (if (logbitp 58 tag) (logand w1 #xFFFFF) w1)
+                            (if (logbitp 57 tag) (logand w2 #xFFF00000) w2))))
+      (3 (mxgfx-btag-imm tag))
+      (4
+        (let ((w1 (mxgfx-cbuf-word gfx stage (mxgfx-btag-bank1 tag) (mxgfx-btag-off1 tag))))
+          (declare (type (unsigned-byte 32) w1))
+          (mxgfx-btag-apply op (cond ((logbitp 58 tag) (logand w1 #xFFFFF))
+                                     ((logbitp 57 tag) (logand w1 #xFFF00000)) (t w1))
+                            (mxgfx-btag-imm tag))))
+      (5
+        (logand (mxgfx-cbuf-word gfx stage (mxgfx-btag-bank1 tag) (mxgfx-btag-off1 tag)) (mxgfx-btag-imm tag)))
+      (6
+        (let ((w1 (mxgfx-cbuf-word gfx stage (ldb (byte 5 0) tag) (ldb (byte 14 5) tag)))
+              (w2 (mxgfx-cbuf-word gfx stage (ldb (byte 5 19) tag) (ldb (byte 14 24) tag)))
+              (w3 (mxgfx-cbuf-word gfx stage (ldb (byte 5 38) tag) (ldb (byte 14 43) tag))))
+          (declare (type (unsigned-byte 32) w1 w2 w3))
+          (logior (if (logbitp 57 tag) (logand w1 #xFFFFF) w1) (logand w2 w3))))
+      (t 0))))
 
 ;;; ---- block-linear mip geometry & program hashing ---------------------------------------------------
 

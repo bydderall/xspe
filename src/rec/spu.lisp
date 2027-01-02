@@ -53,9 +53,9 @@
 ;; block of the running instance makes the block leave after it
 (defun isa.spu::spu-mem-wrote (cpu addr nbytes)
   (declare (type isa.spu:spu cpu) (type u32 addr nbytes))
-  (if (lcode-written addr nbytes)
-      (progn (setf (isa.spu::spu-chain-leave cpu) 1) t)
-      nil))
+  (when (lcode-written addr nbytes)
+    (setf (isa.spu::spu-chain-leave cpu) 1)
+    t))
 
 ;;; ---- the guest ---------------------------------------------------------------------------------
 

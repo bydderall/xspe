@@ -1469,8 +1469,9 @@
       (let* ((zero (ag-c 0)) (s (next)) (tt (if (>= ncoord 2) (next) zero)) (r (if (>= ncoord 3) (next) zero)))
         (declare (type u32 zero s tt r))
         (when (amd-image-array-p ty) (setq at (1+ at)))
-        (cond ((= lmode 2) (setq lod (next) kind (gfx-code shade-lod explicit)))
-              ((= lmode 3) (setq lod zero kind (gfx-code shade-lod explicit))))
+        (case lmode
+          (2 (setq lod (next) kind (gfx-code shade-lod explicit)))
+          (3 (setq lod zero kind (gfx-code shade-lod explicit))))
         (grv-stage 0 s) (grv-stage 1 tt) (grv-stage 2 (if (= shadow 1) ref r)) (grv-stage 3 zero)
         (let* ((nargs (if (= kind (gfx-code shade-lod implicit)) 4
                           (progn (grv-stage 4 (if (= kind (gfx-code shade-lod bias)) bias lod)) 5)))

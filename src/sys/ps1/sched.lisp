@@ -424,8 +424,9 @@
         (let ((pc (mips-pc cpu)))
           (if (and (= (logand pc #xFFFF0000) +hle-trap-base+) (= *hle-on* 1))
               (let ((r (the u8 (with-time-bucket (:other) (ps1-hle-trap)))))
-                (cond ((= r 1) (with-time-bucket-void (:other) (ps1-idle) (ps1-limits)))
-                      ((= r 2) (setq *ps1-stop* 2))))
+                (case r
+                  (1 (with-time-bucket-void (:other) (ps1-idle) (ps1-limits)))
+                  (2 (setq *ps1-stop* 2))))
               (when (= (ps1-wait-try cpu) 0)
                 (ps1-cpu-run cpu)))))))
   nil)

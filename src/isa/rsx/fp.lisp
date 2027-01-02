@@ -142,31 +142,34 @@
 
 (deflane fp-f16-32 (x)
   "an f32 result under f16 precision kept in an f32 register: denormals 0, magnitudes from 65536 infinities"
-  (if (>= (logand x #x7FFFFFFF) #x7F800000)
-      x
-      (if (= (logand x #x7F800000) 0)
-          (logand x #x80000000)
-          (if (>= (logand x #x7FFFFFFF) #x47800000) (logior (logand x #x80000000) #x7F800000) x))))
+  (cond
+    ((>= (logand x #x7FFFFFFF) #x7F800000) x)
+    ((= (logand x #x7F800000) 0) (logand x #x80000000))
+    ((>= (logand x #x7FFFFFFF) #x47800000) (logior (logand x #x80000000) #x7F800000))
+    (t x)))
 
 (deflane fp-clamp-to (x lo hi)
   "X clamped to [LO, HI] (LO <= HI) as FCLAMP does on a number: X < LO gives LO, HI < X gives HI"
-  (if (= (flt :f32 x lo) 1) lo (if (= (flt :f32 hi x) 1) hi x)))
+  (cond
+    ((= (flt :f32 x lo) 1) lo)
+    ((= (flt :f32 hi x) 1) hi)
+    (t x)))
 
 (deflane fp-clamp (x lo hi)
   "precision_clamp: NaNs, -0 and denormals become +0, then clamped to [LO, HI]"
-  (if (> (logand x #x7FFFFFFF) #x7F800000)
-      (fp-clamp-to 0 lo hi)
-      (if (< (logand x #x7FFFFFFF) #x00800000) (fp-clamp-to 0 lo hi) (fp-clamp-to x lo hi))))
+  (cond
+    ((> (logand x #x7FFFFFFF) #x7F800000) (fp-clamp-to 0 lo hi))
+    ((< (logand x #x7FFFFFFF) #x00800000) (fp-clamp-to 0 lo hi))
+    (t (fp-clamp-to x lo hi))))
 
 (deflane fp-precision-lane (x prec)
   "X as precision PREC asks: 1 f16, 2 fixed12 [-2, 2], 3 fixed9 [-1, 1], 4 saturate [0, 1]"
-  (if (= prec 1)
-      (fp-half x)
-      (if (= prec 2)
-          (fp-clamp x (fconst :f32 -2.0) (fconst :f32 2.0))
-          (if (= prec 3)
-              (fp-clamp x (fconst :f32 -1.0) (fconst :f32 1.0))
-              (if (= prec 4) (fp-clamp x 0 (fconst :f32 1.0)) x)))))
+  (case prec
+    (1 (fp-half x))
+    (2 (fp-clamp x (fconst :f32 -2.0) (fconst :f32 2.0)))
+    (3 (fp-clamp x (fconst :f32 -1.0) (fconst :f32 1.0)))
+    (4 (fp-clamp x 0 (fconst :f32 1.0)))
+    (t x)))
 
 (deflane fp-abs-if (x abs) "|X| when ABS is 1" (if (= abs 1) (fabs :f32 x) x))
 (deflane fp-neg-if (x neg) "-X when NEG is 1" (if (= neg 1) (fneg :f32 x) x))
@@ -181,28 +184,25 @@
 
 (deflane fp-scale-lane (x scale)
   "X scaled as the instruction's SCALE asks: 1 2 3 times 2 4 8, 5 6 7 divided by 2 4 8"
-  (if (= scale 1)
-      (fmul :f32 :rne x (fconst :f32 2.0))
-      (if (= scale 2)
-          (fmul :f32 :rne x (fconst :f32 4.0))
-          (if (= scale 3)
-              (fmul :f32 :rne x (fconst :f32 8.0))
-              (if (= scale 5)
-                  (fdiv :f32 :rne x (fconst :f32 2.0))
-                  (if (= scale 6)
-                      (fdiv :f32 :rne x (fconst :f32 4.0))
-                      (if (= scale 7) (fdiv :f32 :rne x (fconst :f32 8.0)) x)))))))
+  (case scale
+    (1 (fmul :f32 :rne x (fconst :f32 2.0)))
+    (2 (fmul :f32 :rne x (fconst :f32 4.0)))
+    (3 (fmul :f32 :rne x (fconst :f32 8.0)))
+    (5 (fdiv :f32 :rne x (fconst :f32 2.0)))
+    (6 (fdiv :f32 :rne x (fconst :f32 4.0)))
+    (7 (fdiv :f32 :rne x (fconst :f32 8.0)))
+    (t x)))
 
 (deflane fp-half-if (x dh) "X as stored in a half when DH is 1" (if (= dh 1) (fp-half x) x))
 
 (deflane fp-result-precision (x dh prec sat ex)
   "a result lane under the destination's precision: saturated (SAT), kept when the operation is
    exempt (EX), an f16 one kept in an f32 register (PREC 1, not DH), else PREC's"
-  (if (= sat 1)
-      (fp-clamp x 0 (fconst :f32 1.0))
-      (if (= ex 1)
-          x
-          (if (= prec 1) (if (= dh 1) x (fp-f16-32 x)) (fp-precision-lane x prec)))))
+  (cond
+    ((= sat 1) (fp-clamp x 0 (fconst :f32 1.0)))
+    ((= ex 1) x)
+    ((= prec 1) (if (= dh 1) x (fp-f16-32 x)))
+    (t (fp-precision-lane x prec))))
 
 (deflane fp-result-lane (x scale dh prec sat ex)
   "a result lane as the destination register gets it: scaled, stored as a half (DH), under the

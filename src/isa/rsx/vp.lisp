@@ -105,16 +105,19 @@
    component (icst), modulo 512; 512 for an out of range direct read (0)"
   (declare (type shade sh) (type (unsigned-byte 128) insn))
   (let ((csrc (ldb (byte 10 76) insn)))
-    (if (= (ldb (byte 1 1) insn) 1)
+    (cond
+      ((= (ldb (byte 1 1) insn) 1)
         (let ((a (lane-be 32 (shade-addr sh (ldb (byte 1 120) insn)) (ldb (byte 2 96) insn))))
-          (ldb (byte 9 0) (+ csrc a)))
-        (if (< csrc 468) csrc 512))))
+          (ldb (byte 9 0) (+ csrc a))))
+      ((< csrc 468) csrc)
+      (t 512))))
 
 (defvec vp-operand-value ((raw vec4) (sel (unsigned-byte 8)) (abs (unsigned-byte 1)) (neg (unsigned-byte 1)))
   "a source's register RAW swizzled by SEL, made absolute (ABS), negated (NEG)"
-  (fmap (x) (if (= neg 1)
-                (fneg :f32 (if (= abs 1) (fabs :f32 x) x))
-                (if (= abs 1) (fabs :f32 x) x))
+  (fmap (x) (cond
+              ((= neg 1) (fneg :f32 (if (= abs 1) (fabs :f32 x) x)))
+              ((= abs 1) (fabs :f32 x))
+              (t x))
         (vec4-swizzle raw sel)))
 
 (deflane vp-arl-lane (x)
@@ -124,17 +127,19 @@
    (8 to 31 for an exponent of 158 to 181), negated for a negative X, its low 32 bits; from 2^55
    on (and an infinity, saturated to 2^62) the low 32 bits are 0, and a NaN (core's conversion of
    one: 0) too: its exponent is 255."
-  (if (= (flt :f32 (logand x #x7FFFFFFF) (fconst :f32 2147483648.0)) 1)
-      (wrap 32 (fcvt-to-int :f32 :rtz (fround-int :f32 :rdn x) -2147483648 2147483647))
-      (if (< x #x80000000)
-          (if (< (wrap 32 (- (logand (ash x -23) 255) 150)) 32)
-              (wrap 32 (ash (logior (logand x #x7FFFFF) #x800000)
-                            (logand (wrap 32 (- (logand (ash x -23) 255) 150)) 31)))
-              0)
-          (wrap 32 (- 0 (if (< (wrap 32 (- (logand (ash x -23) 255) 150)) 32)
-                            (wrap 32 (ash (logior (logand x #x7FFFFF) #x800000)
-                                          (logand (wrap 32 (- (logand (ash x -23) 255) 150)) 31)))
-                            0))))))
+  (cond
+    ((= (flt :f32 (logand x #x7FFFFFFF) (fconst :f32 2147483648.0)) 1)
+      (wrap 32 (fcvt-to-int :f32 :rtz (fround-int :f32 :rdn x) -2147483648 2147483647)))
+    ((< x #x80000000)
+      (if (< (wrap 32 (- (logand (ash x -23) 255) 150)) 32)
+          (wrap 32 (ash (logior (logand x #x7FFFFF) #x800000)
+                        (logand (wrap 32 (- (logand (ash x -23) 255) 150)) 31)))
+          0))
+    (t
+      (wrap 32 (- 0 (if (< (wrap 32 (- (logand (ash x -23) 255) 150)) 32)
+                        (wrap 32 (ash (logior (logand x #x7FFFFF) #x800000)
+                                      (logand (wrap 32 (- (logand (ash x -23) 255) 150)) 31)))
+                        0))))))
 
 (defun vp-operand (sh insn operand abs)
   "the value of a source OPERAND (17 bits) of INSN, swizzled, made absolute (ABS) and negated"
@@ -228,7 +233,10 @@
   "a branch's condition: always (lt eq gt), never (none), else any lane"
   (declare (type shade sh) (type (unsigned-byte 128) insn))
   (let ((cond (ldb (byte 3 106) insn)))
-    (cond ((= cond 7) t) ((= cond 0) nil) (t (/= (vp-cond-lanes sh insn) 0)))))
+    (case cond
+      (7 t)
+      (0 nil)
+      (t (/= (vp-cond-lanes sh insn) 0)))))
 
 (defun vp-static-p (sh insn)
   "BRB/CLB: transform branch bit (src2 bits 2..6) equals src2 bit 7"
@@ -295,7 +303,10 @@
   (vp-vec-write (fmap (a b) (if (= (feq :f32 a b) 1) 0 (fconst :f32 1.0)) (vp-src 0) (vp-src 1))))
 (defvp vec vstr #x15 "1.0 (set on true)" (vp-vec-write (vec4-splat (fconst :f32 1.0))))
 (defvp vec vssg #x16 "Sign: 1.0, -1.0, or the zero itself"
-  (vp-vec-write (fmap (a) (if (= (flt :f32 0 a) 1) (fconst :f32 1.0) (if (= (flt :f32 a 0) 1) (fconst :f32 -1.0) a))
+  (vp-vec-write (fmap (a) (cond
+                            ((= (flt :f32 0 a) 1) (fconst :f32 1.0))
+                            ((= (flt :f32 a 0) 1) (fconst :f32 -1.0))
+                            (t a))
                       (vp-src 0))))
 (defvp vec vtxl #x19 "Vertex texture fetch at an explicit level (source 0; level in w, unverified)"
   (let ((c (vp-src 0)))

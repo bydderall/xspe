@@ -257,10 +257,10 @@
 (defun amd-src-name (code gfx7)
   "the name of a source operand's CODE that AMD-SRC-KNOWN-P has no value for"
   (declare (type u32 code) (type u8 gfx7))
-  (if (= code 254)
-      "LDS_DIRECT"
-      (if (= gfx7 1)
-          "reserved"
-          (case code
-            (233 "DPP8") (234 "DPP8FI") (235 "SHARED_BASE") (236 "SHARED_LIMIT") (237 "PRIVATE_BASE") (238 "PRIVATE_LIMIT")
-            (239 "POPS_EXITING_WAVE_ID") (249 "SDWA") (250 "DPP16") (t "reserved")))))
+  (cond
+    ((= code 254) "LDS_DIRECT")
+    ((= gfx7 1) "reserved")
+    (t
+      (case code
+        (233 "DPP8") (234 "DPP8FI") (235 "SHARED_BASE") (236 "SHARED_LIMIT") (237 "PRIVATE_BASE") (238 "PRIVATE_LIMIT")
+        (239 "POPS_EXITING_WAVE_ID") (249 "SDWA") (250 "DPP16") (t "reserved")))))

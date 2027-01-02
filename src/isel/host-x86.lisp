@@ -812,7 +812,10 @@
            (w (fourth op))
            (rax (find-symbol "RAX" :isa.x86)) (rdx (find-symbol "RDX" :isa.x86))
            (wide (if (= w 64) `(logior (ash ,rdx 64) ,rax) `(logior (ash (wrap 32 ,rdx) 32) (wrap 32 ,rax))))
-           (dividend (if (eq signedness :signed) `(sext 64 ,rax) (if (= w 64) rax `(wrap 32 ,rax))))
+           (dividend (cond
+                       ((eq signedness :signed) `(sext 64 ,rax))
+                       ((= w 64) rax)
+                       (t `(wrap 32 ,rax))))
            (w-env (symexec (split-traps (isa.x86:x86f-body f))
                            (list (cons (first op) (if (= w 64) (first op) `(wrap ,w ,(first op)))))))
            (q (cdr (assoc rax w-env))) (r (cdr (assoc rdx w-env)))

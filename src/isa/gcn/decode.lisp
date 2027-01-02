@@ -65,7 +65,10 @@
   (declare (type u32 lo literal) (type (simple-array (unsigned-byte 32) (128)) sgpr))
   (let ((offset (gcn-field smrd offset lo)))
     (declare (type u32 offset))
-    (if (= (gcn-field smrd imm lo) 1) (* 4 offset) (if (= offset 255) literal (aref sgpr offset)))))
+    (cond
+      ((= (gcn-field smrd imm lo) 1) (* 4 offset))
+      ((= offset 255) literal)
+      (t (aref sgpr offset)))))
 
 ;; MTBUF [AMDCI] 13.6; V# word 3 (8.1.5): NUM_FORMAT [14:12], DATA_FORMAT [18:15]
 (defmacro gcn-mtbuf-fmt (lo) `(logior (gcn-field mtbuf dfmt ,lo) (ash (gcn-field mtbuf nfmt ,lo) 4)))
@@ -79,9 +82,11 @@
     (let ((ty (ldb (byte 4 28) t3)))
       (case i
         (0 (+ 1 (ldb (byte 14 0) t2)))
-        (1 (if (or (= ty 8) (= ty 12)) 1 (+ 1 (ldb (byte 14 14) t2))))
-        (2 (cond ((= ty 10) (+ 1 (ldb (byte 13 0) t4)))
-                 ((or (= ty 12) (= ty 13))
-                  (+ 1 (- (ldb (byte 13 13) t5) (min (ldb (byte 13 13) t5) (ldb (byte 13 0) t5)))))
-                 (t 1)))
+        (1 (case ty
+             ((8 12) 1)
+             (t (+ 1 (ldb (byte 14 14) t2)))))
+        (2 (case ty
+             (10 (+ 1 (ldb (byte 13 0) t4)))
+             ((12 13) (+ 1 (- (ldb (byte 13 13) t5) (min (ldb (byte 13 13) t5) (ldb (byte 13 0) t5)))))
+             (t 1)))
         (otherwise (+ 1 (- (ldb (byte 4 16) t3) (min (ldb (byte 4 16) t3) (ldb (byte 4 12) t3)))))))))
