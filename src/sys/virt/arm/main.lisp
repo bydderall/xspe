@@ -26,13 +26,17 @@
   (:number "--ram" *opt-ram* "MIB" "guest RAM size in MiB (default 128)" :range (16 1024))
   (:number "--model" *opt-model-idx* "IDX" "active machine revision index when multiple revisions are subscribed" :range (0 15)))
 
-(define-state :packages (:sys.virt.arm :sys.virt.arm.main :dev.bus.pci :dev.bus.virtio :dev.storage.blk))
+(define-state :packages (:sys.virt.arm :sys.virt.arm.main :dev.bus.pci :dev.bus.virtio :dev.storage.blk)
+              :variables (*state-version*))
+(defconstant virt-arm-state-version 1) ; 1: dev.usb.xhci port/slot/endpoint/device state
 
 (defun machine-image-optional-p () t)
 
-(defun machine-before-save () (dev.storage.blk:blk-state-note) nil)
-(defun machine-before-load () (dev.storage.blk:blk-state-forget) (lan-before-load) nil)
-(defun machine-state-check (r) (declare (type (signed-byte 32) r)) (dev.storage.blk:blk-state-check r))
+(defun machine-before-save () (dev.storage.blk:blk-state-note) (setq *state-version* virt-arm-state-version) nil)
+(defun machine-before-load () (dev.storage.blk:blk-state-forget) (lan-before-load) (setq *state-version* 0) nil)
+(defun machine-state-check (r)
+  (declare (type (signed-byte 32) r))
+  (dev.storage.blk:blk-state-check (state-version-check r virt-arm-state-version)))
 
 (defun apply-options ()
   (setq *fmt-verbose* (min *opt-log* 3)

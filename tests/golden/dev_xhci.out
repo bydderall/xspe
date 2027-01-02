@@ -59,9 +59,7 @@ ok 4.17.2 EHB still set: an event holds no IP
 ok 5.5.2.3.3 EHB cleared, ERDP short of the enqueue pointer: IP
 ok 4.17 INTE clear: the line down, IP kept
 ok a read at no multiple of 4 has no register: the word kept, not CRCR's answer
-xhci: Address Device with BSR set is refused (a slot in the Default state is not described): the command ring stops there
-ok Address Device with BSR set: refused, the ring stopped there, running
-ok and again at the next doorbell
+ok 4.6.5 Address Device with BSR set, no device on any port: USB Transaction Error, ring continues
 ok a read at no multiple of 4 has no register: the word kept, not CRCR's answer
 xhci: Get Port Bandwidth is refused (the ports' bandwidth is not described): the command ring stops there
 ok Get Port Bandwidth: refused, no event

@@ -254,15 +254,15 @@
   (check "5.5.2.3.3 EHB cleared, ERDP short of the enqueue pointer: IP" (list (r #x1020) (r #x1038) (xhci-line *o*)) '(3 #x4018 1))
   (w #x40 #x9)
   (check "4.17 INTE clear: the line down, IP kept" (list (r #x1020) (xhci-line *o*)) '(3 0))
-  ;; ---- refused, by name
+  ;; ---- Address Device with BSR=1 (4.6.5) and commands refused by name
   (setup 0)
   (issue (ash 9 10))
   (issue (logior (ash 1 24) (ash 11 10) (ash 1 9)))
   (issue (ash 23 10))
   (ring)
-  (check "Address Device with BSR set: refused, the ring stopped there, running" (list (event) (r #x58) (m #x4018)) (list (completion #x2000 1 1) 8 0))
-  (ring)
-  (check "and again at the next doorbell" (m #x4018) 0)
+  (check "4.6.5 Address Device with BSR set, no device on any port: USB Transaction Error, ring continues"
+         (list (event) (event) (event) (r #x58))
+         (list (completion #x2000 1 1) (completion #x2010 4 1) (completion #x2020 1 0) 8))
   (setup 0)
   (issue (ash 21 10))
   (ring)
