@@ -20,16 +20,32 @@
 (defconstant +csv-slots+ 128 "slots looked at: the expression registers' first, then those of objects as they come")
 (defconstant +csv-temps+ 64 "of them the expression registers'")
 (defconstant +csv-row+ (+ 256 +csv-slots+) "a state: the registers, the slots")
-(defconstant +csv-rows+ (* +opt-blk-cap+ +csv-row+))
+(defconstant +csv-words+ (floor +csv-row+ 8) "the 64-bit words that hold it, a byte each")
+(defconstant +csv-rows+ (* +opt-blk-cap+ +csv-words+))
 (defconstant +csv-any+ 255 "a state's value: not one constant; 0 nothing seen, else a constant's number")
+(defconstant +csv-all-any+ #xffffffffffffffff "eight of them")
 (defconstant +csv-cons+ 256 "the constants with a number")
 (defconstant +csv-rounds+ 64)
 
 (defstore-grown csv *csv*
-  (in +csv-rows+ (unsigned-byte 8)) (now +csv-row+ (unsigned-byte 8))
+  ;; IN each block's state at its start, NOW the state at a word; TODO 1: IN is another than when the block was last gone over
+  (in +csv-rows+ (unsigned-byte 64)) (now +csv-words+ (unsigned-byte 64)) (todo +opt-blk-cap+ (unsigned-byte 8))
   ;; the constants' li words, by number; the objects' slots, by number: frame-alloc's AT + 1
   (ncon) (con +csv-cons+) (nslot) (slot +csv-slots+))
 (defaccess csv *csv*)
+
+(defun csv-get (i)
+  "the value of register or slot I in the state NOW"
+  (declare (type (unsigned-byte 32) i))
+  (ldb (byte 8 (* 8 (logand i 7))) (csv now (ash i -3))))
+
+(defun csv-set (i x)
+  "register or slot I holds X in the state NOW"
+  (declare (type (unsigned-byte 32) i x))
+  (let ((s (* 8 (logand i 7))) (w (csv now (ash i -3))))
+    (declare (type (unsigned-byte 32) s) (type (unsigned-byte 64) w))
+    (setf (csv now (ash i -3)) (dpb x (byte 8 s) w)))
+  nil)
 
 (defun csv-slot-of (k)
   "the number of the slot that word K, a load or a store of a save, is at, or +csv-slots+ where it has none. Both
@@ -99,39 +115,46 @@
              (declare (type (unsigned-byte 32) s x))
              (cond ((= op +o-st+)
                     (when (< s +csv-slots+)
-                      (setf (csv now (+ 256 s)) (csv-through (csv now (ldb (byte 16 0) v)) w))))
-                   (t (when (< s +csv-slots+) (setq x (csv-through (csv now (+ 256 s)) w)))
-                      (setf (csv now d) x)
+                      (csv-set (+ 256 s) (csv-through (csv-get (ldb (byte 16 0) v)) w))))
+                   (t (when (< s +csv-slots+) (setq x (csv-through (csv-get (+ 256 s)) w)))
+                      (csv-set d x)
                       (when (and (> x 0) (< x +csv-any+)) (return-from csv-word x))))))
           ((or (= op +o-call+) (= op +o-callr+) (= op +o-sys+) (= op +o-hcall+))
-           (dotimes (r +r-cs+) (setf (csv now r) +csv-any+))
-           (setf (csv now +r-scr+) +csv-any+ (csv now +r-lr+) +csv-any+))
-          ((= op +o-li+) (setf (csv now d) (csv-constant k)))
-          ((and (= op +o-zext+) (= w 3)) (setf (csv now d) (csv now a)))
-          ((opt-insn-writes-p op d d) (setf (csv now d) +csv-any+))))
+           (dotimes (i (floor +r-cs+ 8)) (setf (csv now i) +csv-all-any+))
+           (loop for r from (* 8 (floor +r-cs+ 8)) below +r-cs+ do (csv-set r +csv-any+))
+           (csv-set +r-scr+ +csv-any+)
+           (csv-set +r-lr+ +csv-any+))
+          ((= op +o-li+) (csv-set d (csv-constant k)))
+          ((and (= op +o-zext+) (= w 3)) (csv-set d (csv-get a)))
+          ((opt-insn-writes-p op d d) (csv-set d +csv-any+))))
   0)
 
 (defun csv-meet (b)
   "the state NOW comes to block B - 1 -> 1 where that changes what is known there"
   (declare (type (unsigned-byte 32) b))
-  (let ((at (* (- b 1) +csv-row+)) (changed 0))
+  (let ((at (* (- b 1) +csv-words+)) (changed 0))
     (declare (type (unsigned-byte 32) at changed))
-    (dotimes (i +csv-row+)
-      (let* ((old (csv in (+ at i))) (new (cond
-                                            ((= old 0) (csv now i))
-                                            ((= old (csv now i)) old)
-                                            (t +csv-any+))))
-        (declare (type (unsigned-byte 8) old new))
-        (when (/= old new) (setf (csv in (+ at i)) new) (setq changed 1))))
+    (dotimes (i +csv-words+)
+      (let* ((old (csv in (+ at i))) (now (csv now i)) (new old))
+        (declare (type (unsigned-byte 64) old now new))
+        (when (/= old now)
+          (if (= old 0)
+              (setq new now)
+              (loop for s from 0 below 64 by 8
+                    do (let ((o (ldb (byte 8 s) old)) (n (ldb (byte 8 s) now)))
+                         (declare (type (unsigned-byte 32) o n))
+                         (when (/= o n) (setq new (dpb (if (= o 0) n +csv-any+) (byte 8 s) new))))))
+          (when (/= old new) (setf (csv in (+ at i)) new) (setq changed 1)))))
+    (when (= changed 1) (setf (csv todo (- b 1)) 1))
     changed))
 
 (defun csv-block (b rewrite)
   "block B from what is known at its start to its end; REWRITE 1: each load of a saved constant is its li -> 1 where a
    block after it learns something, or a word was rewritten"
   (declare (type (unsigned-byte 32) b rewrite))
-  (let ((fs (opt fn-start)) (at (* b +csv-row+)) (changed 0))
+  (let ((fs (opt fn-start)) (at (* b +csv-words+)) (changed 0))
     (declare (type (unsigned-byte 32) fs at changed))
-    (dotimes (i +csv-row+) (setf (csv now i) (csv in (+ at i))))
+    (dotimes (i +csv-words+) (setf (csv now i) (csv in (+ at i))))
     (loop for k from (opt b-start b) below (opt b-end b)
           do (when (= (logand (opt wflag k) +of-dead+) 0)
                (let ((c (csv-word k)))
@@ -164,14 +187,21 @@
     (opt-mark-targets n)
     (when (or (= (opt-build-liveness n 0 1) 0) (= (opt nb) 0)) (return-from opt-pass-constant-saves 0))
     (setf (csv ncon) 1 (csv nslot) +csv-temps+)
-    (dotimes (i (* (opt nb) +csv-row+)) (setf (csv in i) 0))
-    (dotimes (i +csv-row+) (setf (csv in i) +csv-any+))    ; the function's entry
+    (dotimes (i (* (opt nb) +csv-words+)) (setf (csv in i) 0))
+    (dotimes (b (opt nb)) (setf (csv todo b) 0))
+    (dotimes (i +csv-words+) (setf (csv in i) +csv-all-any+)) ; the function's entry
+    (setf (csv todo 0) 1)
     (loop while (= changed 1)
           do (setq changed 0 rounds (+ rounds 1))
              (when (> rounds +csv-rounds+) (return-from opt-pass-constant-saves 0))
+             ;; a block whose start is as it was when it was last gone over tells the blocks after it nothing new
              (dotimes (b (opt nb))
-               ;; r255 is never nothing where control has come
-               (when (and (/= (csv in (+ (* b +csv-row+) +r-sp+)) 0) (= (csv-block b 0) 1)) (setq changed 1))))
+               (when (/= (csv todo b) 0)
+                 (setf (csv todo b) 0)
+                 (when (= (csv-block b 0) 1) (setq changed 1)))))
+    ;; r255 is never nothing where control has come
     (dotimes (b (opt nb))
-      (when (and (/= (csv in (+ (* b +csv-row+) +r-sp+)) 0) (= (csv-block b 1) 1)) (setq any 1)))
+      (when (and (/= (ldb (byte 8 (* 8 (logand +r-sp+ 7))) (csv in (+ (* b +csv-words+) (ash +r-sp+ -3)))) 0)
+                 (= (csv-block b 1) 1))
+        (setq any 1)))
     any))
