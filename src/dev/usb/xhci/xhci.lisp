@@ -18,7 +18,8 @@
   (defconstant +xhci-slots+ 32)
   (defconstant +xhci-max-ports+ 15)
   (defconstant +xhci-eps+ 32)               ; DCIs 0..31 per slot (1..31 valid)
-  (defconstant +xhci-ep-count+ (* +xhci-slots+ +xhci-eps+)))
+  (defconstant +xhci-ep-count+ (* +xhci-slots+ +xhci-eps+))
+  (defconstant +xhci-port-ep-count+ (* +xhci-max-ports+ +xhci-eps+)))
 
 (defconstant +xhci-never+ +usb-hc-never+)
 (defconstant +xhci-uframe-ticks+ +usb-uframe-ticks+)
@@ -199,10 +200,16 @@
              :type (simple-array usb-dev (#.+xhci-max-ports+)))
   (port-speed (make-array +xhci-max-ports+ :element-type 'u32 :initial-element 0)
               :type (simple-array u32 (#.+xhci-max-ports+)))
-  ;; Wake marks: written only by XHCI-WAKE, drained at microframe boundary
-  (port-wake (make-array +xhci-max-ports+ :element-type 'u32 :initial-element 0)
-             :type (simple-array u32 (#.+xhci-max-ports+)))
-  (wake-any 0 :type u32)
+  ;; Monotonic wake counters: WAKE-GEN and PORT-WAKE-GEN are written ONLY by XHCI-WAKE (device side);
+  ;; WAKE-SEEN and PORT-WAKE-SEEN are written ONLY by the controller at microframe boundaries / resets.
+  (wake-gen (make-array +xhci-port-ep-count+ :element-type 'u32 :initial-element 0)
+            :type (simple-array u32 (#.+xhci-port-ep-count+)))
+  (wake-seen (make-array +xhci-port-ep-count+ :element-type 'u32 :initial-element 0)
+             :type (simple-array u32 (#.+xhci-port-ep-count+)))
+  (port-wake-gen (make-array +xhci-max-ports+ :element-type 'u32 :initial-element 0)
+                 :type (simple-array u32 (#.+xhci-max-ports+)))
+  (port-wake-seen (make-array +xhci-max-ports+ :element-type 'u32 :initial-element 0)
+                  :type (simple-array u32 (#.+xhci-max-ports+)))
   ;; Per-slot state (indexed by si = slot - 1)
   (slot-state (make-array +xhci-slots+ :element-type 'u8 :initial-element 0)
               :type (simple-array u8 (#.+xhci-slots+)))
@@ -472,6 +479,20 @@
             (xhci-set-field trb-aux portsc speed speed 0)
             (if u3 (logior +p-ped+ +p-pls-u0+) +p-pls-polling+))))
 
+(defun port-wake-sync (o p)
+  "advance controller's seen wake counters for 0-based port P without writing the device-owned gen counters"
+  (declare (type xhci o) (type u32 p))
+  (let ((wg (xhci-wake-gen o))
+        (ws (xhci-wake-seen o))
+        (pg (xhci-port-wake-gen o))
+        (ps (xhci-port-wake-seen o)))
+    (setf (aref ps p) (atomic-aref pg p))
+    (dotimes (dci +xhci-eps+)
+      (let ((idx (logior (ash p 5) dci)))
+        (declare (type u32 idx))
+        (setf (aref ws idx) (atomic-aref wg idx)))))
+  nil)
+
 (defun xhci-attach (o port speed device)
   "attach declarative USB device DEVICE (1-based ID from DEFINE-USB-DEVICES) at SPEED (1 FS, 2 LS, 3 HS, 4 SS)
    on 1-based root-hub PORT (1..PORTS). Sets PORTSC status/change bits and posts a Port Status Change Event."
@@ -486,8 +507,8 @@
       (declare (type u32 p off old))
       (setf (usb-dev-kind d) device
             (usb-dev-port d) port
-            (aref (xhci-port-speed o) p) speed
-            (aref (xhci-port-wake o) p) 0)
+            (aref (xhci-port-speed o) p) speed)
+      (port-wake-sync o p)
       (usb-dev-reset d)
       (setf (xhci-r o off) (logior (logand old +p-wake+) (port-connect-word o p speed)))
       (unless had-chg (post-psc-event o port))))
@@ -507,8 +528,8 @@
         (let ((had-chg (/= (logand old +p-changes+) 0)))
           (setf (usb-dev-kind d) 0
                 (usb-dev-port d) 0
-                (aref (xhci-port-speed o) p) 0
-                (aref (xhci-port-wake o) p) 0)
+                (aref (xhci-port-speed o) p) 0)
+          (port-wake-sync o p)
           (usb-dev-reset d)
           (setf (xhci-r o off) (logior (logand old +p-wake+) +p-reset+ +p-csc+))
           ;; Any slot bound to this port with sleeping endpoints must notice disconnect at next microframe
@@ -524,14 +545,23 @@
 
 (defun xhci-wake (o port ep)
   "mark endpoint EP (USB bEndpointAddress: 00h EP0, 01h-0Fh OUT, 81h-8Fh IN) on 1-based PORT as ready.
-   Writes the port wake mark first and the wake flag second; touches no other controller state.
-   Must be called on the controller's thread (core/ctil currently lack atomic OR and exchange on arrays)."
+   Increments the device-owned per-endpoint counter WAKE-GEN and then per-port counter PORT-WAKE-GEN
+   via ATOMIC-SET-AREF; the controller compares against its own WAKE-SEEN / PORT-WAKE-SEEN copies at
+   the microframe boundary, so no read-modify-write can lose a wake provided each device (port) has
+   at most one thread that wakes it. Because core:atomic-aref / core:atomic-set-aref are relaxed
+   (ctilrt.h; core/ctil currently lack acquire/release array atomics), this must still be called on
+   the controller's thread on weakly-ordered hosts (ARM64, PowerPC) until release/acquire array
+   atomics are added."
   (declare (type xhci o) (type u32 port ep))
   (when (and (>= port 1) (<= port +xhci-max-ports+))
-    (let ((p (1- port)) (dci (ep-addr-to-dci ep)))
-      (declare (type u32 p dci))
-      (setf (aref (xhci-port-wake o) p) (logior (aref (xhci-port-wake o) p) (ash 1 dci)))
-      (setf (xhci-wake-any o) 1)))
+    (let* ((p (1- port))
+           (dci (ep-addr-to-dci ep))
+           (idx (logior (ash p 5) dci))
+           (wg (xhci-wake-gen o))
+           (pg (xhci-port-wake-gen o)))
+      (declare (type u32 p dci idx))
+      (atomic-set-aref wg idx (wrap 32 (+ (atomic-aref wg idx) 1)))
+      (atomic-set-aref pg p (wrap 32 (+ (atomic-aref pg p) 1)))))
   nil)
 
 (defun port-write (o i written mask)
@@ -705,10 +735,10 @@
   (setf (xhci-r o +r-sts+) +s-hch+ (xhci-r o +r-imod+) 4000
         (xhci-frame-left o) 0 (xhci-pending o) 0 (xhci-slots o) 0 (xhci-cmd-dq o) 0 (xhci-rcs o) 0
         (xhci-crr o) 0 (xhci-er-base o) 0 (xhci-er-size o) 0 (xhci-er-enq o) 0 (xhci-pcs o) 1
-        (xhci-er-full o) 0 (xhci-psc-pending o) 0 (xhci-fault o) 0 (xhci-wake-any o) 0)
+        (xhci-er-full o) 0 (xhci-psc-pending o) 0 (xhci-fault o) 0)
   (dotimes (si +xhci-slots+) (clear-slot-state o si))
   (dotimes (p +xhci-max-ports+)
-    (setf (aref (xhci-port-wake o) p) 0)
+    (port-wake-sync o p)
     (usb-dev-reset (port-dev o p)))
   (dotimes (i (xhci-ports o))
     (setf (xhci-r o (+ +r-port+ (* 16 i)))
@@ -1442,30 +1472,51 @@
       (when (= (xhci-fault o) 0) (ep-ctx-writeback o slot dci))))
   nil)
 
-(defun drain-wakes (o)
-  "promote XHCI-WAKE marks into EP-MARKED for matching running endpoints (called only at microframe boundary).
-   Clears the wake flag first and reads/clears per-port wake marks second."
+(defun xhci-wake-pending-p (o)
+  "T when any root-hub port has an unseen XHCI-WAKE counter increment"
   (declare (type xhci o))
-  (when (/= (xhci-wake-any o) 0)
-    (setf (xhci-wake-any o) 0)
+  (let ((pg (xhci-port-wake-gen o))
+        (ps (xhci-port-wake-seen o)))
     (dotimes (p +xhci-max-ports+)
-      (let ((w (aref (xhci-port-wake o) p)))
-        (declare (type u32 w))
-        (unless (= w 0)
-          (setf (aref (xhci-port-wake o) p) 0)
-          (let ((port (1+ p)))
-            (declare (type u32 port))
-            (dotimes (si +xhci-slots+)
-              (when (and (logbitp si (xhci-slots o)) (= (aref (xhci-slot-port o) si) port))
-                (let ((slot (1+ si)))
-                  (declare (type u32 slot))
-                  (loop for dci from 1 to 31 do
-                    (when (and (logbitp dci w)
-                               (= (aref (xhci-ep-state o) (ep-index slot dci)) +ep-running+))
-                      (setf (aref (xhci-ep-sleeping o) si)
-                            (logand (aref (xhci-ep-sleeping o) si) (lognot (ash 1 dci)))
-                            (aref (xhci-ep-marked o) si)
-                            (logior (aref (xhci-ep-marked o) si) (ash 1 dci)))))))))))))
+      (when (/= (atomic-aref pg p) (aref ps p))
+        (return-from xhci-wake-pending-p t))))
+  nil)
+
+(defun drain-wakes (o)
+  "promote unseen XHCI-WAKE counter increments into EP-MARKED for matching running endpoints
+   (called only at microframe boundary). Reads device-owned counters via ATOMIC-AREF and writes
+   only controller-owned SEEN copies."
+  (declare (type xhci o))
+  (let ((wg (xhci-wake-gen o))
+        (ws (xhci-wake-seen o))
+        (pg (xhci-port-wake-gen o))
+        (ps (xhci-port-wake-seen o)))
+    (dotimes (p +xhci-max-ports+)
+      (let ((pnow (atomic-aref pg p)))
+        (declare (type u32 pnow))
+        (when (/= pnow (aref ps p))
+          (setf (aref ps p) pnow)
+          (let ((port (1+ p)) (w 0))
+            (declare (type u32 port w))
+            (loop for dci from 1 to 31 do
+              (let* ((idx (logior (ash p 5) dci))
+                     (now (atomic-aref wg idx)))
+                (declare (type u32 idx now))
+                (when (/= now (aref ws idx))
+                  (setf (aref ws idx) now
+                        w (logior w (ash 1 dci))))))
+            (unless (= w 0)
+              (dotimes (si +xhci-slots+)
+                (when (and (logbitp si (xhci-slots o)) (= (aref (xhci-slot-port o) si) port))
+                  (let ((slot (1+ si)))
+                    (declare (type u32 slot))
+                    (loop for dci from 1 to 31 do
+                      (when (and (logbitp dci w)
+                                 (= (aref (xhci-ep-state o) (ep-index slot dci)) +ep-running+))
+                        (setf (aref (xhci-ep-sleeping o) si)
+                              (logand (aref (xhci-ep-sleeping o) si) (lognot (ash 1 dci)))
+                              (aref (xhci-ep-marked o) si)
+                              (logior (aref (xhci-ep-marked o) si) (ash 1 dci))))))))))))))
   nil)
 
 (defun service-endpoints (o)
@@ -1726,10 +1777,12 @@
 
 (defun xhci-to-event (o)
   "the ticks to the next microframe boundary (125 us = 500 ticks) or to the end of interrupt moderation with
-   an event pending, or +XHCI-NEVER+ when the controller is halted"
+   an event pending, or +XHCI-NEVER+ when the controller is halted. Checks pending wakes via the monotonic
+   per-port wake counters."
   (declare (type xhci o))
   (let ((c (xhci-field trb-aux imod imodc (xhci-r o +r-imod+))))
     (declare (type u32 c))
     (cond ((not (xhci-running-p o)) +xhci-never+)
           ((and (= (xhci-pending o) 1) (/= c 0)) (min c (xhci-frame-left o)))
+          ((xhci-wake-pending-p o) (xhci-frame-left o))
           (t (xhci-frame-left o)))))

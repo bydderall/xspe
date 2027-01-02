@@ -21,10 +21,15 @@ struct and following Intel's public xHCI 1.2 specification (`[XHCI]`, `docs/refs
     `PLS=RxDetect`, post a Port Status Change Event, and wake sleeping endpoints on bound
     slots so in-flight transfers fail with `USB Transaction Error` (4).
   - `(xhci-wake x port ep)` — wake endpoint `ep` (USB `bEndpointAddress`: `#x00` EP0,
-    `#x01..#x0F` OUT, `#x81..#x8F` IN) after `+usb-nak+` or `0`. Writes `port-wake` first and
-    `wake-any` second, touching nothing else of the controller; `drain-wakes` clears `wake-any`
-    first and drains `port-wake` second at the next microframe boundary. Must be called on the
-    controller's thread until `core`/`ctil` provide atomic OR and atomic exchange on arrays.
+    `#x01..#x0F` OUT, `#x81..#x8F` IN) after `+usb-nak+` or `0`. Increments the device-owned
+    per-endpoint counter `wake-gen` and per-port counter `port-wake-gen` (`read, add 1,
+    atomic-set-aref`), touching nothing else of the controller; `drain-wakes` compares them
+    against the controller-owned `wake-seen` / `port-wake-seen` copies at the next microframe
+    boundary, and `xhci-to-event` checks `xhci-wake-pending-p`. Single-writer counters lose
+    no wakes provided each device (port) has at most one waking thread. Because
+    `core:atomic-aref` / `core:atomic-set-aref` are relaxed (`ctilrt.h`; `core`/`ctil` lack
+    release/acquire array atomics), `xhci-wake` must still be called on the controller's
+    thread on weakly-ordered hosts (ARM64, PowerPC) until release/acquire array atomics exist.
 - **Completion model:** ringing a slot doorbell only transitions `Stopped -> Running` and
   marks the endpoint. Transfers execute at the next 125 us (500-tick) microframe boundary of
   `xhci-advance`, posting Transfer Event TRBs there. `xhci-to-event` returns at most 500 ticks
