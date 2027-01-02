@@ -60,8 +60,9 @@ pointer according to the ABI. The break starts on the next page. Anonymous
 private mappings use a separate area of 32768 guest pages between the heap
 and the stack. In a flat 32-bit guest all three end below staging. Unix
 copies check ranges and page permissions. A pathname stops at its first NUL.
-The auxiliary vector includes the executable name and 16 random bytes
-from the host's /dev/urandom. Missing entropy fails startup.
+The auxiliary vector includes the executable name and 16 bytes from a
+SplitMix64 sequence reset at program startup. `getrandom` continues that
+sequence. These bytes are deterministic and unsuitable for secrets.
 
 There is one thread. The mapping table controls syscall copies. The flat
 interpreter can still access unmapped or protected pages directly. Shared

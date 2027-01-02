@@ -46,7 +46,8 @@
        (declare (type u64 address size prot flags))
        ;; MAP_PRIVATE | MAP_ANONYMOUS, with an optional hint or MAP_FIXED.
        (when (or (= size 0) (> prot 7) (/= (logand flags #x23) #x22)
-                 (/= (logandc2 flags #x100032) 0))
+                 ;; MAP_NORESERVE and MAP_STACK are hints.
+                 (/= (logandc2 flags (logior #x100032 #x4000 #x20000)) 0))
          (return-from linux-map (os.unix::unix-neg ,system "EINVAL")))
        (when (> size (* 4096 +map-pages+)) (return-from linux-map (os.unix::unix-neg ,system "ENOMEM")))
        (let ((count (ash (+ size 4095) -12)) (first 0))
