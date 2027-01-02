@@ -19,6 +19,14 @@ target_compile_definitions(media_none PRIVATE CTIL_PREFIX=${XSPE_PREFIX} "CTIL_E
 target_include_directories(media_none PRIVATE ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/common
     ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/unix)
 add_test(NAME media_none COMMAND media_none)
+# A constant decoder choice should keep only that codec in the object.
+if(UNIX AND CMAKE_NM AND CMAKE_C_COMPILER_ID MATCHES "Clang|GNU")
+    add_test(NAME lib_media_used COMMAND ${CMAKE_COMMAND}
+        -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/lib_media_used.rsp
+        -DCC=${CMAKE_C_COMPILER} -DNM=${CMAKE_NM} "-DLISP=${XSPE_CORE};${XSPE_LIB}"
+        -DSRC=${PROJECT_SOURCE_DIR} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/media_used
+        -P ${CMAKE_CURRENT_LIST_DIR}/media_used.cmake)
+endif()
 # Pure-Lisp media backend (XSPE_MEDIA_HOST=lisp, src/lib/media/{yuv,jpeg,mp3,backend}.lisp): YUV/NV12/Grey ->
 # MEDIA-PIXEL-* across BT.601/709/2020 and full/limited range, real 16x8 JPEG decode, real 3-frame stereo MP3
 # decode, interleaved multi-stream staging, and refusals; evaluated and lowered with zero FFmpeg.
