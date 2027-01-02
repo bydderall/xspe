@@ -2269,7 +2269,21 @@
                              (= kept-calls 3))
                   (error "present_pdraw: frame 1 begin failed slot=~D up=~D wait=~D ep=~D/~D ret=~D kept=~D"
                          (pr-slot p) (pr-upload p) wait-calls present::*present-vk-slot-epoch*
-                         (wrap 32 (+ slot-ep0 2)) retire-calls kept-calls))))
+                         (wrap 32 (+ slot-ep0 2)) retire-calls kept-calls))
+                ;; Direct present-flush-flip-upload + present-frame (as rsx-present-draw uses on upload exhaustion)
+                ;; flips to the fresh upload half so a subsequent 4 KiB allocation succeeds without host-vkp-wait.
+                (setf (pr-upload p) (- (pr-upload-limit p) 256))
+                (unless (= (present-upload-block p 4096) #xFFFFFFFF)
+                  (error "present_pdraw: exhausted slot unexpectedly fit 4 KiB"))
+                (present-flush-flip-upload p)
+                (present-frame p)
+                (let ((fresh-at (present-upload-block p 4096)))
+                  (unless (and (= (pr-slot p) 1)
+                               (= fresh-at (* 4 1024 1024))
+                               (= flip-calls 2)
+                               (= wait-calls 0))
+                    (error "present_pdraw: direct flip-upload retry failed at=~D slot=~D flip=~D wait=~D"
+                           fresh-at (pr-slot p) flip-calls wait-calls)))))
           (setf (symbol-function 'present::present-destroy-retired) orig-retire
                 (symbol-function 'present::present-kept-turn) orig-kept
                 (symbol-function 'host-vkp-wait) orig-wait

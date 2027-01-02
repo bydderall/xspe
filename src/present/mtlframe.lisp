@@ -485,6 +485,11 @@
   (present-gsm-reset p)
   nil)
 
+(defun present-flush-flip-upload (p)
+  "submit recorded commands and advance to a fresh upload half"
+  (declare (type present p))
+  (present-flush p))
+
 (defun present-end-pass (p)
   (declare (type present p))
   (when (= (pr-pass-open p) 1)

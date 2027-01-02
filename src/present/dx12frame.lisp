@@ -747,6 +747,11 @@
   (present-cmd-unlock)
   nil)
 
+(defun present-flush-flip-upload (p)
+  "submit recorded commands and advance to a fresh upload half"
+  (declare (type present p))
+  (present-flush p))
+
 (defun present-read-rect-enqueue (p img x y w h offset texel-bytes aspect)
   "record a copy of rectangle (X, Y, W, H) of IMG into the writeback buffer at OFFSET without flushing -> 0 or -1"
   (declare (type present p) (type u32 img x y w h offset texel-bytes aspect))

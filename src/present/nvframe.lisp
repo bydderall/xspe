@@ -937,6 +937,10 @@ Blackwell, which runs neither's words."
     (present-nv-sync))
   nil)
 
+(defun present-flush-flip-upload (p)
+  "submit recorded commands and advance to a fresh upload half"
+  (present-flush p))
+
 (declaim (notinline present-nv-status))
 (defun present-nv-status ()
   "Print the compute and clear counters."

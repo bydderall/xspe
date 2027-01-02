@@ -638,7 +638,7 @@
     (declare (type u32 frame))
     (when (= (rsx-draw-try p rsx (if (= *rsx-too-much* frame) 1 0)) 1)
       (unless (= *rsx-too-much* frame)
-        (present-flush p)
+        (present-flush-flip-upload p)
         (when (= (rsx-draw-try p rsx 1) 1) (setq *rsx-too-much* frame)))))
   nil)
 

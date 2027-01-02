@@ -143,7 +143,8 @@
     #:present-replay-async-poll #:present-replay-async-pump
     #:present-replay-async-pending #:present-replay-async-stats
     #:present-replay-async-reset
-    #:present-frame #:present-frame-end #:present-wait #:present-wait-last #:present-flush #:present-sync-c-flush
+    #:present-frame #:present-frame-end #:present-wait #:present-wait-last
+    #:present-flush #:present-flush-flip-upload #:present-sync-c-flush
     #:present-cmd-lock #:present-cmd-unlock
     #:present-target #:present-target-shared #:present-target-export-handle #:present-target-import-handle
     #:present-handle-close

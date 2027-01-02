@@ -40,7 +40,7 @@
     #:present-vic-multi-reset #:present-vic-multi-add-slot #:present-vic-multi-has-bl-src-p #:present-gpu-vic-multi
     #:present-nvdec-publish #:present-nvdec-invalidate-va #:present-nvdec-invalidate-ch
     #:present-video-mode #:present-fit-rect #:pr-aspect-w #:pr-aspect-h
-    #:present-flush
+    #:present-flush #:present-flush-flip-upload
     ;; state accessors
     #:pr-open #:pr-quit #:pr-device #:pr-queue #:pr-residency-set #:pr-arg-table #:pr-arg-table-vs #:pr-cb #:pr-enc
     #:pr-vs-lib #:pr-fs-lib #:pr-vs-fn #:pr-fs-fn #:pr-vs-len #:pr-fs-len
