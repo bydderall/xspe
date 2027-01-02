@@ -2399,7 +2399,8 @@
              (setq *lf-sp* ,(+ (getf gpr :base) (core::abi-reg-number abi (abi abi :sp))) *lf-link* ,(or link 0)
                    *lf-word* ,(getf gpr :unit) *lf-fbits* ,(or (abi abi :float-bits) 64) *lf-unified* ,(if unified 1 0)
                    *lf-args-at* ,(+ (or (getf frame :linkage) 0) (or (getf frame :param-save) 0))
-                   *lf-insn-bytes* ,(getf *lf* :insn-bytes) *lf-slots* ,(getf *lf* :delay) *lf-addr-width* ,(getf *lf* :addr-width))
+                   *lf-insn-bytes* ,(getf *lf* :insn-bytes) *lf-slots* ,(getf *lf* :delay) *lf-addr-width* ,(getf *lf* :addr-width)
+                   *dec-address-bits* *lf-addr-width*)
              nil)
            (defun ,(name "STEP") (pc)
              "lift the instruction at byte PC of the function into the current block"

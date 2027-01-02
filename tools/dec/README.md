@@ -6,7 +6,7 @@
 
 ```
 xdec-<guest> SEGMENTS               each function: F address size why integer-arguments float-arguments stack result unit
-xdec-<guest> SEGMENTS c             the program as C: types.h, then a file for each translation unit
+xdec-<guest> SEGMENTS c             the program as C: a file for each translation unit, then types.h
 xdec-<guest> SEGMENTS c ADDRESS     one function as C
 xdec-<guest> SEGMENTS v ADDRESS     one function's values as the lifter leaves them (`p`: after the idioms)
 ```

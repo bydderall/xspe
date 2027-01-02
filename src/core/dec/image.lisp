@@ -15,11 +15,12 @@
   (addr (unsigned-byte 64)) (size (unsigned-byte 64)) (at (unsigned-byte 32)) (flags (unsigned-byte 8))
   (name (unsigned-byte 32)))
 
-(declaim (type (simple-array (unsigned-byte 8) (268435456)) *dec-bytes*) (type (unsigned-byte 8) *dec-big-endian*)
+(declaim (type (simple-array (unsigned-byte 8) (268435456)) *dec-bytes*) (type (unsigned-byte 8) *dec-big-endian* *dec-address-bits*)
          (type (unsigned-byte 32) *dec-bytes-end*))
 (defparameter *dec-bytes* (make-array 268435456 :element-type '(unsigned-byte 8) :initial-element 0) "the segments' bytes")
 (defparameter *dec-bytes-end* 0 "how many there are")
 (defparameter *dec-big-endian* 0 "1: the program's words have their high byte first")
+(defparameter *dec-address-bits* 64 "the bits of an address that the machine uses")
 
 (defun dec-image-add (addr size at flags name)
   "the SIZE bytes at AT of *DEC-BYTES* are at ADDR -> the segment, 0: no room"

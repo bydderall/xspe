@@ -821,7 +821,9 @@
          (declare (type (unsigned-byte 8) k) (type (unsigned-byte 32) a b))
          (cond ((= k 0) (and (or (dec-em-pointer-p a) (and (= (dv-op v) (dop add)) (dec-em-pointer-p b)))
                              (not (and (dec-em-pointer-p a) (dec-em-pointer-p b)))))
-               ((= k +dec-ty-ptr+) t)
+               ;; of two pointers, or of none, nothing says which is the base: a sum of numbers, for its reader to convert
+               ((= k +dec-ty-ptr+) (or (dec-const-p b) (dec-em-scaled-p a) (dec-em-scaled-p b)
+                                       (if (dec-em-pointer-p a) (not (dec-em-pointer-p b)) (dec-em-pointer-p b))))
                (t nil)))))
 
 (defun dec-em-pointed (v)
@@ -1416,8 +1418,10 @@
     (declare (type (unsigned-byte 32) to f ty m))
     (cond
       ((/= f 0) (dec-em-func-name f))
-      ((= to 0) (dec-say "UNKNOWN"))
-      ((dec-em-pointer-value-p to) (dec-say "func_" (dec-em-address (dv-imm to)))) ; code that is no function yet
+      ((= to 0) (dec-em-ask +dec-em-asked-text+) (dec-say "UNKNOWN"))
+      ((dec-em-pointer-value-p to)      ; code that is no function yet
+       (dec-em-ask (logandc2 (dv-imm to) +dec-em-asked-text+))
+       (dec-say "func_" (dec-em-address (dv-imm to))))
       (t (let ((s (dec-em-shape to)))
            (declare (type (unsigned-byte 64) s))
            (if (and (= (dec-sh-kind s) +dec-sh-ptr+) (= (dec-em-kind (dec-sh-to s)) +dec-ty-func+))
@@ -1461,18 +1465,42 @@
         ((dec-em-float-op-p (dv-op v)) (dec-em-plain +dec-ty-float+ (ash (dv-width v) -3)))
         (t (dec-em-word (dv-width v)))))
 
+(defconstant +dec-em-asked-cap+ 4096)
+(defconstant +dec-em-asked-text+ (ash 1 63)) ; what is asked for is a name of the program's text, not an address
+(declaim (type (simple-array (unsigned-byte 64) (4096)) *dec-em-asked*) (type (unsigned-byte 32) *dec-em-asked-n*))
+(defparameter *dec-em-asked* (make-array 4096 :element-type '(unsigned-byte 64) :initial-element 0)
+  "the functions that are called and that the program has not: where, or the name; the header declares them")
+(defparameter *dec-em-asked-n* 0)
+
+(defun dec-em-ask (what)
+  "WHAT is called and is no function of the program"
+  (declare (type (unsigned-byte 64) what))
+  (let ((new t))
+    (dotimes (k *dec-em-asked-n*) (when (= (aref *dec-em-asked* k) what) (setq new nil)))
+    (when (and new (< *dec-em-asked-n* +dec-em-asked-cap+))
+      (setf (aref *dec-em-asked* *dec-em-asked-n*) what)
+      (setq *dec-em-asked-n* (1+ *dec-em-asked-n*))))
+  nil)
+
+(defun dec-em-spelt (i)
+  "the text I as a name of C"
+  (declare (type (unsigned-byte 32) i))
+  (when (or (= i 0) (>= i +dec-text-cap+)) (dec-say "UNKNOWN") (setq i 0))
+  (loop
+    (let ((b (aref *dec-text* i)))
+      (declare (type (unsigned-byte 8) b))
+      (when (= b 0) (return))
+      (dec-out (if (or (and (>= b 48) (< b 58)) (and (>= b 65) (< b 91)) (and (>= b 97) (< b 123))) b 95)))
+    (setq i (1+ i)))
+  nil)
+
 (defun dec-em-opaque (v)
   "the instruction V, which no operation says: a call of its name"
   (declare (type (unsigned-byte 32) v))
   (let ((i (logand (dv-imm v) #xFFFFFFFF)))
     (declare (type (unsigned-byte 32) i))
-    (when (or (= i 0) (>= i +dec-text-cap+)) (dec-say "UNKNOWN") (setq i 0))
-    (loop
-      (let ((b (aref *dec-text* i)))
-        (declare (type (unsigned-byte 8) b))
-        (when (= b 0) (return))
-        (dec-out (if (or (and (>= b 48) (< b 58)) (and (>= b 65) (< b 91)) (and (>= b 97) (< b 123))) b 95)))
-      (setq i (1+ i)))
+    (dec-em-spelt i)
+    (dec-em-ask (logior +dec-em-asked-text+ i))
     (dec-say "(")
     (dotimes (k (dec-nargs v))
       (when (> k 0) (dec-say ", "))
@@ -2312,7 +2340,8 @@
   nil)
 
 (defun dec-emit-types ()
-  "the header: what the text needs of C, then every struct, after those that it has inside"
+  "the header: what the text needs of C, then every struct, after those that it has inside, then what is called and is not
+   in the program. Made last: the functions' own walk finds some of it"
   (dec-say-helpers)
   (loop for ty of-type (unsigned-byte 32) from 1 to (dt-count)
         do (setf (aref *dec-em-done* ty) 0)
@@ -2333,6 +2362,21 @@
                          (t (dec-em-fields x)
                             (setf (aref *dec-em-done* x) 2)
                             (setq sp (1- sp)))))))))
+  (dec-em-asked)
+  nil)
+
+(defun dec-em-asked ()
+  "a declaration, of the old kind, of each function that is called and that the program has not"
+  (dec-say-line "")
+  (dec-say-line "uint32_t call_result();")
+  (dotimes (k *dec-em-asked-n*)
+    (let ((x (aref *dec-em-asked* k)))
+      (declare (type (unsigned-byte 64) x))
+      (dec-say "uint32_t ")
+      (if (logtest x +dec-em-asked-text+)
+          (dec-em-spelt (logand x #xFFFFFFFF))
+          (dec-say "func_" (dec-em-address x)))
+      (dec-say-line "();")))
   nil)
 
 ;;; ---- a unit --------------------------------------------------------------------------------------------------------

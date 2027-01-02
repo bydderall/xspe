@@ -92,14 +92,14 @@
   nil)
 
 (defun say-program ()
-  "the header and every unit, each after a line that names its file"
+  "every unit, then the header that they include, each after a line that names its file"
   (dec-out-reset)
-  (host-write-string "//// types.h") (host-write-char 10)
-  (dec-emit-types) (say-text)
   (loop for u of-type (unsigned-byte 32) from 1 to (du-count)
         do (host-write-string "//// unit_") (say-number (df-addr (du-first u)) 16) (host-write-string ".c") (host-write-char 10)
            (dec-emit-unit u) (say-text)
            (loop for f of-type (unsigned-byte 32) from (du-first u) to (du-last u) do (say-function f)))
+  (host-write-string "//// types.h") (host-write-char 10)
+  (dec-emit-types) (say-text)
   nil)
 
 (defun arg-address (n)

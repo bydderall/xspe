@@ -27,7 +27,7 @@
 (declaim (type (simple-array (unsigned-byte 8) (65536)) *dec-id-z* *dec-id-s* *dec-id-dh*)
          (type (simple-array (unsigned-byte 64) (65536)) *dec-id-d*)
          (type (simple-array (unsigned-byte 32) (4096)) *dec-id-seen*)
-         (type (unsigned-byte 8) *dec-address-bits*) (type (unsigned-byte 32) *dec-id-changes*))
+         (type (unsigned-byte 32) *dec-id-changes*))
 (defparameter *dec-id-z* (make-array 65536 :element-type '(unsigned-byte 8) :initial-element 0)
   "bits from this up are 0")
 (defparameter *dec-id-s* (make-array 65536 :element-type '(unsigned-byte 8) :initial-element 0)
@@ -38,7 +38,6 @@
   "1: one from bit 64 up is")
 (defparameter *dec-id-seen* (make-array 4096 :element-type '(unsigned-byte 32) :initial-element 0)
   "values by their hash")
-(defparameter *dec-address-bits* 64 "the bits of an address that the machine uses")
 (defparameter *dec-id-changes* 0 "how many values the sweep replaced")
 
 ;;; ---- words -----------------------------------------------------------------------------------------------------

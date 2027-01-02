@@ -185,6 +185,17 @@
     (em-goto b e) (em-return c (em-k 32 7)) (em-return e (em-k 32 0)))
   (em-done (em-func #x80000700 0 0)))
 
+(defun em-sum-pointer ()
+  "an address by its type only, a sum of two that are none; what is called and is not in the program"
+  (dec-begin-func)
+  (let* ((a (dec-new-block 0)) (x (em-v a arg 32)) (y (em-v a arg 32 0 0 0 1)) (p (em-v a add 32 x y)))
+    (declare (type (unsigned-byte 32) a x y p))
+    (setf (dv-type p) (em-type +dec-ty-ptr+ 4 *em-s16* 0 0))
+    (em-list a call 0 (em-v 0 addr 32 0 0 0 #x80000900) 0 p)
+    (em-list a opaque 0 0 (dec-text "tlb.wi") x)
+    (em-return a (em-v a load 16 p)))
+  (em-done (em-func #x80000800 0 0)))
+
 (defun em-floats ()
   (loop for x in '(#x3F800000 #x3DCCCCCD #x40490FDB #x00000001 #x7F7FFFFF #x4B800000 #xBF000000 #x501502F9 #x7F800000
                    #x7FC00000 #x7FC00001 #x0 #x80000000 #x00800000 #x3727C5AC #x42C80000)
@@ -223,6 +234,7 @@
   (em-walk)
   (em-numbers)
   (em-swap)
+  (em-sum-pointer)
   (em-choose)
   (dec-emit-raw)
   (em-print)
