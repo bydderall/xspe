@@ -21,7 +21,8 @@
  *
  * Guest memory is one area of CTIL_MEM_WINDOW bytes of addresses. LV2 has no pages that come when touched, so only
  * the parts that the build names have memory behind them: CTIL_LV2_PARTS, a list of { offset, MiB }. An access
- * anywhere else in the window ends the run with its offset (mem_watch).
+ * anywhere else in the window ends the run with its offset (mem_watch). A tool of the build, whose tables are as large as
+ * the largest input needs, is built with CTIL_LV2_LAZY instead: memory comes where it touches an address (lazy.h).
  */
 #include <stddef.h>
 #include <stdint.h>
@@ -473,6 +474,7 @@ static uint32_t watchdog_secs;
 enum { GUARD_SECS = 60 };
 static uint32_t guard_secs = GUARD_SECS;
 static int guard_given;
+static uint32_t pulse_secs; /* --pulse: a line in the log every so many seconds of a run, 0 for none */
 static int watchdog_running;
 static uint64_t watch_tid;
 static struct still watched;
@@ -839,14 +841,21 @@ static void prof_say_armed(void);
 static void prof_arm_tick(void);
 static void prof_finish_and_dump(void);
 
+static void pulse(void);
+
 static void watch(void *arg)
 {
+	uint64_t next = lv2_usec() + pulse_secs * 1000000ull;
 	(void)arg;
 	still_begin(&watched, life_sign(), lv2_usec());
 	for (;;) {
 		LV2_SC(sys_timer_usleep, __atomic_load_n(&prof_active, __ATOMIC_ACQUIRE) ? prof_period_us : WATCHDOG_POLL_US);
 		if (__atomic_load_n(&watchdog_stop_req, __ATOMIC_ACQUIRE))
 			return;
+		if (pulse_secs && lv2_usec() >= next) {
+			pulse();
+			next += pulse_secs * 1000000ull;
+		}
 		switch (still_step(&watched, life_sign(), lv2_usec(), guard_secs * 1000000ull, watchdog_secs * 1000000ull)) {
 		case STILL_CLOSE:
 			stood_still(watched.us);
@@ -873,7 +882,7 @@ static void watch(void *arg)
 static void watchdog_start(void)
 {
 	uint64_t id = 0;
-	if ((!watchdog_secs && !guard_secs && !prof_period_us) || watchdog_running)
+	if ((!watchdog_secs && !guard_secs && !prof_period_us && !pulse_secs) || watchdog_running)
 		return;
 	__atomic_store_n(&watchdog_stop_req, 0u, __ATOMIC_RELEASE);
 	if (watchdog_secs) {
@@ -1532,20 +1541,6 @@ void *lv2_alloc(uint32_t bytes, int64_t *error)
 	return memset((void *)(uintptr_t)at, 0, bytes);
 }
 
-void *CTIL_N(valloc)(size_t bytes)
-{
-	int64_t err = 0;
-	void *p;
-	if (bytes == 0)
-		bytes = 1;
-	if (bytes > UINT32_MAX - 0xFFFFu)
-		lv2_fatal("valloc size past 32-bit LV2 address space", "valloc");
-	p = lv2_alloc((uint32_t)bytes, &err);
-	if (!p)
-		lv2_fatal("LV2 gave no memory for valloc", "valloc");
-	return p;
-}
-
 static const struct mem_part {
 	uint32_t at, mib;
 } mem_parts[] = { CTIL_LV2_PARTS };
@@ -1567,6 +1562,60 @@ static void say_free(void)
 	lv2_putc('\n');
 }
 
+static void watch_area(uint32_t area);
+
+#ifdef CTIL_LV2_LAZY /* a tool of the build: nobody knows before how much of its tables it uses */
+#include "lazy.h"
+void *CTIL_N(valloc)(size_t bytes)
+{
+	void *p = lazy_take(bytes ? bytes : 1);
+	if (!p)
+		lv2_fatal("LV2 has no addresses left for valloc", "valloc");
+	return p;
+}
+#else
+enum { LAZY = 0 };
+static int lazy_fault(uint32_t at) { (void)at; return 0; }
+static void lazy_touch(const void *p, uint64_t n) { (void)p, (void)n; }
+static void lazy_say(void) {}
+void *CTIL_N(valloc)(size_t bytes)
+{
+	int64_t err = 0;
+	void *p;
+	if (bytes == 0)
+		bytes = 1;
+	if (bytes > UINT32_MAX - 0xFFFFu)
+		lv2_fatal("valloc size past 32-bit LV2 address space", "valloc");
+	p = lv2_alloc((uint32_t)bytes, &err);
+	if (!p)
+		lv2_fatal("LV2 gave no memory for valloc", "valloc");
+	return p;
+}
+#endif
+
+/* the lines of --pulse, on the disc when this is back: after a console that stopped, the last ones say when, and a program
+ * that computes for minutes is told from one that hangs */
+static void pulse(void)
+{
+	CON_LOCK();
+	CTIL_N(host_fresh_line)();
+	lv2_puts(CTIL_NAME ": at work\n");
+	lazy_say();
+	say_free();
+	log_sync();
+	CON_UNLOCK();
+}
+
+#ifdef CTIL_LV2_LAZY
+static void mem_init(void)
+{
+	guest_page_bytes = LAZY_PAGE;
+	CTIL_N(mem) = CTIL_N(valloc)(CTIL_MEM_SIZE);
+	lv2_puts(CTIL_NAME ": guest memory is at ");
+	put_num(lv2_ptr(CTIL_N(mem)), 16, 8);
+	lv2_puts(", and LV2's where it is touched\n");
+}
+#else
 /* the window's area, in pages of PAGE, and memory behind each part -> its address, or 0 with all of it given back.
  * The memory is mapped with 334, which takes the address: 337, PSL1GHT's, looks for a free one itself */
 static uint32_t mem_map(uint32_t page)
@@ -1607,8 +1656,6 @@ static uint32_t mem_map(uint32_t page)
 	LV2_CALL(0, "guest memory's addresses", sys_mmapper_free_address, area);
 	return 0;
 }
-
-static void mem_watch_start(uint32_t area);
 
 static void mem_wait_room(void)
 {
@@ -1668,8 +1715,9 @@ static void mem_init(void)
 	for (i = 0; i < MEM_PARTS; i++)
 		memset(CTIL_N(mem) + mem_parts[i].at, 0, (size_t)mem_parts[i].mib * MIB);
 	start_step("page fault watch\n");
-	mem_watch_start(area);
+	watch_area(area);
 }
+#endif
 
 /* -- the watch: LV2 stops a thread that touches an address of the area with no memory behind it and sends an event;
  * the watching thread takes it and says the last words. The event (its key, the address, the thread, the cause) and
@@ -1695,6 +1743,7 @@ static uint64_t lv2_prof_read_u64(void *ctx, uint64_t addr)
 static void prof_io_enter(const void *p, uint64_t n)
 {
 	uint32_t st;
+	lazy_touch(p, n);
 	if (!__atomic_load_n(&prof_active, __ATOMIC_ACQUIRE) || thread_storage() != main_storage)
 		return;
 	__atomic_fetch_add(&prof_io_busy, 1u, __ATOMIC_SEQ_CST);
@@ -1981,6 +2030,10 @@ static void mem_watch(void *arg)
 			if (e.r4 != FAULT_KEY && __atomic_load_n(&mem_watch_stop, __ATOMIC_ACQUIRE))
 				return; /* WATCHES_END */
 		} while (e.r4 != FAULT_KEY);
+		if ((e.r6 >> 32) == 0 && lazy_fault((uint32_t)e.r5)) { /* a PPU thread's */
+			if (!LV2_CALL(0, "memory on demand", sys_ppu_thread_recover_page_fault, (uint32_t)e.r6))
+				continue;
+		}
 		if (__atomic_load_n(&where_asked, __ATOMIC_ACQUIRE) != ASK_NONE) {
 			uint32_t open = ASK_OPEN;
 			if (!__atomic_compare_exchange_n(&where_asked, &open, ASK_TAKEN, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE))
@@ -2097,7 +2150,8 @@ static void mem_watch(void *arg)
 	die();
 }
 
-static void mem_watch_start(uint32_t area)
+/* the thread that hears of what is touched in AREA with no memory behind it */
+static void watch_area(uint32_t area)
 {
 	struct {
 		uint32_t protocol;
@@ -2106,14 +2160,15 @@ static void mem_watch_start(uint32_t area)
 	} a = { .protocol = 2, .type = 1 /* a PPU thread receives */, .name = "memhole" };
 	uint64_t id = 0;
 	/* LV2 may refuse it: the run goes on without */
-	if (LV2_CALL(0, "the watch on guest memory", sys_event_queue_create, lv2_ptr(&watch_queue), lv2_ptr(&a), 0, 4) ||
-	    LV2_CALL(0, "the watch on guest memory", sys_mmapper_enable_page_fault_notification, area, watch_queue) ||
-	    lv2_thread_start(&id, mem_watch, NULL, 0, 0x4000, "memhole"))
-		lv2_puts(CTIL_NAME ": no watch: an access where guest memory has no part ends the run with no word\n");
-	else {
+	if (!mem_watched && !LV2_CALL(0, "the watch on guest memory", sys_event_queue_create, lv2_ptr(&watch_queue), lv2_ptr(&a), 0,
+				      64 /* threads that one thing stops at once */) &&
+	    !lv2_thread_start(&id, mem_watch, NULL, 0, 0x4000, "memhole")) {
 		mem_watch_tid = id;
 		mem_watched = 1;
 	}
+	if (!mem_watched ||
+	    LV2_CALL(0, "the watch on guest memory", sys_mmapper_enable_page_fault_notification, area, watch_queue))
+		lv2_puts(CTIL_NAME ": no watch: an access where guest memory has no part ends the run with no word\n");
 }
 
 /* the end of a run with no sign of life for US. LV2 tells nobody another thread's registers but for one that a page fault
@@ -2135,7 +2190,7 @@ static void stood_still(uint64_t us)
 #endif
 	lv2_putc('\n');
 	log_sync();
-	if (mem_watched) {
+	if (mem_watched && !LAZY) { /* (memory on demand comes back where it is touched) */
 		uint32_t open = ASK_OPEN;
 		__atomic_store_n(&where_asked, ASK_OPEN, __ATOMIC_RELEASE);
 		for (i = 0; i < MEM_PARTS; i++) {
@@ -2183,6 +2238,7 @@ static void args_watch(void)
 	} opts[] = {
 		{ "--rsx-watchdog", &watchdog_secs, 0 },
 		{ "--hang-guard", &guard_secs, 0 },
+		{ "--pulse", &pulse_secs, 0 },
 		{ "--profile", &prof_period_us, 1 },
 	};
 	uint32_t i = 0, out = 0, k;
@@ -2322,6 +2378,7 @@ uint64_t CTIL_N(host_dev_guest_addr)(uint32_t ea, uint32_t n)
 {
 	if (n > CTIL_N(mem_room)(ea))
 		CTIL_N(host_mem_outside)(ea);
+	lazy_touch(CTIL_MEM_PTR(ea), n);
 	return lv2_ptr(CTIL_MEM_PTR(ea));
 }
 
@@ -2457,11 +2514,15 @@ int main(int argc, char **argv, char **envp)
 	/* (a run that was asked to end has the status of a signal, and nothing is wrong with it) */
 	if (lv2_stop && exit_status == 128 + lv2_stop)
 		exit_status = 0;
+	if (LAZY) { /* nothing is given back before the end: the program's peak */
+		lazy_say();
+		say_free();
+	}
 	if (menu_again(menu)) {
 		lv2_puts(CTIL_NAME ": the run is over, status ");
 		CTIL_N(host_write_host_string)(CTIL_DEC(exit_status));
 		lv2_putc('\n');
-		if (back_name != menu_name)
+		if (back_name != menu_name && !LAZY)
 			say_free(); /* what a step took: nothing is given back before the end */
 		start_other(menu, 0); /* back here, the end is the system's menu */
 	}

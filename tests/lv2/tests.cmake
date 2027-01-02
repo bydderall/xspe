@@ -126,7 +126,7 @@ if(XSPE_MACHINE STREQUAL "ps3" AND NOT XSPE_MODE STREQUAL "lle" AND TARGET ${XSP
         xspe_test_input(XSPE_TEST_PS3_FLASH PATH "a PS3's dev_flash folder, of the user's own firmware" lv2_first
             lv2_memory lv2_clock lv2_math lv2_threads lv2_sched_pingpong lv2_files lv2_args lv2_args_kept lv2_trap lv2_pads lv2_pads_lisp lv2_port lv2_sound lv2_blocks
             lv2_ahead lv2_round lv2_rename lv2_rename_cut lv2_spus lv2_fault lv2_fault_turns lv2_newcode lv2_code lv2_code_mt lv2_rsxio lv2_rsxexit lv2_rsxexit_fatal lv2_rsxexit_refused
-            lv2_spuexit lv2_spuexit_fatal
+            lv2_lazy lv2_lazy_full lv2_tool lv2_spuexit lv2_spuexit_fatal
             lv2_watchdog lv2_watchdog_fire lv2_still_spin lv2_still_wait lv2_still_spu lv2_still_beater lv2_still_last lv2_still_slow lv2_still_off
             lv2_still_refused lv2_show lv2_xmb_rsx lv2_draw lv2_whole lv2_texture lv2_screen lv2_path)
         set(lv2_flash_given ${XSPE_TEST_PS3_FLASH_GIVEN})
@@ -148,11 +148,12 @@ if(XSPE_MACHINE STREQUAL "ps3" AND NOT XSPE_MODE STREQUAL "lle" AND TARGET ${XSP
         # code: the recompiler's region (codelv2.c): code written, run, linked and written over
         # fault: what 327 takes, and an access that waits for its memory, the answers a console's (fault.console);
         # fault_turns: the same on the deterministic scheduler, whose other threads run inside the access
+        # lazy: memory on demand, and --pulse; lazy_full: the same, until LV2 has none left
         set(lv2_core_args ${lv2_ctil} -DCC=${CMAKE_C_COMPILER} -DLLD=${XSPE_LLD}
             -DSRC=${PROJECT_SOURCE_DIR} -DKIT=$<TARGET_FILE:${XSPE_PREFIX}> -DFLASH=${XSPE_TEST_PS3_FLASH})
         foreach(t memory clock math round threads sched_pingpong files args args_kept trap pads port sound blocks ahead rename rename_cut fault fault_turns
                 newcode code code_mt rsxio rsxexit rsxexit_fatal rsxexit_refused spuexit spuexit_fatal watchdog watchdog_fire
-                image_code_mt image_sound image_threads)
+                lazy lazy_full image_code_mt image_sound image_threads)
             # image_*: the same program unsigned, started by the signed loader
             set(test ${t})
             set(image)
@@ -243,6 +244,15 @@ if(XSPE_MACHINE STREQUAL "ps3" AND NOT XSPE_MODE STREQUAL "lle" AND TARGET ${XSP
                 set(more "-DSPU=${spuexit_files}")
                 set(want "spuexit: ctor\nkit: guest memory [^\n]+\nkit: LV2 has [^\n]+\nkit: simulated fatal error at spuexit\nkit: called from( [0-9A-F]+)+\nkit: after [0-9]+ ms\nspuexit: closed ok")
                 set(status 70)
+            elseif(t STREQUAL "lazy")
+                set(txt "--pulse 1\n--hang-guard 0\n")
+                set(defs -DCTIL_LV2_LAZY -DLAZY_PULSE)
+                set(want "lazy: 16 MiB in [1-9][0-9]* us\nkit: at work\nkit: memory on demand took [1-9][0-9]* KiB in [1-9][0-9]* pieces\nkit: LV2 has [^\n]+\nlazy: PASS\n(kit: the longest [^\n]+\n)?kit: memory on demand took [1-9][0-9]* KiB in [1-9][0-9]* pieces\nkit: LV2 has [^\n]+")
+            elseif(t STREQUAL "lazy_full")
+                set(name lazy)
+                set(defs -DCTIL_LV2_LAZY -DLAZY_ALL)
+                set(want "lazy: 16 MiB in [1-9][0-9]* us\nkit: LV2 has no more memory\nkit: memory on demand took [1-9][0-9]* KiB in [1-9][0-9]* pieces\nkit: LV2 has [0-9]+ KiB free of [^\n]+\n(kit: [^\n]+\n)+kit: after [0-9]+ ms")
+                set(status 70)
             elseif(t STREQUAL "watchdog")
                 set(txt "--rsx-watchdog 1\n--keep-me\n")
                 set(defs -I${PROJECT_SOURCE_DIR}/tools/ctil/resolute/window)
@@ -278,6 +288,15 @@ if(XSPE_MACHINE STREQUAL "ps3" AND NOT XSPE_MODE STREQUAL "lle" AND TARGET ${XSP
                 $<$<BOOL:${XSPE_PYTHON3}>:-DPYTHON=${XSPE_PYTHON3}> -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lv2_image
                 -P ${xspe_tests}/lv2/image.cmake)
         set_tests_properties(lv2_image PROPERTIES TIMEOUT 200)
+        # lv2_tool: a tool of the build as a program of the console, and what it makes there is the PC's
+        if(TARGET lv2elf)
+            get_directory_property(lv2elf_lisp DIRECTORY ${PROJECT_SOURCE_DIR}/tools/lv2 DEFINITION lv2elf_lisp)
+            add_test(NAME lv2_tool
+                COMMAND ${CMAKE_COMMAND} ${lv2_core_args} -DCTIL_OPTS=@${xspe_ctil_optdir}/lv2_tool.rsp
+                    -DLV2ELF=$<TARGET_FILE:lv2elf> "-DLISP=${lv2elf_lisp}" -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lv2_tool
+                    -P ${xspe_tests}/lv2/tool.cmake)
+            set_tests_properties(lv2_tool PROPERTIES TIMEOUT 300)
+        endif()
         # hle's sysPrxForUser says which program is to start
         if(XSPE_MODE STREQUAL "hle")
             # lv2_make: make.self goes through recipes of steps, and what it does when one fails or has no room

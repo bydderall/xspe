@@ -168,6 +168,12 @@ kit is built, and so is a line whose place only the run knows. `tests/golden/cor
 Guest memory windows must stay compact (e.g., 2–32 MiB for PS1/GC kits, never assuming multi-GiB sparse virtual
 reservations), and large static tables in `kit.c` must be audited for RAM footprint.
 
+A tool of the build as a program of the console ([tool.cmake](../tools/lv2/tool.cmake)) cannot name its parts: its tables have
+the bounds of a PC's, and what it uses of them depends on its input. It is built with `CTIL_LV2_LAZY`
+([lazy.h](../tools/ctil/resolute/lv2/lazy.h)): all its memory is addresses at first, the watching thread puts zeroed memory where
+an access stops, 64 or 128 KiB at a time, and the access goes on. Its log says at the end how much that was, which is the peak.
+Kits keep their parts: what such an event costs on a console is not measured yet (`tests/lv2/lazy.c` prints it).
+
 ### Host endianness
 
 All currently active `xspe` hosts (x86-64, IA-32, AArch64, RV64) are little-endian. Cell PPU under LV2 GameOS and
@@ -323,6 +329,7 @@ the PS3's kit, in hle and mle, 327 and 58 on host threads only.
 | memory of the resolute's own | 348 `sys_memory_allocate` | P |
 | an access where guest memory has no part: its last words | 128 `sys_event_queue_create`, 130 `sys_event_queue_receive` | C |
 | | 327 `sys_mmapper_enable_page_fault_notification`, 58 `sys_ppu_thread_get_page_fault_context` (below). If LV2 refuses 327, the run goes on without the watch. In the PS3's kit an access stops with `--deterministic` too, so a program that touches memory the console has not given fails there as on the console | P |
+| memory on demand, of the tools of the build | 330, 332, 334 and 327 as above, 57 `sys_ppu_thread_recover_page_fault` | ? |
 | the clock | `mftb`, 147 `sys_time_get_timebase_frequency`, 145 `sys_time_get_current_time`, 141 `sys_timer_usleep` | C |
 | the TTY | 403 `sys_tty_write` | C |
 | files | 801 open, 802 read, 803 write, 804 close, 808 stat, 809 fstat, 811 mkdir, 814 unlink, 818 lseek, 834 chmod | C |
@@ -361,6 +368,7 @@ code made, a picture, a block of sound. Another thread's work is none.
 | Option in `xspe.txt` | Default | What it does |
 |---|---|---|
 | `--hang-guard S` | 60 | after S seconds without a sign of life the program ends with status 70, all that it has open closed first; 0: never. Given, it also has the log say the longest time without a sign in a run that ended well |
+| `--pulse S` | 0: off | every S seconds a line `at work` with the free memory (and what came on demand), on the disk before the run goes on: tells a program that computes for minutes from one that hangs, and says when a console stopped |
 | `--rsx-watchdog S` | 0: off | after S seconds the console starts again (379), for runs with nobody beside it |
 | `--profile N` | 0: off | opt-in sampling profiler (`prof.h`) riding on the watching thread and guest memory page-fault context (58/57): `1` samples every 2000 us, `100..1000000` sets a custom period in microseconds, `0` turns it off (zero overhead). Reports requested vs actual cadence, host vs codecache (blocks + stubs, with block offset and guest PC) regions, closed-sum top-32 self-PC + `other` = 100.0%, and closed-sum top-32 safe PPC64 caller-PC + `other` + `no_chain` = 100.0%. Because LV2 delivers registers only on a guest-memory page fault, each sample is attributed to the next guest-memory access after the tick (pure non-memory host/guest loops show up in `non_gmem_ticks` and on the following guest-memory access) |
 
