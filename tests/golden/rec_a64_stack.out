@@ -12,3 +12,4 @@ ftz-oob-fp-mode: ok
 ldar-stlr-excluded: ok
 bl-stp-x30-no-inline: ok
 guard-page-invalidation: ok
+vector-held-across: ok

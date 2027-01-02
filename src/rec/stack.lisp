@@ -407,6 +407,8 @@
                                   (type u64 pre-dirty)
                                   (type u32 pre-vdirty pre-fp oob done))
                          (setq *rec-reserved* 0)
+                         ;; the vector cache's entries stored for both ways: the slow one's call leaves it empty where they meet
+                         (rec-vc-barrier)
                          (let ((va (rec-temp))
                                (off (rec-temp))
                                (tmp (rec-temp))

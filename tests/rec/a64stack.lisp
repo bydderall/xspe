@@ -98,12 +98,20 @@
                 (w 'isa.a64::stp-64-pre :rt 29 :rt2 30 :rn 31 :imm7 (logand -2 #x7f))
                 (w 'isa.a64::add-addsub-imm-64 :rd 10 :rn 30 :imm12 1 :sh 0)
                 (w 'isa.a64::ldp-64-post :rt 29 :rt2 30 :rn 31 :imm7 2)
-                (w 'isa.a64::ret :rn 30))))
+                (w 'isa.a64::ret :rn 30)))
+          ;; Prog 12: a vector register written once (no alias: the vector cache holds it) before STP and LDP. Their two
+          ;; ways meet again behind them, and the register is stored on both
+          (p12 (list
+                (w 'isa.a64::add-advsimd-single-simd :q 1 :size 2 :rd 20 :rn 1 :rm 2)
+                (w 'isa.a64::stp-64-pre :rt 1 :rt2 2 :rn 31 :imm7 (logand -2 #x7f))
+                (w 'isa.a64::add-advsimd-single-simd :q 1 :size 2 :rd 21 :rn 2 :rm 3)
+                (w 'isa.a64::ldp-64-post :rt 10 :rt2 11 :rn 31 :imm7 2)
+                (w 'isa.a64::brk :imm16 0))))
       `(progn
          ,@(loop for (sym lst) in (list (list '*st-p1* p1) (list '*st-p2* p2) (list '*st-p3* p3)
                                         (list '*st-p4* p4) (list '*st-p5* p5) (list '*st-p6* p6)
                                         (list '*st-p7* p7) (list '*st-p8* p8) (list '*st-p9* p9)
-                                        (list '*st-p10* p10) (list '*st-p11* p11))
+                                        (list '*st-p10* p10) (list '*st-p11* p11) (list '*st-p12* p12))
                  for padded = (append lst (make-list (- 16 (length lst)) :initial-element 0))
                  append `((declaim (type (simple-array u32 (16)) ,sym))
                           (defparameter ,sym
@@ -138,7 +146,7 @@
   (declare (type a64 cpu) (type u64 sp))
   (dotimes (i 32)
     (setf (aref (a64-x cpu) i) 0
-          (aref (a64-v cpu) i) 0))
+          (aref (a64-v cpu) i) (* i #x0000000100000002000000030000004)))
   (setf (aref (a64-x cpu) 1) #x1122334455667788
         (aref (a64-x cpu) 2) #x99AABBCCDDEEFF01
         (aref (a64-x cpu) 3) #xDEADBEEF12345678
@@ -480,4 +488,5 @@
   (st-say "ldar-stlr-excluded" (st-check-ldar-stlr-excluded))
   (st-say "bl-stp-x30-no-inline" (st-check-bl-stp-x30))
   (st-say "guard-page-invalidation" (st-check-guard-invalidation))
+  (st-say "vector-held-across" (st-run-case *st-p12* (+ +st-stack-a+ #x2000) +st-stack-a+ +st-stack-sz+ 0))
   0)
