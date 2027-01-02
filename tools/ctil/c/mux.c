@@ -52,6 +52,7 @@
 #define WIN32_LEAN_AND_MEAN
 #include <io.h>
 #include <process.h>
+#undef BOOL
 #include <windows.h>
 #else
 #define MUX_NULL_DEV "nul"
