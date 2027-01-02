@@ -1,0 +1,35 @@
+;;;; flow.lisp - the decompiler's flow analysis: order, dominators, post-dominators and loops of small graphs.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+(in-package :core.dec)
+(defmacro flow-graph (name &rest ends)
+  "the blocks 1.. with the successors given (none: a return), and what DEC-FLOW finds of them"
+  `(progn
+     (dec-begin-program)
+     ,@(loop for nil in ends for i from 0 collect `(dec-new-block ,(* 4 i)))
+     ,@(loop for e in ends for b from 1
+             collect (case (length e)
+                       (0 `(setf (db-end ,b) +dec-end-return+))
+                       (1 `(setf (db-end ,b) +dec-end-goto+ (db-s0 ,b) ,(first e)))
+                       (2 `(setf (db-end ,b) +dec-end-if+ (db-s0 ,b) ,(first e) (db-s1 ,b) ,(second e)))
+                       (t `(let ((at 0))
+                             (declare (type (unsigned-byte 32) at))
+                             ,@(loop for s in (butlast e) for k from 0
+                                     collect `(let ((w (dw-alloc)))
+                                                (declare (type (unsigned-byte 32) w))
+                                                ,@(when (= k 0) '((setq at w)))
+                                                (setf (dw-value w) ,k (dw-block w) ,s)))
+                             (setf (db-end ,b) +dec-end-switch+ (db-s0 ,b) at (db-s1 ,b) ,(1- (length e))
+                                   (db-s2 ,b) ,(car (last e)))))))
+     (dec-link-preds)
+     (format t "~A: ~D reached~%" ,name (dec-flow))
+     (loop for b of-type (unsigned-byte 32) from 1 to (db-count)
+           do (format t "  ~D: order ~D idom ~D ipdom ~D head ~D depth ~D~A~%" b (db-order b) (db-idom b) (db-ipdom b)
+                      (db-head b) (db-depth b) (if (logtest (db-flags b) +dec-blk-irreducible+) " irreducible" "")))))
+(defun test-flow ()
+  (flow-graph "diamond" (2 3) (4) (4) () (4))
+  (flow-graph "two returns" (2 3) () (4) ())
+  (flow-graph "nested loops" (2) (3 7) (4) (4 5) (6 2) (2) ())
+  (flow-graph "endless" (2 4) (3) (2) ())
+  (flow-graph "irreducible" (2 3) (3) (2 4) ())
+  (flow-graph "switch" (2 3 3 4) (3) (5) (5) ()))
+(test-flow)
