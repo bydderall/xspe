@@ -155,6 +155,9 @@ ctil_golden(eval_fnlambda --eval ${xspe_tests}/eval/fnlambda.out ${xspe_tests}/e
 get_property(xspe_ctil_id_files GLOBAL PROPERTY xspe_ctil_id_files)
 add_test(NAME eval_digest COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> "-DID_FILES=${xspe_ctil_id_files}" -DRUN_CACHE=OFF -DCTIL_OPTS=@${xspe_ctil_optdir}/eval_digest.rsp -DMOVED=$<TARGET_FILE:ctil_moved>
     $<$<TARGET_EXISTS:ctil3>:-DOTHER=$<TARGET_FILE:$<IF:$<TARGET_EXISTS:ctil3>,ctil3,ctil>>> -DOUT=${CMAKE_CURRENT_BINARY_DIR}/digest -P ${xspe_tests}/eval/digest.cmake)
+# ... and how many names looked up in packages it holds, more than any kit has
+add_test(NAME eval_digest_names COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DRUN_CACHE=OFF -DOUT=${CMAKE_CURRENT_BINARY_DIR}/digest_names
+    -P ${xspe_tests}/eval/digest_names.cmake)
 # core's DEFMACRO-CACHED: an error in an expansion that the cache gave names the source's line, as without a cache
 add_test(NAME eval_cached_lines COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DRUN_CACHE=OFF
     "-DCORE=${XSPE_CORE}" -DOUT=${CMAKE_CURRENT_BINARY_DIR}/cached_lines -P ${xspe_tests}/eval/cached_lines.cmake)
