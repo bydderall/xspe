@@ -202,6 +202,18 @@
     (em-return a (em-v a load 16 p)))
   (em-done (em-func #x80000A00 0 0)))
 
+(defun em-pointers ()
+  "a function that returns a pointer to a function, which it reads through a pointer to such a pointer"
+  (dec-begin-func)
+  (let* ((fn (em-type +dec-ty-func+ 0 *em-s32* 0 0)) (fp (em-type +dec-ty-ptr+ 4 fn 0 0)) (get (em-type +dec-ty-func+ 0 fp 0 0))
+         (a (dec-new-block 0)) (x (em-v a arg 32)) (y (em-v a load 32 (em-v a add 32 x (em-k 32 8)))))
+    (declare (type (unsigned-byte 32) fn fp get a x y))
+    (em-member fn 0 *em-actor-p* 0) (em-member fn 1 *em-void* 0)
+    (em-member get 0 *em-s32* (dec-text "table")) (em-member get 1 *em-s32* 0)
+    (setf (dv-type y) fp)
+    (em-return a y)
+    (em-done (em-func #x80000B00 (dec-text "getter") get))))
+
 (defun em-floats ()
   (loop for x in '(#x3F800000 #x3DCCCCCD #x40490FDB #x00000001 #x7F7FFFFF #x4B800000 #xBF000000 #x501502F9 #x7F800000
                    #x7FC00000 #x7FC00001 #x0 #x80000000 #x00800000 #x3727C5AC #x42C80000)
@@ -241,6 +253,7 @@
   (em-numbers)
   (em-swap)
   (em-sum-pointer)
+  (em-pointers)
   (em-choose)
   (dec-emit-raw)
   (em-print)

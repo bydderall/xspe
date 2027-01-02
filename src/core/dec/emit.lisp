@@ -160,9 +160,15 @@
 (define-dec-fl-array *dec-em-chain* 96 (unsigned-byte 32) "the pointers, arrays and functions of the declarators open")
 
 (defun dec-em-declare (ty name length depth)
-  "the declaration of NAME with the type TY, as a declarator of C. NAME: a text, 0 none, #xFFFFFFFF: what
-   DEC-EM-DECLARED-NAME writes. LENGTH /= 0: of an array of so many bytes. DEPTH: how many declarations are open"
+  "DEC-EM-DECLARE-STARS, of an object of the type TY itself"
   (declare (type (unsigned-byte 32) ty name length depth))
+  (dec-em-declare-stars ty name length depth 0))
+
+(defun dec-em-declare-stars (ty name length depth stars)
+  "the declaration of NAME with the type TY, as a declarator of C. NAME: a text, 0 none, #xFFFFFFFF: what
+   DEC-EM-DECLARED-NAME writes. LENGTH /= 0: of an array of so many bytes. DEPTH: how many declarations are open. STARS:
+   of a pointer to TY, this deep: the table need not have that type"
+  (declare (type (unsigned-byte 32) ty name length depth stars))
   (let ((n 0) (x ty) (base (* (min depth 7) +dec-em-chain+)))
     (declare (type (unsigned-byte 32) n x base))
     (loop
@@ -174,16 +180,20 @@
         (setf (aref *dec-em-chain* (+ base n)) x)
         (setq n (1+ n) x (dt-elem x))))
     (dec-em-type-name x)
-    (when (or (> n 0) (/= name 0)) (dec-out 32))
+    (when (or (> n 0) (/= name 0) (> stars 0)) (dec-out 32))
     (macrolet ((kind-at (i) `(dt-kind (aref *dec-em-chain* (+ base ,i)))))
       ;; the pointers, the innermost first; one to an array or a function needs brackets
       (loop for i of-type (unsigned-byte 32) from n downto 1
             do (when (= (kind-at (1- i)) +dec-ty-ptr+)
                  (when (and (< i n) (/= (kind-at i) +dec-ty-ptr+)) (dec-say "("))
                  (dec-say "*")))
+      (when (> stars 0)
+        (when (and (> n 0) (/= (kind-at 0) +dec-ty-ptr+)) (dec-say "("))
+        (dotimes (i stars) (dec-say "*")))
       (cond ((= name #xFFFFFFFF) (dec-em-declared-name))
             ((/= name 0) (dec-em-text name)))
-      (when (= (dec-em-kind ty) +dec-em-bytes+)
+      (when (and (> stars 0) (> n 0) (/= (kind-at 0) +dec-ty-ptr+)) (dec-say ")"))
+      (when (and (= (dec-em-kind ty) +dec-em-bytes+) (= stars 0))
         (dec-say "[" (if (/= length 0) (dec-em-decimal length) nil) "]"))
       (dotimes (i n)
         (let ((k (kind-at i)) (c (aref *dec-em-chain* (+ base i))))
@@ -204,7 +214,7 @@
     (loop
       (when (or (= m 0) (> depth 6)) (return))
       (unless first (dec-say ", "))
-      (dec-em-declare (if (= (dm-type m) 0) (dec-em-word 32) (dm-type m)) (dm-name m) 0 depth)
+      (dec-em-declare (if (or (= (dm-type m) 0) (= (dec-em-kind (dm-type m)) +dec-ty-void+)) (dec-em-word 32) (dm-type m)) (dm-name m) 0 depth)
       (setq first nil m (dm-next m)))
     (dec-say ")"))
   nil)
@@ -212,33 +222,15 @@
 (defun dec-em-pointer-to (ty)
   "(TY *), a cast"
   (declare (type (unsigned-byte 32) ty))
-  (let ((k (dec-em-kind ty)))
-    (declare (type (unsigned-byte 8) k))
-    (cond ((= k 0) (dec-say "(void *)"))
-          ((and (< ty 65536) (or (= k +dec-ty-array+) (= k +dec-ty-func+)))
-           ;; the declarator of a pointer to it: by hand, as the table may not have that type
-           (dec-say "(" (dec-em-type-name-deep (dt-elem ty)) " (*)")
-           (if (= k +dec-ty-array+) (dec-say "[" (dec-em-decimal (dt-len ty)) "]") (dec-em-parameters ty 1))
-           (dec-say ")"))
-          (t (dec-say "(" (dec-em-type-name-deep ty))
-             (if (= k +dec-ty-ptr+) (dec-say "*)") (dec-say " *)")))))
+  (if (= (dec-em-kind ty) 0)
+      (dec-say "(void *)")
+      (progn (dec-say "(") (dec-em-declare-stars ty 0 0 1 1) (dec-say ")")))
   nil)
 
 (defun dec-em-type-name-deep (ty)
-  "a type without a name after it; pointers to pointers as C writes them"
+  "a type without a name after it"
   (declare (type (unsigned-byte 32) ty))
-  (let ((x ty) (n 0))
-    (declare (type (unsigned-byte 32) x n))
-    (loop (when (or (>= x 65536) (= x 0) (/= (dt-kind x) +dec-ty-ptr+) (> n 7)
-                    (let ((k (dec-em-kind (dt-elem x))))
-                      (declare (type (unsigned-byte 8) k))
-                      (or (= k +dec-ty-array+) (= k +dec-ty-func+))))
-            (return))
-          (setq x (dt-elem x) n (1+ n)))
-    (if (and (< x 65536) (/= x 0) (= (dt-kind x) +dec-ty-ptr+))
-        (dec-em-declare x 0 0 1)
-        (dec-em-type-name x))
-    (when (> n 0) (dec-say " ") (dotimes (i n) (dec-say "*"))))
+  (dec-em-declare ty 0 0 1)
   nil)
 
 ;;; ---- data and functions by address ---------------------------------------------------------------------------------
@@ -357,13 +349,18 @@
   nil)
 
 (declaim (type (unsigned-byte 8) *dec-em-declares*))
-(defparameter *dec-em-declares* 0 "what *DEC-EM-DECLARED* is: 0 a variable, 1 a datum, 2 a function, 3 a member")
+(defparameter *dec-em-declares* 0 "what *DEC-EM-DECLARED* is: 0 a variable, 1 a datum, 2 a function, 3 a member, 4 a function with its parameters, 5 the
+   number of a parameter that has no variable")
+(declaim (type (unsigned-byte 32) *dec-em-head-args*))
+(defparameter *dec-em-head-args* 0 "of a function with its parameters: how many, where its type does not say")
 (defun dec-em-declared-name ()
   "the name in the declaration that DEC-EM-DECLARE writes"
   (case *dec-em-declares*
     (0 (dec-em-variable *dec-em-declared*))
     (1 (dec-em-datum-name (dy-addr *dec-em-declared*)))
     (3 (dec-em-member-name *dec-em-declared*))
+    (4 (dec-em-head-name *dec-em-declared* *dec-em-head-args*))
+    (5 (dec-say "arg" (dec-em-decimal *dec-em-declared*)))
     (otherwise (dec-em-func-name *dec-em-declared*)))
   nil)
 
@@ -1436,7 +1433,12 @@
                  (dec-say "((")
                  (if (or (= (dv-width v) 0) (= (aref *dec-sr-uses* v) 0))
                      (dec-say "void")
-                     (dec-em-type-name-deep (dec-em-call-type v)))
+                     ;; a function that returns one: to void *, which converts to it
+                     (let ((of (dec-em-call-type v)))
+                       (declare (type (unsigned-byte 32) of))
+                       (if (and (= (dec-em-kind of) +dec-ty-ptr+) (= (dec-em-kind (dec-em-elem of)) +dec-ty-func+))
+                           (dec-say "void *")
+                           (dec-em-type-name-deep of))))
                  (dec-say " (*)(")
                  (when (= (dec-nargs v) 0) (dec-say "void"))
                  (dotimes (k (dec-nargs v))
@@ -2130,16 +2132,22 @@
   "the declaration of the function F that is in the tables, with the names of its parameters"
   (declare (type (unsigned-byte 32) f))
   (let* ((ty (if (/= f 0) (df-type f) 0)) (known (= (dec-em-kind ty) +dec-ty-func+))
-         (m (if known (dt-fields ty) 0)) (n 0))
-    (declare (type (unsigned-byte 32) ty m n))
+         (n 0))
+    (declare (type (unsigned-byte 32) ty n))
     (unless known
       (loop for x of-type (unsigned-byte 32) from 1 to (dx-count)
             do (when (= (dx-kind x) +dec-var-param+) (setq n (max n (1+ (min (dx-index x) 255)))))))
     (when (and (/= f 0) (logtest (df-flags f) +dec-func-static+)) (dec-say "static "))
-    (dec-em-type-name-deep *dec-em-returns*)
-    (let ((k (dec-em-kind *dec-em-returns*)))
-      (declare (type (unsigned-byte 8) k))
-      (unless (= k +dec-ty-ptr+) (dec-say " ")))
+    ;; what it returns may be a pointer to a function, whose declaration is round this one
+    (setq *dec-em-declares* 4 *dec-em-declared* f *dec-em-head-args* n)
+    (dec-em-declare *dec-em-returns* #xFFFFFFFF 0 0))
+  nil)
+
+(defun dec-em-head-name (f n)
+  "the name of the function F and its parameters, N where its type does not say"
+  (declare (type (unsigned-byte 32) f n))
+  (let* ((ty (if (/= f 0) (df-type f) 0)) (known (= (dec-em-kind ty) +dec-ty-func+)) (m (if known (dt-fields ty) 0)))
+    (declare (type (unsigned-byte 32) ty m))
     (if (/= f 0) (dec-em-func-name f) (dec-say "func"))
     (dec-say "(")
     (let ((i 0))
@@ -2151,15 +2159,13 @@
           (declare (type (unsigned-byte 32) x))
           (cond ((/= x 0)
                  (setq *dec-em-declared* x *dec-em-declares* 0)
-                 (dec-em-declare (aref *dec-em-type* x) #xFFFFFFFF 0 0))
+                 (dec-em-declare (aref *dec-em-type* x) #xFFFFFFFF 0 1))
                 (t
                  ;; one that the function does not read
                  (let ((pty (if (and known (/= (dm-type m) 0)) (dm-type m) (dec-em-word 32))))
                    (declare (type (unsigned-byte 32) pty))
-                   (if (and known (/= (dm-name m) 0))
-                       (dec-em-declare pty (dm-name m) 0 0)
-                       (dec-say (dec-em-type-name-deep pty) (if (= (dec-em-kind pty) +dec-ty-ptr+) nil (dec-out 32))
-                                "arg" (dec-em-decimal i)))))))
+                   (setq *dec-em-declared* i *dec-em-declares* 5)
+                   (dec-em-declare pty (if (and known (/= (dm-name m) 0)) (dm-name m) #xFFFFFFFF) 0 1)))))
         (setq i (1+ i))
         (when known (setq m (dm-next m))))
       (when (= i 0) (dec-say "void"))
