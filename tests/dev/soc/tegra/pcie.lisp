@@ -72,6 +72,35 @@
                  (tpcie-afi-read p #x0F8) (tpcie-afi-read p #x06C))
            '(0 0 0 0))))
 
+;; what the console's own driver does first with a port, and gives up the console without: its class, its header's type, then the capabilities' list up to the Express one
+(defun rp-capabilities (p port)
+  (let ((ids '()) (at (if (logbitp 20 (tpcie-rp-read p port #x004)) (logand (tpcie-rp-read p port #x034) #xFC) 0)))
+    (loop until (= at 0)
+          do (let ((w (tpcie-rp-read p port at)))
+               (push (logand w #xFF) ids)
+               (setq at (logand (ash w -8) #xFC))))
+    (reverse ids)))
+
+(defun test-pcie-root-port-bridge ()
+  (let ((p (make-tegra-pcie)))
+    (tpcie-reset p)
+    (dotimes (port 2)
+      (loop for off from 0 below #x100 by 4 do (tpcie-rp-write p port off 0 +all+))
+      (check "a root port is a PCI-to-PCI bridge, whatever is written"
+             (list (ash (tpcie-rp-read p port #x008) -8) (ldb (byte 8 16) (tpcie-rp-read p port #x00C)))
+             '(#x060400 1))
+      (check "its capabilities: subsystem, power, MSI, HyperTransport, Express" (rp-capabilities p port) '(#x0D #x01 #x05 #x08 #x10))
+      (dolist (off '(#x010 #x014)) (tpcie-rp-write p port off #xFFFFFFFF +all+))
+      (check "it asks for no window of its own" (list (tpcie-rp-read p port #x010) (tpcie-rp-read p port #x014)) '(0 0))
+      (check "the Express one says a root port" (ldb (byte 4 20) (tpcie-rp-read p port #x080)) 4))
+    (check "the links' widths: x4 and x1"
+           (list (ldb (byte 6 4) (tpcie-rp-read p 0 #x08C)) (ldb (byte 6 4) (tpcie-rp-read p 1 #x08C)))
+           '(4 1))
+    (tpcie-rp-write p 0 #x004 #xFFFFFFFF +all+)
+    (tpcie-rp-write p 0 #x018 #x00010100 +all+)
+    (check "CMD takes its bits and the bus numbers are kept"
+           (list (tpcie-rp-read p 0 #x004) (tpcie-rp-read p 0 #x018)) '(#x00100547 #x00010100))))
+
 (defun test-pcie-root-ports ()
   (let ((p (make-tegra-pcie)))
     (tpcie-reset p)
@@ -94,4 +123,5 @@
 (test-pcie-pme-turnoff)
 (test-pcie-pads-and-afi)
 (test-pcie-root-ports)
+(test-pcie-root-port-bridge)
 (format t "dev_tegra_pcie: all passed~%")

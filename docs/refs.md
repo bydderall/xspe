@@ -9288,6 +9288,14 @@ code is never translated or copied. Cite the file and the commit.
   EP_PAUSE (54h), EP_RELOAD (58h), EP_STCHG (5Ch) and the waits on them
   (ep_reload, ep_pause, ep_halt). Used by src/dev/soc/tegra/xusb.lisp.
 
+- **[TX1LSPCI]** NVIDIA's developer forum, two posts of `lspci` on a
+  Jetson TX1, whose chip is the Tegra X1: "PCIE driver issue with L4T
+  R24.2.1"
+  (https://forums.developer.nvidia.com/t/pcie-driver-issue-with-l4t-r24-2-1/46463)
+  and "ath10k driver failing with wireless pcie card on TX1"
+  (https://forums.developer.nvidia.com/t/ath10k-driver-failing-with-wireless-pcie-card-on-tx1/60067):
+  root port 0's class, its capabilities and their order, its link's
+  capabilities.
 - **[LINUXPCIE]** The Linux kernel, tag v6.12 (GPL-2.0),
   drivers/pci/controller/pci-tegra.c (SHA-256
   a2ddf5517aefb82cfb7b869bfddc36f60b386d2b01cbbc38a902ae3aacd825dd) and

@@ -17,5 +17,15 @@ ok tpcie-reset clears PADS and AFI registers
 ok RP0 and RP1 Vendor/Device IDs are RO
 ok RP0 LINK_CONTROL_STATUS masks RL, LT and DL_LINK_ACTIVE
 ok RP0 and RP1 VEND_XP mask DL_UP and stay isolated
+ok a root port is a PCI-to-PCI bridge, whatever is written
+ok its capabilities: subsystem, power, MSI, HyperTransport, Express
+ok it asks for no window of its own
+ok the Express one says a root port
+ok a root port is a PCI-to-PCI bridge, whatever is written
+ok its capabilities: subsystem, power, MSI, HyperTransport, Express
+ok it asks for no window of its own
+ok the Express one says a root port
+ok the links' widths: x4 and x1
+ok CMD takes its bits and the bus numbers are kept
 dev_tegra_pcie: all passed
 [exit 0]
