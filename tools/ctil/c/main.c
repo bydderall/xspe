@@ -1041,7 +1041,7 @@ static int is_mux_invocation(int argc, char **argv)
  * against corrupt driver state. */
 static int ctil_finish_exit(int rc)
 {
-	if (ctil_gpu_is_stuck()) {
+	if (ctil_gpu_is_stuck() || ctil_gpu_compile_pending()) {
 		ctil_gpu_stats_say();
 		runcache_abort();
 		fflush(NULL);

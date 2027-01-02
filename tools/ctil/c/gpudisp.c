@@ -691,6 +691,8 @@ static uint64_t kdesc_xfer_bytes_for_slot(uint32_t slot, const struct ctil_gpu_k
 	return xb;
 }
 
+static CTIL_GPU_TLS uint64_t vk_compile_ns;
+static CTIL_GPU_TLS int vk_compiling;
 static uint64_t g_last_vk_exec_ns; /* steady-state GPU submit..wait duration (Vulkan or raw AMDGPU) */
 
 /* What a device may be asked for, since it may draw a screen, and may hang. A wait for it ends (the raw AMD back end's has
@@ -4633,6 +4635,7 @@ static const char *ctil_sys_name(void) { return "any"; }
 	} while (0)
 
 struct vk_session {
+	int borrowed;
 	void *lib;
 	PFN_vkGetInstanceProcAddr gipa;
 	PFN_vkDestroyInstance destroy;
@@ -4757,7 +4760,7 @@ static void vk_session_close(struct vk_session *s)
 #ifdef __FreeBSD__
 	int locked = s->fbsd_locked;
 #endif
-	if (!ctil_gpu_is_stuck()) {
+	if (!s->borrowed && !ctil_gpu_is_stuck()) {
 		if (s->destroy && s->inst)
 			s->destroy(s->inst, NULL);
 		vk_dlclose(s->lib);
@@ -5436,16 +5439,181 @@ static int probe_time_cpu_dispatch(VkDevice dev, VkQueue q, VkCommandBuffer cb, 
 	return 1;
 }
 
-static int probe_make_alu_pipeline(VkDevice dev, VkPipelineLayout pl, uint32_t wg_size,
+/* The driver borrows the device, layout and module. Keep all of its other
+ * inputs in the job or on the worker stack. No worker takes gpu_lock. */
+#ifdef _WIN32
+__declspec(dllimport) void *__stdcall CreateThread(void *, size_t, unsigned long (__stdcall *)(void *), void *, unsigned long, unsigned long *);
+__declspec(dllimport) unsigned long __stdcall WaitForSingleObject(void *, unsigned long);
+__declspec(dllimport) int __stdcall CloseHandle(void *);
+#else
+#include <pthread.h>
+#endif
+struct vk_compile {
+	VkDevice dev;
+	VkPipelineLayout layout;
+	VkShaderModule sm;
+	VkPipelineCreateFlags flags;
+	PFN_vkCreateComputePipelines create;
+	uint32_t wg, vendor, device;
+	uint64_t key, start, elapsed, limit;
+	VkPipeline pipe;
+	VkResult result;
+	volatile int done;
+	int warned;
+#ifdef _WIN32
+	void *thread;
+#else
+	pthread_mutex_t mu;
+	pthread_cond_t wake;
+#endif
+};
+
+static volatile int vk_abandoned;
+
+static void vk_compile_call(struct vk_compile *j)
+{
+	VkComputePipelineCreateInfo ci = {0};
+	VkSpecializationMapEntry map = {0, 0, sizeof j->wg};
+	VkSpecializationInfo spec = {1, &map, sizeof j->wg, &j->wg};
+	ci.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
+	ci.stage.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+	ci.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
+	ci.stage.module = j->sm;
+	ci.stage.pName = "main";
+	ci.stage.pSpecializationInfo = j->wg ? &spec : NULL;
+	ci.flags = j->flags;
+	ci.layout = j->layout;
+	j->result = j->create(j->dev, VK_NULL_HANDLE, 1, &ci, NULL, &j->pipe);
+}
+
+#ifdef _WIN32
+static unsigned long __stdcall vk_compile_worker(void *arg)
+#else
+static void *vk_compile_worker(void *arg)
+#endif
+{
+	struct vk_compile *j = arg;
+#ifdef CTIL_HAVE_GPU_CRASH_GUARD
+	struct gpu_crash_guard cg;
+	gpu_crash_enter(&cg);
+	if (sigsetjmp(cg.jmp, 1) != 0) {
+		gpu_crash_recover(&cg, "vk_compile", (int)cg.sig);
+		j->result = VK_ERROR_DEVICE_LOST;
+	} else {
+		cg.armed = 1;
+		vk_compile_call(j);
+		gpu_crash_leave(&cg);
+	}
+#else
+	vk_compile_call(j);
+#endif
+	j->elapsed = probe_now_ns() - j->start;
+#ifndef _WIN32
+	pthread_mutex_lock(&j->mu);
+	gpu_atomic_store_i(&j->done, 1);
+	pthread_cond_signal(&j->wake);
+	pthread_mutex_unlock(&j->mu);
+#else
+	gpu_atomic_store_i(&j->done, 1);
+#endif
+	return 0;
+}
+
+static struct vk_compile *vk_compile_start(VkDevice dev, VkPipelineLayout layout, VkShaderModule sm,
+                                           PFN_vkCreateComputePipelines create, uint32_t wg, VkPipelineCreateFlags flags,
+                                           uint64_t key, uint32_t vendor, uint32_t device)
+{
+	struct vk_compile *j = calloc(1, sizeof *j);
+	if (!j)
+		return NULL;
+	j->dev = dev;
+	j->layout = layout;
+	j->sm = sm;
+	j->create = create;
+	j->wg = wg;
+	j->flags = flags;
+	j->vendor = vendor;
+	j->device = device;
+	j->key = key;
+	j->limit = g_gpu_wait_ns;
+	j->start = probe_now_ns();
+#ifdef _WIN32
+	j->thread = CreateThread(NULL, 0, vk_compile_worker, j, 0, NULL);
+	if (j->thread)
+		return j;
+#else
+	pthread_t thread;
+	if (!pthread_mutex_init(&j->mu, NULL)) {
+		if (!pthread_cond_init(&j->wake, NULL)) {
+			if (!pthread_create(&thread, NULL, vk_compile_worker, j)) {
+				pthread_detach(thread);
+				return j;
+			}
+			pthread_cond_destroy(&j->wake);
+		}
+		pthread_mutex_destroy(&j->mu);
+	}
+#endif
+	free(j);
+	return NULL;
+}
+
+/* Only calibration and explicit dispatch lack a CPU body. They can wait
+ * up to the existing device deadline. Batch callers always poll. */
+static int vk_compile_ready(struct vk_compile *j, int wait)
+{
+	uint64_t ns;
+	int done = gpu_atomic_load_i(&j->done);
+	if (!done && wait && !j->warned) {
+#ifdef _WIN32
+		WaitForSingleObject(j->thread, (unsigned long)(j->limit / 1000000u));
+#else
+		struct timespec until;
+		if (!clock_gettime(CLOCK_REALTIME, &until)) {
+			ns = (uint64_t)until.tv_nsec + j->limit;
+			until.tv_sec += ns / 1000000000u;
+			until.tv_nsec = (long)(ns % 1000000000u);
+			pthread_mutex_lock(&j->mu);
+			while (!gpu_atomic_load_i(&j->done))
+				if (pthread_cond_timedwait(&j->wake, &j->mu, &until))
+					break;
+			pthread_mutex_unlock(&j->mu);
+		}
+#endif
+		done = gpu_atomic_load_i(&j->done);
+	}
+	ns = done ? j->elapsed : probe_now_ns() - j->start;
+	if (!j->warned && ns >= j->limit) {
+		j->warned = 1;
+		fprintf(stderr, "ctil: Vulkan pipeline kernel %016llx on %04x:%04x took %.3f s%s\n",
+		        (unsigned long long)j->key, j->vendor, j->device, (double)ns / 1e9, done ? "" : " so far");
+	}
+	return done;
+}
+
+static void vk_compile_free(struct vk_compile *j)
+{
+#ifdef _WIN32
+	CloseHandle(j->thread);
+#else
+	pthread_mutex_lock(&j->mu);
+	pthread_mutex_unlock(&j->mu);
+	pthread_cond_destroy(&j->wake);
+	pthread_mutex_destroy(&j->mu);
+#endif
+	free(j);
+}
+
+static int probe_make_alu_pipeline(struct vk_session *vs, const VkPhysicalDeviceProperties *pp, VkDevice dev, VkPipelineLayout pl, uint32_t wg_size,
                                    PFN_vkCreateShaderModule d_csm, PFN_vkDestroyShaderModule d_dsm,
                                    PFN_vkCreateComputePipelines d_ccp,
                                    VkShaderModule *out_sm, VkPipeline *out_pipe)
 {
 	uint32_t spv[sizeof spv_probe_alu / sizeof spv_probe_alu[0]];
 	VkShaderModuleCreateInfo smci;
-	VkComputePipelineCreateInfo cpci;
+	struct vk_compile *job;
 	VkShaderModule sm = VK_NULL_HANDLE;
-	VkPipeline pipe = VK_NULL_HANDLE;
+	int ok;
 
 	memcpy(spv, spv_probe_alu, sizeof spv);
 	spv[19] = wg_size; /* OpExecutionMode %main LocalSize X 1 1 */
@@ -5457,20 +5625,23 @@ static int probe_make_alu_pipeline(VkDevice dev, VkPipelineLayout pl, uint32_t w
 	if (d_csm(dev, &smci, NULL, &sm) != VK_SUCCESS)
 		return 0;
 
-	memset(&cpci, 0, sizeof cpci);
-	cpci.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
-	cpci.stage.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
-	cpci.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
-	cpci.stage.module = sm;
-	cpci.stage.pName = "main";
-	cpci.layout = pl;
-	if (d_ccp(dev, VK_NULL_HANDLE, 1, &cpci, NULL, &pipe) != VK_SUCCESS) {
-		d_dsm(dev, sm, NULL);
-		return 0;
+	job = vk_compile_start(dev, pl, sm, d_ccp, 0, 0, ctil_gpu_kernel_key(spv, sizeof spv / sizeof *spv),
+	                       pp->vendorID, pp->deviceID);
+	if (job && !vk_compile_ready(job, 1)) {
+		/* No destruction beneath a driver still compiling on this private device. */
+		vs->borrowed = 1;
+		gpu_atomic_store_i(&vk_abandoned, 1);
+		return -1;
 	}
-	*out_sm = sm;
-	*out_pipe = pipe;
-	return 1;
+	ok = job && job->result == VK_SUCCESS;
+	if (ok) {
+		*out_sm = sm;
+		*out_pipe = job->pipe;
+	} else
+		d_dsm(dev, sm, NULL);
+	if (job)
+		vk_compile_free(job);
+	return ok;
 }
 
 static int probe_time_gpu_wg_candidate(VkDevice dev, VkQueue q, VkCommandBuffer cb, VkFence fence,
@@ -5531,7 +5702,7 @@ static int probe_time_gpu_wg_candidate(VkDevice dev, VkQueue q, VkCommandBuffer 
 	return 1;
 }
 
-static void probe_one_vk_device(const struct vk_session *vs, VkPhysicalDevice pd,
+static void probe_one_vk_device(struct vk_session *vs, VkPhysicalDevice pd,
                                 uint32_t slot_index, struct ctil_gpu_probe *out)
 {
 	PFN_vkCreateDevice p_cdev;
@@ -5867,7 +6038,10 @@ static void probe_one_vk_device(const struct vk_session *vs, VkPhysicalDevice pd
 				cand_wgs = 1u;
 			if (pp.limits.maxComputeWorkGroupCount[0] > 0 && cand_wgs > pp.limits.maxComputeWorkGroupCount[0])
 				cand_wgs = pp.limits.maxComputeWorkGroupCount[0];
-			if (!probe_make_alu_pipeline(dev, pl, cand_wg, d_csm, d_dsm, d_ccp, &cand_sm, &cand_pipe))
+			int made = probe_make_alu_pipeline(vs, &pp, dev, pl, cand_wg, d_csm, d_dsm, d_ccp, &cand_sm, &cand_pipe);
+			if (made < 0)
+				return;
+			if (!made)
 				continue;
 
 			if (qp != VK_NULL_HANDLE)
@@ -6027,7 +6201,10 @@ static void probe_one_vk_device(const struct vk_session *vs, VkPhysicalDevice pd
 		int ok_lo = 0, ok_hi = 0;
 		VkShaderModule lane_sm = VK_NULL_HANDLE;
 		VkPipeline lane_pipe = VK_NULL_HANDLE;
-		if (ncands > 0 && probe_make_alu_pipeline(dev, pl, cands[0], d_csm, d_dsm, d_ccp, &lane_sm, &lane_pipe)) {
+		int made = ncands ? probe_make_alu_pipeline(vs, &pp, dev, pl, cands[0], d_csm, d_dsm, d_ccp, &lane_sm, &lane_pipe) : 0;
+		if (made < 0)
+			return;
+		if (made) {
 			if (qp != VK_NULL_HANDLE) {
 				uint64_t ts_mask = ts_bits >= 64 ? ~UINT64_C(0) : ((UINT64_C(1) << ts_bits) - UINT64_C(1));
 				ok_lo = probe_time_gpu_wg_candidate(dev, q, cb, fence, lane_pipe, pl, ds, qp, ts_mask,
@@ -6295,6 +6472,7 @@ uint32_t ctil_gpu_probe(uint32_t slot_index, struct ctil_gpu_probe *out, uint32_
 #define VK_PIPE_CACHE_CAP 64u
 
 struct vk_pipe_entry {
+	struct vk_compile *job;
 	uint64_t hash;
 	uint32_t word_count;
 	uint32_t wg_size;
@@ -6395,6 +6573,27 @@ static uint64_t fnv1a_64(const uint32_t *w, uint32_t n)
 	return h;
 }
 
+/* Resolve only a published result. In particular neither eviction nor a
+ * fork may recycle the module or its parent device under the compiler. */
+static int vk_pipe_busy(struct vk_slot_dev *sd)
+{
+	int busy = 0;
+	for (uint32_t i = 0; i < VK_PIPE_CACHE_CAP; ++i) {
+		struct vk_compile *j = sd->pipes[i].job;
+		if (j && !vk_compile_ready(j, 0))
+			busy = 1;
+	}
+	return busy;
+}
+
+int ctil_gpu_compile_pending(void)
+{
+	int pending = gpu_atomic_load_i(&vk_abandoned);
+	for (uint32_t i = 0; i < CTIL_GPU_SLOTS_MAX; ++i)
+		pending |= vk_pipe_busy(&g_vk.devs[i]);
+	return pending;
+}
+
 static void vk_slot_dev_destroy(struct vk_slot_dev *sd)
 {
 	uint32_t i;
@@ -6406,9 +6605,19 @@ static void vk_slot_dev_destroy(struct vk_slot_dev *sd)
 		memset(sd, 0, sizeof *sd);
 		return;
 	}
+	if (vk_pipe_busy(sd)) {
+		g_vk.vs.borrowed = 1;
+		gpu_atomic_store_i(&vk_abandoned, 1);
+		memset(sd, 0, sizeof *sd);
+		return;
+	}
 	if (sd->d_idle)
 		sd->d_idle(sd->dev);
 	for (i = 0; i < VK_PIPE_CACHE_CAP; i++) {
+		if (sd->pipes[i].job) {
+			sd->pipes[i].pipe = sd->pipes[i].job->pipe;
+			vk_compile_free(sd->pipes[i].job);
+		}
 		if (sd->d_dp && sd->pipes[i].pipe != VK_NULL_HANDLE)
 			sd->d_dp(sd->dev, sd->pipes[i].pipe, NULL);
 		if (sd->d_dsm && sd->pipes[i].sm != VK_NULL_HANDLE)
@@ -6926,22 +7135,34 @@ static VkPipeline vk_get_pipeline_locked(struct vk_slot_dev *sd, const uint32_t 
 	uint32_t i, slot;
 	struct vk_pipe_entry *pe;
 	VkShaderModuleCreateInfo smci;
-	VkComputePipelineCreateInfo cpci;
-	VkSpecializationMapEntry smap;
-	VkSpecializationInfo sinfo;
 	VkResult vr;
-
 	for (i = 0; i < VK_PIPE_CACHE_CAP; i++) {
 		pe = &sd->pipes[i];
-		if (pe->pipe != VK_NULL_HANDLE && pe->hash == h && pe->word_count == code_word_count &&
-		    pe->wg_size == wg_size && pe->words &&
-		    memcmp(pe->words, code_words, (size_t)code_word_count * sizeof(uint32_t)) == 0)
-			return pe->pipe;
+		if (pe->hash != h || pe->word_count != code_word_count || pe->wg_size != wg_size ||
+		    !pe->words || memcmp(pe->words, code_words, (size_t)code_word_count * sizeof(uint32_t)))
+			continue;
+		if (pe->job)
+			goto collect;
+		return pe->pipe;
 	}
 
-	slot = sd->pipe_next % VK_PIPE_CACHE_CAP;
-	sd->pipe_next = (sd->pipe_next + 1u) % VK_PIPE_CACHE_CAP;
-	pe = &sd->pipes[slot];
+	for (i = 0; i < VK_PIPE_CACHE_CAP; i++) {
+		slot = sd->pipe_next;
+		sd->pipe_next = (slot + 1u) % VK_PIPE_CACHE_CAP;
+		pe = &sd->pipes[slot];
+		if (!pe->job)
+			break;
+		if (vk_compile_ready(pe->job, 0)) {
+			pe->pipe = pe->job->pipe;
+			vk_compile_free(pe->job);
+			pe->job = NULL;
+			break;
+		}
+	}
+	if (i == VK_PIPE_CACHE_CAP) {
+		vk_compiling = 1;
+		return VK_NULL_HANDLE;
+	}
 	if (pe->pipe != VK_NULL_HANDLE)
 		sd->d_dp(sd->dev, pe->pipe, NULL);
 	if (pe->sm != VK_NULL_HANDLE)
@@ -6967,41 +7188,33 @@ static VkPipeline vk_get_pipeline_locked(struct vk_slot_dev *sd, const uint32_t 
 		return VK_NULL_HANDLE;
 	}
 
-	memset(&cpci, 0, sizeof cpci);
-	cpci.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
-	cpci.stage.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
-	cpci.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
-	cpci.stage.module = pe->sm;
-	cpci.stage.pName = "main";
-	if (wg_size > 0) {
-		memset(&smap, 0, sizeof smap);
-		smap.constantID = 0;
-		smap.offset = 0;
-		smap.size = sizeof(uint32_t);
-		memset(&sinfo, 0, sizeof sinfo);
-		sinfo.mapEntryCount = 1;
-		sinfo.pMapEntries = &smap;
-		sinfo.dataSize = sizeof(uint32_t);
-		sinfo.pData = &wg_size;
-		cpci.stage.pSpecializationInfo = &sinfo;
-	}
-	cpci.layout = sd->pl;
-	if (sd->d_dispbase)
-		cpci.flags = VK_PIPELINE_CREATE_DISPATCH_BASE_BIT;
-	vr = sd->d_ccp(sd->dev, VK_NULL_HANDLE, 1, &cpci, NULL, &pe->pipe);
-	if (vr != VK_SUCCESS) {
-		if (vr == VK_ERROR_DEVICE_LOST)
-			*dev_lost = 1;
-		sd->d_dsm(sd->dev, pe->sm, NULL);
-		pe->sm = VK_NULL_HANDLE;
-		free(pe->words);
-		pe->words = NULL;
-		return VK_NULL_HANDLE;
-	}
 	pe->hash = h;
 	pe->word_count = code_word_count;
 	pe->wg_size = wg_size;
-	return pe->pipe;
+	pe->job = vk_compile_start(sd->dev, sd->pl, pe->sm, sd->d_ccp, wg_size,
+	                           sd->d_dispbase ? VK_PIPELINE_CREATE_DISPATCH_BASE_BIT : 0,
+	                           ctil_gpu_kernel_key(code_words, code_word_count), sd->vendor_id, sd->device_id);
+collect:
+	if (pe->job) {
+		/* Explicit SPIR-V dispatch uses the module's own local size. */
+		if (!vk_compile_ready(pe->job, wg_size == 0)) {
+			vk_compiling = 1;
+			return VK_NULL_HANDLE;
+		}
+		vr = pe->job->result;
+		pe->pipe = pe->job->pipe;
+		vk_compile_ns = pe->job->elapsed;
+		vk_compile_free(pe->job);
+		pe->job = NULL;
+		if (vr == VK_SUCCESS)
+			return pe->pipe;
+		if (vr == VK_ERROR_DEVICE_LOST)
+			*dev_lost = 1;
+	}
+	sd->d_dsm(sd->dev, pe->sm, NULL);
+	free(pe->words);
+	memset(pe, 0, sizeof *pe);
+	return VK_NULL_HANDLE;
 }
 
 static int gpudisp_exec_cached(uint32_t slot_index, const uint32_t *code_words, uint32_t code_word_count,
@@ -7054,6 +7267,11 @@ static int gpudisp_exec_cached(uint32_t slot_index, const uint32_t *code_words, 
 		goto out;
 	if (sd->max_storage_range > 0 && ssbo_needed > (VkDeviceSize)sd->max_storage_range)
 		goto out;
+	pipe = vk_get_pipeline_locked(sd, code_words, code_word_count, wg_size, &dev_lost);
+	if (pipe == VK_NULL_HANDLE)
+		goto out;
+	vk_register_atexit_locked(3);
+
 	if (!vk_ensure_ubo_locked(sd, &sd->b0, &sd->m0, &sd->b0_map, &sd->b0_cap, u0_bytes) ||
 	    !vk_ensure_ubo_locked(sd, &sd->b1, &sd->m1, &sd->b1_map, &sd->b1_cap, u1_bytes) ||
 	    !vk_ensure_ssbo_locked(sd, slot_index, ssbo_needed, stage_needed, ssbo_min_words > 0 || nro_uploads > 0))
@@ -7078,11 +7296,6 @@ static int gpudisp_exec_cached(uint32_t slot_index, const uint32_t *code_words, 
 		for (k = 0; k < nro_uploads; k++)
 			ro_pack_upload((uint32_t *)sd->bs_map + ro_uploads[k].vram_word_off, &ro_uploads[k]);
 	}
-
-	pipe = vk_get_pipeline_locked(sd, code_words, code_word_count, wg_size, &dev_lost);
-	if (pipe == VK_NULL_HANDLE)
-		goto out;
-	vk_register_atexit_locked(3);
 
 	if (!sd->desc_valid) {
 		memset(dbi, 0, sizeof dbi);
@@ -7397,6 +7610,8 @@ int ctil_gpu_dispatch(const struct ctil_gpu_dispatch_desc *desc)
 }
 
 #else
+
+int ctil_gpu_compile_pending(void) { return 0; }
 
 uint32_t ctil_gpu_discover(struct ctil_gpu_slot *out, uint32_t max_slots)
 {
@@ -8666,6 +8881,8 @@ void ctil_gpu_for(void (*fn)(void *, uint32_t), void *ctx, uint32_t n,
 		req.groups_z = 1u;
 		req.est_ns = gpu_total / UINT64_C(1000000);
 		req.most_ns = force_gpu ? UINT64_MAX : CTIL_GPU_MOST_NS;
+		vk_compiling = 0;
+		vk_compile_ns = 0;
 		g_gpu_long_ns = 0;
 		t_disp0 = probe_now_ns();
 #ifdef CTIL_HAVE_GPU_CRASH_GUARD
@@ -8736,7 +8953,7 @@ void ctil_gpu_for(void (*fn)(void *, uint32_t), void *ctx, uint32_t n,
 			free(buf_off_words);
 			free(buf_wcnts);
 			free(buf_is_ro_res);
-			if (crashed) {
+			if (crashed || vk_compiling) {
 				gpu_lock();
 				g_gpu_stats.cpu_fallbacks++;
 				gpu_unlock();
@@ -8813,13 +9030,15 @@ void ctil_gpu_for(void (*fn)(void *, uint32_t), void *ctx, uint32_t n,
 	g_gpu_stats.last_n = n;
 	g_gpu_stats.last_dispatch_fs = t_disp1 > t_disp0 ? (t_disp1 - t_disp0) * UINT64_C(1000000) : 0;
 	{
-		/* record steady-state kernel execution time (excluding cold pipeline compilation) into adaptive cache
+		/* Charge cold compilation once to the first batch that uses the result
 		 * when compute clearly exceeds fixed launch+transfer overhead (avoiding clock/DMA jitter on tiny kernels) */
 		uint64_t fixed = probe_batch_fs(&probe, 0u, 0u, up_bytes + rb_bytes);
 		uint64_t steady_fs = g_last_vk_exec_ns ? g_last_vk_exec_ns * UINT64_C(1000000)
 		                                       : g_gpu_stats.last_dispatch_fs;
-		if (steady_fs > sat_mul_u64(fixed, UINT64_C(2))) {
-			uint64_t exec_fs = steady_fs - fixed;
+		if (vk_compile_ns || steady_fs > sat_mul_u64(fixed, UINT64_C(2))) {
+			uint64_t cold = sat_mul_u64(vk_compile_ns, UINT64_C(1000000));
+			uint64_t exec_fs = steady_fs > fixed ? steady_fs - fixed : 0;
+			exec_fs = cold > UINT64_MAX - exec_fs ? UINT64_MAX : cold + exec_fs;
 			rt_observe_kernel_locked(slot.index, g_gpu_stats.last_key, n, wg_size, exec_fs);
 		}
 	}

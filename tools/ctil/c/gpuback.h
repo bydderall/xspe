@@ -29,6 +29,7 @@ void ctil_gpu_open_attempts_reset(void);
 /* Non-zero when a GPU fence timed out or a GPU driver call crashed with a fatal signal:
  * no Vulkan/GPU teardown or loader/ICD atexit destructor should run on process exit. */
 int ctil_gpu_is_stuck(void);
+int ctil_gpu_compile_pending(void);
 /* Allocate cross-fork shared GPU stuck-device state before fork() so a timeout or crash in one
  * worker is immediately visible to the parent, sibling workers, and future forked workers. */
 void ctil_gpu_prepare_fork(void);

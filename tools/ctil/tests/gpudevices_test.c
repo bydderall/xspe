@@ -1051,8 +1051,92 @@ static void test_batch(void)
 	ctil_gpu_limits(0, 0);
 }
 
+#if defined(CTIL_HAVE_GPU_CRASH_GUARD) && defined(CTIL_HAVE_VULKAN_H)
+static volatile int compiler_entered;
+static VkResult VKAPI_CALL fake_module(VkDevice d, const VkShaderModuleCreateInfo *ci,
+                                       const VkAllocationCallbacks *a, VkShaderModule *sm)
+{
+	(void)d; (void)ci; (void)a;
+	*sm = (VkShaderModule)(uintptr_t)1;
+	return VK_SUCCESS;
+}
+
+static VkResult VKAPI_CALL stuck_compiler(VkDevice d, VkPipelineCache cache, uint32_t n,
+                                          const VkComputePipelineCreateInfo *ci,
+                                          const VkAllocationCallbacks *a, VkPipeline *result)
+{
+	(void)d; (void)cache; (void)n; (void)ci; (void)a; (void)result;
+	gpu_atomic_store_i(&compiler_entered, 1);
+	for (;;)
+		pause();
+}
+
+/* The child owns the never-returning driver. A synchronous call or a join
+ * before exit trips its alarm. No Vulkan loader or physical GPU is involved. */
+static void test_pipeline_pending(void)
+{
+	int fds[2], st;
+	char log[2048] = {0};
+	if (pipe(fds))
+		abort();
+	pid_t pid = fork();
+	if (!pid) {
+		struct vk_slot_dev *sd = &g_vk.devs[0];
+		static const uint32_t code[] = {1, 2, 3, 4, 5};
+		struct ctil_gpu_kernel_blob blob = {0};
+		struct ctil_gpu_kernel_desc kd = {0};
+		uint32_t out[64] = {0}, expected[64] = {0};
+		close(fds[0]);
+		dup2(fds[1], STDERR_FILENO);
+		close(fds[1]);
+		alarm(5);
+		gpu_stuck_reset();
+		g_vk.probed = g_vk.nslots = g_vk.nprobes = 1;
+		g_vk.slots[0] = (struct ctil_gpu_slot){.backend = "vk", .compute_queues = 1, .wg_size = 64};
+		g_vk.probes[0] = (struct ctil_gpu_probe){.ok = 1, .wg_size = 64, .launch_fs = 1, .op_fs = 1, .lane_fs = 1};
+		sd->ready = 1;
+		sd->vendor_id = 0xabcd;
+		sd->device_id = 0x1234;
+		sd->d_csm = fake_module;
+		sd->d_ccp = stuck_compiler;
+		blob.backend = "vk";
+		blob.code = code;
+		blob.code_bytes = sizeof code;
+		kd.blobs = &blob;
+		kd.nblobs = 1;
+		kd.ops_per_item = 1000;
+		ctil_gpu_force_gpu(1);
+		ctil_gpu_limits(1, 0);
+		ctil_engine_par_for(crash_cpu_fn, expected, 64);
+		ctil_gpu_for(crash_cpu_fn, out, 64, &kd, 0, 0, 0);
+		if (memcmp(expected, out, sizeof out) || !sd->pipes[0].job)
+			_exit(2);
+		while (!gpu_atomic_load_i(&compiler_entered))
+			sched_yield();
+		memset(out, 0, sizeof out);
+		ctil_gpu_for(crash_cpu_fn, out, 64, &kd, 0, 0, 0);
+		if (memcmp(expected, out, sizeof out) || sd->pipe_next != 1 || ctil_gpu_is_stuck())
+			_exit(3);
+		if (ctil_gpu_compile_pending())
+			_Exit(0);
+		_exit(4);
+	}
+	close(fds[1]);
+	if (pid < 0 || waitpid(pid, &st, 0) != pid)
+		abort();
+	ssize_t got = read(fds[0], log, sizeof log - 1);
+	close(fds[0]);
+	check("pipeline", "two CPU-identical batches and prompt exit", WIFEXITED(st) ? WEXITSTATUS(st) : 255, 0);
+	check("pipeline", "one slow kernel warning", got > 0 ? count_substr(log, "Vulkan pipeline kernel") : 0, 1);
+	check("pipeline", "device named", strstr(log, "abcd:1234") != NULL, 1);
+}
+#endif
+
 int main(void)
 {
+#if defined(CTIL_HAVE_GPU_CRASH_GUARD) && defined(CTIL_HAVE_VULKAN_H)
+	test_pipeline_pending();
+#endif
 	test_batch();
 	test_parser();
 	test_mock_sysfs_and_icd();
