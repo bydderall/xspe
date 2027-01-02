@@ -692,6 +692,11 @@
   (declare (type (unsigned-byte 32) v))
   (= (dec-sh-kind (dec-em-shape v)) +dec-sh-ptr+))
 
+(defun dec-em-offset-p (v)
+  "is V a constant that is an offset from an address, not an address itself?"
+  (declare (type (unsigned-byte 32) v))
+  (and (dec-const-p v) (= (dv-var v) 0) (< (abs (dec-signed v)) 1073741824)))
+
 (defun dec-em-split (addr)
   "ADDR as *DEC-EM-BASE* + *DEC-EM-IDX* x *DEC-EM-SCALE* + *DEC-EM-OFF*, and what the base is"
   (declare (type (unsigned-byte 32) addr))
@@ -702,7 +707,7 @@
         (declare (type (unsigned-byte 8) op) (type (unsigned-byte 32) a b))
         (cond ((/= (dv-var x) 0) (return))
               ((= op (dop copy)) (setq x a))
-              ((and (dec-sr-op-in op add sub) (dec-const-p b) (= (dv-var b) 0) (< (abs (dec-signed b)) 1073741824))
+              ((and (dec-sr-op-in op add sub) (dec-em-offset-p b))
                (setq off (if (= op (dop add)) (+ off (dec-signed b)) (- off (dec-signed b))) x a))
               ((and (= op (dop add)) (= idx 0))
                (let ((by 0))
@@ -822,7 +827,7 @@
          (cond ((= k 0) (and (or (dec-em-pointer-p a) (and (= (dv-op v) (dop add)) (dec-em-pointer-p b)))
                              (not (and (dec-em-pointer-p a) (dec-em-pointer-p b)))))
                ;; of two pointers, or of none, nothing says which is the base: a sum of numbers, for its reader to convert
-               ((= k +dec-ty-ptr+) (or (dec-const-p b) (dec-em-scaled-p a) (dec-em-scaled-p b)
+               ((= k +dec-ty-ptr+) (or (dec-em-offset-p b) (dec-em-scaled-p a) (dec-em-scaled-p b)
                                        (if (dec-em-pointer-p a) (not (dec-em-pointer-p b)) (dec-em-pointer-p b))))
                (t nil)))))
 

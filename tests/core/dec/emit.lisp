@@ -194,7 +194,13 @@
     (em-list a call 0 (em-v 0 addr 32 0 0 0 #x80000900) 0 p)
     (em-list a opaque 0 0 (dec-text "tlb.wi") x)
     (em-return a (em-v a load 16 p)))
-  (em-done (em-func #x80000800 0 0)))
+  (em-done (em-func #x80000800 0 0))
+  (dec-begin-func)
+  (let* ((a (dec-new-block 0)) (x (em-v a arg 32)) (p (em-v a add 32 x (em-k 32 #x80001000))))
+    (declare (type (unsigned-byte 32) a x p))
+    (setf (dv-type p) (em-type +dec-ty-ptr+ 4 *em-s16* 0 0))
+    (em-return a (em-v a load 16 p)))
+  (em-done (em-func #x80000A00 0 0)))
 
 (defun em-floats ()
   (loop for x in '(#x3F800000 #x3DCCCCCD #x40490FDB #x00000001 #x7F7FFFFF #x4B800000 #xBF000000 #x501502F9 #x7F800000

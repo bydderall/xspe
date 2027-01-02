@@ -82,6 +82,12 @@ uint16_t func_80000800(uint32_t arg0, uint32_t arg1)
     return *var_1;
 }
 
+/* 80000A00 */
+uint16_t func_80000A00(uint32_t arg0)
+{
+    return *(uint16_t *)(arg0 + 0x80001000);
+}
+
 /* 80000700 */
 uint32_t func_80000700(char *arg0)
 {
@@ -100,7 +106,7 @@ uint32_t func_80000700(char *arg0)
 }
 
 b1 +0x0: order 1 idom 0 head 0 from
-  v1:32 = arg var 1 type 16 uses 1
+  v1:32 = arg var 1 type 17 uses 1
   v2:8 = load v1 type 6 uses 0
   switch v2 b2 b2 b3 b4
 b2 +0x8: order 2 idom 1 head 0 from b1 b1
@@ -139,6 +145,7 @@ void walk(Actor *list);
 uint32_t func_80000300();
 uint32_t swap();
 uint32_t func_80000800();
+uint32_t func_80000A00();
 uint32_t func_80000700();
 
 [exit 0]
