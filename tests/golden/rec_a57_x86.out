@@ -39,6 +39,7 @@ a routine's returns to four places, its code changed on the way: same, bursts wh
 links in three address spaces and in the first again: bursts of 64, 64, 64, 64 ok
 after a TLBI of another ASID a burst of 64, of its own 64 ok
 a page of the loop mapped to another, with a TLBI: 96080016 counted, recompiled 96080016 same
+links to 1025 pages of one space: its context stands until one moves, or they are forgotten ok
 a page seen in a new place before the TLBI: the context ends with the TLBI ok
 a branch that goes both ways, in three address spaces and in the first again: 64, 64, 64, 64 ok
 a space whose place another core gave away: the pages there are the new one's alone ok

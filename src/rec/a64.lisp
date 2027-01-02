@@ -400,6 +400,8 @@
     (if size (symbol-value size) #x100000000)))
 (defconstant +rec-a57-page-bits+ (integer-length (ash (1- (rec-a57-dram-size)) -12)))
 (defconstant +rec-a57-span-bits+ 8)     ; pages are gone through by spans of so many, where one had a block
+;; The pages that the links of all address spaces go to: a place for every four blocks that the block table holds
+(defconstant +rec-a57-ctx-page-bits+ (- (rec-slot-bits) 2))
 (defmacro rec-a57-page (pa)
   "the place of the page at physical PA (or A64-FETCH-PA's answer) in the tables of pages"
   `(wrap 32 (ldb (byte ,+rec-a57-page-bits+ 12) ,pa)))
@@ -442,7 +444,9 @@
                     (type (simple-array u64 (16)) *rec-a57-pend-key*)
                     (type (simple-array u64 (128)) *rec-a57-ctx-tag* *rec-a57-ctx-val*)
                     (type (simple-array u64 (2560)) *rec-a57-spaces*)
-                    (type (simple-array u64 (262144)) *rec-a57-ctx-pages*)
+                    (type (simple-array u64 (,(ash 1 +rec-a57-ctx-page-bits+))) *rec-a57-ctx-page* *rec-a57-ctx-page-fe*)
+                    (type (simple-array u32 (,(ash 1 +rec-a57-ctx-page-bits+))) *rec-a57-ctx-page-next*)
+                    (type (simple-array u32 (256)) *rec-a57-ctx-page-head*) (type u32 *rec-a57-ctx-page-n*)
                     (type (simple-array u32 (128)) *rec-a57-ctx-at*)
                     (type (simple-array u8 (256)) *rec-a57-ctx-full*)
                     (type (simple-array u64 (262144)) *rec-a57-found*)
@@ -466,11 +470,18 @@
            (defparameter *rec-a57-spaces* (make-array 2560 :element-type 'u64 :initial-element 0)
              "the address spaces that have a link context, 256 by a hash: the context (0 none), then what makes the space
               (REC-A57-SPACE-CTX)")
-           (defparameter *rec-a57-ctx-pages* (make-array 262144 :element-type 'u64 :initial-element 0)
-             "of each space in *REC-A57-SPACES* the pages that its links go to, 512 by a hash of two words each: the
-              page's address with bit 0 set (0 none) and A64-FETCH-PA's answer")
+           (defparameter *rec-a57-ctx-page* (make-array ,(ash 1 +rec-a57-ctx-page-bits+) :element-type 'u64 :initial-element 0)
+             "the pages that links go to, of all spaces, by a hash: the context with the page's address in bits 39..12 and
+              bit 0 set, 0 none. A context that ended leaves its pages here until the table empties")
+           (defparameter *rec-a57-ctx-page-fe* (make-array ,(ash 1 +rec-a57-ctx-page-bits+) :element-type 'u64 :initial-element 0)
+             "A64-FETCH-PA's answer for each")
+           (defparameter *rec-a57-ctx-page-next* (make-array ,(ash 1 +rec-a57-ctx-page-bits+) :element-type 'u32 :initial-element 0)
+             "the place + 1 of the same context's next page, 0 after the last")
+           (defparameter *rec-a57-ctx-page-head* (make-array 256 :element-type 'u32 :initial-element 0)
+             "the place + 1 of the first page of each space in *REC-A57-SPACES*")
+           (defparameter *rec-a57-ctx-page-n* 0 "the places taken")
            (defparameter *rec-a57-ctx-full* (make-array 256 :element-type 'u8 :initial-element 0)
-             "1 for a space whose context the next TLBI ends: a page found no room there, or was seen in two places")
+             "1 for a space whose context the next TLBI ends: its pages were forgotten, or one was seen in two places")
            (defparameter *rec-a57-ctx-at* (make-array 128 :element-type 'u32 :initial-element 0)
              "where in *REC-A57-SPACES* the context in *REC-A57-CTX-VAL* is from")
            (defparameter *rec-a57-found* (make-array 262144 :element-type 'u64 :initial-element 0)
@@ -483,6 +494,15 @@
 
            ,@(when (rec-links-host-p) '((define-rec-link-table)))
 
+           (defun rec-a57-ctx-pages-empty ()
+             "forget the pages that links go to: each context there is ends with its next TLBI"
+             (unless (= *rec-a57-ctx-page-n* 0)
+               (dotimes (i ,(ash 1 +rec-a57-ctx-page-bits+)) (setf (aref *rec-a57-ctx-page* i) 0))
+               (setq *rec-a57-ctx-page-n* 0))
+             (dotimes (e 256)
+               (setf (aref *rec-a57-ctx-page-head* e) 0 (aref *rec-a57-ctx-full* e) 1))
+             nil)
+
            (defun rec-reset-others ()
              "clear a57 per-page block lists, link contexts, pending link cells and code watch on rec-reset; the data pages'
               tables, which a state that was loaded has as they were in another run, are made afresh"
@@ -493,6 +513,7 @@
              (dotimes (i 128)
                (setf (aref *rec-a57-ctx-tag* i) #xFFFFFFFFFFFFFFFF))
              (dotimes (i 256) (setf (aref *rec-a57-spaces* (* 10 i)) 0))
+             (rec-a57-ctx-pages-empty)
              ,@(when (rec-links-host-p) '((rec-links-clear)))
              (setq *rec-a57-found-gen* (wrap 32 (+ *rec-a57-found-gen* 1))
                    *rec-a57-ctx-next* 1 *a64-code-watch* 0 *rec-a57-pages-ready* 0
@@ -661,22 +682,27 @@
               there are the other's"
              (declare (type a64 cpu) (type u32 high) (type u64 ctx pc fe))
              (let* ((e (aref *rec-a57-ctx-at* (rec-a57-ctx-idx cpu high)))
-                    (page (logior (logand pc #xFFFFFFFFFFFFF000) 1))
-                    (h (wrap 32 (logand (logxor (ash pc -12) (ash pc -21)) 511))))
-               (declare (type u32 e h) (type u64 page))
+                    (key (logior ctx (logand pc #xFFFFFFF000) 1)))
+               (declare (type u32 e) (type u64 key))
                (unless (= (aref *rec-a57-spaces* (* 10 e)) ctx) (return-from rec-a57-ctx-note nil))
-               (dotimes (i 64)
-                 (let* ((at (+ (* 1024 e) (* 2 (logand (+ h i) 511)))) (there (aref *rec-a57-ctx-pages* at)))
-                   (declare (type u32 at) (type u64 there))
-                   (when (= there page)
-                     ;; its entry changed and no TLBI came yet: links go to the old page and to the new one, and the
-                     ;; next TLBI ends the context
-                     (unless (= (aref *rec-a57-ctx-pages* (1+ at)) fe) (setf (aref *rec-a57-ctx-full* e) 1))
-                     (return-from rec-a57-ctx-note nil))
-                   (when (= there 0)
-                     (setf (aref *rec-a57-ctx-pages* at) page (aref *rec-a57-ctx-pages* (1+ at)) fe)
-                     (return-from rec-a57-ctx-note nil))))
-               (setf (aref *rec-a57-ctx-full* e) 1))
+               (when (= *rec-a57-ctx-page-n* ,(ash 1 (- +rec-a57-ctx-page-bits+ 1))) (rec-a57-ctx-pages-empty))
+               (let ((at (wrap 32 (ash (wrap 64 (* key #x9E3779B97F4A7C15)) ,(- +rec-a57-ctx-page-bits+ 64)))))
+                 (declare (type u32 at))
+                 (loop
+                   (let ((there (aref *rec-a57-ctx-page* at)))
+                     (declare (type u64 there))
+                     (when (= there key)
+                       ;; its entry changed and no TLBI came yet: links go to the old page and to the new one, and the
+                       ;; next TLBI ends the context
+                       (unless (= (aref *rec-a57-ctx-page-fe* at) fe) (setf (aref *rec-a57-ctx-full* e) 1))
+                       (return))
+                     (when (= there 0)
+                       (setf (aref *rec-a57-ctx-page* at) key (aref *rec-a57-ctx-page-fe* at) fe
+                             (aref *rec-a57-ctx-page-next* at) (aref *rec-a57-ctx-page-head* e)
+                             (aref *rec-a57-ctx-page-head* e) (1+ at))
+                       (setq *rec-a57-ctx-page-n* (+ *rec-a57-ctx-page-n* 1))
+                       (return)))
+                   (setq at (logand (1+ at) ,(- (ash 1 +rec-a57-ctx-page-bits+) 1))))))
              nil)
 
            (defun rec-a57-ctx-stands-p (cpu e)
@@ -686,12 +712,18 @@
              (when (/= (aref *rec-a57-ctx-full* e) 0) (return-from rec-a57-ctx-stands-p 0))
              (dotimes (i 64) (setf (aref (isa.a64::a64-tlb-va cpu) i) 0))
              (setf (aref isa.a64::*a64-fetch-tag* (isa.a64::a64-core-slot cpu)) 0)
-             (dotimes (i 512)
-               (let* ((at (+ (* 1024 e) (* 2 i))) (page (aref *rec-a57-ctx-pages* at)))
-                 (declare (type u32 at) (type u64 page))
-                 (unless (or (= page 0) (= (a64-fetch-pa cpu (1- page)) (aref *rec-a57-ctx-pages* (1+ at))))
-                   (return-from rec-a57-ctx-stands-p 0))))
-             1)
+             ;; the half of the address is the space's (bit 0 of how it translates)
+             (let ((at (aref *rec-a57-ctx-page-head* e))
+                   (half (if (logbitp 0 (aref *rec-a57-spaces* (+ (* 10 e) 8))) #xFFFFFF0000000000 0)))
+               (declare (type u32 at) (type u64 half))
+               (loop
+                 (when (= at 0) (return 1))
+                 (let ((i (1- at)))
+                   (declare (type u32 i))
+                   (unless (= (a64-fetch-pa cpu (logior half (logand (aref *rec-a57-ctx-page* i) #xFFFFFFF000)))
+                              (aref *rec-a57-ctx-page-fe* i))
+                     (return 0))
+                   (setq at (aref *rec-a57-ctx-page-next* i))))))
 
            (defun rec-a57-space-ctx (cpu high)
              "the link context of CPU's address space, its upper half with HIGH 1: the same one each time that the
@@ -740,8 +772,7 @@
                        (setf (aref *rec-a57-spaces* (1+ at)) gen)
                        (let ((ctx (rec-a57-alloc-ctx)))
                          (declare (type u64 ctx))
-                         (dotimes (i 1024) (setf (aref *rec-a57-ctx-pages* (+ (* 1024 e) i)) 0))
-                         (setf (aref *rec-a57-ctx-full* e) 0
+                         (setf (aref *rec-a57-ctx-page-head* e) 0 (aref *rec-a57-ctx-full* e) 0
                                (aref *rec-a57-spaces* at) ctx
                                (aref *rec-a57-spaces* (1+ at)) gen (aref *rec-a57-spaces* (+ at 2)) t0
                                (aref *rec-a57-spaces* (+ at 3)) t1 (aref *rec-a57-spaces* (+ at 4)) tcr
