@@ -170,8 +170,8 @@
     ;; the guards of a variant that has very many, as the few cases they leave out
     (let ((fields (insn-fields (find-insn isa name))))
       (setq variants (mapcar (lambda (v) (list* (first v) (guards-worked-out (second v) fields) (cddr v))) variants)))
-    ;; one that does not fit in parts that may, and one that fits through the spill area alone where its parts need none
-    (let ((isel::*prove-isa* isa)) (variants-split-spilled (variants-fitted variants fits-p))))
+    ;; one that does not fit in parts that may, and one that its parts write shorter
+    (let ((isel::*prove-isa* isa)) (variants-split-dear (variants-fitted variants fits-p))))
 
   (defun rec-post-baseline-names (guest isa plans)
     "the instructions of PLANS whose fitting variants all require post-baseline CPU features"

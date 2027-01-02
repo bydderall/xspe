@@ -5414,19 +5414,29 @@
      VU's FMACs with their flags, 407 spill slots whole and 51 a part, beside a form without flags that fits)"
     (loop for v in variants append (if (funcall fits-p v) (list v) (variants-static-split (list v)))))
 
-  (defun variant-spills-p (variant)
-    "do the variant's plans fit through the spill area alone (WRITES-ORDER's :spill)?"
+  (defun variant-written-ops (variant)
+    "the host operations the emitter writes for VARIANT on its longest path: a repeated value once where its plans share
+     it, else as often as they read it (WRITES-ORDER); :spill where they fit through the spill area alone, nil where not"
     (multiple-value-bind (order writes fits plan) (writes-order (third variant))
-      (declare (ignore order writes))
-      (and fits (consp plan) (getf (cdr plan) :spill) t)))
+      (declare (ignore order))
+      (cond ((not fits) nil)
+            ((and (consp plan) (getf (cdr plan) :spill)) :spill)
+            (t (writes-op-count writes (consp plan))))))
 
-  (defun variants-split-spilled (variants)
-    "VARIANTS, one whose plans need the spill area (VARIANT-SPILLS-P) taken apart on its static choices
-     (VARIANTS-STATIC-SPLIT) where each part then fits without it. To fit is not to be cheap: a value that several
-     choices read is computed in each of them, and a part has it once (the VU's ADD: 8.7 KiB whole, 1.7 a part)"
+  (defun variants-split-dear (variants)
+    "VARIANTS, one that is written shorter when taken apart on its static choices (VARIANTS-STATIC-SPLIT) in those parts:
+     each fits without the spill area and has fewer operations than the whole, or the whole needs that area. To fit is
+     not to be cheap: a value that several choices read is computed in each of them, and a part has it once (the VU's
+     ADD: 8.7 KiB whole, 1.7 a part); and the registers of all choices count together, so a whole may share nothing
+     where each part shares all (A64's LDP of vectors, its three sizes: 25 operations for a part's 14)"
     (loop for v in variants
-          append (let ((parts (and (variant-spills-p v) (variants-static-split (list v)))))
-                   (if (and parts (every #'variant-fits-p parts) (notany #'variant-spills-p parts)) parts (list v)))))
+          append (let* ((whole (and (plans-static-tests (third v)) (variant-written-ops v)))
+                        (parts (and whole (variants-static-split (list v)))))
+                   (if (and parts
+                            (loop for p in parts for n = (variant-written-ops p)
+                                  always (and (integerp n) (or (eq whole :spill) (< n whole)))))
+                       parts
+                       (list v)))))
 
   (defun variant-fits-p (variant)
     "do the variant's plans fit in some order (WRITES-ORDER)?"

@@ -11,7 +11,7 @@
 ;;;; taken back (gen.lisp, WITH-REC-UNDO). It says each instruction that passes its count, once; its lines hold no number
 ;;;; of the plans', which change with the search. Its code is thrown away: nothing runs it. Last, the instruction FULL
 ;;;; is emitted twice with every register held: it must be refused by name, once, and the block's state be as it was.
-;;;; MOST: how many instructions' code is longer than that, a plan written the dear way (gen.lisp, VARIANTS-SPLIT-SPILLED).
+;;;; MOST: how many instructions' code is longer than that, a plan written the dear way (gen.lisp, VARIANTS-SPLIT-DEAR).
 ;;;; NATIVE, a function of the same shape, is checked in PREFIX's dispatch's place (the MIPS glue's address and value
 ;;;; parts of loads and stores, which nothing takes back: FULL nil), WHAT its name in the lines.
 (in-package :rec)
