@@ -6586,7 +6586,7 @@ static int vk_pipe_busy(struct vk_slot_dev *sd)
 	return busy;
 }
 
-int ctil_gpu_compile_pending(void)
+static int ctil_gpu_compile_pending(void)
 {
 	int pending = gpu_atomic_load_i(&vk_abandoned);
 	for (uint32_t i = 0; i < CTIL_GPU_SLOTS_MAX; ++i)
@@ -7611,7 +7611,7 @@ int ctil_gpu_dispatch(const struct ctil_gpu_dispatch_desc *desc)
 
 #else
 
-int ctil_gpu_compile_pending(void) { return 0; }
+static int ctil_gpu_compile_pending(void) { return 0; }
 
 uint32_t ctil_gpu_discover(struct ctil_gpu_slot *out, uint32_t max_slots)
 {
@@ -7727,6 +7727,19 @@ static int gpudisp_exec_cached(uint32_t slot_index, const uint32_t *code_words, 
 static struct ctil_gpu_stats g_gpu_stats;
 static int g_gpu_force_fail = 0;
 static int g_gpu_force_gpu = 0;
+/* At process exit a pending compiler can hold a driver lock forever.
+ * Flush our outputs, then skip loader and driver destructors in that case. */
+int ctil_gpu_finish_exit(int rc, void (*abort_cache)(void))
+{
+	if (ctil_gpu_is_stuck() || ctil_gpu_compile_pending()) {
+		ctil_gpu_stats_say();
+		abort_cache();
+		fflush(NULL);
+		_Exit(rc);
+	}
+	return rc;
+}
+
 static int g_gpu_fallback_logged = 0;
 
 #define CTIL_GPU_BACKENDS_MAX 16
@@ -9030,8 +9043,7 @@ void ctil_gpu_for(void (*fn)(void *, uint32_t), void *ctx, uint32_t n,
 	g_gpu_stats.last_n = n;
 	g_gpu_stats.last_dispatch_fs = t_disp1 > t_disp0 ? (t_disp1 - t_disp0) * UINT64_C(1000000) : 0;
 	{
-		/* Charge cold compilation once to the first batch that uses the result
-		 * when compute clearly exceeds fixed launch+transfer overhead (avoiding clock/DMA jitter on tiny kernels) */
+		/* Charge compilation once. Keep filtering launch and transfer jitter on warm batches. */
 		uint64_t fixed = probe_batch_fs(&probe, 0u, 0u, up_bytes + rb_bytes);
 		uint64_t steady_fs = g_last_vk_exec_ns ? g_last_vk_exec_ns * UINT64_C(1000000)
 		                                       : g_gpu_stats.last_dispatch_fs;

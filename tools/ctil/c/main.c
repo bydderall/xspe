@@ -1036,18 +1036,9 @@ static int is_mux_invocation(int argc, char **argv)
 	return 0;
 }
 
-/* When a GPU driver crashed or timed out (ctil_gpu_is_stuck), flush ctil's own outputs/stats and
- * exit via _Exit(rc) so neither ctil atexit hooks nor libvulkan/ICD .fini_array destructors run
- * against corrupt driver state. */
 static int ctil_finish_exit(int rc)
 {
-	if (ctil_gpu_is_stuck() || ctil_gpu_compile_pending()) {
-		ctil_gpu_stats_say();
-		runcache_abort();
-		fflush(NULL);
-		_Exit(rc);
-	}
-	return rc;
+	return ctil_gpu_finish_exit(rc, runcache_abort);
 }
 
 int main(int argc, char **argv)

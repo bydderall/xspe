@@ -1052,6 +1052,7 @@ static void test_batch(void)
 }
 
 #if defined(CTIL_HAVE_GPU_CRASH_GUARD) && defined(CTIL_HAVE_VULKAN_H)
+static void fake_cache_abort(void) {}
 static volatile int compiler_entered;
 static VkResult VKAPI_CALL fake_module(VkDevice d, const VkShaderModuleCreateInfo *ci,
                                        const VkAllocationCallbacks *a, VkShaderModule *sm)
@@ -1069,6 +1070,39 @@ static VkResult VKAPI_CALL stuck_compiler(VkDevice d, VkPipelineCache cache, uin
 	gpu_atomic_store_i(&compiler_entered, 1);
 	for (;;)
 		pause();
+}
+
+static VkResult VKAPI_CALL fast_compiler(VkDevice d, VkPipelineCache cache, uint32_t n,
+                                         const VkComputePipelineCreateInfo *ci,
+                                         const VkAllocationCallbacks *a, VkPipeline *result)
+{
+	(void)d; (void)cache; (void)a;
+	if (n != 1 || !ci->stage.pSpecializationInfo ||
+	    *(const uint32_t *)ci->stage.pSpecializationInfo->pData != 64)
+		return VK_ERROR_INITIALIZATION_FAILED;
+	*result = (VkPipeline)(uintptr_t)2;
+	return VK_SUCCESS;
+}
+
+/* A different kernel can finish even with the first compiler stuck. */
+static int other_kernel(struct vk_slot_dev *sd)
+{
+	const uint32_t words[] = {1, 2, 3, 4, 6};
+	VkPipeline pipe;
+	int lost = 0;
+	sd->d_ccp = fast_compiler;
+	ctil_gpu_limits(0, 0);
+	do {
+		vk_compiling = 0;
+		pipe = vk_get_pipeline_locked(sd, words, 5, 64, &lost);
+		if (!pipe && !vk_compiling)
+			return 0;
+		sched_yield();
+	} while (!pipe);
+	if (lost || !vk_compile_ns || pipe != (VkPipeline)(uintptr_t)2)
+		return 0;
+	vk_compile_ns = 0;
+	return vk_get_pipeline_locked(sd, words, 5, 64, &lost) == pipe && !vk_compile_ns;
 }
 
 /* The child owns the never-returning driver. A synchronous call or a join
@@ -1117,8 +1151,9 @@ static void test_pipeline_pending(void)
 		ctil_gpu_for(crash_cpu_fn, out, 64, &kd, 0, 0, 0);
 		if (memcmp(expected, out, sizeof out) || sd->pipe_next != 1 || ctil_gpu_is_stuck())
 			_exit(3);
-		if (ctil_gpu_compile_pending())
-			_Exit(0);
+		if (!other_kernel(sd))
+			_exit(5);
+		ctil_gpu_finish_exit(0, fake_cache_abort);
 		_exit(4);
 	}
 	close(fds[1]);
