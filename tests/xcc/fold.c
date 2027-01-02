@@ -3,8 +3,9 @@
  * offset and a constant index taken by the load or store itself, below and above the address and past 16
  * bits; members of members, of arrays and through pointers, assigned, compound-assigned and incremented; an
  * aggregate member's address; integer constant expressions of every operator, signed and unsigned, wide and
- * narrow; and masks of the low 8, 16 and 32 bits on wider and as wide types. check(k) is one answer each
- * (driver.c). */
+ * narrow; two constants of different types, which are compared, and chosen from by ?:, in the type of both, in an
+ * expression and in an #if; and masks of the low 8, 16 and 32 bits on wider and as wide types. check(k) is one answer
+ * each (driver.c). */
 #include <stdint.h>
 
 struct inner {
@@ -71,7 +72,56 @@ masks(uint64_t x, uint32_t y, int32_t s)
 	return (a ^ b ^ c) + d + e + (uint64_t)(uint32_t)f;
 }
 
-const int ncheck = 12;
+/* each of these constants with each: their comparisons and what ?: makes of them */
+#define WITH(a) PAIR(a, -1) PAIR(a, 0) PAIR(a, 1) PAIR(a, 0u) PAIR(a, 0xffffffffu) PAIR(a, 0x80000000u) \
+	PAIR(a, -2147483647 - 1) PAIR(a, -1l) PAIR(a, 0xffffffffffffffffull) PAIR(a, (unsigned char)255) PAIR(a, (signed char)-1) \
+	PAIR(a, (unsigned short)-1)
+#define PAIR(a, b) h = h * 31 + (((a) < (b)) | ((a) > (b)) << 1 | ((a) <= (b)) << 2 | ((a) >= (b)) << 3 | ((a) == (b)) << 4 | \
+	((a) != (b)) << 5 | ((1 ? (a) : (b)) > 0) << 6 | ((0 ? (a) : (b)) == (b)) << 7) + (uint64_t)(1 ? (a) : (b));
+
+static uint64_t
+pairs(void)
+{
+	uint64_t h = 1;
+
+	WITH(-1) WITH(0) WITH(1) WITH(0u) WITH(0xffffffffu) WITH(0x80000000u) WITH(-2147483647 - 1) WITH(-1l)
+	WITH(0xffffffffffffffffull) WITH((unsigned char)255) WITH((signed char)-1) WITH((unsigned short)-1)
+	return h;
+}
+
+/* the same in an #if: a bit for each that holds */
+enum {
+	IN_IF = 0
+#if (1 ? -1 : 0u) > 0
+	| 1
+#endif
+#if (0 ? 0u : -1) > 0
+	| 2
+#endif
+#if (2 || 0) == 1
+	| 4
+#endif
+#if (2u || 1 / 0) > -1
+	| 8
+#endif
+#if (0u && 1 / 0) > -1
+	| 16
+#endif
+#if (1 ? -1 : 0u / 0) > 0
+	| 32
+#endif
+#if (1 ? -1 : (0u < 1)) > 0
+	| 64
+#endif
+#if (0 ? 1 / 0 : -1) > 0
+	| 128
+#endif
+#if 0xffffffffffffffffu == -1 && !(-1 < 0u)
+	| 256
+#endif
+};
+
+const int ncheck = 14;
 
 uint64_t
 check(int k)
@@ -97,6 +147,8 @@ check(int k)
 	case 9: return (uint64_t)((int64_t)-8 >> 1) ^ (0xffffffffffffffffull >> 60) ^ (uint64_t)(-8 >> 1);
 	case 10: return masks(0x1234567890abcdefull, 0xdeadbeefu, -5);
 	case 11: return masks(0xffffffffffffffffull, 0xffffffffu, -1);
+	case 12: return pairs();
+	case 13: return IN_IF;
 	}
 	return 0;
 }

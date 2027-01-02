@@ -159,9 +159,9 @@
           (let ((q (cx-charval tok)) (c (tb tok 0)))
             (declare (type (unsigned-byte 64) q) (type (unsigned-byte 32) c))
             ;; a plain char constant has type int, and char is signed here: '\xff' is -1
-            (if (or (= c 76) (= c 117) (= c 85))
-                (cvs (u64 (s64 (ldb (byte 64 0) (if (>= q #x80000000) (- q #x100000000) q)))))
-                (cvs (u64 (let ((b (logand q 255))) (if (>= b 128) (- b 256) b)))))))
+            (case c
+              ((76 117 85) (cvs (u64 (s64 (ldb (byte 64 0) (if (>= q #x80000000) (- q #x100000000) q))))))
+              (t (cvs (u64 (let ((b (logand q 255))) (if (>= b 128) (- b 256) b))))))))
          ((= (tk kind tok) +ck-id+) (cvs (if (tok-is tok "true") 1 0)))
          (t (when (= (cx skip) 0) (setf (cx err) 1)) (cvs 0)))))))
 
@@ -218,7 +218,10 @@
                         (declare (type (signed-byte 64) sa sb))
                         (case op (6 (= sa sb)) (7 (= sa sb)) (8 (<= sa sb)) (9 (>= sa sb)) (10 (< sa sb))
                               (t (> sa sb)))))))
-         (cvs (if (= op +op-ne+) (if cmp 0 1) (if cmp 1 0)))))
+         (cvs (cond
+                ((= op +op-ne+) (if cmp 0 1))
+                (cmp 1)
+                (t 0)))))
       ((= op +op-shl+)
        (setf (cx u) au)
        (ldb (byte 64 0) (ash a (logand b 63))))
@@ -252,11 +255,12 @@
                       ;; the left operand decides: the right one is consumed, not evaluated
                       (setf (cx skip) (+ (cx skip) 1))
                       (cx-bin (+ lev 1))
-                      (setf (cx skip) (- (cx skip) 1)))
+                      (setf (cx skip) (- (cx skip) 1))
+                      (setq a (if (/= a 0) 1 0) au 0))
                      (t (let* ((b (cx-bin (+ lev 1))) (bu (cx u)))
                           (declare (type (unsigned-byte 64) b) (type (unsigned-byte 32) bu))
-                          (when (= (cx skip) 0)
-                            (setq a (cx-apply op a au b bu) au (cx u))))))))
+                          ;; what is skipped has a type alone: no division by its 0
+                          (setq a (cx-apply op a au (if (= (cx skip) 0) b 1) bu) au (cx u)))))))
         (setf (cx u) au)
         a)))
 
@@ -272,14 +276,17 @@
          (setf (cx skip) (+ (cx skip) 1))
          (cx-cond)
          (setf (cx skip) (- (cx skip) 1))
-         (setf (cx u) bu)
+         (setf (cx u) (logior bu (cx u)))
          b))
       (t
        (setf (cx skip) (+ (cx skip) 1))
        (cx-cond)
        (setf (cx skip) (- (cx skip) 1))
        (when (and (not (cx-is ":")) (= (cx skip) 0)) (setf (cx err) 1))
-       (cx-cond)))))
+       (let* ((bu (cx u)) (c (cx-cond)))
+         (declare (type (unsigned-byte 32) bu) (type (unsigned-byte 64) c))
+         (setf (cx u) (logior bu (cx u)))
+         c)))))
 
 (defun cx-eval (start n)
   "the expression of the N tokens from START -> its bits; (CX ERR) and (CX I) tell whether it was one"
