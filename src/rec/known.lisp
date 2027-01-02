@@ -220,8 +220,18 @@
                                  (if (= (length args) 2)
                                      `(logand ,(walk (first args) mod-p) (lognot ,(walk (second args) mod-p)))
                                      (fail)))
-                                ((member nm '("WRAP" "SEXT" "ZEXT") :test #'string=)
-                                 ;; SEXT/ZEXT both wrap their input to N bits (ldb (byte n 0) x) in core:bits.lisp
+                                ((and (member nm '("MOD" "REM" "TRUNCATE" "FLOOR" "CEILING" "CLS" "BITREV")
+                                             :test #'string=)
+                                      (core:pure-op-p op))
+                                 ;; Pure per core's lists (types.lisp, bits.lisp) and exact in ctil: walk operands
+                                 ;; exact; the body's zero/overflow guard and WRAP stay in the expression.
+                                 (if (and (member nm '("CLS" "BITREV") :test #'string=)
+                                          (or (/= (length args) 2)
+                                              (not (integerp (first args)))
+                                              (< (first args) 1) (> (first args) 64)))
+                                     (fail)
+                                     (cons op (mapcar (lambda (a) (walk a nil)) args))))
+                                ((member nm '("WRAP" "SEXT") :test #'string=)
                                  (if (and (= (length args) 2) (integerp (first args)) (<= 1 (first args) 64))
                                      (list op (first args) (walk (second args) t))
                                      (fail)))
@@ -258,8 +268,11 @@
                                                 (list op (walk (first args) (and mod-p (>= k 0))) k)
                                                 (fail))))
                                          (mod-p
-                                          ;; Variable-count ASH lowers its first operand in exact mode in btil/lower.c
-                                          (list op (walk (first args) nil) (walk k nil)))
+                                          ;; Modular data only when UWIDTH <= 64: a right shift of wider exact
+                                          ;; data reads high bits a modulo-2^64 walk drops; the count is exact.
+                                          (let ((duw (isel::uwidth (first args))))
+                                            (list op (walk (first args) (and (integerp duw) (<= duw 64) mod-p))
+                                                  (walk k nil))))
                                          (t (fail))))
                                      (fail)))
                                 ((string= nm "BYTE")

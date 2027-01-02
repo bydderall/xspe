@@ -1914,6 +1914,9 @@ xspe_eval_test(rec_known_eval
     ${XSPE_CORE} ${XSPE_PPC} ${XSPE_A64} ${XSPE_MIPS} ${XSPE_ISEL_CORE}
     ${PROJECT_SOURCE_DIR}/src/isel/guest-mips.lisp
     ${rec_core}/package.lisp ${rec_core}/known.lisp
+    # the Allegrex model and its own instructions (BITREV, INS) for the fold checks
+    ${PROJECT_SOURCE_DIR}/src/isa/mips/model/allegrex.lisp
+    ${PROJECT_SOURCE_DIR}/src/isa/mips/allegrex.lisp
     ${rec_t}/known_eval.lisp)
 # guest-neutral per-function liveness (DEFINE-REC-LIVENESS on PPC and A64) and shared frame planner (#6700)
 xspe_eval_test(rec_frame_eval

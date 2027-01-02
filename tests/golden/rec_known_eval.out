@@ -2,4 +2,36 @@ ppc-known: OK
 a64-known: OK
 a64-pass1-xzr: OK
 mips-pass1: OK
+alx-known: OK
+sdiv32_y0=0
+sdiv32_min_m1=80000000
+sdiv32_neg10_3=FFFFFFFD
+sdiv64_y0=0
+sdiv64_min_m1=8000000000000000
+sdiv64_neg10_3=FFFFFFFFFFFFFFFD
+udiv32_y0=0
+udiv32_2e31_max=0
+udiv32_100_10=A
+udiv64_y0=0
+udiv64_2e63_max=0
+udiv64_100_10=A
+lslv32_1_4=10
+lsrv32_min_31=1
+asrv32_min_31=FFFFFFFF
+rorv32_12345678_8=78123456
+cls32_0=1F
+cls32_min=0
+cls64_0=3F
+rbit32_1=80000000
+rbit64_1=8000000000000000
+divwu_y0=0
+divwu_2e31_max=0
+divwu_100_10=A
+divdu_y0=0
+divdu_2e63_max=0
+divdu_100_10=A
+bitrev32_1=80000000
+ins_aa_78=AAAAAA78
+known-edge: OK
+known-wide-ash: OK
 [exit 0]
