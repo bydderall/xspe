@@ -24,7 +24,10 @@ run(out / 'native')
 # Use the packaged-driver lookup with a synthetic PE runtime, even without a Windows SDK.
 shutil.copy2(nodirs, out / 'xcc')
 shutil.copy2(cbcaot, out / 'cbcaot')
-shutil.copytree(src.parents[2] / 'tools/xcc/libc', out / 'libc', dirs_exist_ok=True)
+(out / 'libc').mkdir(exist_ok=True)
+for folder in ('tools/xcc/libc', 'src/os/*/libc'):  # a dist has the systems' files beside C's own
+    for file in src.parents[2].glob(folder + '/*.c'):
+        shutil.copy2(file, out / 'libc')
 peexec.make_template(out / 'cbcaot_exe_win64.exe', peexec.MACHINE_AMD64)
 win = [out / 'xcc', '-t', 'x86_64-win64', '--os', 'windows']
 run(*win, '-c', src, '-o', 'win.o')

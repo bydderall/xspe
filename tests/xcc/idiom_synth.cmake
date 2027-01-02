@@ -15,7 +15,7 @@ file(MAKE_DIRECTORY ${OUT})
 set(ENV{PATH} "/nonexistent")
 
 # 1. Baseline standalone executable (SSE2, zero system C compiler)
-execute_process(COMMAND ${XCC} --standalone ${SRC} -o ${OUT}/idiom_synth
+execute_process(COMMAND ${XCC} --syslib --standalone ${SRC} -o ${OUT}/idiom_synth
     OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc)
 if(NOT rc EQUAL 0)
     message(FATAL_ERROR "xcc --standalone idiom_synth.c failed (${rc}):\n${o}${e}")
@@ -58,7 +58,7 @@ if(CBCAOT AND LIBC)
     if(EXISTS "/proc/cpuinfo")
         file(READ "/proc/cpuinfo" cpuinfo)
         if(cpuinfo MATCHES "avx512bw")
-            execute_process(COMMAND ${XCC} --standalone -march=x86-64-v4 ${SRC} -o ${OUT}/idiom_avx512
+            execute_process(COMMAND ${XCC} --syslib --standalone -march=x86-64-v4 ${SRC} -o ${OUT}/idiom_avx512
                 OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc)
             if(NOT rc EQUAL 0)
                 message(FATAL_ERROR "xcc -march=x86-64-v4 idiom_synth.c failed (${rc}):\n${o}${e}")
