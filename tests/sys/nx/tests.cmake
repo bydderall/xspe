@@ -595,3 +595,10 @@ xspe_eval_test(nx_gpucomp_ssbo_filter ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/tests/d
     ${XSPE_VK_PINNED} ${XSPE_PRESENT_VK}
     ${XSPE_ISEL_HANDLES} ${XSPE_ISEL_MXGFX} ${PROJECT_SOURCE_DIR}/src/sys/nx/gpucomp.lisp
     ${CMAKE_CURRENT_LIST_DIR}/gpucomp_ssbo_filter.lisp)
+# Switch gpucomp-sm53.lisp CPU compute runner: undecoded word halt, VOTE/SHFL warp state
+xspe_eval_test(nx_gpucomp_sm53 ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/tests/dev/gpu/nvgpu/hlebuild.lisp ${XSPE_LIB}
+    ${XSPE_NVMME_MME} ${XSPE_DEV_GPU_NVGPU_GM20B} ${XSPE_NVSASS_SM53} ${XSPE_NVSASS_SM53_SURF}
+    ${XSPE_SPIRV} ${XSPE_ISEL_CORE} ${XSPE_ISEL_GRV} ${XSPE_VK_PINNED} ${XSPE_PRESENT_VK}
+    ${XSPE_ISEL_HANDLES} ${XSPE_ISEL_MXGFX}
+    ${PROJECT_SOURCE_DIR}/src/sys/nx/gpucomp.lisp ${PROJECT_SOURCE_DIR}/src/sys/nx/gpucomp-sm53.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/gpucomp_sm53.lisp)

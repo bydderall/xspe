@@ -93,9 +93,12 @@
     (declare (type (unsigned-byte 32) op))
     (when (/= op #xFFFFFFFF) (return-from mx-comp-fetch op))
     (let* ((ea (wrap 64 (+ code (* pc 8))))
-           (w (logior (mx-gpu-read32 ea) (ash (mx-gpu-read32 (+ ea 4)) 32)))
-           (dec (isa.nvsass::sm53-decode w)))
-      (declare (type (unsigned-byte 64) ea w) (type (unsigned-byte 32) dec))
+           (w (logior (mx-gpu-read32 ea) (ash (mx-gpu-read32 (wrap 64 (+ ea 4))) 32)))
+           (raw-dec (isa.nvsass::sm53-decode w))
+           (dec (if (< raw-dec 0) #xFFFFFFFE raw-dec)))
+      (declare (type (unsigned-byte 64) ea w)
+               (type (signed-byte 32) raw-dec)
+               (type (unsigned-byte 32) dec))
       (setf (aref (mxc-prog-word st) pc) w
             (aref (mxc-prog-op st) pc) dec)
       (when (>= pc (mxc-prog-max st)) (setf (mxc-prog-max st) (1+ pc)))
@@ -168,7 +171,7 @@
                            (logxor (if (= gp 7) 1 (logand (ash pr (- gp)) 1)) gn))))
            (declare (type (unsigned-byte 32) t-idx wbase pc op gp gn guard)
                     (type (unsigned-byte 64) word) (type (unsigned-byte 8) pr))
-           (when (= op #xFFFFFFFF)
+           (when (>= op #xFFFFFFFE)
              (setf (aref (mxc-done st) t-idx) 1)
              (return-from mx-comp-fallback-lane nil))
            (when (= guard 0)
@@ -371,6 +374,11 @@
                                (setq run-mask (logior run-mask (ash 1 l))))))))
                    ;; Fast SOA path for hot SM53 compute instructions
                    (cond
+                     ;; Undecoded or out-of-range instruction word: halt active lanes cleanly
+                     ((>= op #xFFFFFFFE)
+                      (flush-conv)
+                      (dotimes (l n-lanes)
+                        (when (logbitp l conv-mask) (setf (aref done-arr (+ tbase l)) 1))))
                      ;; Predicated-off guarded instruction: no lane runs
                      ((and (= run-mask 0)
                            (/= op ,(op 'ssy)) (/= op ,(op 'pbk)) (/= op ,(op 'pcnt))
@@ -716,9 +724,34 @@
                      (t (setq fast 0)))
                    (when (= fast 0)
                      (flush-conv)
+                     (cond
+                       ((= op ,(op 'vote))
+                        (let ((ps (ldb (byte 3 39) word))
+                              (pneg (ldb (byte 1 42) word)))
+                          (declare (type (unsigned-byte 32) ps pneg))
+                          (setq core:*shade-warp-lanes* run-mask)
+                          (dotimes (l n-lanes)
+                            (when (logbitp l run-mask)
+                              (let ((pv (if (= ps 7) 1 (logand (ash (aref pr-arr (+ tbase l)) (- ps)) 1))))
+                                (declare (type (unsigned-byte 32) pv))
+                                (setf (aref core:*shade-warp-vals* l) (logxor pv pneg)))))))
+                       ((= op ,(op 'shfl))
+                        (let ((ra (ldb (byte 8 8) word)))
+                          (declare (type (unsigned-byte 32) ra))
+                          (setq isa.nvsass::*sm53-shfl-lanes* run-mask
+                                core:*shade-warp-lanes* run-mask)
+                          (dotimes (l n-lanes)
+                            (when (logbitp l run-mask)
+                              (let ((v (if (= ra 255) 0 (aref r (+ wbase (ash ra 5) l)))))
+                                (declare (type (unsigned-byte 32) v))
+                                (setf (aref isa.nvsass::*sm53-shfl-ra* l) v
+                                      (aref core:*shade-warp-vals* l) v)))))))
                      (dotimes (l n-lanes)
                        (when (logbitp l conv-mask)
-                         (mx-comp-fallback-lane st code region bx by bz w-idx l n-regs)))))))))
+                         (mx-comp-fallback-lane st code region bx by bz w-idx l n-regs)))
+                     (when (or (= op ,(op 'vote)) (= op ,(op 'shfl)))
+                       (setq isa.nvsass::*sm53-shfl-lanes* 0
+                             core:*shade-warp-lanes* 0))))))))
          nil)
 
        (defun mx-comp-launch (p ch)
