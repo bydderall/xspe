@@ -1,0 +1,7 @@
+built, with no note
+xcc: note: many_blocks has 25 basic blocks, and this xcc's optimizer has room for 16 (its build's --set xcc-opt-blk=N): the passes that need its flow are left out
+xcc: note: many_labels has 41 labels, and this xcc's optimizer has room for 32 (its build's --set xcc-opt-lab=N): it stays as it was lowered
+xcc: note: many_words has 305 words, and this xcc's optimizer has room for 256 (its build's --set xcc-opt-fn=N): it stays as it was lowered
+xcc: note: function 6 has 41 basic blocks, and this xcc's optimizer has room for 16 (its build's --set xcc-opt-blk=N): the passes that need its flow are left out
+built, with notes
+[exit 0]

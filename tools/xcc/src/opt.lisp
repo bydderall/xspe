@@ -46,6 +46,7 @@
   (fn-start) (nflab) (flab +opt-lab-cap+) (flab-pin +opt-lab-cap+ (unsigned-byte 8))
   (fn-p1-n +funcs-cap+) (cs-mask)
   (fn-lab) (fn-sym) (fn-skip nil (unsigned-byte 8))
+  (said-blk nil (unsigned-byte 8))             ; 1 once opt-say-limit has named this function's blocks
   ;; per-word metadata for current function (index k = word - fn-start)
   (wflag +opt-fn-cap+ (unsigned-byte 8))
   (br-lab +opt-fn-cap+)
@@ -282,11 +283,34 @@
             do (setq x (ash x -1) k (+ k 1)))
       (if (< k lim) k 0))))
 
+;;; ---- a function larger than a table ---------------------------------------------------------------------
+
+(defun opt-say-name ()
+  "the function being lowered, in a message: a front end other than C's gives no name, and then it is its number"
+  (if (/= (lw fname) 0)
+      (msg-name (- (lw fname) 1))
+      (progn (msg-lit "function ") (msg-udec (lw fi))))
+  0)
+
+(defmacro opt-say-limit (n what limit setting loss)
+  "a note that the function has N of WHAT, more than the LIMIT of xcc's own build setting SETTING, and what is lost by it.
+   Once: both passes lower it, and the second has the last word"
+  `(when (and (= (lw pass) 2) (= (cw inhibit) 0))
+     (msg-lit "xcc: note: ")
+     (opt-say-name)
+     (msg-lit " has ")
+     (msg-udec ,n)
+     (msg-lit ,(format nil " ~A, and this xcc's optimizer has room for " what))
+     (msg-udec ,limit)
+     (msg-lit ,(format nil " (its build's --set xcc-~A=N): ~A" setting loss))
+     (msg-byte 10)
+     (write-msg)))
+
 ;;; ---- hooks called during lowering -----------------------------------------------------------------------
 
 (defun opt-fn-begin ()
   (when (= (lw no-opt) 0)
-    (setf (opt active) 1 (opt ovf) 0 (opt fn-start) (lw nw) (opt nflab) 0
+    (setf (opt active) 1 (opt ovf) 0 (opt said-blk) 0 (opt fn-start) (lw nw) (opt nflab) 0
           (opt fn-lab) 0 (opt fn-sym) 0 (opt fn-skip) 0)
     (fval-begin))
   0)
@@ -351,11 +375,12 @@
 
 (defun opt-note-lab (l)
   (declare (type (unsigned-byte 32) l))
-  (when (and (= (opt active) 1) (= (opt ovf) 0))
-    (if (>= (opt nflab) +opt-lab-cap+)
-        (progn (opt-flush-vol) (setf (opt ovf) 1))
-        (progn (setf (opt flab (opt nflab)) l (opt flab-pin (opt nflab)) 0)
-               (setf (opt nflab) (+ (opt nflab) 1)))))
+  (when (= (opt active) 1)
+    (cond ((>= (opt nflab) +opt-lab-cap+)
+           (when (= (opt ovf) 0) (opt-flush-vol) (setf (opt ovf) 1)))
+          ((= (opt ovf) 0)
+           (setf (opt flab (opt nflab)) l (opt flab-pin (opt nflab)) 0)))
+    (setf (opt nflab) (+ (opt nflab) 1)))      ; past the end they are counted, for opt-say-limit
   0)
 
 (defun opt-mark-pinned-lab (l)
@@ -1586,14 +1611,12 @@
     (declare (type (unsigned-byte 32) fs nb in-blk last-term))
     (dotimes (k n)
       (when (or (= in-blk 0) (= (opt is-tgt k) 1) (= last-term 1))
-        (when (= in-blk 1) (setf (opt b-end (- nb 1)) k))
-        (when (>= nb +opt-blk-cap+)
-          (setf (opt nb) 0)
-          (return-from opt-build-liveness 0))
-        (setf (opt b-start nb) k (opt b-end nb) n (opt b-s0 nb) 0 (opt b-s1 nb) 0)
-        (dotimes (w 4)
-          (setf (opt b-use (+ (* 4 nb) w)) 0 (opt b-def (+ (* 4 nb) w)) 0
-                (opt b-in (+ (* 4 nb) w)) 0 (opt b-out (+ (* 4 nb) w)) 0))
+        (when (and (= in-blk 1) (<= nb +opt-blk-cap+)) (setf (opt b-end (- nb 1)) k))
+        (when (< nb +opt-blk-cap+)
+          (setf (opt b-start nb) k (opt b-end nb) n (opt b-s0 nb) 0 (opt b-s1 nb) 0)
+          (dotimes (w 4)
+            (setf (opt b-use (+ (* 4 nb) w)) 0 (opt b-def (+ (* 4 nb) w)) 0
+                  (opt b-in (+ (* 4 nb) w)) 0 (opt b-out (+ (* 4 nb) w)) 0)))
         (setq nb (+ nb 1) in-blk 1 last-term 0))
       (setf (opt wblk k) (- nb 1))
       (when (= (logand (opt wflag k) +of-dead+) 0)
@@ -1601,6 +1624,12 @@
           (declare (type (unsigned-byte 32) op))
           (when (or (= op +o-br+) (= op +o-bnz+) (= op +o-bz+) (= op +o-jr+) (= op +o-tail+) (= op +o-halt+))
             (setq last-term 1)))))
+    (when (> nb +opt-blk-cap+)
+      (setf (opt nb) 0)
+      (when (= (opt said-blk) 0)
+        (setf (opt said-blk) 1)
+        (opt-say-limit nb "basic blocks" +opt-blk-cap+ "opt-blk" "the passes that need its flow are left out"))
+      (return-from opt-build-liveness 0))
     (when (= in-blk 1) (setf (opt b-end (- nb 1)) n))
     (setf (opt nb) nb)
     (when (= nb 0) (return-from opt-build-liveness 1))
@@ -6802,6 +6831,10 @@
   (when (= (opt active) 0) (return-from opt-fn-end 0))
   (when (or (= (opt ovf) 1) (not (lw-ok)))
     (setf (opt active) 0)
+    (when (lw-ok)
+      (if (> (opt nflab) +opt-lab-cap+)
+          (opt-say-limit (opt nflab) "labels" +opt-lab-cap+ "opt-lab" "it stays as it was lowered")
+          (opt-say-limit (- (lw nw) (opt fn-start)) "words" +opt-fn-cap+ "opt-fn" "it stays as it was lowered")))
     (return-from opt-fn-end 0))
   (let* ((fs (opt fn-start))
          (n (- (lw nw) fs)))

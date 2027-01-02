@@ -42,7 +42,8 @@ endif()
 # Large xcc pools live in demand-committed virtual address space (define-valloc: mmap / VirtualAlloc), so
 # 64-bit builds across Linux, macOS and Windows share full capacities (enough for xcc to rebuild itself from
 # another tree, #6392) with near-zero static .bss and zero upfront commit charge. 32-bit hosts keep smaller
-# bounds to stay within 32-bit virtual address space.
+# bounds to stay within 32-bit virtual address space. The optimizer's own (opt-blk, opt-lab) hold what a kit's largest
+# functions have: with less it leaves them alone, and the code is another than a 64-bit host's.
 if(CMAKE_SIZEOF_VOID_P EQUAL 4)
     set(xcc_set ${xcc_host_target_arg}
         --set xcc-text=50331648
@@ -54,7 +55,8 @@ if(CMAKE_SIZEOF_VOID_P EQUAL 4)
         --set xcc-lists=4194304
         --set xcc-rawinit=20971520
         --set xcc-words=12582912
-        --set xcc-data=33554432)
+        --set xcc-data=33554432
+        --set xcc-opt-blk=65536 --set xcc-opt-lab=262144)
 else()
     set(xcc_set ${xcc_host_target_arg}
         --set xcc-wide=1
