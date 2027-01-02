@@ -1144,6 +1144,11 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
                     -DPYTHON=${Python3_EXECUTABLE} -DSRC=${PROJECT_SOURCE_DIR}
                     -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_min_base
                     -P ${cc_t}/minbase.cmake)
+            add_test(NAME xcc_pe_stack_probe
+                COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DCBCAOT=$<TARGET_FILE:cbcaot>
+                    ${cc_pe_exec_args} -DCC=${CMAKE_C_COMPILER} -DSRC=${PROJECT_SOURCE_DIR}
+                    -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_pe_stack_probe
+                    -P ${cc_t}/pe_stack_probe.cmake)
             if(WIN32)
                 set_tests_properties(xcc_pe_exec PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: native PE ABI")
                 add_test(NAME xcc_pe_runtime_above_image

@@ -2864,13 +2864,33 @@
                          (rec-x86-at (rec-form movq.xmm.xmm/m64) v +x86-ret0+ (* 8 (- g 8)) 0)
                          (rec-x86-at (rec-form movd.xmm.r/m32) v +x86-ret0+ (* 8 (- g 8)) 0))))
 
+(defun rec-x86-sub-sp-probe (bytes)
+  "Subtract BYTES from RSP, probing each 4 KiB guard page when *rec-aot-stack-probe* is 1 and BYTES >= 4096.
+   Clobbers +x86-ret0+ (RAX) and flags; preserves all ABI argument and callee-saved registers."
+  (declare (type u32 bytes))
+  (if (and (= *rec-aot-stack-probe* 1) (>= bytes 4096))
+      (let ((pages (ash bytes -12)) (rem (logand bytes 4095)))
+        (declare (type u32 pages rem))
+        (rec-x86 (rec-form mov.r32.imm32) 0 +x86-ret0+ 0 pages)
+        (let ((loop-at *rec-pos*))
+          (declare (type u32 loop-at))
+          (rec-x86 (rec-form sub.r/m64.imm32) 0 +x86-sp+ 0 4096)
+          (rec-x86-at (rec-form test.r/m32.r32) +x86-ret0+ +x86-sp+ 0 0)
+          (rec-x86 (rec-form sub.r/m32.imm8) 0 +x86-ret0+ 0 1)
+          (rec-x86 (rec-form jne.rel32) 0 0 0 (wrap 32 (- loop-at (+ *rec-pos* 2 +x86-rel32-bytes+)))))
+        (when (> rem 0)
+          (rec-x86 (rec-form sub.r/m64.imm32) 0 +x86-sp+ 0 rem)
+          (rec-x86-at (rec-form test.r/m32.r32) +x86-ret0+ +x86-sp+ 0 0)))
+      (rec-x86 (rec-form sub.r/m64.imm32) 0 +x86-sp+ 0 bytes))
+  nil)
+
 (defun rec-aot-direct-enter (total-bytes sp-off)
   "Direct host-ABI thunk prologue: save callee-saved regs from DEFABI, allocate stack ctx+CBC frame, set ctx & sp."
   (declare (type u32 total-bytes sp-off) (ignorable total-bytes sp-off))
   (x86-64-only
     (dotimes (i (length *rec-saved*))
       (rec-x86 (rec-glue :push) 0 (aref *rec-saved* i) 0 0))
-    (rec-x86 (rec-form sub.r/m64.imm32) 0 +x86-sp+ 0 (rec-x86-direct-frame-adj total-bytes))
+    (rec-x86-sub-sp-probe (rec-x86-direct-frame-adj total-bytes))
     (setq *rec-aot-thunk-sub* *rec-pos*)
     (rec-mov (rec-reg :context) +x86-sp+)
     (rec-x86-at (rec-form lea.r64.m) (rec-aot-sp-reg) +x86-sp+ sp-off 0)
@@ -2902,7 +2922,7 @@
   (declare (type u32 bytes slot) (ignorable bytes slot))
   (x86-64-only
     (rec-x86 (rec-glue :push) 0 (rec-aot-sp-reg) 0 0)
-    (rec-x86 (rec-form sub.r/m64.imm32) 0 +x86-sp+ 0 bytes)
+    (rec-x86-sub-sp-probe bytes)
     (setq *rec-aot-thunk-sub* *rec-pos*)
     (rec-x86-at (rec-form lea.r64.m) (rec-aot-sp-reg) +x86-sp+ bytes 0)
     (when (/= slot 0)
