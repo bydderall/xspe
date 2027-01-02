@@ -52,6 +52,8 @@
         (ppu-pc cpu) pc
         (ppu-npc cpu) pc
         (ppu-exc cpu) 0)
+  ;; the tests run chains themselves, outside the run loop that binds the interpreter's entry table into the record
+  (rec-entries-bind ppu cpu)
   nil)
 
 (defun test-oea64-fp-link ()
