@@ -868,12 +868,20 @@
   nil)
 
 (defun rec-vslot-want (off)
-  "preferred vector destination for 128-bit state slot OFF: its static alias register, or +no-reg+"
+  "preferred vector destination for 128-bit state slot OFF: its static alias register, else the one whose dynamic cache
+   entry is the slot's value until now, which the write ends, or +no-reg+"
   (declare (type u32 off))
   (let ((s (rec-vslot-find off)))
     (declare (type u8 s))
     (when (and (< s +rec-vslot-max+) (/= (aref *rec-vslot-reg* s) +no-reg+))
       (return-from rec-vslot-want (aref *rec-vslot-reg* s))))
+  (when (rec-vc-active-p)
+    (let ((ci (rec-vc-find off)))
+      (declare (type u8 ci))
+      (when (< ci +rec-nvscratch+)
+        (setq *rec-vfree* (logand *rec-vfree* (lognot (ash 1 ci))))
+        (when (>= ci *rec-nvtemp*) (setq *rec-nvtemp* (1+ ci)))
+        (return-from rec-vslot-want (aref *rec-vscratch* ci)))))
   +no-reg+)
 
 (defun rec-vslot-in (off)

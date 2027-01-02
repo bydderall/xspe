@@ -75,7 +75,9 @@ F2E00010
 9E660008
 F9000E88
 A64 tiles priced as written: 1700, not checked: 142
-A64 tied V tiles with the operand in a live alias, priced as written with one copy of 377 units: 87
+A64 tied V tiles with the operand in a live alias, priced as written with copies of 377 units: 87
+A64 tied V tiles with the operand in the vector cache, priced as written with copies of 377 units: 87
+A64 tied V tiles with the operand's own cache entry as the result, priced as written with copies of 0 units: 87
 A64 vslot aliasing: read-first, write-first, and banned checks ok
 the table probe's stub, 40 words:
 AA0E03EB

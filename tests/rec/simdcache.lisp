@@ -7,6 +7,7 @@
 ;;;;   6. FastMem mid-block fault precision with 8 dirty vector registers across fault boundary
 ;;;;   7. Diamond if/else/join with live dirty vector registers on both fall-through and taken arms
 ;;;;   8. Self-loop SIMD accumulation parity across 16 iterations
+;;;;   9. A register's new value over its old one, dirty in the cache: as both operands, as either one, then a way out or a fault
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (in-package :rec)
@@ -230,11 +231,32 @@
                 (w 'isa.a64::fmla-advsimd-vec :q 1 :sz 0 :rd 15 :rn 16 :rm 17)
                 (w 'isa.a64::fmadd-float :ftype 1 :rd 14 :rn 16 :rm 17 :ra 18)
                 (w 'isa.a64::eor-advsimd :q 1 :rd 15 :rn 14 :rm 19)
-                (w 'isa.a64::brk :imm16 0))))
+                (w 'isa.a64::brk :imm16 0)))
+          ;; Prog 9: V14 and V15, dirty in the cache (V0..V13 static), written over by instructions that read them twice,
+          ;; as the operand that the host's form writes over, and as the other one; then a branch out and a load that may fault
+          (p9 (append
+                (loop for rd from 4 to 13
+                      collect (w 'isa.a64::add-advsimd-single-simd :q 1 :size 2 :rd rd :rn (- rd 4) :rm (- rd 3)))
+                (loop for rd from 10 to 13
+                      collect (w 'isa.a64::eor-advsimd :q 1 :rd rd :rn rd :rm (if (= rd 13) 0 (+ rd 1))))
+                (list
+                  (w 'isa.a64::add-advsimd-single-simd :q 1 :size 2 :rd 14 :rn 0 :rm 1)
+                  (w 'isa.a64::sub-advsimd-single-simd :q 1 :size 2 :rd 15 :rn 2 :rm 3)
+                  (w 'isa.a64::add-advsimd-single-simd :q 1 :size 2 :rd 14 :rn 14 :rm 14)
+                  (w 'isa.a64::mul-advsimd-vec :q 1 :size 2 :rd 15 :rn 15 :rm 15)
+                  (w 'isa.a64::sub-advsimd-single-simd :q 1 :size 2 :rd 15 :rn 14 :rm 15)
+                  (w 'isa.a64::sub-advsimd-single-simd :q 1 :size 2 :rd 14 :rn 14 :rm 15)
+                  (w 'isa.a64::mla-advsimd-vec :q 1 :size 2 :rd 14 :rn 14 :rm 15)
+                  (w 'isa.a64::mla-advsimd-vec :q 1 :size 2 :rd 15 :rn 14 :rm 15)
+                  (w 'isa.a64::cbnz-64 :rt 0 :imm19 4)
+                  (w 'isa.a64::sub-advsimd-single-simd :q 1 :size 2 :rd 14 :rn 15 :rm 14)
+                  (w 'isa.a64::ldr-64-uimm :rt 7 :rn 1 :imm12 2)
+                  (w 'isa.a64::add-advsimd-single-simd :q 1 :size 2 :rd 15 :rn 15 :rm 15)
+                  (w 'isa.a64::brk :imm16 0)))))
       `(progn
          ,@(loop for (sym lst) in (list (list '*sc-p1* p1) (list '*sc-p2* p2) (list '*sc-p3* p3)
                                         (list '*sc-p4* p4) (list '*sc-p5* p5) (list '*sc-p6* p6)
-                                        (list '*sc-p7* p7) (list '*sc-p8* p8))
+                                        (list '*sc-p7* p7) (list '*sc-p8* p8) (list '*sc-p9* p9))
                  append `((declaim (type (simple-array u32 (,(length lst))) ,sym))
                           (defparameter ,sym
                             (make-array ,(length lst) :element-type 'u32 :initial-contents ',lst))))))))
@@ -438,4 +460,21 @@
     (let ((na (a64-run *sc-a* +sc-none+ 200))
           (nb (rec-run *sc-b* +sc-none+ 200)))
       (sc-report "dynamic-want-adopt-parity" (and (= na nb) (sc-same-p *sc-a* *sc-b*)))))
+
+  ;; Test 9: a register written over in its own cache entry: the whole block, its branch out (X0), and a fault (X1)
+  (let ((pc (+ +sc-org+ #x800)) (ok t))
+    (declare (type u64 pc))
+    (sc-load-prog pc *sc-p9*)
+    (rec-reset)
+    (dotimes (k 4)
+      (let ((x0 (ldb (byte 1 0) k)) (x1 (if (logbitp 1 k) +sc-oob+ +sc-data+)))
+        (declare (type u64 x0 x1))
+        (sc-seed-cpu *sc-a* pc)
+        (setf (aref (a64-x *sc-a*) 0) x0 (aref (a64-x *sc-a*) 1) x1)
+        (sc-seed-cpu *sc-b* pc)
+        (setf (aref (a64-x *sc-b*) 0) x0 (aref (a64-x *sc-b*) 1) x1)
+        (let ((na (a64-run *sc-a* +sc-none+ 200))
+              (nb (rec-run *sc-b* +sc-none+ 200)))
+          (unless (and (= na nb) (sc-same-p *sc-a* *sc-b*)) (setq ok nil)))))
+    (sc-report "dirty-entry-written-over" ok))
   0)

@@ -7,3 +7,4 @@ simdcache: fastmem-dirty-vcache-fault PASS
 simdcache: diamond-both-arms PASS
 simdcache: self-loop-simd-accum PASS
 simdcache: dynamic-want-adopt-parity PASS
+simdcache: dirty-entry-written-over PASS

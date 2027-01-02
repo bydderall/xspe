@@ -282,7 +282,8 @@
 ;; The price of each A64 tile as the cover sees it (isel::a64-cost) is the price of the words that gen-plan
 ;; writes for it: each word decoded, priced by A64's cost model (isel::a64-form-units). The length
 ;; (isel::a64-tile-bytes) is the length written. The operands are registers that hold their values (GPR and V
-;; aliases, a tied V operand in a temporary) or an immediate, and the words count from the tile's first form, so a
+;; aliases, a tied V operand in a temporary: the block's vector cache is off, A64EMIT-TIED-COPIES has its entries) or an
+;; immediate, and the words count from the tile's first form, so a
 ;; copy or a load of an operand is not the tile's. Not checked: a call and an :smem access (no known length), the
 ;; carry-chain and EXTR search tiles (gen-plan writes no such node), and the V-hosted scalar FP tiles (their
 ;; operands are loaded from state; their :xmm forms are checked).
@@ -340,14 +341,17 @@
 (setf (aref *rec-alias* 0) 9 (aref *rec-alias* 1) 10 (aref *rec-alias* 2) 12 (aref *rec-alias* 3) 13)
 (setf (aref *rec-valias* 0) 24 (aref *rec-valias* 1) 25 (aref *rec-valias* 2) 26
       *rec-valias-mask* (logior (ash 1 24) (ash 1 25) (ash 1 26)))
+(setq *rec-vc-on* 0)
 (a64emit-tile-prices)
+(setq *rec-vc-on* 1)
 
 ;; The copy of a tied operand is a price of where the operand lives (gen.lisp, "tied copies"), not of the tile.
-;; Each tied V tile again, its tied operand now the alias of a guest register that lives on after it (guest
-;; register 0, V24; the result in no alias): gen-plan copies the alias into the result's register before the
-;; form, so what it writes is the tile's price and one copy at the host's price of it (COPY-UNITS), the
-;; price that the placement uses.
-(defmacro a64emit-tied-copies ()
+;; Each tied V tile again, its tied operand in a register that lives on after it: gen-plan copies it into the
+;; result's register before the form, so what it writes is the tile's price and one copy at the host's price of it
+;; (COPY-UNITS), the price that the placement uses. That register is the alias of a guest register (0, V24; the
+;; result in no alias), then the block's vector cache entry of one (3). Where the result is that guest register's own
+;; new value, the form writes over the entry, and there is no copy.
+(defmacro a64emit-tied-copies (home want copies text)
   (let ((n 0) (copy (copy-units :v128)))
     `(progn
        ,@(loop for tl in (isel::a64-tiles)
@@ -355,13 +359,15 @@
                  collect (let* ((op (getf tl :op)) (kind (getf tl :rkind)) (okinds (getf tl :okinds))
                                 (plan `(:op ,op ,kind ,okinds
                                             ,@(loop for k in okinds for i from 0
-                                                    collect (if (consp k) '(:leaf 1) `(:leaf (:reg ,i))))))
-                                (units (+ (isel::a64-cost op kind) copy))
-                                (bytes (+ (isel::a64-tile-bytes op) 4)))
+                                                    collect (cond ((consp k) '(:leaf 1))
+                                                                  ((= i 0) `(:leaf (:reg ,home)))
+                                                                  (t `(:leaf (:reg ,i)))))))
+                                (units (+ (isel::a64-cost op kind) (* copies copy)))
+                                (bytes (+ (isel::a64-tile-bytes op) (* 4 copies))))
                            (unless (eql (tied-operand plan) 0)
                              (error "A64 tile ~S is :tied, and TIED-OPERAND does not name its first operand" op))
                            (incf n)
-                           (multiple-value-bind (forms result vars) (gen-plan plan kind 255)
+                           (multiple-value-bind (forms result vars) (gen-plan plan kind want)
                              (declare (ignore result))
                              `(let ((p0 *rec-pos*) (p 0))
                                 (rec-begin-insn) (rec-vec-begin)
@@ -371,15 +377,17 @@
                                   ,@(nthcdr (length okinds) forms))
                                 (let ((u (a64emit-written-units p)) (b (- *rec-pos* p)))
                                   (unless (and (= u ,units) (= b ,bytes))
-                                    (error ,(format nil "A64 tile ~S, tied operand in a live alias: gen-plan wrote ~~D ~
-                                                         bytes, ~~D units; the tile and its copy count ~D bytes, ~D units"
-                                                    op bytes units)
+                                    (error ,(format nil "A64 tile ~S, ~A: gen-plan wrote ~~D bytes, ~~D units; the tile ~
+                                                         and its copies count ~D bytes, ~D units" op text bytes units)
                                            b u)))
                                 (setq *rec-pos* p0)))))
-       (format t "A64 tied V tiles with the operand in a live alias, priced as written with one copy of ~D units: ~D~%"
-               ,copy ,n))))
+       (format t "A64 tied V tiles with ~A, priced as written with copies of ~D units: ~D~%"
+               ,text ,(* copies copy) ,n))))
 
-(a64emit-tied-copies)
+(a64emit-tied-copies 0 255 1 "the operand in a live alias")
+(a64emit-tied-copies 3 255 1 "the operand in the vector cache")
+(a64emit-tied-copies 3 (rec-vec-want 3) 0 "the operand's own cache entry as the result")
+(rec-vc-invalidate-all)
 
 ;; Wave 2 (#1992): A64 block-level 128-bit :slot vector aliasing (read-first, write-first, banned)
 (let ((slot-off #x400)
