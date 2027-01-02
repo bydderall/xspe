@@ -11,7 +11,8 @@
 ;;;; (data-addr); its labels are code labels of this place alone (GFIRST). It stays a call when the body calls
 ;;;; setjmp, when the function takes variable arguments or more than MAXARG, when it is INL_SELF deep in its
 ;;;; own bodies or bodies are INL_NEST deep, or when its registers would pass the deepest value; for an
-;;;; always_inline function the second pass says so in a note.
+;;;; always_inline function the second pass says so in a note. In a function that bodies in place made INL_LARGE nodes
+;;;; longer, the calls outside of loops stay calls, but for bodies about as short as the call (INL-LARGE-P).
 
 (in-package :xcc)
 
@@ -175,6 +176,14 @@
     (scr-udec v)
     (lerr-scr s)))
 
+(defvar *inl-grown* 0 "the nodes of the bodies in place in the function being lowered")
+(declaim (type (unsigned-byte 32) *inl-grown*))
+(defun inl-large-p (s np depth)
+  "does the call of the static function S, of NP parameters and the nodes that INL-SCAN counted, DEPTH loops deep, stay a
+   call because the function that has it is long already? One that is only run through is not faster for the next copy"
+  (declare (type (unsigned-byte 32) s np depth))
+  (and (= depth 0) (> *inl-grown* +inl-large+) (/= (lw callcnt s) 1) (> *sc-nodes* (* 4 (+ np 2)))))
+
 (defconstant +inl-loop-nodes+ 380)
 (defconstant +inl-loop-decls+ 96)
 (defvar *inl-loop-depth* 0)
@@ -211,8 +220,8 @@
   (declare (type (unsigned-byte 32) n d))
   (let ((callee (ca a n)) (s 0) (fn 0) (ft 0) (np 0) (rt 0) (mark (lw nisym)) (regs 0) (self 0)
         (ngoto (lw ngoto)) (gfirst (lw gfirst)) (db (lw db)) (xunit 0) (saved-cur (lw cur)) (dk 0)
-        (scoped 0) (outer *inl-loop-depth*) (depth (lw nodeaux n)))
-    (declare (type (unsigned-byte 32) callee s fn ft np rt mark regs self ngoto gfirst db xunit saved-cur dk scoped outer depth))
+        (scoped 0) (outer *inl-loop-depth*) (depth (lw nodeaux n)) (nodes 0))
+    (declare (type (unsigned-byte 32) nodes callee s fn ft np rt mark regs self ngoto gfirst db xunit saved-cur dk scoped outer depth))
     (when (or (/= (ca kind callee) +ca-id+) (/= (sy kind (ca iv callee)) +cs-func+)) (return-from inl-call 0))
     (setq s (ca iv callee) fn (sy decl s))
     (when (and (= (lw no-opt) 0) (= (logand (sy attr s) +cs-attr-weak+) 0)
@@ -237,7 +246,7 @@
     (setq *sc-nodes* 0 *sc-decls* 0 *sc-bad* 0 *sc-xbad* 0)
     (setq *sc-cycle* 0)
     (setq regs (inl-scan (ca a fn)))
-    (setq regs (+ regs *sc-decls*))
+    (setq regs (+ regs *sc-decls*) nodes *sc-nodes*)
     (when (and (/= xunit 0) (or (/= *sc-xbad* 0) (> *sc-nodes* 16)))
       (return-from inl-call 0))
     (when (> (lw ninl) 0) (setq depth (max depth outer)))
@@ -252,7 +261,8 @@
       (declare (type (unsigned-byte 32) lim))
       (when (and (= xunit 0) (= (logand (sy inl s) +cs-inl-always+) 0)
                  (or (/= (sy stclass s) +st-static+)
-                     (> *sc-nodes* lim)))
+                     (> *sc-nodes* lim)
+                     (and (= (lw no-opt) 0) (inl-large-p s np depth))))
         (return-from inl-call 0)))
     (when (or (= *sc-bad* 1) (= (ct variadic ft) 1) (> np +maxarg+) (/= np (ca c n)))
       (when (= (inl-note-head s) 1)
@@ -286,6 +296,7 @@
       (return-from inl-call 0))
     (deep (+ d np 1))
     (unless (lw-ok) (return-from inl-call 1))
+    (setq *inl-grown* (+ *inl-grown* nodes))
     (dotimes (i np)
       (argument n ft i (+ d i))
       (unless (lw-ok) (return-from inl-call 1)))

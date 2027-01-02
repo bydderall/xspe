@@ -657,7 +657,7 @@
                            (name-is (sy name s) "xcc_thread_tramp"))
                        1 0))
       (ir-label (lw fnlab s))
-      (setf (lw retlab) (ir-exit-new) (lw ngoto) 0 (lw gfirst) 0)
+      (setf (lw retlab) (ir-exit-new) (lw ngoto) 0 (lw gfirst) 0 *inl-grown* 0)
       (labels* (ca a fn))
       (bail)
       (setq frame (if (= (lw pass) 2) (frame-bytes (lw saves fi) (lw locs fi)) 16))
