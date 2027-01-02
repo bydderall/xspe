@@ -1153,6 +1153,19 @@ static void test_pipeline_pending(void)
 			_exit(3);
 		if (!other_kernel(sd))
 			_exit(5);
+#ifdef GPU_FORKS
+		/* The parent still has a driver thread. Its child has none. */
+		if (!gpu_fork_guard_locked())
+			_exit(6);
+		sd->dev = (VkDevice)(uintptr_t)1;
+		g_vk.vs_open = 1;
+		pid_t child = fork();
+		if (!child)
+			_exit(ctil_gpu_compile_pending() || sd->ready);
+		int status;
+		if (child < 0 || waitpid(child, &status, 0) != child || !WIFEXITED(status) || WEXITSTATUS(status))
+			_exit(7);
+#endif
 		ctil_gpu_finish_exit(0, fake_cache_abort);
 		_exit(4);
 	}

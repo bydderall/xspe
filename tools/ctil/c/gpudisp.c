@@ -209,6 +209,7 @@ static void gpu_cfg_unlock(void) { pthread_mutex_unlock(&g_gpu_cfg_mu); }
  * closed before a fork; what the probes measured stays, and each process opens its own at its next dispatch. */
 #define GPU_FORKS 1
 static void gpu_devs_close_locked(void);
+static void gpu_fork_child(void);
 static void gpu_before_fork(void)
 {
 	gpu_lock();
@@ -220,7 +221,7 @@ static int gpu_fork_guard_locked(void)
 	static int on;
 	ctil_gpu_prepare_fork();
 	if (!on)
-		on = pthread_atfork(gpu_before_fork, gpu_unlock, gpu_unlock) == 0;
+		on = pthread_atfork(gpu_before_fork, gpu_unlock, gpu_fork_child) == 0;
 	return on;
 }
 #elif defined(_WIN32) && !defined(CTIL_NO_POOL) && !defined(__xspe_cc__)
@@ -693,6 +694,7 @@ static uint64_t kdesc_xfer_bytes_for_slot(uint32_t slot, const struct ctil_gpu_k
 
 static CTIL_GPU_TLS uint64_t vk_compile_ns;
 static CTIL_GPU_TLS int vk_compiling;
+static CTIL_GPU_TLS uint64_t vk_budget_ns;
 static uint64_t g_last_vk_exec_ns; /* steady-state GPU submit..wait duration (Vulkan or raw AMDGPU) */
 
 /* What a device may be asked for, since it may draw a screen, and may hang. A wait for it ends (the raw AMD back end's has
@@ -5556,19 +5558,25 @@ static struct vk_compile *vk_compile_start(VkDevice dev, VkPipelineLayout layout
 	return NULL;
 }
 
-/* Only calibration and explicit dispatch lack a CPU body. They can wait
- * up to the existing device deadline. Batch callers always poll. */
-static int vk_compile_ready(struct vk_compile *j, int wait)
+/* A batch may spend at most its projected saving. Even successive
+ * batches cannot extend the original compiler deadline. */
+static int vk_compile_ready(struct vk_compile *j, uint64_t wait)
 {
 	uint64_t ns;
 	int done = gpu_atomic_load_i(&j->done);
-	if (!done && wait && !j->warned) {
+	if (!done && wait) {
+		uint64_t age = probe_now_ns() - j->start;
+		uint64_t left = age < j->limit ? j->limit - age : 0;
+		if (wait > left)
+			wait = left;
+	}
+	if (!done && wait) {
 #ifdef _WIN32
-		WaitForSingleObject(j->thread, (uint32_t)((j->limit - 1) / 1000000u + 1));
+		WaitForSingleObject(j->thread, (uint32_t)(wait / 1000000u));
 #else
 		struct timespec until;
 		if (!clock_gettime(CLOCK_REALTIME, &until)) {
-			ns = (uint64_t)until.tv_nsec + j->limit;
+			ns = (uint64_t)until.tv_nsec + wait;
 			until.tv_sec += ns / 1000000000u;
 			until.tv_nsec = (long)(ns % 1000000000u);
 			pthread_mutex_lock(&j->mu);
@@ -5625,7 +5633,7 @@ static int probe_make_alu_pipeline(struct vk_session *vs, const VkPhysicalDevice
 
 	job = vk_compile_start(dev, pl, sm, d_ccp, 0, 0, ctil_gpu_kernel_key(spv, sizeof spv / sizeof *spv),
 	                       pp->vendorID, pp->deviceID);
-	if (job && !vk_compile_ready(job, 1)) {
+	if (job && !vk_compile_ready(job, job->limit)) {
 		/* No destruction beneath a driver still compiling on this private device. */
 		vs->borrowed = 1;
 		gpu_atomic_store_i(&vk_abandoned, 1);
@@ -6690,6 +6698,16 @@ static void vk_devs_close_locked(void)
 }
 
 #ifdef GPU_FORKS
+static void gpu_fork_child(void)
+{
+	/* The prepare hook has already detached the jobs and device handles.
+	 * Only the parent can still have a thread inside the driver. */
+	gpu_atomic_store_i(&vk_abandoned, 0);
+	vk_compiling = 0;
+	vk_compile_ns = 0;
+	gpu_unlock();
+}
+
 static void gpu_devs_close_locked(void)
 {
 	vk_devs_close_locked();
@@ -7195,7 +7213,7 @@ static VkPipeline vk_get_pipeline_locked(struct vk_slot_dev *sd, const uint32_t 
 collect:
 	if (pe->job) {
 		/* Explicit SPIR-V dispatch uses the module's own local size. */
-		if (!vk_compile_ready(pe->job, wg_size == 0)) {
+		if (!vk_compile_ready(pe->job, wg_size ? vk_budget_ns : pe->job->limit)) {
 			vk_compiling = 1;
 			return VK_NULL_HANDLE;
 		}
@@ -7684,6 +7702,7 @@ static int gpudisp_get_cached_slot(const struct ctil_gpu_kernel_desc *kd, uint32
 }
 
 #ifdef GPU_FORKS
+static void gpu_fork_child(void) { gpu_unlock(); }
 static void gpu_devs_close_locked(void)
 {
 	uint32_t i;
@@ -8892,6 +8911,7 @@ void ctil_gpu_for(void (*fn)(void *, uint32_t), void *ctx, uint32_t n,
 		req.groups_z = 1u;
 		req.est_ns = gpu_total / UINT64_C(1000000);
 		req.most_ns = force_gpu ? UINT64_MAX : CTIL_GPU_MOST_NS;
+		vk_budget_ns = cpu_total > gpu_total ? (cpu_total - gpu_total) / UINT64_C(1000000) : 0;
 		vk_compiling = 0;
 		vk_compile_ns = 0;
 		g_gpu_long_ns = 0;
@@ -9025,6 +9045,7 @@ void ctil_gpu_for(void (*fn)(void *, uint32_t), void *ctx, uint32_t n,
 		}
 	}
 	g_batch_ns = g_last_vk_exec_ns ? g_last_vk_exec_ns : (t_disp1 > t_disp0 ? t_disp1 - t_disp0 : 1u);
+	g_gpu_stats.pipeline_ns += vk_compile_ns;
 	g_gpu_stats.gpu_dispatches++;
 	g_gpu_stats.device_ns += t_disp1 > t_disp0 ? t_disp1 - t_disp0 : 0;
 	g_gpu_stats.ro_resident_hits += ro_hit_cnt;
@@ -9041,14 +9062,13 @@ void ctil_gpu_for(void (*fn)(void *, uint32_t), void *ctx, uint32_t n,
 	g_gpu_stats.last_n = n;
 	g_gpu_stats.last_dispatch_fs = t_disp1 > t_disp0 ? (t_disp1 - t_disp0) * UINT64_C(1000000) : 0;
 	{
-		/* Charge compilation once. Keep filtering launch and transfer jitter on warm batches. */
+		/* record steady-state kernel execution time (excluding cold pipeline compilation) into adaptive cache
+		 * when compute clearly exceeds fixed launch+transfer overhead (avoiding clock/DMA jitter on tiny kernels) */
 		uint64_t fixed = probe_batch_fs(&probe, 0u, 0u, up_bytes + rb_bytes);
 		uint64_t steady_fs = g_last_vk_exec_ns ? g_last_vk_exec_ns * UINT64_C(1000000)
 		                                       : g_gpu_stats.last_dispatch_fs;
-		if (vk_compile_ns || steady_fs > sat_mul_u64(fixed, UINT64_C(2))) {
-			uint64_t cold = sat_mul_u64(vk_compile_ns, UINT64_C(1000000));
-			uint64_t exec_fs = steady_fs > fixed ? steady_fs - fixed : 0;
-			exec_fs = cold > UINT64_MAX - exec_fs ? UINT64_MAX : cold + exec_fs;
+		if (steady_fs > sat_mul_u64(fixed, UINT64_C(2))) {
+			uint64_t exec_fs = steady_fs - fixed;
 			rt_observe_kernel_locked(slot.index, g_gpu_stats.last_key, n, wg_size, exec_fs);
 		}
 	}

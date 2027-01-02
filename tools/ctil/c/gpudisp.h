@@ -194,6 +194,7 @@ struct ctil_gpu_stats {
 	uint64_t long_fallbacks; /* dispatches with a part too long for a device that may draw a screen: run again on the CPU */
 	uint64_t small_skips;     /* loops that ctil_passplan_pick left on the CPU unasked: under CTIL_GPU_PROBE_MIN_MC */
 	uint64_t no_device_skips; /* and those it had no device with a price for */
+	uint64_t pipeline_ns;    /* creation time, separate from the steady per-item price */
 	uint64_t device_ns;      /* the wall time of the dispatches whose results were taken, uploads and readbacks too */
 	uint32_t last_slot;
 	uint32_t last_groups_x;
