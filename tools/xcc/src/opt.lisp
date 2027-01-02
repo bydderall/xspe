@@ -57,6 +57,8 @@
   ;; One source generation per permutation. A zero byte denotes a zero lane.
   ;; An entirely empty map means the register is its own (opaque) source.
   (rgen +opt-regs+) (rsource +opt-regs+) (rlanes +opt-regs+ (unsigned-byte 64))
+  ;; the registers that a word since the last opt-fwd-reset names as its D: no other one has a state to forget
+  (nknown) (known +opt-regs+) (known-p +opt-regs+ (unsigned-byte 8))
   (rcopy +opt-regs+ (unsigned-byte 16))        ; s + 1 if reg r holds exact 64-bit value of reg s, else 0
   (rkonst-ok +opt-regs+ (unsigned-byte 8))     ; 1 if reg r holds known non-addr 64-bit constant
   (rkonst-v +opt-regs+ (unsigned-byte 64))
@@ -128,6 +130,7 @@
   (sred-other +opt-regs+ (unsigned-byte 16))
   (sred-d +opt-regs+ (unsigned-byte 16))
   (ztest-k +opt-regs+)                         ; k + 1 of pending bnz/bz testing reg r (r dead after branch)
+  (npend) (pend +opt-regs+) (pend-p +opt-regs+ (unsigned-byte 8)) ; the registers that may have one of the three
   ;; basic-block LVN address-pinning scratch
   (nfree)
   (pin-mask nil (unsigned-byte 64))            ; bit (r - 16) set for r in 16..79 allocated by LVN pinning
@@ -493,11 +496,23 @@
     (declare (type (unsigned-byte 64) a64 a32) (type (unsigned-byte 32) b64 b32))
     (logior b64 b32)))
 
+(defun opt-fwd-know (r)
+  "R may have a state from here on"
+  (declare (type (unsigned-byte 32) r))
+  (when (and (< r +opt-regs+) (= (opt known-p r) 0))
+    (setf (opt known-p r) 1 (opt known (opt nknown)) r (opt nknown) (+ (opt nknown) 1)))
+  0)
+
 (defun opt-fwd-reset ()
-  (dotimes (r 256)
-    (setf (opt rgen r) r (opt rlanes r) 0
-          (opt rcopy r) 0 (opt rkonst-ok r) 0 (opt rzero-w r) 3 (opt rsext-w r) 3 (opt rfnonneg r) 0 (opt rbase r) 0
-          (opt rtrunc-src r) 0 (opt rcmpz-src r) 0 (opt rcmp-op r) 0 (opt rsub3-op r) 0))
+  "nothing is known of any register, slot or expression"
+  (dotimes (i (opt nknown))
+    (let ((r (opt known i)))
+      (declare (type (unsigned-byte 32) r))
+      (setf (opt known-p r) 0
+            (opt rgen r) r (opt rlanes r) 0
+            (opt rcopy r) 0 (opt rkonst-ok r) 0 (opt rzero-w r) 3 (opt rsext-w r) 3 (opt rfnonneg r) 0 (opt rbase r) 0
+            (opt rtrunc-src r) 0 (opt rcmpz-src r) 0 (opt rcmp-op r) 0 (opt rsub3-op r) 0)))
+  (setf (opt nknown) 0)
   (setf (opt copy-m0) 0 (opt copy-m1) 0 (opt copy-m2) 0 (opt copy-m3) 0
         (opt base-m0) 0 (opt base-m1) 0 (opt base-m2) 0 (opt base-m3) 0
         (opt dep-m0) 0 (opt dep-m1) 0 (opt dep-m2) 0 (opt dep-m3) 0
@@ -879,6 +894,7 @@
   (let ((fs (opt fn-start))
         (big (lw big (lw fi))))
     (declare (type (unsigned-byte 32) fs big))
+    (dotimes (i +opt-regs+) (opt-fwd-know i))
     (opt-fwd-reset)
     (dotimes (k n)
       (when (= (opt is-tgt k) 1) (opt-fwd-reset))
@@ -893,6 +909,7 @@
                (fl (opt wflag k))
                (lanes 0) (source 0))
           (declare (type (unsigned-byte 64) lanes) (type (unsigned-byte 32) idx op w d a b fl source) (type (unsigned-byte 64) v))
+          (opt-fwd-know d)
           ;; Step 1a: source copy propagation
           (cond
             ((or (opt-alu-dab-p op) (opt-fp-dab-p op)
@@ -1681,9 +1698,18 @@
                 (opt b-out (+ (* 4 bi) wi)) #xFFFFFFFFFFFFFFFF)))))
   1)
 
+(defun opt-bwd-pend (r)
+  "R, of which something is pending from here on"
+  (declare (type (unsigned-byte 32) r))
+  (when (= (opt pend-p r) 0) (setf (opt pend-p r) 1 (opt pend (opt npend)) r (opt npend) (+ (opt npend) 1)))
+  r)
+
 (defun opt-bwd-clear-pending ()
-  (dotimes (r 256)
-    (setf (opt coal-k r) 0 (opt sred-k r) 0 (opt ztest-k r) 0))
+  (dotimes (i (opt npend))
+    (let ((r (opt pend i)))
+      (declare (type (unsigned-byte 32) r))
+      (setf (opt pend-p r) 0 (opt coal-k r) 0 (opt sred-k r) 0 (opt ztest-k r) 0)))
+  (setf (opt npend) 0)
   0)
 
 (defun opt-bwd-cancel-dst (r)
@@ -1806,7 +1832,7 @@
                                 (opt-bwd-cancel-dst a)
                                 (setf (opt sred-k a) 0 (opt ztest-k a) 0)
                                 (if (and (= a-live 0) (/= eff-d +r-sp+) (/= a +r-sp+) (/= a +r-tp+))
-                                    (setf (opt coal-k a) (+ k 1) (opt coal-dst a) eff-d (opt coal-from eff-d) (+ a 1))
+                                    (setf (opt coal-k (opt-bwd-pend a)) (+ k 1) (opt coal-dst a) eff-d (opt coal-from eff-d) (+ a 1))
                                     (setf (opt coal-k a) 0 (opt ztest-k eff-d) 0))))))
 
                        ;; ---- Step 2d: general instruction ----
@@ -1884,16 +1910,16 @@
                                 (declare (type (unsigned-byte 32) sop))
                                 (cond
                                   ((= (opt-bit-get larr 0 b) 0)
-                                   (setf (opt sred-k b) (+ k 1) (opt sred-op b) sop (opt sred-w b) w
+                                   (setf (opt sred-k (opt-bwd-pend b)) (+ k 1) (opt sred-op b) sop (opt sred-w b) w
                                          (opt sred-other b) a (opt sred-d b) eff-d))
                                   ((and (= sop 1) (= (opt-bit-get larr 0 a) 0))
-                                   (setf (opt sred-k a) (+ k 1) (opt sred-op a) 1 (opt sred-w a) w
+                                   (setf (opt sred-k (opt-bwd-pend a)) (+ k 1) (opt sred-op a) 1 (opt sred-w a) w
                                          (opt sred-other a) b (opt sred-d a) eff-d)))))
 
                             ;; Record bnz/bz single-use zero-test candidate BEFORE marking d live!
                             (when (and (or (= op +o-bnz+) (= op +o-bz+))
                                        (= (opt-bit-get larr 0 d) 0))
-                              (setf (opt ztest-k d) (+ k 1))))
+                              (setf (opt ztest-k (opt-bwd-pend d)) (+ k 1))))
 
                           ;; Mark source registers live and cancel conflicting pending coalesces/sreds
                           (macrolet ((mark-rd (r)
