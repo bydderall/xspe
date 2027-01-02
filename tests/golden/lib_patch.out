@@ -49,5 +49,8 @@ yml hash mismatch: rc: ok
 yml hash mismatch: untouched: ok
 pnach staged: rc: ok
 pnach staged: bytes: ok
+patch: refused wrap.bps: target size 4294967296 exceeds staging
+bps 4GiB tgt-size wrap refused: ok
+record-add u32 len*2 overflow refused: ok
 lib_patch: 0 failures
 [exit 0]
