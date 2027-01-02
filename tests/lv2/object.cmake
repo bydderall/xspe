@@ -16,7 +16,7 @@ file(WRITE ${OUT}/inc/stdlib.h
     "#include <stddef.h>\nvoid qsort(void *at, size_t n, size_t size, int (*less)(const void *, const void *));\n")
 # the lv2 resolute has the program's main
 set(stack ${OUT}/stack.c)
-file(WRITE ${stack} "#define main object_main\n#include \"${SRC}/tests/xcc/objstack.c\"\n")
+file(WRITE ${stack} "#define main object_main\n#include \"${SRC}/tests/xcc/objstack.c\"\n#include \"${CMAKE_CURRENT_LIST_DIR}/objargs.c\"\n")
 
 function(program name)
     file(MAKE_DIRECTORY ${OUT}/${name})
@@ -45,7 +45,7 @@ endfunction()
 
 program(by_cc ${stack})
 set(want "${tty}")
-if(NOT want MATCHES "^depth 10000 500, cycles 0 1 2251\n.*\n123456789\nobject: PASS\n$")
+if(NOT want MATCHES "^depth 10000 500, cycles 0 1 2251\n.*\n123456789\nplaces 1 2 3 4 5 6 7 8 9 -10 -11 12 -1\n108126 -1234567884\nobject: PASS\n$")
     message(FATAL_ERROR "the build's compiler gives a program that prints:\n${want}")
 endif()
 foreach(opt -O0 -O2)
