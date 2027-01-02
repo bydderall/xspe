@@ -2826,7 +2826,7 @@ int64_t CTIL_N(host_cbc_sys)(uint32_t k, uint64_t a0, uint64_t a1, uint64_t a2, 
 	}
 	rt_err("cbc sys ");
 	rt_err_u64(k);
-	rt_err(": no such call (src/isa/cbc/sys.lisp: 1 to 84 reach the host, 0 ends the program in the bitcode): -ENOSYS\n");
+	rt_err(": no such call (src/isa/cbc/sys.lisp: 0 ends the program in the bitcode): -ENOSYS\n");
 	return -L_ENOSYS;
 }
 
