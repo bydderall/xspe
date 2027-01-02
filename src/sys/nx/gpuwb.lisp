@@ -1455,7 +1455,7 @@ ONLY when no remaining pending gfx-win-wb window overlaps that slot's rounded ho
   nil)
 
 (defun mx-gpuown-log-stats ()
-  "Print a 1-line shutdown summary of async GPU semaphore writes and CWB arm decline reasons when profiling is enabled."
+  "Print a shutdown summary when profiling is enabled: async GPU semaphore writes, CWB arm decline reasons, and the persistent buffers."
   (when (/= lib:*prof-enabled* 0)
     (say 0 "gpuown: sem-gpu=" (udec *mx-sem-gpu-writes*)
          " cwb-fail runs=" (udec *mx-gpuown-cwb-fail-runs*)
@@ -1463,7 +1463,10 @@ ONLY when no remaining pending gfx-win-wb window overlaps that slot's rounded ho
          " overlap=" (udec *mx-gpuown-cwb-fail-overlap*)
          " cap=" (udec *mx-gpuown-cwb-fail-cap*)
          " guard=" (udec *mx-gpuown-cwb-fail-guard*)
-         " disabled=" (udec *mx-gpuown-cwb-fail-disabled*)))
+         " disabled=" (udec *mx-gpuown-cwb-fail-disabled*))
+    (let ((pb present:*present-pbufcache*))
+      (say 0 "pbufcache: " (udec (present:pbc1-active pb)) " buffers in " (udec (present::pbc1-cap pb)) " places, hits="
+           (udec (present:pbc1-hits pb)) " evicts=" (udec (present:pbc1-evicts pb)))))
   nil)
 
 (defun mx-gpuown-non-resident-rts-protected-p ()

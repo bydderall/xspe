@@ -13,9 +13,10 @@
 #include <stdint.h>
 #include <string.h>
 
-#define PBUF_POOL_MAX_ENTRIES    256u
-#define PBUF_POOL_DEFAULT_BUDGET (UINT64_C(64) << 20)
-#define PBUF_POOL_MAX_RETIRE     512u
+#define PBUF_POOL_MAX_ENTRIES    16384u /* +PRESENT-PBUF-MOST+ of pbufcache.lisp */
+#define PBUF_POOL_DEFAULT_BUDGET (UINT64_C(256) << 20)
+#define PBUF_POOL_MAX_RETIRE     PBUF_POOL_MAX_ENTRIES
+#define PBUF_POOL_BUCKETS        (2u * PBUF_POOL_MAX_ENTRIES) /* a power of two */
 #define PBUF_MAX_DIRTY_RUNS      64u
 #define PBUF_PAGE_SHIFT          12u
 #define PBUF_PAGE_SIZE           (UINT32_C(1) << PBUF_PAGE_SHIFT)
@@ -33,7 +34,8 @@ struct pbuf_entry {
 	uint32_t slab_idx;
 	uint32_t active;
 	uint32_t prev; /* 1-based LRU list index, 0 = none */
-	uint32_t next; /* 1-based LRU list index, 0 = none */
+	uint32_t next; /* 1-based LRU list index, 0 = none; of a free entry: the next free one */
+	uint32_t chain; /* 1-based, the next entry in this handle's bucket, 0 = none */
 };
 
 struct pbuf_retired {
@@ -55,6 +57,9 @@ struct pbuf_pool {
 	uint32_t lru_head; /* 1-based least-recently-used entry, 0 = empty */
 	uint32_t lru_tail; /* 1-based most-recently-used entry, 0 = empty */
 	uint32_t nretired;
+	uint32_t used; /* entries above it were never taken */
+	uint32_t free_head; /* 1-based, 0 = none below USED */
+	uint32_t buckets[PBUF_POOL_BUCKETS]; /* 1-based, by handle */
 	struct pbuf_entry entries[PBUF_POOL_MAX_ENTRIES];
 	struct pbuf_retired retired[PBUF_POOL_MAX_RETIRE];
 };
@@ -112,6 +117,40 @@ static inline int pbuf_pool_touch(struct pbuf_pool *pool, uint32_t id)
 	return 1;
 }
 
+static inline uint32_t *pbuf_pool_bucket(struct pbuf_pool *pool, uint64_t handle)
+{
+	return &pool->buckets[(handle * UINT64_C(0x9E3779B97F4A7C15)) >> 32 & (PBUF_POOL_BUCKETS - 1u)];
+}
+
+/* the live entry of HANDLE, 1-based, or 0 */
+static inline uint32_t pbuf_pool_find(struct pbuf_pool *pool, uint64_t handle)
+{
+	uint32_t id;
+	if (!pool || !handle)
+		return 0u;
+	for (id = *pbuf_pool_bucket(pool, handle); id && pool->entries[id - 1u].handle != handle;)
+		id = pool->entries[id - 1u].chain;
+	return id;
+}
+
+/* the live entry ID is free again; who reads its buffer, and when that goes, is the caller's */
+static inline void pbuf_pool_forget(struct pbuf_pool *pool, uint32_t id)
+{
+	struct pbuf_entry *e = &pool->entries[id - 1u];
+	uint32_t *at = pbuf_pool_bucket(pool, e->handle);
+	while (*at && *at != id)
+		at = &pool->entries[*at - 1u].chain;
+	if (*at)
+		*at = e->chain;
+	pbuf_pool_lru_unlink(pool, id);
+	pool->live_bytes -= pool->live_bytes >= e->size ? e->size : pool->live_bytes;
+	if (pool->live_count > 0u)
+		pool->live_count--;
+	memset(e, 0, sizeof *e);
+	e->next = pool->free_head;
+	pool->free_head = id;
+}
+
 static inline int pbuf_pool_retire_entry(struct pbuf_pool *pool, uint32_t id, uint64_t retire_epoch)
 {
 	struct pbuf_entry *e;
@@ -121,20 +160,13 @@ static inline int pbuf_pool_retire_entry(struct pbuf_pool *pool, uint32_t id, ui
 	e = &pool->entries[id - 1u];
 	if (!e->active || pool->nretired >= PBUF_POOL_MAX_RETIRE)
 		return 0;
-	pbuf_pool_lru_unlink(pool, id);
 	r = &pool->retired[pool->nretired++];
 	r->handle = e->handle;
 	r->size = e->size;
 	r->epoch = retire_epoch;
 	r->slab_off = e->slab_off;
 	r->slab_idx = e->slab_idx;
-	if (pool->live_bytes >= e->size)
-		pool->live_bytes -= e->size;
-	else
-		pool->live_bytes = 0u;
-	if (pool->live_count > 0u)
-		pool->live_count--;
-	memset(e, 0, sizeof *e);
+	pbuf_pool_forget(pool, id);
 	return 1;
 }
 
@@ -162,7 +194,7 @@ static inline uint32_t pbuf_pool_alloc(struct pbuf_pool *pool, uint64_t handle, 
 	uint32_t slab_idx, uint64_t slab_off, uint64_t retire_epoch,
 	uint64_t *evicted_out, uint32_t *nevicted_out, uint32_t max_evicted)
 {
-	uint32_t i, id = 0u, nev = 0u;
+	uint32_t id, nev = 0u, *bucket;
 	struct pbuf_entry *e;
 	if (nevicted_out)
 		*nevicted_out = 0u;
@@ -207,15 +239,16 @@ static inline uint32_t pbuf_pool_alloc(struct pbuf_pool *pool, uint64_t handle, 
 	if ((pool->live_bytes > pool->budget_bytes || size > pool->budget_bytes - pool->live_bytes) ||
 	    pool->live_count >= PBUF_POOL_MAX_ENTRIES)
 		return 0u;
-	for (i = 0u; i < PBUF_POOL_MAX_ENTRIES; i++) {
-		if (!pool->entries[i].active) {
-			id = i + 1u;
-			break;
-		}
-	}
-	if (!id)
-		return 0u;
+	/* there are fewer live ones than entries: one was given back, or was never taken */
+	id = pool->free_head;
+	if (id)
+		pool->free_head = pool->entries[id - 1u].next;
+	else
+		id = ++pool->used;
 	e = &pool->entries[id - 1u];
+	bucket = pbuf_pool_bucket(pool, handle);
+	e->chain = *bucket;
+	*bucket = id;
 	e->handle = handle;
 	e->size = size;
 	e->last_use = ++pool->use_clock;
@@ -262,14 +295,15 @@ static inline void pbuf_pool_reset(struct pbuf_pool *pool, pbuf_destroy_fn destr
 	uint32_t i;
 	if (!pool)
 		return;
-	for (i = 0u; i < PBUF_POOL_MAX_ENTRIES; i++) {
-		if (pool->entries[i].active) {
-			if (destroy_cb)
-				destroy_cb(pool->entries[i].handle, pool->entries[i].slab_idx,
-					pool->entries[i].slab_off, pool->entries[i].size, ctx);
-			memset(&pool->entries[i], 0, sizeof pool->entries[i]);
-		}
+	for (i = 0u; i < pool->used; i++) {
+		if (pool->entries[i].active && destroy_cb)
+			destroy_cb(pool->entries[i].handle, pool->entries[i].slab_idx,
+				pool->entries[i].slab_off, pool->entries[i].size, ctx);
 	}
+	memset(pool->entries, 0, pool->used * sizeof pool->entries[0]);
+	memset(pool->buckets, 0, sizeof pool->buckets);
+	pool->used = 0u;
+	pool->free_head = 0u;
 	for (i = 0u; i < pool->nretired; i++) {
 		struct pbuf_retired r = pool->retired[i];
 		if (destroy_cb)

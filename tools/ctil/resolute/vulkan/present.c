@@ -409,6 +409,7 @@ static struct {
 	uint32_t rt_pool_n;
 	uint64_t rt_pool_bytes;
 	struct gpu_slab_pool img_slabs;
+	struct gpu_slab_pool pbuf_slabs; /* the buffers of pbuf_pool */
 	/* timeline-gated deferred destruction ring (image views, samplers, stream-out buffers) */
 	struct gpu_defer_ring defer_ring;
 	/* textures: the write-back buffer, the texture set layout */
@@ -1127,6 +1128,33 @@ static void vk_slab_free_cb(uint64_t backing, void *ctx)
 		vkFreeMemory(P.dev, (VkDeviceMemory)backing, NULL);
 }
 
+/* SIZE bytes of memory type T from POOL, which takes one more slab where none has the room -> its memory, or none */
+static VkDeviceMemory vk_slab_take(struct gpu_slab_pool *pool, uint32_t t, VkDeviceSize size, VkDeviceSize align,
+	struct gpu_slab_block *out)
+{
+	VkMemoryAllocateInfo ai;
+	VkDeviceMemory mem = VK_NULL_HANDLE;
+	uint64_t backing = 0u;
+	int si;
+	if (size == 0u || size > pool->max_alloc)
+		return VK_NULL_HANDLE;
+	if (gpu_slab_try_alloc(pool, t, (uint64_t)size, (uint64_t)align, out, &backing))
+		return (VkDeviceMemory)backing;
+	memset(&ai, 0, sizeof ai);
+	ai.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+	ai.allocationSize = (VkDeviceSize)pool->slab_size;
+	ai.memoryTypeIndex = t;
+	if (vkAllocateMemory(P.dev, &ai, NULL, &mem) != VK_SUCCESS)
+		return VK_NULL_HANDLE;
+	si = gpu_slab_add_slab(pool, t, (uint64_t)mem, pool->slab_size);
+	if (si < 0) {
+		vkFreeMemory(P.dev, mem, NULL);
+		return VK_NULL_HANDLE;
+	}
+	return gpu_slab_alloc_from_slab(&pool->slabs[si], (uint32_t)si, (uint64_t)size, (uint64_t)align, out) ? mem
+													  : VK_NULL_HANDLE;
+}
+
 static int alloc_dedicated_image_mem(VkImage img, VkMemoryRequirements *req, VkDeviceMemory *out_mem)
 {
 	VkMemoryAllocateInfo ai;
@@ -1192,45 +1220,11 @@ static int alloc_image_mem(VkImage img, VkMemoryRequirements *req, VkDeviceMemor
 	if (req->size > 0u && req->size <= P.img_slabs.max_alloc) {
 		int32_t t = memory_type(req->memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
 		if (t >= 0) {
-			uint64_t bk = 0u;
-			if (!gpu_slab_try_alloc(&P.img_slabs, (uint32_t)t, (uint64_t)req->size,
-						(uint64_t)req->alignment, out_block, &bk)) {
-				VkMemoryAllocateInfo ai;
-				VkDeviceMemory slab_mem = VK_NULL_HANDLE;
-				VkResult r;
-				memset(&ai, 0, sizeof ai);
-				ai.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
-				ai.allocationSize = (VkDeviceSize)P.img_slabs.slab_size;
-				ai.memoryTypeIndex = (uint32_t)t;
-				r = vkAllocateMemory(P.dev, &ai, NULL, &slab_mem);
-				if (r != VK_SUCCESS && drain_rt_pool() > 0u) {
-					if (gpu_slab_try_alloc(&P.img_slabs, (uint32_t)t, (uint64_t)req->size,
-							       (uint64_t)req->alignment, out_block, &bk)) {
-						*out_mem = (VkDeviceMemory)bk;
-						*out_off = (VkDeviceSize)out_block->off;
-						return 0;
-					}
-					r = vkAllocateMemory(P.dev, &ai, NULL, &slab_mem);
-				}
-				if (r == VK_SUCCESS && slab_mem) {
-					int si = gpu_slab_add_slab(&P.img_slabs, (uint32_t)t,
-								   (uint64_t)slab_mem,
-								   P.img_slabs.slab_size);
-					if (si < 0 || !gpu_slab_alloc_from_slab(&P.img_slabs.slabs[si],
-										(uint32_t)si,
-										(uint64_t)req->size,
-										(uint64_t)req->alignment,
-										out_block)) {
-						if (si < 0)
-							vkFreeMemory(P.dev, slab_mem, NULL);
-						bk = 0u;
-					} else {
-						bk = (uint64_t)slab_mem;
-					}
-				}
-			}
-			if (bk && out_block->active) {
-				*out_mem = (VkDeviceMemory)bk;
+			VkDeviceMemory mem = vk_slab_take(&P.img_slabs, (uint32_t)t, req->size, req->alignment, out_block);
+			if (!mem && drain_rt_pool() > 0u)
+				mem = vk_slab_take(&P.img_slabs, (uint32_t)t, req->size, req->alignment, out_block);
+			if (mem) {
+				*out_mem = mem;
 				*out_off = (VkDeviceSize)out_block->off;
 				return 0;
 			}
@@ -1391,6 +1385,25 @@ enum {
 	VKP_DEFER_PBUF = 4u
 };
 
+/* a persistent buffer's range of its slab: the pool's SLAB_OFF has the offset and, below it, the size, both under 4 GiB */
+static uint64_t vkp_pbuf_range(const struct gpu_slab_block *b) { return b->off << 32 | b->size; }
+
+static void vkp_pbuf_destroy_cb(uint64_t handle, uint32_t slab_idx, uint64_t range, uint64_t size, void *ctx)
+{
+	struct gpu_slab_block b;
+	(void)size;
+	(void)ctx;
+	if (!P.dev)
+		return;
+	if (handle)
+		vkDestroyBuffer(P.dev, (VkBuffer)(uintptr_t)handle, NULL);
+	b.slab = slab_idx;
+	b.active = 1u;
+	b.off = range >> 32;
+	b.size = range & UINT32_MAX;
+	gpu_slab_free(&P.pbuf_slabs, &b);
+}
+
 static void vkp_defer_free_cb(void *ctx, const struct gpu_defer_entry *e)
 {
 	(void)ctx;
@@ -1402,25 +1415,14 @@ static void vkp_defer_free_cb(void *ctx, const struct gpu_defer_entry *e)
 	} else if (e->kind == VKP_DEFER_SAMPLER) {
 		if (e->u0)
 			vkDestroySampler(P.dev, (VkSampler)(uintptr_t)e->u0, NULL);
-	} else if (e->kind == VKP_DEFER_SO_BUF || e->kind == VKP_DEFER_PBUF) {
+	} else if (e->kind == VKP_DEFER_PBUF) {
+		vkp_pbuf_destroy_cb(e->u0, e->flags, e->u1, 0u, NULL);
+	} else if (e->kind == VKP_DEFER_SO_BUF) {
 		if (e->u0)
 			vkDestroyBuffer(P.dev, (VkBuffer)(uintptr_t)e->u0, NULL);
 		if (e->u1)
 			vkFreeMemory(P.dev, (VkDeviceMemory)(uintptr_t)e->u1, NULL);
 	}
-}
-
-static void vkp_pbuf_destroy_cb(uint64_t handle, uint32_t slab_idx, uint64_t slab_off, uint64_t size, void *ctx)
-{
-	(void)slab_idx;
-	(void)size;
-	(void)ctx;
-	if (!P.dev)
-		return;
-	if (handle)
-		vkDestroyBuffer(P.dev, (VkBuffer)(uintptr_t)handle, NULL);
-	if (slab_off)
-		vkFreeMemory(P.dev, (VkDeviceMemory)(uintptr_t)slab_off, NULL);
 }
 
 static void vkp_reclaim_deferred(void)
@@ -4250,6 +4252,7 @@ int32_t CTIL_N(host_vkp_open)(uint32_t width, uint32_t height, uint32_t mode)
 		}
 	}
 	gpu_slab_pool_init(&P.img_slabs, GPU_SLAB_DEFAULT_SIZE, GPU_SLAB_MAX_ALLOC);
+	gpu_slab_pool_init(&P.pbuf_slabs, GPU_SLAB_MAX_ALLOC, GPU_SLAB_MAX_ALLOC);
 	if (make_upload())
 		goto open_fail_1;
 	{
@@ -4494,6 +4497,7 @@ void CTIL_N(host_vkp_close)(void)
 			(unsigned long long)P.tl.wait_skips, (unsigned long long)P.defer_ring.reclaimed_total);
 	gpu_defer_destroy(&P.defer_ring, vkp_defer_free_cb, NULL);
 	pbuf_pool_reset(&P.pbuf_pool, vkp_pbuf_destroy_cb, NULL);
+	gpu_slab_pool_destroy(&P.pbuf_slabs, vk_slab_free_cb, NULL);
 	for (i = 0; i < P.rt_pool_n; i++)
 		destroy_image(&P.rt_pool[i]);
 	P.rt_pool_n = 0;
@@ -11007,18 +11011,6 @@ void CTIL_N(host_vkp_cmd_draw_mesh_tasks)(uint64_t cb_h, uint32_t gx, uint32_t g
 #endif
 }
 
-static uint32_t vkp_pbuf_find_id(uint64_t handle)
-{
-	uint32_t i;
-	if (!handle)
-		return 0u;
-	for (i = 0u; i < PBUF_POOL_MAX_ENTRIES; i++) {
-		if (P.pbuf_pool.entries[i].active && P.pbuf_pool.entries[i].handle == handle)
-			return i + 1u;
-	}
-	return 0u;
-}
-
 uint32_t CTIL_N(host_vkp_pbuf_supported_p)(void)
 {
 	return (P.open && P.dev != VK_NULL_HANDLE) ? 1u : 0u;
@@ -11026,24 +11018,38 @@ uint32_t CTIL_N(host_vkp_pbuf_supported_p)(void)
 
 uint64_t CTIL_N(host_vkp_pbuf_alloc)(uint32_t bytes)
 {
+	VkBufferCreateInfo bi;
+	VkMemoryRequirements req;
 	VkBuffer buf = VK_NULL_HANDLE;
 	VkDeviceMemory mem = VK_NULL_HANDLE;
-	uint32_t id;
+	struct gpu_slab_block b = {0};
+	uint64_t backing = 0u;
+	int32_t t;
 	if (!P.open || !P.dev || bytes == 0u || (uint64_t)bytes > P.pbuf_pool.budget_bytes)
 		return 0u;
-	vkp_reclaim_deferred();
 	if (P.pbuf_pool.live_count >= PBUF_POOL_MAX_ENTRIES ||
 	    (uint64_t)bytes > P.pbuf_pool.budget_bytes - P.pbuf_pool.live_bytes)
 		return 0u;
-	if (make_buffer_in((VkDeviceSize)bytes,
-		    VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
-		    VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, &buf, &mem, NULL, NULL) != 0)
+	memset(&bi, 0, sizeof bi);
+	bi.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+	bi.size = bytes;
+	bi.usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+	if (vkCreateBuffer(P.dev, &bi, NULL, &buf) != VK_SUCCESS)
 		return 0u;
-	id = pbuf_pool_alloc(&P.pbuf_pool, (uint64_t)(uintptr_t)buf, (uint64_t)bytes,
-		0u, (uint64_t)(uintptr_t)mem, 0u, NULL, NULL, 0u);
-	if (id == 0u) {
+	vkGetBufferMemoryRequirements(P.dev, buf, &req);
+	t = memory_type(req.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+	if (t >= 0 && req.size <= P.pbuf_slabs.max_alloc) {
+		/* what the frames that are done gave back comes before one more slab */
+		if (!gpu_slab_try_alloc(&P.pbuf_slabs, (uint32_t)t, req.size, req.alignment, &b, &backing))
+			vkp_reclaim_deferred();
+		mem = b.active ? (VkDeviceMemory)backing
+			       : vk_slab_take(&P.pbuf_slabs, (uint32_t)t, req.size, req.alignment, &b);
+	}
+	if (!mem || vkBindBufferMemory(P.dev, buf, mem, b.off) != VK_SUCCESS ||
+	    !pbuf_pool_alloc(&P.pbuf_pool, (uint64_t)(uintptr_t)buf, (uint64_t)bytes, b.slab, vkp_pbuf_range(&b), 0u, NULL,
+		    NULL, 0u)) {
 		vkDestroyBuffer(P.dev, buf, NULL);
-		vkFreeMemory(P.dev, mem, NULL);
+		gpu_slab_free(&P.pbuf_slabs, &b);
 		return 0u;
 	}
 	return (uint64_t)(uintptr_t)buf;
@@ -11055,7 +11061,7 @@ void CTIL_N(host_vkp_pbuf_free)(uint64_t handle)
 	uint64_t epoch;
 	if (!P.open || !P.dev || !handle)
 		return;
-	id = vkp_pbuf_find_id(handle);
+	id = pbuf_pool_find(&P.pbuf_pool, handle);
 	if (id == 0u)
 		return;
 	epoch = (P.recording || gpu_slot_any(P.submitted, FRAMES_IN_FLIGHT))
@@ -11064,18 +11070,9 @@ void CTIL_N(host_vkp_pbuf_free)(uint64_t handle)
 	if (!pbuf_pool_free(&P.pbuf_pool, id, epoch)) {
 		vkp_reclaim_deferred();
 		if (!pbuf_pool_free(&P.pbuf_pool, id, epoch)) {
-			struct pbuf_entry *e = &P.pbuf_pool.entries[id - 1u];
-			uint64_t bh = e->handle, bm = e->slab_off, bsz = e->size;
-			if (gpu_defer_push(&P.defer_ring, epoch, VKP_DEFER_PBUF, 0u, bh, bm, NULL) == 0) {
-				pbuf_pool_lru_unlink(&P.pbuf_pool, id);
-				if (P.pbuf_pool.live_bytes >= bsz)
-					P.pbuf_pool.live_bytes -= bsz;
-				else
-					P.pbuf_pool.live_bytes = 0u;
-				if (P.pbuf_pool.live_count > 0u)
-					P.pbuf_pool.live_count--;
-				memset(e, 0, sizeof *e);
-			}
+			const struct pbuf_entry *e = &P.pbuf_pool.entries[id - 1u];
+			if (gpu_defer_push(&P.defer_ring, epoch, VKP_DEFER_PBUF, e->slab_idx, handle, e->slab_off, NULL) == 0)
+				pbuf_pool_forget(&P.pbuf_pool, id);
 		}
 	}
 }
@@ -11087,7 +11084,7 @@ uint32_t CTIL_N(host_vkp_pbuf_patch)(uint64_t handle, uint32_t dst_off, uint32_t
 	VkMemoryBarrier pre, post;
 	if (!P.open || !P.recording || !handle || bytes == 0u || P.up_n == 0u || P.up_chunk == 0u)
 		return 0u;
-	id = vkp_pbuf_find_id(handle);
+	id = pbuf_pool_find(&P.pbuf_pool, handle);
 	if (id == 0u || (uint64_t)dst_off + bytes > P.pbuf_pool.entries[id - 1u].size)
 		return 0u;
 	sk = upload_off / P.up_chunk;

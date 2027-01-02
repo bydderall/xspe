@@ -15,14 +15,19 @@
 ;;;;      word for what it made of them (stride, element, byte swap, restart index, packed so that two readings never
 ;;;;      have the same word). A lookup finds its own reading alone. Only bytes copied as they are can be patched or
 ;;;;      serve a shorter request: another reading is dropped when it was written, and its caller makes it again.
-;;;;   3. Host backends opt in by overriding the five NOTINLINE hooks below; non-GPU / SW backends keep
+;;;;   3. An entry that the frame being made or the one before it used is never put out for another (PRESENT-PBUF-RECENT-P):
+;;;;      draws come in the same order each frame, so the entry used least recently is the one that is needed next, and where
+;;;;      a frame asks for more than there is room for, each would put out the next. Where such entries have all the places
+;;;;      of a reading, and a quarter of all, the cache takes twice as many (PRESENT-PBUFCACHE-GROW), up to the arrays'
+;;;;      length: how many a scene needs, only the scene knows. What has no room then goes to the ring.
+;;;;   4. Host backends opt in by overriding the five NOTINLINE hooks below; non-GPU / SW backends keep
 ;;;;      the zero-cost default stubs.
 
 (in-package :present)
 
 (defconstant +present-pbuf-most+ 16384) ; the arrays' length: a battle frame of BLUS31197 asks for about 1,490 ranges
 (defmacro +present-pbuf-max-runs+ () 64)
-(defconstant +present-pbuf-default-budget+ (* 64 1024 1024))
+(defconstant +present-pbuf-default-budget+ (* 256 1024 1024))
 
 (declaim (notinline present-pbuf-supported-p present-pbuf-alloc present-pbuf-free
                     present-pbuf-patch present-pbuf-gpu-va present-pbuf-stage-bytes))
@@ -60,7 +65,7 @@
   0)
 
 (define-present-soa-struct present-pbufcache pbc1-
-  (cap 256 :type u32)     ; the entries in use, a power of two (PRESENT-PBUFCACHE-OPEN)
+  (cap 256 :type u32)     ; the entries in use, a power of two (PRESENT-PBUFCACHE-OPEN, -GROW)
   (least 8192 :type u32)  ; a buffer of fewer bytes is not kept
   (active 0 :type u32)
   (pbm-all 0 :type u8)
@@ -86,6 +91,8 @@
   (saved-bytes 0 :type u64)
   (promotes 0 :type u64)
   (evicts 0 :type u64)
+  (refused 0 :type u64)        ; readings that found no room among recent ones
+  (full-gen 0 :type u32)       ; the upload epoch + 1 in which the budget had no entry to give up: nobody looks again in it
   (invalidated 0 :type u64))
 
 (declaim (type present-pbufcache *present-pbufcache*))
@@ -94,9 +101,8 @@
 (defun present-pbuf-slot (pb address how)
   "Hash slot in [0, PBC1-CAP) for the reading HOW of guest buffer ADDRESS."
   (declare (type present-pbufcache pb) (type u64 address how))
-  (logand (logxor (wrap 32 (ash address -6))
-                  (wrap 32 (ash address -16))
-                  (wrap 32 (ash (wrap 64 (* how #x9E3779B97F4A7C15)) -32)))
+  ;; scattered: where neighbours lie in a row, another range that comes upon the row finds its four places taken
+  (logand (wrap 32 (ash (wrap 64 (* (logxor address (wrap 64 (* how #xC2B2AE3D27D4EB4F))) #x9E3779B97F4A7C15)) -32))
           (- (pbc1-cap pb) 1)))
 
 (defun present-pbufcache-drop-slot (pb s)
@@ -171,9 +177,15 @@
         (setf (pbc1-pbm-all pb) 0))))
   nil)
 
-(defun present-pbufcache-evict-lru (pb)
-  "Evict the least-recently-used valid entry in PB -> 1 if evicted, 0 if empty. It looks at all PBC1-CAP entries."
-  (declare (type present-pbufcache pb))
+(defun present-pbuf-recent-p (pb s up-gen)
+  "1 when slot S of PB was used in the upload epoch UP-GEN or the one before it, else 0"
+  (declare (type present-pbufcache pb) (type u32 s up-gen))
+  (if (<= (wrap 32 (- up-gen (aref (pbc1-last-up-gen pb) s))) 1) 1 0))
+
+(defun present-pbufcache-evict-lru (pb up-gen)
+  "Evict the least-recently-used valid entry in PB -> 1 if evicted, 0 if there is none that is not recent in UP-GEN. It looks
+   at all PBC1-CAP entries."
+  (declare (type present-pbufcache pb) (type u32 up-gen))
   (let ((best #xFFFFFFFF)
         (best-use #xFFFFFFFFFFFFFFFF))
     (declare (type u32 best) (type u64 best-use))
@@ -183,7 +195,7 @@
           (declare (type u64 u))
           (when (or (= best #xFFFFFFFF) (< u best-use))
             (setq best i best-use u)))))
-    (when (= best #xFFFFFFFF)
+    (when (or (= best #xFFFFFFFF) (= (present-pbuf-recent-p pb best up-gen) 1))
       (return-from present-pbufcache-evict-lru 0))
     (present-pbufcache-drop-slot pb best)
     (setf (pbc1-evicts pb) (+ (pbc1-evicts pb) 1))
@@ -275,12 +287,39 @@
                     (return-from present-pbufcache-lookup-or-patch (values h 0)))))))))))
   (values 0 0))
 
+(defun present-pbufcache-move (pb from to)
+  "the entry at slot FROM of PB goes to the free slot TO"
+  (declare (type present-pbufcache pb) (type u32 from to))
+  (macrolet ((move (&rest columns)
+               `(progn ,@(loop for c in columns collect `(setf (aref (,c pb) to) (aref (,c pb) from))))))
+    (move pbc1-valid pbc1-address pbc1-how pbc1-bytes pbc1-room pbc1-handle pbc1-wseen pbc1-last-use pbc1-last-up-gen))
+  (setf (aref (pbc1-valid pb) from) 0)
+  nil)
+
+(defun present-pbufcache-grow (pb)
+  "twice as many entries, each where a lookup finds it -> 1, or 0 at the arrays' length. A slot's hash gets one more bit, so
+   the entry at slot S, K after its hash's slot, belongs at S or at S + the old number, and no two at the same one"
+  (declare (type present-pbufcache pb))
+  (let* ((old (pbc1-cap pb)) (cap (* 2 old)))
+    (declare (type u32 old cap))
+    (when (> cap +present-pbuf-most+) (return-from present-pbufcache-grow 0))
+    (setf (pbc1-cap pb) cap)
+    (dotimes (s old)
+      (when (= (aref (pbc1-valid pb) s) 1)
+        (let* ((base (present-pbuf-slot pb (aref (pbc1-address pb) s) (aref (pbc1-how pb) s)))
+               (k (logand (- s base) (- old 1)))
+               (to (logand (+ base k) (- cap 1))))
+          (declare (type u32 base k to))
+          (unless (= to s) (present-pbufcache-move pb s to)))))
+    1))
+
 (defun present-pbufcache-promote (p address bytes up-at wseen how room)
   "Promote an already-staged guest buffer at upload offset UP-AT (with WSEEN captured before PRESENT-GUEST-PUT)
    into *PRESENT-PBUFCACHE* as the reading HOW of the guest range (ADDRESS, BYTES), which takes ROOM bytes at UP-AT:
    BYTES for the bytes as they are, any number for another reading -> persistent handle, or 0 if not promoted."
   (declare (type present p) (type u64 address wseen how) (type u32 bytes up-at room))
-  (let ((pb *present-pbufcache*))
+  (let ((pb *present-pbufcache*) (up-gen (pr-uploads p)))
+    (declare (type u32 up-gen))
     (when (or (= (present-pbuf-supported-p) 0)
               (= (present-wpg-tracked-p) 0)
               (= wseen 0)
@@ -296,11 +335,13 @@
     ;; Ensure VRAM budget headroom via LRU eviction.
     (loop while (and (> (+ (pbc1-live-bytes pb) (the u64 room)) (pbc1-budget pb))
                      (> (pbc1-active pb) 0))
-          do (when (= (present-pbufcache-evict-lru pb) 0)
+          do (when (or (= (pbc1-full-gen pb) (wrap 32 (1+ up-gen))) (= (present-pbufcache-evict-lru pb up-gen) 0))
+               (setf (pbc1-full-gen pb) (wrap 32 (1+ up-gen))
+                     (pbc1-refused pb) (+ (pbc1-refused pb) 1))
                (return-from present-pbufcache-promote 0)))
     (when (> (+ (pbc1-live-bytes pb) (the u64 room)) (pbc1-budget pb))
       (return-from present-pbufcache-promote 0))
-    ;; Find slot in 4-way probe window (the slot that a lookup of this reading looks at, an empty one, or evict LRU in window).
+    ;; Find slot in 4-way probe window (the slot that a lookup of this reading looks at, an empty one, or the LRU one unless it is recent).
     (let ((base (present-pbuf-slot pb address how))
           (slot #xFFFFFFFF)
           (best-lru #xFFFFFFFF)
@@ -319,6 +360,13 @@
                     (when (or (= best-lru #xFFFFFFFF) (< u best-use))
                       (setq best-lru s best-use u)))))))
       (when (= slot #xFFFFFFFF)
+        (when (= (present-pbuf-recent-p pb best-lru up-gen) 1)
+          ;; (four places fill by chance, too: at a quarter of the entries it is one range in some hundreds)
+          (when (and (>= (* 4 (the u64 (pbc1-active pb))) (pbc1-cap pb)) (= (present-pbufcache-grow pb) 1))
+            (return-from present-pbufcache-promote
+              (present-pbufcache-promote p address bytes up-at wseen how room)))
+          (setf (pbc1-refused pb) (+ (pbc1-refused pb) 1))
+          (return-from present-pbufcache-promote 0))
         (setq slot best-lru))
       (when (= (aref (pbc1-valid pb) slot) 1)
         (present-pbufcache-drop-slot pb slot)
@@ -339,7 +387,7 @@
               (aref (pbc1-handle pb) slot) h
               (aref (pbc1-wseen pb) slot) wseen
               (aref (pbc1-last-use pb) slot) (pbc1-use-clock pb)
-              (aref (pbc1-last-up-gen pb) slot) (pr-uploads p)
+              (aref (pbc1-last-up-gen pb) slot) up-gen
               (pbc1-active pb) (+ (pbc1-active pb) 1)
               (pbc1-live-bytes pb) (+ (pbc1-live-bytes pb) (the u64 room))
               (pbc1-promotes pb) (+ (pbc1-promotes pb) 1))

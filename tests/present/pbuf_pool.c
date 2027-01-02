@@ -92,6 +92,32 @@ int main(void)
 	CHECK(pool.live_count == 0u && pool.live_bytes == 0u && pool.nretired == 0u, "reset clears pool");
 	CHECK(log.count == 3u && log.bytes == 96u * 1024u, "all 3 handles destroyed");
 
+	/* 1b. Each handle finds its own entry, also after others of its bucket went and their entries serve new handles */
+	{
+		static struct pbuf_pool big;
+		const uint32_t n = PBUF_POOL_MAX_ENTRIES;
+		uint32_t i, wrong = 0u;
+		pbuf_pool_init(&big, UINT64_C(1) << 32);
+		for (i = 0u; i < n; i++)
+			wrong += pbuf_pool_alloc(&big, 0x7000u + 64u * (uint64_t)i, 256u, 0u, 0u, 0u, NULL, NULL, 0u) == 0u;
+		CHECK(wrong == 0u && big.live_count == n, "every entry can be taken");
+		CHECK(pbuf_pool_alloc(&big, 1u, 256u, 0u, 0u, 0u, NULL, NULL, 0u) == 0u, "and no more");
+		for (i = 0u; i < n; i += 3u)
+			wrong += !pbuf_pool_free(&big, pbuf_pool_find(&big, 0x7000u + 64u * (uint64_t)i), 1u);
+		for (i = 0u; i < n; i++) {
+			uint32_t id = pbuf_pool_find(&big, 0x7000u + 64u * (uint64_t)i);
+			wrong += i % 3u == 0u ? id != 0u : id == 0u || big.entries[id - 1u].handle != 0x7000u + 64u * (uint64_t)i;
+		}
+		for (i = 0u; i < n; i += 3u) {
+			uint64_t h = UINT64_C(0x100000000) + i;
+			uint32_t id = pbuf_pool_alloc(&big, h, 256u, 0u, 0u, 0u, NULL, NULL, 0u);
+			wrong += id == 0u || pbuf_pool_find(&big, h) != id;
+		}
+		CHECK(wrong == 0u && big.live_count == n && big.used == n, "handles find their entries, entries serve again");
+		pbuf_pool_reset(&big, NULL, NULL);
+		CHECK(pbuf_pool_find(&big, UINT64_C(0x100000000)) == 0u && big.live_count == 0u, "a reset forgets all");
+	}
+
 	/* 2. 4 KiB dirty-page run coalescing */
 	{
 		uint64_t bits[4];

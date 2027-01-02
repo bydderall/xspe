@@ -62,7 +62,7 @@
     ;; a frame of BLUS31197 asks for some 1,490 readings; the cache looks at four entries for each
     (present-pbufcache-open 4096 1)
     ;; (the part's end is the bound: when nothing fits any more it is cut anew, and nobody looks for the entry used least)
-    (setf (pbc1-budget *present-pbufcache*) (the u64 (- end base)))
+    (setf (pbc1-budget *present-pbufcache*) #xFFFFFFFFFFFFFFFF)
     1))
 
 (defun present-kept-end () (pkp-end *present-kept*))

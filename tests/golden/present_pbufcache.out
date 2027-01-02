@@ -20,7 +20,9 @@ ok multi-run issued 2 coalesced patches
 ok multi-run copied 12288 bytes
 ok draw 6 promotes second 64K VB
 ok live-bytes = 131072 at cap
-ok draw 7 promotes third 64K VB via LRU evict
+ok draw 7 finds both used in this frame: the third goes to the ring
+ok nor in the frame after it
+ok draw 7, two frames later, promotes third 64K VB via LRU evict
 ok LRU eviction count = 1
 ok LRU eviction freed 1 handle
 ok live-bytes stays within 128K budget
@@ -54,7 +56,8 @@ ok 8191 bytes are not kept
 ok more entries than there is storage: refused, nothing changed
 ok 256 entries, asked for by name
 ok the old entries are gone
-ok 1490 ranges a frame, 256 entries: none is found in the next
+ok 1490 ranges a frame, 256 entries: there are more by the end of the first frame, and the second finds every one
+ok an entry that moved is dropped like any other
 ok room for 1490: the next power of two
 ok 1490 ranges a frame, 2048 entries: every one is
 ok 255 bytes are not kept

@@ -11043,18 +11043,6 @@ void CTIL_N(host_dx12p_dispatch_mesh)(uint64_t pso, uint32_t gx, uint32_t gy, ui
 	CTIL_N(dx12_cmd_unlock)();
 }
 
-static uint32_t dx12p_pbuf_find_id(uint64_t handle)
-{
-	uint32_t i;
-	if (!handle)
-		return 0u;
-	for (i = 0u; i < PBUF_POOL_MAX_ENTRIES; i++) {
-		if (P.pbuf_pool.entries[i].active && P.pbuf_pool.entries[i].handle == handle)
-			return i + 1u;
-	}
-	return 0u;
-}
-
 uint32_t CTIL_N(host_dx12p_pbuf_supported_p)(void)
 {
 	return (P.open && P.dev != NULL && P.upload_buf != NULL) ? 1u : 0u;
@@ -11109,7 +11097,7 @@ void CTIL_N(host_dx12p_pbuf_free)(uint64_t handle)
 		CTIL_N(dx12_cmd_unlock)();
 		return;
 	}
-	id = dx12p_pbuf_find_id(handle);
+	id = pbuf_pool_find(&P.pbuf_pool, handle);
 	if (id == 0u) {
 		CTIL_N(dx12_cmd_unlock)();
 		return;
@@ -11120,18 +11108,8 @@ void CTIL_N(host_dx12p_pbuf_free)(uint64_t handle)
 			gpu_timeline_note_completed(&P.tl, ID3D12Fence_GetCompletedValue(P.fence));
 		pbuf_pool_drain(&P.pbuf_pool, gpu_timeline_completed(&P.tl), dx12p_pbuf_destroy_cb, NULL);
 		if (!pbuf_pool_free(&P.pbuf_pool, id, epoch)) {
-			struct pbuf_entry *e = &P.pbuf_pool.entries[id - 1u];
-			uint64_t bh = e->handle, bsz = e->size;
-			if (dx12p_retire_enqueue_locked(epoch, DX12P_DEFER_PBUF, (void *)(uintptr_t)bh)) {
-				pbuf_pool_lru_unlink(&P.pbuf_pool, id);
-				if (P.pbuf_pool.live_bytes >= bsz)
-					P.pbuf_pool.live_bytes -= bsz;
-				else
-					P.pbuf_pool.live_bytes = 0u;
-				if (P.pbuf_pool.live_count > 0u)
-					P.pbuf_pool.live_count--;
-				memset(e, 0, sizeof *e);
-			}
+			if (dx12p_retire_enqueue_locked(epoch, DX12P_DEFER_PBUF, (void *)(uintptr_t)handle))
+				pbuf_pool_forget(&P.pbuf_pool, id);
 		}
 	}
 	CTIL_N(dx12_cmd_unlock)();
@@ -11148,7 +11126,7 @@ uint32_t CTIL_N(host_dx12p_pbuf_patch)(uint64_t handle, uint32_t dst_off, uint32
 		CTIL_N(dx12_cmd_unlock)();
 		return 0u;
 	}
-	id = dx12p_pbuf_find_id(handle);
+	id = pbuf_pool_find(&P.pbuf_pool, handle);
 	if (id == 0u) {
 		CTIL_N(dx12_cmd_unlock)();
 		return 0u;
@@ -11176,7 +11154,7 @@ uint64_t CTIL_N(host_dx12p_pbuf_gpu_va)(uint64_t handle)
 	uint32_t id;
 	uint64_t va = 0u;
 	CTIL_N(dx12_cmd_lock)();
-	id = dx12p_pbuf_find_id(handle);
+	id = pbuf_pool_find(&P.pbuf_pool, handle);
 	if (id != 0u)
 		va = P.pbuf_pool.entries[id - 1u].slab_off;
 	CTIL_N(dx12_cmd_unlock)();
