@@ -13,6 +13,11 @@
 ;;;; node has an object: the cells at offsets from it, each with the size that was read or written there. base + index *
 ;;;; size makes a cell an array. Objects that meet are merged cell by cell.
 ;;;;
+;;;; No two functions share a node in the first walk. What a function gives to another or has from it, and the addresses
+;;;; of data and functions, are ties (TE-). DEC-TYPES-PROGRAM joins objects by them where these agree: see
+;;;; DEC-TY-JOIN-PROGRAM. A structure that others begin with is their member at offset 0. In the second walk the
+;;;; program's nodes are frozen.
+;;;;
 ;;;; A function type (DT-KIND +DEC-TY-FUNC+): DT-ELEM is its result's type, a void for none; DT-FIELDS its parameters,
 ;;;; DM-OFFSET the place of each from 0. (DEC-TYPE-AT addr) is the type of the datum at an address, 0: nothing tells.
 ;;;;
@@ -65,7 +70,7 @@
 (define-soa (dec-tynode :conc-name tn-) 1048575
   (up (unsigned-byte 32)) (flags (unsigned-byte 8)) (bits (unsigned-byte 8)) (signed (unsigned-byte 8))
   (unsigned (unsigned-byte 8)) (obj (unsigned-byte 32)) (first (unsigned-byte 32)) (step (unsigned-byte 32))
-  (limit (unsigned-byte 32))    ; of an object: where it ends, as what its users have from there on differs; 0: not known
+  (limit (unsigned-byte 32))    ; of an object: where it ends, as its users differ from there on; 0: not known
   (ext (unsigned-byte 32))      ; the bytes known to be its, kept in the program's step only
   (type (unsigned-byte 32)))    ; good only while *DEC-TY-OWNER* of it is the node (DEC-TY-STRUCT-OF)
 ;; a cell of an object: SIZE bytes at OFFSET, a value's NODE; SIZE 0: the object NODE, or with STRIDE an array of them
@@ -73,7 +78,7 @@
   (offset (unsigned-byte 32)) (stride (unsigned-byte 32)) (size (unsigned-byte 8)) (read (unsigned-byte 8))
   (times (unsigned-byte 32))    ; how many functions' cells it was
   (node (unsigned-byte 32)) (next (unsigned-byte 32)))
-;; what ties a NODE of the function FUNC to something outside of it. No node is shared by two functions in the first walk
+;; what ties a NODE of the function FUNC to something outside of it. In the first walk no two functions share a node
 (defconstant +dec-te-arg+ 1)       ; the argument PLACE of the call at KEY to the function TARGET
 (defconstant +dec-te-result+ 2)    ; the value of the call at KEY to TARGET
 (defconstant +dec-te-func+ 3)      ; the object of the function TARGET, whose address is used
@@ -297,7 +302,8 @@
               (when (dec-ty-frozen-p x) (return-from dec-ty-cell (dec-ty-seek x offset stride size)))
               (setq n (dec-ty-new (* 8 (min size 31))) d (tc-alloc))
               (when (and (/= d 0) (/= n 0))
-                (setf (tc-offset d) offset (tc-stride d) stride (tc-size d) size (tc-read d) 0 (tc-times d) 1 (tc-node d) n
+                (setf (tc-offset d) offset (tc-stride d) stride (tc-size d) size (tc-read d) 0 (tc-times d) 1
+                      (tc-node d) n
                       (tc-next d) (tn-first x) (tn-first x) d)
                 (dec-ty-news))
               (if (= d 0) 0 n))))))
@@ -421,7 +427,8 @@
     (let ((s (tl-alloc)))
       (declare (type (unsigned-byte 32) s))
       (when (/= s 0)
-        (setf (tl-imm s) at (tl-size s) 0 (tl-open s) 0 (tl-node s) (dec-ty-outside +dec-te-slot+ imm 0) (tl-top s) 0 (tl-var s) 0))
+        (setf (tl-imm s) at (tl-size s) 0 (tl-open s) 0 (tl-node s) (dec-ty-outside +dec-te-slot+ imm 0)
+              (tl-top s) 0 (tl-var s) 0))
       s)))
 
 ;;; ---- addresses -------------------------------------------------------------------------------------------------
@@ -961,9 +968,11 @@
 ;;; ---- one structure from what many functions know of it ---------------------------------------------------------
 
 ;; What is given to a function has at least the members that the function uses: a subtype, as in TIE [LEE11] and retypd
-;; [NOONAN16]. Here a tie makes two objects one where they agree, and only where it is likely that they are one. The
-;; givers of one parameter vote. Where they differ among themselves from some offset on, the parameter is a structure
-;; that ends there (TN-LIMIT), and the longer ones begin with it: a cell of no size at offset 0, the base.
+;; (M. Noonan, A. Loginov, D. Cok, "Polymorphic Type Inference for Machine Code", PLDI 2016,
+;; https://doi.org/10.1145/2908080.2908119). Here a tie makes two objects one where they agree, and only where it is
+;; likely that they are one. The givers of one parameter vote. Where they differ among themselves from some offset on,
+;; the parameter is a structure that ends there (TN-LIMIT), and the longer ones begin with it: a cell of no size at
+;; offset 0, the base.
 
 (declaim (type (unsigned-byte 32) *dec-ty-agree* *dec-ty-clashes* *dec-ty-nlist* *dec-ty-nforms* *dec-ty-stamps*)
          (type (simple-array (unsigned-byte 32) (1048576)) *dec-ty-head* *dec-ty-forms*)
@@ -1178,14 +1187,13 @@
   nil)
 
 (defun dec-ty-join-objects (x y)
-  "the objects X and Y as they are to each other -> the one that a pointer to both points to"
+  "the objects X and Y are made one, or one begins with the other, or they stay as they are"
   (declare (type (unsigned-byte 32) x y))
   (case (dec-ty-relation x y)
-    (1 (if (= x y) x
-           (if (dec-ty-fewer-p x y) (progn (dec-ty-take y x) y) (progn (dec-ty-take x y) x))))
-    (2 (dec-ty-begins y x) x)
-    (3 (dec-ty-begins x y) y)
-    (otherwise (if (dec-ty-fewer-p x y) y x))))
+    (1 (when (/= x y) (if (dec-ty-fewer-p x y) (dec-ty-take y x) (dec-ty-take x y))))
+    (2 (dec-ty-begins y x))
+    (3 (dec-ty-begins x y)))
+  nil)
 
 (defun dec-ty-settle ()
   "the pairs that wait joined, and those that come of it"
@@ -1200,13 +1208,17 @@
         ((= (tn-bits x) 0) (dec-ty-join-objects x y))
         ((dec-ty-odd-p x y))
         (t
-         (setf (tn-up y) x (tn-flags x) (logior (tn-flags x) (tn-flags y))
-               (tn-signed x) (min 255 (+ (tn-signed x) (tn-signed y)))
-               (tn-unsigned x) (min 255 (+ (tn-unsigned x) (tn-unsigned y))))
-         (let ((a (tn-obj x)) (b (tn-obj y)))
-           (declare (type (unsigned-byte 32) a b))
-           (setf (tn-obj x) (cond ((= a 0) b) ((= b 0) a)
-                                  (t (dec-ty-join-objects (dec-ty-find a) (dec-ty-find b))))))))))
+         (let* ((a (tn-obj x)) (b (tn-obj y)) (p (dec-ty-find a)) (q (dec-ty-find b)))
+           (declare (type (unsigned-byte 32) a b p q))
+           ;; two pointers are one only when what they point to is: a field that holds many kinds leaves each its own
+           (if (and (/= a 0) (/= b 0) (/= (dec-ty-relation p q) 1))
+               (dec-ty-join-objects p q)
+               (progn
+                 (setf (tn-up y) x (tn-flags x) (logior (tn-flags x) (tn-flags y))
+                       (tn-signed x) (min 255 (+ (tn-signed x) (tn-signed y)))
+                       (tn-unsigned x) (min 255 (+ (tn-unsigned x) (tn-unsigned y))))
+                 (cond ((= a 0) (setf (tn-obj x) b))
+                       ((/= b 0) (dec-ty-join-objects p q))))))))))
   nil)
 
 (defun dec-ty-link (m n)
@@ -1218,8 +1230,10 @@
       (let ((a (tn-obj x)) (b (tn-obj y)))
         (declare (type (unsigned-byte 32) a b))
         (cond ((and (= a 0) (= b 0)))
-              ((= a 0) (unless (logtest (tn-flags x) no) (setf (tn-obj x) b (tn-flags x) (logior (tn-flags x) +dec-tn-ptr+))))
-              ((= b 0) (unless (logtest (tn-flags y) no) (setf (tn-obj y) a (tn-flags y) (logior (tn-flags y) +dec-tn-ptr+))))
+              ((= a 0)
+               (unless (logtest (tn-flags x) no) (setf (tn-obj x) b (tn-flags x) (logior (tn-flags x) +dec-tn-ptr+))))
+              ((= b 0)
+               (unless (logtest (tn-flags y) no) (setf (tn-obj y) a (tn-flags y) (logior (tn-flags y) +dec-tn-ptr+))))
               (t (dec-ty-push a b) (dec-ty-settle))))))
   nil)
 
@@ -1254,8 +1268,10 @@
     (loop
       (when (<= b from) (return))
       (setq b (1- b))
-      (let* ((v (* 8 b)) (w (aref *dec-ty-votes* (+ v 2))) (f (aref *dec-ty-votes* (+ v 3))) (p (aref *dec-ty-votes* (+ v 4)))
-             (most (max (aref *dec-ty-votes* v) (aref *dec-ty-votes* (+ v 1)) (+ w (max f p)) (aref *dec-ty-votes* (+ v 5))))
+      (let* ((v (* 8 b)) (w (aref *dec-ty-votes* (+ v 2))) (f (aref *dec-ty-votes* (+ v 3)))
+             (p (aref *dec-ty-votes* (+ v 4)))
+             (most (max (aref *dec-ty-votes* v) (aref *dec-ty-votes* (+ v 1)) (+ w (max f p))
+                        (aref *dec-ty-votes* (+ v 5))))
              (here (aref *dec-ty-cover* b)))
         (declare (type (unsigned-byte 32) v w f p most here))
         (when (/= most 0)
@@ -1302,7 +1318,8 @@
 
 (defun dec-ty-formals ()
   "the parameters and results that have ties, each with its ties in a list, the ones with the most first"
-  (loop for c of-type (unsigned-byte 32) from 0 to (tc-count) do (setf (aref *dec-ty-head* c) 0 (aref *dec-ty-cell-to* c) 0))
+  (loop for c of-type (unsigned-byte 32) from 0 to (tc-count)
+        do (setf (aref *dec-ty-head* c) 0 (aref *dec-ty-cell-to* c) 0))
   (setq *dec-ty-nforms* 0)
   (loop for e of-type (unsigned-byte 32) from 1 to (te-count)
         do (when (<= (te-kind e) +dec-te-result+)
@@ -1334,7 +1351,8 @@
                    (when (and (< (1+ k) end) (< (aref *dec-ty-cell-to* (aref *dec-ty-forms* (1+ k)))
                                                 (aref *dec-ty-cell-to* (aref *dec-ty-forms* k))))
                      (setq k (1+ k)))
-                   (when (<= (aref *dec-ty-cell-to* (aref *dec-ty-forms* i)) (aref *dec-ty-cell-to* (aref *dec-ty-forms* k)))
+                   (when (<= (aref *dec-ty-cell-to* (aref *dec-ty-forms* i))
+                             (aref *dec-ty-cell-to* (aref *dec-ty-forms* k)))
                      (return))
                    (dec-ty-swap (aref *dec-ty-forms* i) (aref *dec-ty-forms* k))
                    (setq i k))))))
@@ -1366,7 +1384,8 @@
                    (when (= c 0) (return))
                    (setq end (max end (min #x1000000
                                            (+ (tc-offset c)
-                                              (cond ((/= (tc-size c) 0) (tc-size c)) ((/= (tc-stride c) 0) (tc-stride c))
+                                              (cond ((/= (tc-size c) 0) (tc-size c))
+                                                    ((/= (tc-stride c) 0) (tc-stride c))
                                                     (t (dec-ty-extent-of (dec-ty-find (tc-node c)))))))))
                    (setq c (tc-next c)))
                  (setf (tn-ext o) (wrap 32 end))))))
@@ -1381,7 +1400,8 @@
     (when (or (= a 0) (/= (tn-limit o) 0)) (return-from dec-ty-element nil))
     (loop
       (when (= c 0) (return))
-      (when (and (/= c a) (> (+ (tc-offset c) (cond ((/= (tc-size c) 0) (tc-size c)) ((/= (tc-stride c) 0) (1+ (tc-stride c)))
+      (when (and (/= c a) (> (+ (tc-offset c) (cond ((/= (tc-size c) 0) (tc-size c))
+                                                    ((/= (tc-stride c) 0) (1+ (tc-stride c)))
                                                     (t (dec-ty-extent-of (dec-ty-find (tc-node c))))))
                              (tc-stride a)))
         (return-from dec-ty-element nil))
@@ -1538,6 +1558,10 @@
     (declare (type (unsigned-byte 32) o c r))
     (cond
       ((/= (dec-ty-struct-of o) 0) (dec-ty-want-fill o) (tn-type o))
+      ;; the header is written before the second walk: a structure that it meets first has no name there
+      ((and (= *dec-ty-final* 1) (> o *dec-ty-mark*) (not (logtest (tn-flags o) +dec-tn-func+))
+            (or (= c 0) (/= (tc-next c) 0) (/= (tc-offset c) 0) (= (tc-size c) 0)))
+       (dec-ty-make +dec-ty-void+ 0 0 0))
       ((and (= c 0) (not (logtest (tn-flags o) +dec-tn-func+))) (dec-ty-make +dec-ty-void+ 0 0 0))
       ((and (not (logtest (tn-flags o) (logior +dec-tn-func+ +dec-tn-busy+))) (= (tc-next c) 0)
             (= (tc-offset c) 0) (< depth 8)
@@ -1591,8 +1615,8 @@
         (setq n (1+ n) c (tc-next c))))))
 
 (defun dec-ty-part-type (node known)
-  "the type of a parameter or result; in the type of a pointer to a function, which is not KNOWN, one more function is any
-   pointer: such types may hold each other without an end"
+  "the type of a parameter or result; in the type of a pointer to a function, which is not KNOWN, one more function is
+   any pointer: such types may hold each other without an end"
   (declare (type (unsigned-byte 32) node))
   (let ((n (dec-ty-find node)))
     (declare (type (unsigned-byte 32) n))
@@ -1642,7 +1666,10 @@
                            (t 4)))
             c (tc-next c)))))
 
-(defun dec-ty-align-of (o) "the alignment of a structure of the object O" (declare (type (unsigned-byte 32) o)) (dec-ty-align-in o 0))
+(defun dec-ty-align-of (o)
+  "the alignment of a structure of the object O"
+  (declare (type (unsigned-byte 32) o))
+  (dec-ty-align-in o 0))
 
 (defun dec-ty-size-of (ty)
   "the bytes of the type TY, which may be a structure whose members are not made yet"
@@ -1660,7 +1687,8 @@
     (declare (type (unsigned-byte 32) n type last align) (type (unsigned-byte 64) end))
     (setf (dt-fields type) 0)
     (dotimes (i n)
-      (let* ((c (aref *dec-ty-row* i)) (at (tc-offset c)) (ty 0) (size (tc-size c)) (next 0) (in (dec-ty-find (tc-node c))))
+      (let* ((c (aref *dec-ty-row* i)) (at (tc-offset c)) (ty 0) (size (tc-size c)) (next 0)
+             (in (dec-ty-find (tc-node c))))
         (declare (type (unsigned-byte 32) c at ty size next in))
         ;; an object that has this one in it can only be a mistake, and C has no member where its alignment is not
         (when (and (>= at end) (or (/= size 0) (not (dec-ty-holds-p in o 0)))
@@ -1678,7 +1706,8 @@
                (declare (type (unsigned-byte 32) len one))
                (when (or (= one 0) (/= one (tc-stride c)))     ; the element's size is not what its members say
                  (when (or (= one 0) (> one (tc-stride c)))
-                   (setq ty (dec-ty-make +dec-ty-array+ (tc-stride c) (dec-ty-make +dec-ty-uint+ 1 0 0) (tc-stride c)))))
+                   (setq ty (dec-ty-make +dec-ty-array+ (tc-stride c) (dec-ty-make +dec-ty-uint+ 1 0 0)
+                                         (tc-stride c)))))
                (setq size (wrap 32 (* (max len 1) (tc-stride c))) align (max align (dec-ty-align (tc-stride c)))
                      ty (dec-ty-make +dec-ty-array+ (wrap 32 (* len (tc-stride c))) ty len))))
             ((= size 0)
@@ -2419,7 +2448,8 @@
     (dotimes (i 16384) (setf (aref *dec-ty-seen* i) 0))
     (setq *dec-ty-final* 0 *dec-ty-whole* 0 *dec-ty-mark* 0 *dec-ty-cell-mark* 0 *dec-ty-nfill* 0 *dec-ty-pending* 0)
     (setf (aref *dec-ty-sig* 0) 0)
-    (setf (tn-up 0) 0 (tn-flags 0) 0 (tn-bits 0) 0 (tn-obj 0) 0 (tn-first 0) 0 (tn-step 0) 0 (tn-type 0) 0 (tn-limit 0) 0 (tn-ext 0) 0)
+    (setf (tn-up 0) 0 (tn-flags 0) 0 (tn-bits 0) 0 (tn-obj 0) 0 (tn-first 0) 0 (tn-step 0) 0 (tn-type 0) 0
+          (tn-limit 0) 0 (tn-ext 0) 0)
     (dec-ty-make +dec-ty-void+ 0 0 0))
   nil)
 
@@ -2454,8 +2484,8 @@
 (defun dec-ty-cell-goes (c) (declare (type (unsigned-byte 32) c)) (if (= c 0) 0 (aref *dec-ty-cell-to* c)))
 
 (defun dec-ty-forget ()
-  "of the nodes of this function only those stay that its parameters, its result and its ties come to, moved down next to
-   the ones from before; in the second walk none"
+  "of the nodes of this function only those stay that its parameters, its result and its ties come to, moved down next
+   to the ones from before; in the second walk none"
   (when (= *dec-ty-final* 1)
     (setq *tn-count* *dec-ty-mark* *tc-count* *dec-ty-cell-mark*)
     (return-from dec-ty-forget nil))
@@ -2487,7 +2517,8 @@
     (loop for i of-type (unsigned-byte 32) from (1+ *dec-ty-mark*) to (tn-count)
           do (when (/= (aref *dec-ty-to* i) 0) (setq to (1+ to)) (setf (aref *dec-ty-to* i) to)))
     (loop for i of-type (unsigned-byte 32) from (1+ *dec-ty-cell-mark*) to (tc-count)
-          do (when (/= (aref *dec-ty-cell-to* i) 0) (setq cell-to (1+ cell-to)) (setf (aref *dec-ty-cell-to* i) cell-to)))
+          do (when (/= (aref *dec-ty-cell-to* i) 0) (setq cell-to (1+ cell-to))
+               (setf (aref *dec-ty-cell-to* i) cell-to)))
     (when (/= sig 0) (setf (aref *dec-ty-sig* *dec-ty-func*) (dec-ty-node-to sig)))
     (loop for e of-type (unsigned-byte 32) from from below ties do (setf (te-node e) (dec-ty-node-to (te-node e))))
     (loop for i of-type (unsigned-byte 32) from (1+ *dec-ty-cell-mark*) to (tc-count)

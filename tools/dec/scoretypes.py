@@ -5,8 +5,8 @@
   python3 scoretypes.py TEXT TRUTHDIR MAP [-v] [--struct NAME]
 
 TEXT is what `xdec SEGMENTS c` writes, TRUTHDIR what truth.py writes, MAP has lines `ADDRESS SIZE SEGMENT NAME FILE`. A
-function's parameters are compared when both sides have as many. A struct is the set of its scalars, each an offset and a
-size, with what it holds by value opened up. It prints
+function's parameters are compared when both sides have as many. A struct is the set of its scalars, each an offset
+and a size, with what it holds by value opened up. It prints
 
   parameters   of those that point to a struct in the source: how many point to a struct, to something else, or are no
                pointer in the text
@@ -23,8 +23,9 @@ import glob
 import os
 import re
 
-SIZES = {'char': 1, 'u8': 1, 's8': 1, 'u16': 2, 's16': 2, 'short': 2, 'u32': 4, 's32': 4, 'f32': 4, 'int': 4, 'float': 4,
-         'long': 4, 'u64': 8, 's64': 8, 'f64': 8, 'double': 8, 'long long': 8, 'bool': 1, 'OSTime': 8, 'void': 0}
+SIZES = {'char': 1, 'u8': 1, 's8': 1, 'u16': 2, 's16': 2, 'short': 2, 'u32': 4, 's32': 4, 'f32': 4, 'int': 4,
+         'float': 4, 'long': 4, 'u64': 8, 's64': 8, 'f64': 8, 'double': 8, 'long long': 8, 'bool': 1,
+         'OSTime': 8, 'void': 0}
 ARRAY = re.compile(r'\[(\w*)\]')
 
 
@@ -142,7 +143,7 @@ class Text:
                         one = (one + 3) & ~3
                     else:
                         m = re.match(r'u?int(\d+)_t', base)
-                        one = int(m.group(1)) // 8 if m else {'float': 4, 'double': 8, 'bool': 1, 'char': 1}.get(base, 0)
+                        one = int(m.group(1)) // 8 if m else SIZES.get(base, 0)
                         inner = {(0, one)} if one else set()
                 count = 1
                 if '(' not in t:
@@ -186,7 +187,8 @@ def main():
                 kinds['other pointer' if '*' in g else 'no pointer'] += 1
     print('functions: %d with the same number of parameters, %d without' % (arity[True], arity[False]))
     total = sum(kinds.values()) or 1
-    print('parameters: %d to a struct;' % total, ', '.join('%s %d (%.1f%%)' % (k, n, 100 * n / total) for k, n in kinds.most_common()))
+    print('parameters: %d to a struct;' % total,
+          ', '.join('%s %d (%.1f%%)' % (k, n, 100 * n / total) for k, n in kinds.most_common()))
     ours, theirs = collections.defaultdict(collections.Counter), collections.defaultdict(collections.Counter)
     for t, s, _ in rows:
         ours[s][t] += 1
@@ -205,16 +207,19 @@ def main():
     n = len(rows) or 1
     print('members: precision %.1f%%, recall %.1f%%' % (100 * precision / n, 100 * recall / n))
     print('right: %d (%.1f%% of all), purity %.1f%%' % (right, 100 * right / total, 100 * pure / n))
-    print("mixed: %d of the text's structs for %d of the source's; the source's in one of the text's: mean %.2f, most %d;"
+    print("mixed: %d of the text's structs for %d of the source's; the source's in one of the text's: mean %.2f, "
+          "most %d;"
           " the text's for one of the source's: mean %.2f, most %d" % (
-              len(ours), len(theirs), sum(map(len, ours.values())) / max(1, len(ours)), max(map(len, ours.values()), default=0),
-              sum(map(len, theirs.values())) / max(1, len(theirs)), max(map(len, theirs.values()), default=0)))
+              len(ours), len(theirs), sum(map(len, ours.values())) / max(1, len(ours)),
+              max(map(len, ours.values()), default=0), sum(map(len, theirs.values())) / max(1, len(theirs)),
+              max(map(len, theirs.values()), default=0)))
     if o.v:
         for s, c in sorted(ours.items(), key=lambda x: sum(x[1].values()) - max(x[1].values()), reverse=True)[:12]:
             print('  %s: %d scalars, %d parameters:' % (s, len(text.scalars(s)), sum(c.values())),
                   ', '.join('%s %d' % x for x in c.most_common(8)))
         for t, c in sorted(theirs.items(), key=lambda x: -len(x[1]))[:12]:
-            print('  %s: %d parameters in %d:' % (t, sum(c.values()), len(c)), ', '.join('%s %d' % x for x in c.most_common(6)))
+            print('  %s: %d parameters in %d:' % (t, sum(c.values()), len(c)),
+                  ', '.join('%s %d' % x for x in c.most_common(6)))
         for (s, t), x in worst.most_common(8):
             a, b = text.scalars(s), truth.scalars(t)
             print('  %s for %s, lost %.0f: not in it' % (s, t, x), ' '.join('%x.%d' % y for y in sorted(a - b)[:14]))
