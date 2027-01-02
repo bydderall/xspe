@@ -114,6 +114,7 @@
 (defconstant +trb-link+ 6)
 (defconstant +trb-event-data+ 7)
 (defconstant +trb-noop-xfer+ 8)
+(defconstant +trb-cmd-stop-ep+ 15)
 (defconstant +trb-event-transfer+ 32)
 (defconstant +trb-event-command+ 33)
 (defconstant +trb-event-psc+ 34)
@@ -190,6 +191,8 @@
   (er-size 0 :type u32)
   (er-enq 0 :type u32)                    ; the enqueue pointer's index in the segment
   (pcs 1 :type u32)                       ; the producer cycle state
+  (er-full 0 :type u32)                   ; 0: running; 1..2: paused waiting for free >= er-full + 1
+  (psc-pending 0 :type u32)               ; bit (port-1): Port Status Change Event deferred while ring full
   ;; Per-port attached devices (indexed by p = port - 1; usb-dev-kind = 0 when detached)
   (port-devs (let ((v (make-array +xhci-max-ports+)))
                (dotimes (i +xhci-max-ports+ v) (setf (aref v i) (make-usb-dev))))
@@ -327,10 +330,39 @@
       (setf (xhci-er-enq o) 0 (xhci-pcs o) (logxor (xhci-pcs o) 1)))
   nil)
 
-(defun ring-step (i k n)
-  "index I moved K places on in a ring of N"
-  (declare (type u32 i k n))
-  (if (>= (+ i k) n) (- (+ i k) n) (+ i k)))
+(defun event-ring-free (o dq base n)
+  "writable TRB slots left before enqueue meets dequeue (0 = full, 1 = only Event Ring Full Error slot)"
+  (declare (type xhci o) (type u64 dq base) (type u32 n))
+  (let* ((di (wrap 32 (ash (- dq base) -4)))
+         (enq (xhci-er-enq o))
+         (used (if (>= enq di) (- enq di) (+ (- n di) enq))))
+    (declare (type u32 di enq used))
+    (- n 1 used)))
+
+(defun event-ring-ensure-space (o need)
+  "T when the primary event ring can take NEED events plus the reserved Event Ring Full Error slot ([XHCI] 4.9.4).
+   When unconfigured or ERDP out of range, returns T so POST-EVENT refuses once.
+   When full, posts Event Ring Full Error once, stores NEED in ER-FULL and returns NIL to pause rings."
+  (declare (type xhci o) (type u32 need))
+  (let ((n (xhci-er-size o)))
+    (declare (type u32 n))
+    (when (= n 0) (return-from event-ring-ensure-space t))
+    (let ((dq (logand (reg64 o +r-erdp+) #xFFFFFFFFFFFFFFF0))
+          (base (xhci-er-base o)))
+      (declare (type u64 dq base))
+      (when (or (< dq base) (>= dq (+ base (* 16 n))))
+        (return-from event-ring-ensure-space t))
+      (let ((free (event-ring-free o dq base n)))
+        (declare (type u32 free))
+        (cond ((and (= (xhci-er-full o) 0) (>= free (+ need 1))) t)
+              (t
+               (when (= (xhci-er-full o) 0)
+                 (when (> free 0)
+                   (event-write o 0 0 (command-word trb-dw2 ev (cc +cc-ring-full+))
+                                (command-word trb-dw3 ev-hc)))
+                 (setf (xhci-er-full o) need (xhci-pending o) 1)
+                 (interrupter-update o))
+               nil))))))
 
 (defun post-event (o d0 d1 d2 d3)
   "an event (its words, D3 without the cycle bit) to the event ring ([XHCI] 4.9.4), the interrupter pending"
@@ -341,14 +373,15 @@
           ((or (< dq base) (>= dq (+ base (* 16 n))))
            (dev-refuse o 1 "xhci: an event with ERDP outside the event ring's segment is lost"))
           (t
-           (let ((di (wrap 32 (ash (- dq base) -4))))
-             (declare (type u32 di))
-             (cond ((= (ring-step (xhci-er-enq o) 2 n) di)
+           (let ((free (event-ring-free o dq base n)))
+             (declare (type u32 free))
+             (cond ((and (= (xhci-er-full o) 0) (>= free 2))
+                    (event-write o d0 d1 d2 d3))
+                   ((and (= (xhci-er-full o) 0) (= free 1))
                     (event-write o 0 0 (command-word trb-dw2 ev (cc +cc-ring-full+))
-                                 (command-word trb-dw3 ev-hc)))
-                   ((= (ring-step (xhci-er-enq o) 1 n) di)
-                    (dev-refuse o 2 "xhci: an event with the event ring full is lost"))
-                   (t (event-write o d0 d1 d2 d3))))
+                                 (command-word trb-dw3 ev-hc))
+                    (setf (xhci-er-full o) 1))
+                   (t nil)))
            (setf (xhci-pending o) 1))))
   (interrupter-update o))
 
@@ -360,13 +393,31 @@
               (command-word trb-dw3 ev-xfer (slot slot) (ep dci) (ed (if (/= ed 0) 1 0)))))
 
 (defun post-psc-event (o port)
-  "post a Port Status Change Event TRB for 1-based PORT ([XHCI] 6.4.2.3) and set USBSTS.PCD"
+  "post a Port Status Change Event TRB for 1-based PORT ([XHCI] 6.4.2.3) and set USBSTS.PCD.
+   If the primary event ring is full, latches bit (PORT-1) in PSC-PENDING until ERDP frees space."
   (declare (type xhci o) (type u32 port))
   (dev-set-bits o +r-sts+ +s-pcd+)
-  (when (and (xhci-running-p o) (> (xhci-er-size o) 0))
-    (post-event o (command-word trb-aux psc-w0 (port port)) 0
-                (command-word trb-dw2 ev (cc +cc-success+))
-                (command-word trb-dw3 ev-psc)))
+  (when (and (xhci-running-p o) (> (xhci-er-size o) 0) (>= port 1) (<= port +xhci-max-ports+))
+    (if (event-ring-ensure-space o 1)
+        (post-event o (command-word trb-aux psc-w0 (port port)) 0
+                    (command-word trb-dw2 ev (cc +cc-success+))
+                    (command-word trb-dw3 ev-psc))
+        (setf (xhci-psc-pending o) (logior (xhci-psc-pending o) (ash 1 (1- port))))))
+  nil)
+
+(defun drain-psc-pending (o)
+  "post any deferred Port Status Change Events once primary event ring space is available"
+  (declare (type xhci o))
+  (when (/= (xhci-psc-pending o) 0)
+    (dotimes (p +xhci-max-ports+)
+      (when (logbitp p (xhci-psc-pending o))
+        (if (event-ring-ensure-space o 1)
+            (progn
+              (setf (xhci-psc-pending o) (logand (xhci-psc-pending o) (lognot (ash 1 p))))
+              (post-event o (command-word trb-aux psc-w0 (port (1+ p))) 0
+                          (command-word trb-dw2 ev (cc +cc-success+))
+                          (command-word trb-dw3 ev-psc)))
+            (return)))))
   nil)
 
 (defun event-ring-start (o)
@@ -387,17 +438,23 @@
                  (when (= (xhci-fault o) 0) (setf (xhci-fault o) 1))
                  (setf (xhci-er-size o) 0))
                 (t (setf (xhci-er-base o) base (xhci-er-size o) n)))))
-    (setf (xhci-er-enq o) 0 (xhci-pcs o) 1))
+    (setf (xhci-er-enq o) 0 (xhci-pcs o) 1 (xhci-er-full o) 0 (xhci-psc-pending o) 0))
   nil)
 
 (defun erdp-moved (o)
-  "ERDP written: the interrupter pending again when events are left past it in the segment"
+  "ERDP written: clear ER-FULL once free >= ER-FULL + 1 ([XHCI] 4.9.4) and mark interrupter pending"
   (declare (type xhci o))
-  (let ((dq (logand (reg64 o +r-erdp+) #xFFFFFFFFFFFFFFF0)) (base (xhci-er-base o)))
-    (declare (type u64 dq base))
-    (when (and (> (xhci-er-size o) 0) (not (logbitp 3 (xhci-r o +r-erdp+)))
-               (>= dq base) (< dq (+ base (* 16 (xhci-er-size o)))) (/= dq (+ base (* 16 (xhci-er-enq o)))))
-      (setf (xhci-pending o) 1)))
+  (let ((dq (logand (reg64 o +r-erdp+) #xFFFFFFFFFFFFFFF0))
+        (base (xhci-er-base o))
+        (n (xhci-er-size o)))
+    (declare (type u64 dq base) (type u32 n))
+    (when (and (> n 0) (>= dq base) (< dq (+ base (* 16 n))))
+      (when (and (/= (xhci-er-full o) 0)
+                 (>= (event-ring-free o dq base n) (+ (xhci-er-full o) 1)))
+        (setf (xhci-er-full o) 0))
+      (when (and (not (logbitp 3 (xhci-r o +r-erdp+)))
+                 (/= dq (+ base (* 16 (xhci-er-enq o)))))
+        (setf (xhci-pending o) 1))))
   (interrupter-update o))
 
 ;;; ---- port helpers and device attach / detach / wake -----------------------------------------
@@ -648,7 +705,7 @@
   (setf (xhci-r o +r-sts+) +s-hch+ (xhci-r o +r-imod+) 4000
         (xhci-frame-left o) 0 (xhci-pending o) 0 (xhci-slots o) 0 (xhci-cmd-dq o) 0 (xhci-rcs o) 0
         (xhci-crr o) 0 (xhci-er-base o) 0 (xhci-er-size o) 0 (xhci-er-enq o) 0 (xhci-pcs o) 1
-        (xhci-fault o) 0 (xhci-wake-any o) 0)
+        (xhci-er-full o) 0 (xhci-psc-pending o) 0 (xhci-fault o) 0 (xhci-wake-any o) 0)
   (dotimes (si +xhci-slots+) (clear-slot-state o si))
   (dotimes (p +xhci-max-ports+)
     (setf (aref (xhci-port-wake o) p) 0)
@@ -1036,16 +1093,22 @@
                      (setf (xhci-cmd-dq o) (logand (rd64 o a) #xFFFFFFFFFFFFFFF0))
                      (when (= (xhci-field trb-dw3 xfer tc d3) 1) (setf (xhci-rcs o) (logxor (xhci-rcs o) 1))))
                     (t
-                     (setq visits (1- visits))
-                     (let ((r (command o a d3)))
-                       (declare (type u32 r))
-                       (if (= r 0)
+                     ;; Stop Endpoint can post both Stopped-Len-Inv and Command Completion (2 events)
+                     (let ((need (if (= (xhci-field trb-dw3 xfer ttype d3) +trb-cmd-stop-ep+) 2 1)))
+                       (declare (type u32 need))
+                       (if (not (event-ring-ensure-space o need))
                            (setq go-on 0)
                            (progn
-                             (setf (xhci-cmd-dq o) (+ a 16))
-                             (post-event o (wrap 32 a) (wrap 32 (ash a -32))
-                                         (command-word trb-dw2 ev (cc (logand r #xFF)))
-                                         (command-word trb-dw3 ev-cmd (slot (ldb (byte 8 8) r))))))))))))))
+                             (setq visits (1- visits))
+                             (let ((r (command o a d3)))
+                               (declare (type u32 r))
+                               (if (= r 0)
+                                   (setq go-on 0)
+                                   (progn
+                                     (setf (xhci-cmd-dq o) (+ a 16))
+                                     (post-event o (wrap 32 a) (wrap 32 (ash a -32))
+                                                 (command-word trb-dw2 ev (cc (logand r #xFF)))
+                                                 (command-word trb-dw3 ev-cmd (slot (ldb (byte 8 8) r)))))))))))))))))
   nil)
 
 ;;; ---- transfer rings ([XHCI] 4.9.2, 4.10, 4.11, 6.4.1) --------------------------------------
@@ -1302,8 +1365,11 @@
                 (d3 (rd32 o (+ dq 12))))
             (declare (type u32 d2 d3))
             (when (and (= (xhci-fault o) 0) (= (xhci-field trb-dw3 xfer c d3) (aref (xhci-ep-dcs o) k)))
-              (ep-halt o slot dci)
-              (post-xfer-event o dq +cc-transaction+ (xhci-field trb-dw2 xfer len d2) slot dci 0)))))
+              (if (event-ring-ensure-space o 1)
+                  (progn
+                    (ep-halt o slot dci)
+                    (post-xfer-event o dq +cc-transaction+ (xhci-field trb-dw2 xfer len d2) slot dci 0))
+                  (setf (aref (xhci-ep-marked o) si) (logior (aref (xhci-ep-marked o) si) (ash 1 dci))))))))
       (return-from service-endpoint nil))
     (let ((p (1- port)) (go-on 1) (ep-steps +xhci-ep-visits+))
       (declare (type u32 p go-on ep-steps))
@@ -1327,36 +1393,47 @@
                              (ioc (xhci-field trb-dw3 xfer ioc d3))
                              (ch (xhci-field trb-dw3 xfer ch d3)))
                          (declare (type u32 ttype ioc ch))
-                         (setq ep-steps (1- ep-steps))
-                         (setf (xhci-visits o) (1- (xhci-visits o)))
-                         (cond
-                           ;; Link TRB ([XHCI] 6.4.4.1)
-                           ((= ttype +trb-link+)
-                            (let ((next (logand (rd64 o dq) #xFFFFFFFFFFFFFFF0)))
-                              (declare (type u64 next))
-                              (when (= (xhci-fault o) 0)
-                                (setf (aref (xhci-ep-dq o) k) next)
-                                (when (= (xhci-field trb-dw3 xfer tc d3) 1)
-                                  (setf (aref (xhci-ep-dcs o) k) (logxor dcs 1)))
-                                (when (= ioc 1)
-                                  (post-xfer-event o dq +cc-success+ 0 slot dci 0)))))
-                           ;; Transfer Ring No Op TRB ([XHCI] 6.4.1.4)
-                           ((= ttype +trb-noop-xfer+)
-                            (ep-advance-trb o k)
-                            (when (= ioc 1) (post-xfer-event o dq +cc-success+ 0 slot dci 0)))
-                           ;; Event Data TRB ([XHCI] 6.4.4.2)
-                           ((= ttype +trb-event-data+)
-                            (let ((ed-ptr (rd64 o dq)))
-                              (declare (type u64 ed-ptr))
-                              (ep-advance-trb o k)
-                              (when (and (= (xhci-fault o) 0) (= ioc 1))
-                                (post-xfer-event o ed-ptr +cc-success+ (aref (xhci-ep-td-bytes o) k) slot dci 1))
-                              (when (= ch 0) (setf (aref (xhci-ep-td-bytes o) k) 0))))
-                           ;; Control EP0 vs Bulk/Interrupt EP
-                           ((= dci 1)
-                            (setq go-on (service-ep0-trb o slot p k dq d2 d3 ttype)))
-                           (t
-                            (setq go-on (service-data-trb o slot dci p k dq d2 d3 ttype))))))))))))
+                         ;; [XHCI] 4.9.4: pause transfer ring if primary Event Ring cannot take this TRB's event(s)
+                         (let ((need (cond ((and (= ttype +trb-link+) (= ioc 0)) 0)
+                                           ((and (/= ttype +trb-link+) (= ch 1)) 2)
+                                           (t 1))))
+                           (declare (type u32 need))
+                           (if (and (> need 0) (not (event-ring-ensure-space o need)))
+                               (progn
+                                 (setf (aref (xhci-ep-marked o) si) (logior (aref (xhci-ep-marked o) si) (ash 1 dci)))
+                                 (setq go-on 0))
+                               (progn
+                                 (setq ep-steps (1- ep-steps))
+                                 (setf (xhci-visits o) (1- (xhci-visits o)))
+                                 (cond
+                                   ;; Link TRB ([XHCI] 6.4.4.1)
+                                   ((= ttype +trb-link+)
+                                    (let ((next (logand (rd64 o dq) #xFFFFFFFFFFFFFFF0)))
+                                      (declare (type u64 next))
+                                      (when (= (xhci-fault o) 0)
+                                        (setf (aref (xhci-ep-dq o) k) next)
+                                        (when (= (xhci-field trb-dw3 xfer tc d3) 1)
+                                          (setf (aref (xhci-ep-dcs o) k) (logxor dcs 1)))
+                                        (when (= ioc 1)
+                                          (post-xfer-event o dq +cc-success+ 0 slot dci 0)))))
+                                   ;; Transfer Ring No Op TRB ([XHCI] 6.4.1.4)
+                                   ((= ttype +trb-noop-xfer+)
+                                    (ep-advance-trb o k)
+                                    (when (= ioc 1) (post-xfer-event o dq +cc-success+ 0 slot dci 0)))
+                                   ;; Event Data TRB ([XHCI] 6.4.4.2)
+                                   ((= ttype +trb-event-data+)
+                                    (let ((ed-ptr (rd64 o dq)))
+                                      (declare (type u64 ed-ptr))
+                                      (ep-advance-trb o k)
+                                      (when (and (= (xhci-fault o) 0) (= ioc 1))
+                                        (post-xfer-event o ed-ptr +cc-success+
+                                                         (aref (xhci-ep-td-bytes o) k) slot dci 1))
+                                      (when (= ch 0) (setf (aref (xhci-ep-td-bytes o) k) 0))))
+                                   ;; Control EP0 vs Bulk/Interrupt EP
+                                   ((= dci 1)
+                                    (setq go-on (service-ep0-trb o slot p k dq d2 d3 ttype)))
+                                   (t
+                                    (setq go-on (service-data-trb o slot dci p k dq d2 d3 ttype)))))))))))))))
       ;; Write updated dequeue pointer & cycle state back to Output EP Context
       (when (= (xhci-fault o) 0) (ep-ctx-writeback o slot dci))))
   nil)
@@ -1616,6 +1693,10 @@
     (setf (xhci-r o +r-mfindex+) now)
     (when (and (= now 0) (logbitp 10 (xhci-r o +r-cmd+)))
       (post-event o 0 0 (command-word trb-dw2 ev (cc +cc-success+)) (command-word trb-dw3 ev-mfwrap)))
+    (when (and (= (xhci-fault o) 0) (= (xhci-er-full o) 0))
+      (drain-psc-pending o))
+    (when (and (= (xhci-fault o) 0) (= (xhci-crr o) 1) (= (xhci-er-full o) 0))
+      (ring-commands o))
     (when (= (xhci-fault o) 0) (service-endpoints o))
     (when (= (xhci-fault o) 1) (system-error o)))
   nil)

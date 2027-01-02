@@ -45,7 +45,6 @@ ok 5.4.5 CRCR written while the ring runs, without CS or CA: nothing
 ok 5.6 doorbell 0's target 5, a slot's doorbell: nothing (the next event's TRB still the first lap's, cycle 1)
 ok 5.4.1 RS clear: CRR 0, a doorbell does nothing
 ok a read at no multiple of 4 has no register: the word kept, not CRCR's answer
-xhci: an event with the event ring full is lost
 ok 4.9.4 ERDP at the start: 14 events, then an Event Ring Full Error, then the event lost
 ok 5.5.2.3.3 ERDP to the full error's TRB, EHB cleared: an event left past it, IP again
 ok 5.5.2.3.3 ERDP at the enqueue pointer: nothing left, no IP

@@ -60,4 +60,11 @@ xhci: a transfer ring chain exceeded its visit bound: endpoint service stops the
 ok hostile chain: infinite CH=1 loop during short-packet skip bounded without hang
 ok hostile DMA: 64-bit wraparound buffer address raises HSE, clears RS and halts controller
 ok hostile context: 64-bit wraparound Input Context pointer raises HSE and halts
+ok 4.9.4 never moving ERDP keeps pause
+ok 4.9.4 moving ERDP by 1 stays paused with no 2nd Ring Full
+ok 4.9.4 full event ring pauses transfer ring: 14 done + Ring Full, then 2 resumed
+ok 4.9.4 Stop EP at free=2 sets er-full=2 and defers PSC
+ok 4.9.4 Stop EP stays paused after 1-entry ERDP move
+ok 4.9.4 exactly 1 Event Ring Full Error posted while paused
+ok 4.9.4 resume delivers deferred PSC, Stop EP (2 events), Disable Slot
 [exit 0]
