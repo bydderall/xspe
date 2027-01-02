@@ -163,22 +163,12 @@
     "-> INSN's fields, the static leaves and the rows of the atoms (LANE-TILINGS' STATIC-OF)"
     (values (usse-insn-fields insn) *usse-static-leaves* (lambda (atoms) (usse-static-rows insn atoms))))
 
-  (defun usse-field-test-p (x)
-    "is the test X of INSN's fields and constants alone, whatever functions it calls (one field at least)?"
-    (let ((fields 0))
-      (labels ((ok (x) (cond ((consp x) (or (eq (car x) 'quote) (every #'ok (cdr x))))
-                             ((and (symbolp x) (assoc x *field-widths*)) (incf fields) t)
-                             (t (or (not (symbolp x)) (constantp x))))))
-        (and (ok x) (plusp fields)))))
-
   (defun usse-write-path (body)
     "-> the write form of BODY and the static tests on the way to it (each true there), the variables of
      the LET and LET* forms on the way replaced by their static values; nil when it is under a static
      choice this reader does not take apart (CASE, COND), or when a test on the way names a variable bound
      to what is not static. A test that is not static is the operand decode's (an OPS- form's result,
-     which the translator runs first and refuses on): it is not a choice of the lane body. One of the word's
-     fields alone that is not static has a function that is not declared pure: an error, for the write's
-     plan would be taken for the words that the test keeps from it"
+     which the translator runs first and refuses on): it is not a choice of the lane body"
     (let ((found nil) (conds nil))
       (labels ((sub (x env) (let ((known (remove-if-not #'cdr env))) (if known (sublis known x) x)))
                (bound-p (x env) (some (lambda (e) (and (null (cdr e)) (mentions-p x (list (car e))))) env))
@@ -199,8 +189,6 @@
                        ((member (car x) '(if when unless))
                         (let ((test (sub (second x) env)))
                           (walk test path env)
-                          (when (and (usse-field-test-p test) (not (static-p test)))
-                            (error "usse-write-path: ~S has a function that is not declared pure (core:declare-pure)" test))
                           (if (and (static-p test) (not (bound-p test env)))
                               (let ((yes (if (eq (car x) 'unless) `(not ,test) test))
                                     (no (if (eq (car x) 'unless) test `(not ,test))))
