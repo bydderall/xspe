@@ -244,6 +244,19 @@
   "the address of __xcc_ctors, 0 where the image has none"
   (if (= (lw ctoroff) 0) 0 (ir-data-address (- (lw ctoroff) 1))))
 
+(defun ir-ctors-used-p ()
+  "true when __xcc_ctors was referenced by a unit"
+  (/= (lw ctors-used) 0))
+
+(defun ir-ctor-count ()
+  "how many constructors are in the constructors' table"
+  (lw nctor))
+
+(defun ir-ctor-at (i)
+  "the handle of constructor I in the order they run"
+  (declare (type (unsigned-byte 32) i))
+  (lw ctor-fn i))
+
 (defun ir-ctors-ref-address ()
   "mark __xcc_ctors as referenced and return its address, or (LW BASE) before it is placed at pass end"
   (setf (lw ctors-used) 1)

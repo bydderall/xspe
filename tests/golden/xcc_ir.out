@@ -2,6 +2,7 @@ ir-const (d v) li lih
 ir-const32 (d v) li
 ir-const-high (d v) lih
 ir-addr (d v) li
+ir-label-addr (d v) li
 ir-move (d a) zext
 ir-add ((w w) d a b) add
 ir-sub ((w w) d a b) sub

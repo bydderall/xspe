@@ -1457,12 +1457,12 @@
   "true when the system that loads the object runs the function S before main: a constructor of a relocatable object,
    unless a unit calls them by __xcc_ctors"
   (declare (type (unsigned-byte 32) s))
-  (and (= (lw emit-rel) 1) (= (lw ctors-used) 0) (/= s +nooff+) (/= (sy ctor s) 0) (/= (lw fnlab s) 0)))
+  (and (= (lw emit-rel) 1) (not (ir-ctors-used-p)) (/= s +nooff+) (/= (sy ctor s) 0) (/= (lw fnlab s) 0)))
 
 (defun isy-add-ctors ()
   "the constructors of a relocatable object, local or not, in the order they run: the link keeps it (bit 1 of LOCAL)"
-  (dotimes (i (lw nctor))
-    (let ((s (lw ctor-fn i)))
+  (dotimes (i (ir-ctor-count))
+    (let ((s (ir-ctor-at i)))
       (declare (type (unsigned-byte 32) s))
       (when (init-array-p s)
         (dotimes (k (un n))
