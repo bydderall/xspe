@@ -42,4 +42,7 @@ ok the whole state opens over it
 ok with the colour image
 ok another corner, another key
 ok another row, another key
+ok a pass opens
+ok a new output picture ends it
+ok and the command buffer
 [exit 0]

@@ -22,7 +22,7 @@
 
 (declaim (type u8 *vkr-memory* *vkr-bits* *vkr-recs-open* *vkr-last-pass*
                   *vkr-dirty-compute* *vkr-dirty-transfer* *vkr-readers*)
-         (type u32 *vkr-recs-epoch* *vkr-recs-a-pos* *vkr-recs-b-pos* *vkr-recs-a-end* *vkr-recs-b-end*
+         (type u32 *vkr-out* *vkr-out-w* *vkr-out-h* *vkr-recs-epoch* *vkr-recs-a-pos* *vkr-recs-b-pos* *vkr-recs-a-end* *vkr-recs-b-end*
                *vkr-npipes* *vkr-barriers-visible* *vkr-barriers-wait* *vkr-barriers-elided*)
          (type u64 *vkr-dispatches*)
          (type (simple-array u64 (512)) *vkr-pipe-handles*)
@@ -41,6 +41,9 @@
 (defparameter *vkr-recs-a-end* 0)
 (defparameter *vkr-recs-b-end* 0)
 (defparameter *vkr-npipes* 0)
+(defparameter *vkr-out* 0 "the output picture, 0 before there is one")
+(defparameter *vkr-out-w* 0)
+(defparameter *vkr-out-h* 0)
 (defparameter *vkr-barriers-visible* 0 "PR 10 memory visibility barriers emitted")
 (defparameter *vkr-barriers-wait* 0 "PR 10 execution-only (:wait) barriers emitted (0 memory barriers)")
 (defparameter *vkr-barriers-elided* 0 "PR 10 redundant barriers elided by bufplan-barrier")
@@ -308,7 +311,7 @@
         ((/= (host-vkp-raster-open width height bits) 0) -2)
         (t
          (setq *sx-mem-w* width *sx-mem-h* height *sx-mem-bits* bits
-               *vkr-memory* 1 *vkr-bits* bits
+               *vkr-memory* 1 *vkr-bits* bits *vkr-out* 0
                *vkr-recs-open* 0 *vkr-recs-epoch* #xFFFFFFFF
                *vkr-last-pass* 0 *vkr-dirty-compute* 0 *vkr-dirty-transfer* 0 *vkr-readers* 0 *vkr-npipes* 0
                *vkr-barriers-visible* 0 *vkr-barriers-wait* 0 *vkr-barriers-elided* 0)
@@ -555,7 +558,13 @@
 (defun present-raster-output (w h)
   "the output picture, W x H RGBA8, that a shader writes with SX-OUT-WRITE -> its image number, 0 on failure"
   (declare (type u32 w h))
-  (host-vkp-raster-output w h))
+  ;; a picture of another size: the host submits the frame's commands before it frees the old one, so the pass that is
+  ;; open ends here, and the frame goes on in another command buffer
+  (when (or (= *vkr-out* 0) (/= w *vkr-out-w*) (/= h *vkr-out-h*))
+    (unless (= (pr-cb *present*) 0) (present-flush *present*))
+    (setq *vkr-out-w* w *vkr-out-h* h))
+  (setq *vkr-out* (host-vkp-raster-output w h))
+  *vkr-out*)
 
 (defun present-raster-dispatch (pipeline at w h)
   "PIPELINE over W x H invocations (8 x 8 a workgroup; parameters :W and :H set) with the block at AT -> 1 or 0"

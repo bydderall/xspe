@@ -147,6 +147,13 @@
       (setf (gfx-ref g pass x) 0 (gfx-ref g pass y) 16)
       (check "another row, another key" (= (gfx-pass-targets-key g 0 0) at-zero) nil))
 
+    ;; 9. an output picture of a new size: the host submits the frame for it, so the pass that is open ends before
+    (setf (gfx-ref g pass y) 0)
+    (check "a pass opens" (present-pass p g +present-pass-whole+) 1)
+    (present-raster-output 32 16)
+    (check "a new output picture ends it" (pr-pass-open p) 0)
+    (check "and the command buffer" (pr-cb p) 0)
+
     (present-close)))
 
 (deferclear-main)
