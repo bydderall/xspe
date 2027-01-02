@@ -74,6 +74,8 @@ def yaz0(src):
                 at += 1
             back = ((b & 15) << 8 | c) + 1
             start = len(out) - back
+            if start < 0:
+                raise ValueError(f'corrupt yaz0 stream: back-reference {back} exceeds output length {len(out)}')
             if back >= count:
                 out += out[start:start + count]
             else:
@@ -250,6 +252,14 @@ def incbins(path):
     return out
 
 
+def safe_out_path(out_dir, filename):
+    root = os.path.normpath(os.path.abspath(out_dir))
+    path = os.path.normpath(os.path.join(root, filename))
+    if not path.startswith(root + os.sep):
+        raise SystemExit(f'segment name escapes output directory: {filename!r}')
+    return path
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     ap.add_argument('rom')
@@ -273,7 +283,9 @@ def main():
     checked = wrong = 0
     for name, data in files.items():
         address = rom.address[name]
-        with open(os.path.join(args.out, name + '.bin'), 'wb') as f:
+        out_path = safe_out_path(args.out, name + '.bin')
+        os.makedirs(os.path.dirname(out_path), exist_ok=True)
+        with open(out_path, 'wb') as f:
             f.write(data)
         file = name + '.bin'
         sections = overlay_sections(data)

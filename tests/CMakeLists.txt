@@ -3574,6 +3574,9 @@ if(Python3_Interpreter_FOUND)
         # the picture of a kit (tools/pencil/kit.lisp) on a made-up tree: a file called, one registered, one loose
         add_test(NAME tools_pencil_kit COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/pencil/test_kit.py
             $<TARGET_FILE:ctil>)
+        # tools/dec Python helpers (path containment, yaz0, libclang/jobs, macro arrays) and main.lisp arg-address hex parsing
+        add_test(NAME tools_dec_py COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/dec/test_tools.py
+            --ctil $<TARGET_FILE:ctil>)
         # where each machine that a host with little memory takes needs it (src/core/guestram.lisp), its whole file list read
         add_test(NAME core_guestram_machines COMMAND ${Python3_EXECUTABLE} ${xspe_tests}/core/guestram.py --ctil $<TARGET_FILE:ctil>
             --cmake ${CMAKE_COMMAND} --golden ${xspe_tests}/golden/core_guestram_machines.out --out ${CMAKE_CURRENT_BINARY_DIR}/guestram)

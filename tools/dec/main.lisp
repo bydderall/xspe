@@ -102,15 +102,32 @@
   (dec-emit-types) (say-text)
   nil)
 
+(defun parse-hex-byte (c)
+  "hexadecimal digit value 0..15 of ASCII byte C, or 255 if not a hex digit"
+  (declare (type (signed-byte 32) c))
+  (cond ((and (>= c 48) (<= c 57)) (wrap 8 (- c 48)))
+        ((and (>= c 65) (<= c 70)) (wrap 8 (- c 55)))
+        ((and (>= c 97) (<= c 102)) (wrap 8 (- c 87)))
+        (t 255)))
+
 (defun arg-address (n)
-  "the hexadecimal argument N"
+  "the hexadecimal argument N (optional 0x/0X prefix, upper or lower case); 0 if invalid"
   (declare (type (unsigned-byte 32) n))
-  (let ((x 0) (k 0))
-    (declare (type (unsigned-byte 64) x) (type (unsigned-byte 32) k))
-    (loop (let ((c (host-arg-byte n k)))
-            (declare (type (signed-byte 32) c))
-            (when (< c 0) (return x))
-            (setq x (logior (wrap 64 (ash x 4)) (wrap 8 (if (<= c 57) (- c 48) (- c 87)))) k (1+ k))))))
+  (let ((x 0) (k 0) (digits 0))
+    (declare (type (unsigned-byte 64) x) (type (unsigned-byte 32) k digits))
+    (when (and (= (host-arg-byte n 0) 48)
+               (let ((c1 (host-arg-byte n 1)))
+                 (declare (type (signed-byte 32) c1))
+                 (or (= c1 120) (= c1 88))))
+      (setq k 2))
+    (loop
+      (let ((c (host-arg-byte n k)))
+        (declare (type (signed-byte 32) c))
+        (when (< c 0) (return (if (> digits 0) x 0)))
+        (let ((d (parse-hex-byte c)))
+          (declare (type (unsigned-byte 8) d))
+          (when (= d 255) (return 0))
+          (setq x (logior (wrap 64 (ash x 4)) d) k (1+ k) digits (1+ digits)))))))
 
 (define-entry main "main" ()
   (dec-begin-program)

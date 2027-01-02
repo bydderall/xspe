@@ -549,6 +549,8 @@ def measure(segments, tables, args):
 
 
 def name_overlap(segments, s):
+    if not s.funcs:
+        return False
     return any(t is not s and t.funcs and t.funcs[0].at <= s.funcs[-1].at and s.funcs[0].at <= t.funcs[-1].at
                for t in segments)
 

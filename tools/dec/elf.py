@@ -23,4 +23,5 @@ def main():
         print(os.path.basename(path), "%x %x %x" % (off, addr, size), f or "r", text)
 
 
-main()
+if __name__ == '__main__':
+    main()

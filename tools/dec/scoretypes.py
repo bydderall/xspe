@@ -26,7 +26,17 @@ import re
 SIZES = {'char': 1, 'u8': 1, 's8': 1, 'u16': 2, 's16': 2, 'short': 2, 'u32': 4, 's32': 4, 'f32': 4, 'int': 4,
          'float': 4, 'long': 4, 'u64': 8, 's64': 8, 'f64': 8, 'double': 8, 'long long': 8, 'bool': 1,
          'OSTime': 8, 'void': 0}
-ARRAY = re.compile(r'\[(\w*)\]')
+ARRAY = re.compile(r'\[([^\]]*)\]')
+
+
+def parse_array_count(token):
+    token = token.strip()
+    if not token:
+        return 1
+    try:
+        return max(1, int(token, 0))
+    except ValueError:
+        return 1
 
 
 def words(t):
@@ -74,7 +84,7 @@ class Truth:
                 count = 1
                 if '(' not in t:
                     for n in ARRAY.findall(t):
-                        count *= int(n or '1', 0)
+                        count *= parse_array_count(n)
                 one = self.size(base)
                 inner = self.scalars(words(base)) if '*' not in base and words(base) in self.structs else {(0, one)}
                 for i in range(min(count, 4096)):
@@ -148,7 +158,7 @@ class Text:
                 count = 1
                 if '(' not in t:
                     for n in ARRAY.findall(t):
-                        count *= int(n or '1', 0)
+                        count *= parse_array_count(n)
                 for i in range(min(count, 4096)):
                     out.update((at + i * one + a, s) for a, s in inner)
         return self.cache[name]
@@ -228,4 +238,5 @@ def main():
             print('  %s %d' % (s, c), ' '.join([f for t, x, f in rows if t == o.struct and x == s][:6]))
 
 
-main()
+if __name__ == '__main__':
+    main()

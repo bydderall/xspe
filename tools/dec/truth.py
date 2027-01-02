@@ -254,8 +254,8 @@ class Stubs:
 # One unit.
 
 class Reader:
-    def __init__(self, source, stubs, flags, clang, intrinsics):
-        self.source, self.stubs, self.clang, self.intrinsics = source, stubs, clang, intrinsics
+    def __init__(self, source, stubs, flags, clang, intrinsics, verbose=False):
+        self.source, self.stubs, self.clang, self.intrinsics, self.verbose = source, stubs, clang, intrinsics, verbose
         self.flags = TARGET + flags + ['-I' + stubs.out]
 
     def unit(self, path):
@@ -305,7 +305,7 @@ class Reader:
             return NEXT
         c.children(c.getTranslationUnitCursor(tu), top)
         c.disposeTranslationUnit(tu)
-        if errors and os.environ.get('TRUTH_VERBOSE'):
+        if errors and self.verbose:
             print(path, *errors[:6], sep='\n  ', file=sys.stderr)
         return len(errors), lines, structs
 
@@ -486,7 +486,8 @@ STATE = {}
 def start(args, flags, intrinsics):
     os.chdir(args.source)
     STATE['args'], STATE['flags'] = args, flags
-    STATE['reader'] = Reader(args.source, Stubs(args.source, args.stubs, args), flags, Clang(args.libclang), intrinsics)
+    STATE['reader'] = Reader(args.source, Stubs(args.source, args.stubs, args), flags, Clang(args.libclang),
+                             intrinsics, verbose=args.verbose)
 
 
 def work(unit):
@@ -513,9 +514,15 @@ def split_joined(source, unit):
     return [unit]
 
 
-def main():
-    argv = sys.argv[1:]
-    cut = argv.index('--') if '--' in argv else len(argv)
+def safe_out_path(out_dir, filename):
+    root = os.path.normpath(os.path.abspath(out_dir))
+    path = os.path.normpath(os.path.join(root, filename))
+    if not path.startswith(root + os.sep):
+        raise SystemExit(f'segment name escapes output directory: {filename!r}')
+    return path
+
+
+def build_arg_parser():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     ap.add_argument('source')
     ap.add_argument('out')
@@ -523,12 +530,22 @@ def main():
     ap.add_argument('--stubs', required=True)
     ap.add_argument('--libclang', default=max(glob.glob('/usr/local/llvm[0-9]*/lib/libclang.so'), default=''))
     ap.add_argument('--clang', default=max(glob.glob('/usr/local/bin/clang[0-9][0-9]'), default='clang'))
-    ap.add_argument('--jobs', type=int, default=2)
+    ap.add_argument('--jobs', type=int, default=os.cpu_count() or 1)
     ap.add_argument('--rom')
     ap.add_argument('--segments')
     ap.add_argument('--config')
     ap.add_argument('--only', nargs='*')
+    ap.add_argument('--verbose', action='store_true')
+    return ap
+
+
+def main():
+    argv = sys.argv[1:]
+    cut = argv.index('--') if '--' in argv else len(argv)
+    ap = build_arg_parser()
     args = ap.parse_args(argv[:cut])
+    if not args.libclang or not os.path.exists(args.libclang):
+        raise SystemExit(f'libclang not found ({args.libclang or "none"}); pass --libclang /path/to/libclang.so')
     flags = argv[cut + 1:]
     for name in ('source', 'out', 'stubs', 'rom', 'segments', 'config'):
         if getattr(args, name):
@@ -559,7 +576,9 @@ def main():
                     structs[name].append(row)
     bad = []
     for name, units in segments:
-        with open(os.path.join(args.out, name + '.txt'), 'w') as f:
+        out_path = safe_out_path(args.out, name + '.txt')
+        os.makedirs(os.path.dirname(out_path), exist_ok=True)
+        with open(out_path, 'w') as f:
             for unit in units:
                 for path, kind, errors, lines in done[unit]:
                     f.write(f'U\t{path}\t{kind}\t{errors}\n')
