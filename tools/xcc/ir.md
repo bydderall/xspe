@@ -30,7 +30,7 @@ optimizer makes it (`src/opttail.lisp`).
 | Front end (C) | `parse.lisp` and its parts, `lctype.lisp`, `lexpr.lisp`, `lstmt.lisp`, `linl.lisp`, `lreg.lisp`, `lobj.lisp` | the language: its types, conversions, names, built-ins and refusals |
 | IR | `ir.lisp`, `irconv.lisp`, `irmem.lisp`, `irflow.lisp`, `irint.lisp`, `iratom.lisp`, `ircall.lisp`, `irreg.lisp`, `irdata.lisp`, `irunwind.lisp` | widths, classes, signs, blocks, labels, the calling convention, the image, unwinding |
 | Words | `lower.lisp`, `lout.lisp` | the encoding, big frames, labels and their offsets, listings, images |
-| Optimizers | `opt.lisp`, `optframe.lisp`, `optsaves.lisp`, `opttail.lisp` | cbc words, whatever language made them |
+| Optimizers | `opt.lisp`, `optframe.lisp`, `optsaves.lisp`, `optsink.lisp`, `opttail.lisp` | cbc words, whatever language made them |
 
 A front end names no opcode, calls no emitter and reaches into no allocator table (`tests/xcc/irseam.cmake`).
 

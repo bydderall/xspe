@@ -772,6 +772,9 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
         add_test(NAME xcc_constant_saves
             COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DCC=${CMAKE_C_COMPILER} -DSRC=${cc_t}/constant_saves.c
                 -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_constant_saves -P ${cc_t}/constant_saves.cmake)
+        add_test(NAME xcc_sink_to_way
+            COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DCC=${CMAKE_C_COMPILER} -DSRC=${cc_t}/sink_to_way.c
+                -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_sink_to_way -P ${cc_t}/sink_to_way.cmake)
         add_test(NAME xcc_noreturn
             COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DLIBC=${PROJECT_SOURCE_DIR}/tools/xcc/libc
                 -DSRC=${cc_t}/noreturn.c -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_noreturn -P ${cc_t}/noreturn.cmake)
@@ -978,7 +981,8 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
                 c2host cas128_wait ccline constant_saves decls divwidths dwarf dynelf_custom dynelf_own dynelf_system
                 exec exec_said float_home fp_loop_res frame frame_values goto_loop hostcode hostind hostos_waitprobe
                 ir_inline_sqrt itimer_stat_dir ldsink local_color mainret noreturn opt opts oslibc qsort_malloc
-                r2_cbcaot_lib randprog range realpath rlimit_cpuid runtime_above_image start_dispatch stream_lex
+                r2_cbcaot_lib randprog range realpath rlimit_cpuid runtime_above_image sink_to_way start_dispatch
+                stream_lex
                 switch switchgen sys_ext sysctl syslib system tail thread tls_align uapi weak)
             if(TEST xcc_${name})
                 set_property(TEST xcc_${name} APPEND PROPERTY LABELS build:cbcaot)
