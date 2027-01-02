@@ -63,6 +63,9 @@ uint32_t hz_frame_begin(struct hz_frames *f, struct hz_layer *l, uint32_t **pixe
 uint32_t hz_frame_end(struct hz_frames *f, struct hz_layer *l);
 void hz_frames_close(struct hz_frames *f, struct hz_layer *l);
 
+/* LINE in the log whole, on a line of its own, and on the card when this is back */
+void hz_say_line(const char *line);
+
 /* the kit's machine, which hz_main (horizon.c) runs */
 void CTIL_N(main)(void);
 

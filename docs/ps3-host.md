@@ -169,10 +169,14 @@ Guest memory windows must stay compact (e.g., 2–32 MiB for PS1/GC kits, never 
 reservations), and large static tables in `kit.c` must be audited for RAM footprint.
 
 A tool of the build as a program of the console ([tool.cmake](../tools/lv2/tool.cmake)) cannot name its parts: its tables have
-the bounds of a PC's, and what it uses of them depends on its input. It is built with `CTIL_LV2_LAZY`
-([lazy.h](../tools/ctil/resolute/lv2/lazy.h)): all its memory is addresses at first, the watching thread puts zeroed memory where
+the bounds of a PC's, and what it uses of them depends on its input. LV2 leaves page faults to
+the program, so a tool is built with `CTIL_PAGES_ON_FAULT` ([lazy.h](../tools/ctil/resolute/lv2/lazy.h)): all its memory is addresses at first, the watching thread puts zeroed memory where
 an access stops, 64 or 128 KiB at a time, and the access goes on. Its log says at the end how much that was, which is the peak.
 Kits keep their parts: what such an event costs on a console is not measured yet (`tests/lv2/lazy.c` prints it).
+
+Such a tool computes for minutes, and a dark screen is taken for a console that hangs. So a thread beside it has the window
+([A tool where there is no terminal](run.md#a-tool-where-there-is-no-terminal)). It pumps the window too, so the system's menu comes and
+goes over the work, and "Quit Game" ends the program, with status 70 and what it was writing unfinished. It takes 1.1 MiB.
 
 ### Host endianness
 

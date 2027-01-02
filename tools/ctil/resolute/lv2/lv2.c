@@ -22,7 +22,7 @@
  * Guest memory is one area of CTIL_MEM_WINDOW bytes of addresses. LV2 has no pages that come when touched, so only
  * the parts that the build names have memory behind them: CTIL_LV2_PARTS, a list of { offset, MiB }. An access
  * anywhere else in the window ends the run with its offset (mem_watch). A tool of the build, whose tables are as large as
- * the largest input needs, is built with CTIL_LV2_LAZY instead: memory comes where it touches an address (lazy.h).
+ * the largest input needs, is built with CTIL_PAGES_ON_FAULT instead: memory comes where it touches an address (lazy.h).
  */
 #include <stddef.h>
 #include <stdint.h>
@@ -36,6 +36,7 @@
 #include "concodes.h"
 #include "prof.h"
 #include "standstill.h"
+#include "toolscr.h"
 #include "lv2parts.h" /* CTIL_LV2_PARTS, the build's (cmake/lv2plat.cmake) */
 
 uint8_t *CTIL_N(mem);
@@ -248,9 +249,8 @@ static uint64_t thread_storage(void)
 	return r13;
 }
 
-#ifndef CTIL_ONE_THREAD
-/* one thread at a time in conhost.h's console buffer; re-entrant for the owner so a log write failure or lv2_fatal
- * from inside con_flush never deadlocks */
+/* one thread at a time in conhost.h's console buffer, in a build of one thread too: the watching one and a tool's screen
+ * write there; re-entrant for the owner so a log write failure or lv2_fatal from inside con_flush never deadlocks */
 static uint64_t con_owner;
 static uint32_t con_depth;
 static void lv2_con_lock(void)
@@ -276,7 +276,6 @@ static void lv2_con_unlock(void)
 }
 #define CON_LOCK() lv2_con_lock()
 #define CON_UNLOCK() lv2_con_unlock()
-#endif
 
 #include "conhost.h"
 #include "cputoport.h"
@@ -1564,7 +1563,7 @@ static void say_free(void)
 
 static void watch_area(uint32_t area);
 
-#ifdef CTIL_LV2_LAZY /* a tool of the build: nobody knows before how much of its tables it uses */
+#ifdef CTIL_PAGES_ON_FAULT /* a tool of the build: nobody knows before how much of its tables it uses */
 #include "lazy.h"
 void *CTIL_N(valloc)(size_t bytes)
 {
@@ -1606,7 +1605,16 @@ static void pulse(void)
 	CON_UNLOCK();
 }
 
-#ifdef CTIL_LV2_LAZY
+void lv2_say_line(const char *line)
+{
+	CON_LOCK();
+	CTIL_N(host_fresh_line)();
+	lv2_puts(line);
+	log_sync();
+	CON_UNLOCK();
+}
+
+#ifdef CTIL_PAGES_ON_FAULT
 static void mem_init(void)
 {
 	guest_page_bytes = LAZY_PAGE;
@@ -2504,6 +2512,11 @@ int main(int argc, char **argv, char **envp)
 	mem_init();
 	start_step("watchdog\n");
 	watchdog_start();
+#ifdef CTIL_TOOL_SCREEN
+	start_step("the screen of a tool\n");
+	CTIL_N(tool_screen)();
+	lv2_closer(CTIL_N(tool_screen_end)); /* it runs before the window's, which that thread has till then */
+#endif
 	start_step("machine entry\n");
 	start_close();
 	CTIL_N(main)();

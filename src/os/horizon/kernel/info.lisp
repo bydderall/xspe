@@ -64,6 +64,8 @@
 (defconstant info-core-mask 0)
 (defconstant info-heap-base 4)                   ; GetInfo's ids of the address space's regions
 (defconstant info-heap-size 5)
+(defconstant info-total-memory 6)
+(defconstant info-used-memory 7)
 (defconstant info-alias-base 2)
 (defconstant info-alias-size 3)
 (defconstant info-aslr-base 12)
@@ -124,11 +126,11 @@
      ((= id info-alias-size) (aspace-alias-size))
      ((= id info-heap-base) (aspace-heap-base))
      ((= id info-heap-size) (aspace-heap-size))
+     ((= id info-total-memory) total)
+     ((= id info-used-memory) used)
      ((= id info-aslr-base) (aspace-aslr-base))
      ((= id info-aslr-size) (aspace-aslr-size))
      (t (case id
-      (6 total)
-      (7 used)
       (14 (aspace-stack-base))
       (15 (aspace-stack-size))
       (16 *npdm-sysres*)

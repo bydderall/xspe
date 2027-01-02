@@ -1697,6 +1697,9 @@ add_test(NAME cmake_pixel_pictures COMMAND ${CMAKE_COMMAND} -DROOT=${PROJECT_SOU
 # the switches that each input host's name gives (cmake/inputhost.cmake): a rawinput host's window passes the keys on
 add_test(NAME cmake_input_hosts COMMAND ${CMAKE_COMMAND} -DROOT=${PROJECT_SOURCE_DIR}
          -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/input_hosts.cmake)
+# what each system is that a kit or a tool runs on, and the screen of a tool where there is no terminal (cmake/platforms.cmake)
+add_test(NAME cmake_platforms COMMAND ${CMAKE_COMMAND} -DROOT=${PROJECT_SOURCE_DIR}
+         -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/platforms.cmake)
 # each script that tests/ and tools/ run with cmake -P sets its policy version: without one, CMake 3.x runs it with
 # the OLD behaviour of each policy (tests/cmake/script_policy.cmake)
 add_test(NAME cmake_script_policy COMMAND ${CMAKE_COMMAND} -DROOT=${PROJECT_SOURCE_DIR}

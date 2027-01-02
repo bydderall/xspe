@@ -46,6 +46,7 @@ static uint32_t machine_cond[SCHED_WHO];
 static struct host_thread {
 	uint32_t handle; /* 0: none */
 	uint32_t who;
+	void (*run)(void); /* NULL: the machine's thread WHO */
 } threads[HZ_THREADS];
 static uint8_t *stacks;
 static uint64_t cores; /* the cores the process may run on */
@@ -152,7 +153,10 @@ __attribute__((weak)) void CTIL_N(sched_thread)(uint32_t slot) { (void)slot; }
 static __attribute__((noreturn, noinline)) void thread_run(struct host_thread *t)
 {
 	CTIL_N(fpu_init)();
-	CTIL_N(sched_thread)(t->who);
+	if (t->run)
+		t->run();
+	else
+		CTIL_N(sched_thread)(t->who);
 #ifdef CTIL_HZ_CODE_MIB
 	con_counts_leave();
 #endif
@@ -182,7 +186,7 @@ static int thread_ended(struct host_thread *t, int64_t ns)
 	return 1;
 }
 
-int32_t CTIL_N(host_sched_start)(uint32_t who)
+static int32_t thread_start(uint32_t who, void (*run)(void))
 {
 	static uint32_t next;
 	int32_t priority = 0, core, result = -1;
@@ -199,6 +203,8 @@ int32_t CTIL_N(host_sched_start)(uint32_t who)
 			if (((cores >> core) & 1u) && !n--)
 				break;
 		threads[i].who = who;
+		threads[i].run = run;
+		priority -= run && priority; /* before a thread that computes and never waits, where both have one core */
 		rc = hz_svc_CreateThread(&threads[i].handle, (uintptr_t)thread_entry, (uintptr_t)&threads[i],
 					 (uintptr_t)(stacks + (size_t)(i + 1) * hz_thread_area()), priority, core);
 		if (!rc)
@@ -215,6 +221,9 @@ int32_t CTIL_N(host_sched_start)(uint32_t who)
 	hz_unlock(&pool_lock);
 	return result;
 }
+
+int32_t CTIL_N(host_sched_start)(uint32_t who) { return thread_start(who, NULL); }
+int32_t hz_thread_start(void (*run)(void)) { return thread_start(0, run); }
 
 /* MAIN the main thread's handle, which the mutexes name it by; AT the HZ_THREADS areas of hz_thread_area() */
 void hz_threads_init(uint32_t main, uint8_t *at)

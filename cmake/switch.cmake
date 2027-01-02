@@ -250,8 +250,15 @@ xspe_menu_screen(XSPE_MENU_SCREEN "${XSPE_MENU_SCREEN}" "${__gui_ctil}")
 # lv2 resolute, the kit alone compiled freestanding for the PPU; cmake/lv2plat.cmake) or horizon (the Switch: the
 # horizon resolute, the kit alone compiled freestanding for AArch64 as an NRO; cmake/horizonplat.cmake). DOS has no threads: a
 # dos build carries the deterministic scheduler alone, whatever the machine says.
-set(XSPE_PLATFORM unix CACHE STRING "the platform: unix, dos (MS-DOS, XSPE_HOST=i386; cmake/dosplat.cmake), android (cmake/android.cmake), win32 (Windows by mingw-w64; cmake/win32plat.cmake), lv2 (the PS3's GameOS, XSPE_HOST=ppc; cmake/lv2plat.cmake) or horizon (the Switch, XSPE_HOST=a64; cmake/horizonplat.cmake)")
-set_property(CACHE XSPE_PLATFORM PROPERTY STRINGS unix dos android win32 lv2 horizon)
+# What each of them is, beside that, is declared in cmake/platforms.cmake.
+include(${CMAKE_CURRENT_LIST_DIR}/platforms.cmake)
+xspe_platform_names(xspe_platform_words)
+xspe_platform_doc(xspe_platform_text)
+set(XSPE_PLATFORM unix CACHE STRING "the platform: ${xspe_platform_text}")
+set_property(CACHE XSPE_PLATFORM PROPERTY STRINGS ${xspe_platform_words})
+if(NOT XSPE_PLATFORM IN_LIST xspe_platform_words)
+    message(FATAL_ERROR "XSPE_PLATFORM=${XSPE_PLATFORM}: ${xspe_platform_text}")
+endif()
 # XSPE_KIT_RUNS: the kit is a binary of the building system, so the tests run it (not on dos, android, win32, lv2 or
 # horizon: the loader under 86Box, a device, a Windows machine, a PS3 or a Switch)
 if(XSPE_PLATFORM STREQUAL "unix")
@@ -310,8 +317,6 @@ elseif(XSPE_PLATFORM STREQUAL "horizon")
     if(NOT DEFINED CACHE{XSPE_THREADS_HOST} OR NOT "$CACHE{XSPE_THREADS_HOST}")
         set(XSPE_THREADS_HOST OFF)
     endif()
-elseif(NOT XSPE_PLATFORM STREQUAL "unix")
-    message(FATAL_ERROR "XSPE_PLATFORM=${XSPE_PLATFORM}: unix, dos, android, win32, lv2 or horizon")
 endif()
 # the kit runs on Windows: a build by a Windows toolchain (WIN32), or the win32 platform's cross build
 if(WIN32 OR XSPE_PLATFORM STREQUAL "win32")

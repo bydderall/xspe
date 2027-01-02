@@ -111,7 +111,7 @@ are host threads needs `--interp` or `--deterministic` here.
 | --- | --- |
 | Recompiler | built for the guests that have an `a64` pair (`cmake/recpairs.cmake`); one host thread runs blocks. No speed was measured |
 | Host threads | asked for with `XSPE_THREADS_HOST=ON`; off by default. The `n64` kit ran with them on our test ROM; no other machine's did |
-| Display | frames of the program's memory reach the display through `vi:u`, `nvdrv`'s nvmap and the buffer queue (`horizon/disphz.c`, in the test program alone; the nx kit shows its three frames byte for byte). Not on a console: the buffers are pitch linear, the graphic buffer has the fields of `service/layout.lisp`'s declarations alone, and no `am` applet layer is made. No kit presents through it |
+| Display | frames of the program's memory reach the display through `vi:u`, `nvdrv`'s nvmap and the buffer queue (`horizon/disphz.c`, in the test program, whose three frames the nx kit shows byte for byte, and under [a tool of the build](../run.md#a-tool-where-there-is-no-terminal)). Not on a console: the buffers are pitch linear, the graphic buffer has the fields of `service/layout.lisp`'s declarations alone, and no `am` applet layer is made. No kit presents through it |
 | Pads | `XSPE_INPUT_HOST=horizon_pad`, the default (`horizon/padhz.c`): hid's shared memory, player K in slot K and the handheld controls in slot 0. No applet resource id is sent, the triggers have no travel, and there is no touch or keyboard |
 | Sound | `XSPE_AUDIO_HOST=horizon_audout`, the default (`horizon/audhz.c`): an audout output, s16 stereo at 48 kHz, four buffers of 1024 frames. A machine that gives blocks of floats is refused by name. `--audio-out` writes no file. `XSPE_WINDOW_HOST` is `none` |
 | Raw GPU | none |
@@ -134,6 +134,8 @@ where our emulator is kinder:
 write. The `nx` machine gives an NRO a return address as a loader does, and says how many handles stay open there.
 
 `kit_nx_horizon_host_owner` starts a second thread that runs a recompiled block, and expects the refusal.
+
+`kit_nx_horizon_host_atwork` runs a program that only computes, under the screen that a tool of the build gets here.
 
 The build that runs them needs Clang, `ld.lld` and `llvm-objcopy`. A build with GNU cc does not register them, and
 `ctest` does not say so. There, `cmake -P tests/os/horizon/hzhost/build.cmake` makes the NROs (its first lines name the

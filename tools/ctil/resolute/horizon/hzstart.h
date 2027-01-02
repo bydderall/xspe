@@ -32,6 +32,8 @@ void hz_unlock(uint32_t *m);
 int hz_locked(const uint32_t *m);
 void hz_threads_init(uint32_t main, uint8_t *stacks);
 int hz_threads_end(void);
+/* RUN in a thread of its own, which goes before the one that computes -> 0, or -1 said */
+int32_t hz_thread_start(void (*run)(void));
 void hz_code_owner(void);
 #ifdef CTIL_HZ_CODE_MIB
 /* codehz.c's (../console/concode.h): the ending thread's counters */

@@ -15,6 +15,7 @@
 #include "concodes.h"
 #include "hzstart.h"
 #include "hzsys.h"
+#include "toolscr.h"
 
 HZ_SVC(SetHeapSize);
 HZ_SVC(ExitProcess);
@@ -155,6 +156,9 @@ static void sessions_close(void)
 
 static __attribute__((noreturn)) void hz_end(int status)
 {
+#ifdef CTIL_TOOL_SCREEN
+	CTIL_N(tool_screen_end)(); /* its thread first: a program that one still runs in does not return to its loader */
+#endif
 	code_back();
 	if (has_return) {
 		sessions_close();
@@ -233,6 +237,15 @@ void hz_say_result(const char *what, uint32_t rc)
 	con_putc('\n');
 }
 
+void hz_say_line(const char *line)
+{
+	CON_LOCK();
+	CTIL_N(host_fresh_line)();
+	text_puts(line);
+	log_sync();
+	CON_UNLOCK();
+}
+
 static int dying;
 
 static __attribute__((noreturn)) void hz_fatal(const char *what, const char *where)
@@ -251,6 +264,9 @@ static __attribute__((noreturn)) void hz_fatal(const char *what, const char *whe
 
 static __attribute__((noreturn)) void log_end_and_go(int status)
 {
+#ifdef CTIL_TOOL_SCREEN
+	CTIL_N(tool_screen_end)();
+#endif
 	code_back(); /* before the log's end, which can say what fails */
 	log_end(status);
 	hz_end(status);
@@ -804,6 +820,9 @@ int hz_main(const void *config, uint64_t handle, const char *wrong)
 	mem_init(config);
 	text_puts(CTIL_NAME ": guest memory is taken\n");
 	log_sync(); /* what the program does next is in the log if it hangs */
+#ifdef CTIL_TOOL_SCREEN
+	CTIL_N(tool_screen)();
+#endif
 	CTIL_N(main)();
 	con_flush();
 	fs_close_all();

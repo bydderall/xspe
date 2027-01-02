@@ -147,6 +147,7 @@ static void unix_wmem_rearm_shutdown(void)
 #define MAP_NORESERVE 0
 #endif
 #include "ctilvalloc.h"
+#include "toolscr.h"
 
 uint8_t *CTIL_N(mem);
 uint32_t CTIL_N(sched_wait_bucket_cnt)[64];
@@ -7932,6 +7933,10 @@ int main(int argc, char **argv)
 #endif
 #ifndef CTIL_NO_STOP_GRACE
 	stop_handlers();
+#endif
+#ifdef CTIL_TOOL_SCREEN
+	CTIL_N(tool_screen)();
+	atexit(CTIL_N(tool_screen_end));
 #endif
 	CTIL_N(main)();
 	fflush(stdout);

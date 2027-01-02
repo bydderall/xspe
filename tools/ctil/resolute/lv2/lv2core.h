@@ -63,6 +63,9 @@ void lv2_step(const char *what);
  * looks for (--hang-guard, --rsx-watchdog). From another thread it does nothing */
 void lv2_heartbeat(void);
 
+/* LINE in the log whole, on a line of its own, and on the disc when this is back */
+void lv2_say_line(const char *line);
+
 /* the time base (mftb), its ticks a second, and microseconds of it */
 uint64_t lv2_ticks(void);
 extern uint64_t lv2_tick_hz;

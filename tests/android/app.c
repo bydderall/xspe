@@ -5,6 +5,8 @@
  * app again: the main closes its window and opens it again while the activity goes on, as a menu does around its
  *   game: no callback comes, and the window, its size and its focus are there again.
  * app turn: the phone is turned: the window, still the same one, has its new size at the next pump.
+ * app tool: the main is a tool's, which computes and draws nothing: its screen does (common/toolscr.c), a picture each
+ *   second; and when the activity goes, that ends the process, with status 70, for the main looks for nothing.
  * app back, app quit: the process ends, with the main's status, once both the activity and the main have ended; back:
  *   the activity first, quit: the main first. The system keeps an app's process for its next start, which would find
  *   DESTROYED as this one left it.
@@ -12,6 +14,7 @@
 #define _GNU_SOURCE
 #include "app.h"
 #include "state.h"
+#include "toolscr.h"
 #include "window.h"
 
 #include <pthread.h>
@@ -22,8 +25,8 @@
 #include <time.h>
 #include <unistd.h>
 
-enum { WIDTH = 32, HEIGHT = 18, STATUS = 7, STAYED = 99 };
-struct ANativeWindow { int refs, shown; int32_t w, h; uint32_t px[WIDTH * HEIGHT]; };
+enum { WIDTH = 32, HEIGHT = 18, TOOL_WIDTH = 320, TOOL_HEIGHT = 180, STATUS = 7, STAYED = 99 };
+struct ANativeWindow { int refs, shown; int32_t w, h; uint32_t px[TOOL_WIDTH * TOOL_HEIGHT]; };
 
 static struct ANativeWindow the_window = { .w = WIDTH, .h = HEIGHT };
 static const char *scene;
@@ -113,7 +116,15 @@ int32_t ANativeWindow_lock(ANativeWindow *w, ANativeWindow_Buffer *b, ARect *r)
 	*b = (ANativeWindow_Buffer){ .width = w->w, .height = w->h, .stride = w->w, .bits = w->px };
 	return 0;
 }
-int32_t ANativeWindow_unlockAndPost(ANativeWindow *w) { w->shown++; return 0; }
+static int others; /* pictures shown that were not the one before */
+int32_t ANativeWindow_unlockAndPost(ANativeWindow *w)
+{
+	static uint32_t last[TOOL_WIDTH * TOOL_HEIGHT];
+	w->shown++;
+	others += memcmp(last, w->px, sizeof last) != 0;
+	memcpy(last, w->px, sizeof last);
+	return 0;
+}
 void ANativeActivity_finish(ANativeActivity *a) { (void)a; atomic_store(&finished, 1); }
 
 /* ---- the rest of an app build ---- */
@@ -144,6 +155,16 @@ int kit_main(int argc, char **argv)
 {
 	(void)argc, (void)argv;
 	await(1);                       /* the activity has its window and its focus */
+	if (!strcmp(scene, "tool")) {
+		struct timespec work = { 2, 500000000 };
+		CTIL_N(tool_screen)();
+		nanosleep(&work, NULL);
+		need(the_window.shown == 3 && others == 3, "the tool's screen was drawn anew each second");
+		reach(2);
+		work.tv_sec = 10;
+		nanosleep(&work, NULL);
+		need(0, "the process ended with the activity");
+	}
 	need(CTIL_N(win_open)(0, WIDTH, HEIGHT, CTIL_WIN_OPEN_PICTURE) == 0, "the window opens");
 	window_works("first", WIDTH, HEIGHT);
 	need(bars == 0x1706, "the system's bars are hidden");
@@ -176,10 +197,13 @@ int main(int argc, char **argv)
 	struct timespec ms = { 0, 1000000 };
 	int k;
 	scene = argc > 1 ? argv[1] : "";
-	if (strcmp(scene, "again") && strcmp(scene, "turn") && strcmp(scene, "back") && strcmp(scene, "quit")) {
-		fprintf(stderr, "app: scene \"%s\": again, turn, back or quit\n", scene);
+	if (strcmp(scene, "again") && strcmp(scene, "turn") && strcmp(scene, "back") && strcmp(scene, "quit") &&
+	    strcmp(scene, "tool")) {
+		fprintf(stderr, "app: scene \"%s\": again, turn, back, quit or tool\n", scene);
 		return 2;
 	}
+	if (!strcmp(scene, "tool"))
+		the_window.w = TOOL_WIDTH, the_window.h = TOOL_HEIGHT;
 	ANativeActivity_onCreate(&act, NULL, 0);
 	cb.onResume(&act);
 	cb.onNativeWindowCreated(&act, &the_window);

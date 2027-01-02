@@ -48,6 +48,7 @@
 * [The JVM](#the-jvm)
 * [The C bitcode](#the-c-bitcode)
 * [Profiling the binary](#profiling-the-binary)
+* [A tool where there is no terminal](#a-tool-where-there-is-no-terminal)
 * [Tests that run the binary](#tests-that-run-the-binary)
 * [Keeping this document current](#keeping-this-document-current)
 
@@ -2262,6 +2263,27 @@ pmcstat -R /tmp/kit.pmc -G /tmp/kit.txt     # call graph, hottest functions firs
 
 The functions of the lowered description keep their names
 (`f_<package>__<name>_<n>`). Recompiled guest code shows as unknown.
+
+## A tool where there is no terminal
+
+A tool of the build (`ctil`, `xcc`, `cbcaot`, `lv2elf`) computes for minutes and draws nothing by itself. Started from a
+terminal, it is read there. On a console, or in an app, nobody reads what it writes, and a dark screen is taken for a machine
+that hangs. There it gets a screen: a thread beside it ([toolscr.c](../tools/ctil/resolute/common/toolscr.c)) shows the tool's
+name, the time and the memory, drawn by the processor each second, and writes a line `at work for N s` into the log each minute.
+
+Nobody asks for it by name. [platforms.cmake](../cmake/platforms.cmake) declares each system once, with what no probe can ask it,
+and what a tool gets there follows:
+
+| fact | says | a tool gets |
+| --- | --- | --- |
+| `TERMINAL` | who starts a program reads what it writes: `yes` or `no` | `no`: the screen |
+| `PAGES` | memory becomes the machine's where it is touched (`touched`), all at once (`whole`), or all at once with the page faults left to the program (`fault`) | `fault`: memory on demand by our host code ([ps3-host.md](ps3-host.md)) |
+| `SCREEN` | the header with what the screen asks of this host ([toolscr.h](../tools/ctil/resolute/common/toolscr.h)) | |
+
+A system that leaves one of them out is refused, and so is one with neither a terminal nor a screen (`cmake_platforms`). The PS3,
+the Switch and an app of Android or iOS have no terminal. Only the PS3 has a script that builds the tools so far
+([tool.cmake](../tools/lv2/tool.cmake)); the Switch's screen runs in the `nx` kit (`kit_nx_horizon_host_atwork`), Android's on
+the building system (`android_app`), and iOS has no window host yet.
 
 ## Tests that run the binary
 
