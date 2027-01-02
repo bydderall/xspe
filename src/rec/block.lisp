@@ -1719,7 +1719,7 @@
 ;;; The run loop puts the block it goes on into there where it fills a cell, and the entry holds as long as the cell
 ;;; would: a block that goes empties it. One host thread runs such a guest's blocks.
 
-(defconstant +rec-links-bits+ (min 14 (rec-slot-bits)))   ; its slots are the first of arrays as long as the blocks'
+(defconstant +rec-links-bits+ (rec-slot-bits))   ; as many as the blocks have: a game of a hundred thousand blocks has as many links
 
 (defmacro define-rec-link-table ()
   "the links' table, and the probe's stub that reads it"
