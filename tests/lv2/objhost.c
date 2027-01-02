@@ -13,6 +13,7 @@ struct three {
 long long object_sum(const char *kinds, ...); /* objargs.c */
 int object_twelve(int a, int b, int c, int d, int e, int f, int g, int h, int i, short j, signed char k, unsigned l);
 void object_floats(void); /* objfloat.c */
+void object_fields(void); /* objfield.c */
 int printf(const char *f, ...);
 void qsort(void *at, size_t n, size_t size, int (*less)(const void *, const void *));
 
@@ -85,5 +86,6 @@ void CTIL_N(main)(void)
 	printf("%d ", object_twelve(1, 2, 3, 4, 5, 6, 7, 8, 9, -10, -11, 12));
 	printf("%lld\n", object_sum("iildlilidt", -1, -2, -3ll, -4.0, -5ll, -6, -7ll, -8, -9.0, t));
 	object_floats();
+	object_fields();
 	check_end("object");
 }

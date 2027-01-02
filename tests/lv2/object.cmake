@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # An object of xcc's bitcode as the PS3 kit's own code is, big-endian PowerPC64 under version 2 of the ELF ABI:
-# tests/xcc/objstack.c, objargs.c and objfloat.c as an image (xcc -c --tu-image), its object by cbcaot_ppc64v2 --tu-obj, linked with the lv2
-# resolute's core and a host's side by clang (objhost.c), and run in this build's PS3 kit. The program prints what the
-# same source by clang does.
+# tests/xcc/objstack.c, objargs.c, objfloat.c and objfield.c as an image (xcc -c --tu-image), its object by cbcaot_ppc64v2
+# --tu-obj, linked with the lv2 resolute's core and a host's side by clang (objhost.c), and run in this build's PS3 kit. The
+# program prints what the same source by clang does.
 # cmake -DXCC=<xcc> -DCBCAOT=<cbcaot_ppc64v2> -DCTIL=<ctil> [-DCTIL_OPTS=@<file>] -DCC=<clang> -DLLD=<ld.lld>
 #       -DSRC=<source> -DOUT=<dir> -DKIT=<PS3 kit> [-DFLASH=<a PS3's dev_flash>] -P object.cmake
 cmake_minimum_required(VERSION 3.28)
@@ -16,7 +16,10 @@ file(WRITE ${OUT}/inc/stdlib.h
     "#include <stddef.h>\nvoid qsort(void *at, size_t n, size_t size, int (*less)(const void *, const void *));\n")
 # the lv2 resolute has the program's main
 set(stack ${OUT}/stack.c)
-file(WRITE ${stack} "#define main object_main\n#include \"${SRC}/tests/xcc/objstack.c\"\n#include \"${CMAKE_CURRENT_LIST_DIR}/objargs.c\"\n#include \"${CMAKE_CURRENT_LIST_DIR}/objfloat.c\"\n")
+file(WRITE ${stack} "#define main object_main\n#include \"${SRC}/tests/xcc/objstack.c\"\n")
+foreach(part objargs objfloat objfield)
+    file(APPEND ${stack} "#include \"${CMAKE_CURRENT_LIST_DIR}/${part}.c\"\n")
+endforeach()
 
 function(program name)
     file(MAKE_DIRECTORY ${OUT}/${name})
@@ -45,7 +48,7 @@ endfunction()
 
 program(by_cc ${stack})
 set(want "${tty}")
-if(NOT want MATCHES "^depth 10000 500, cycles 0 1 2251\n.*\n123456789\nplaces 1 2 3 4 5 6 7 8 9 -10 -11 12 -1\n108126 -1234567884\nsingle .*widths: -?[0-9]+\nobject: PASS\n$")
+if(NOT want MATCHES "^depth 10000 500, cycles 0 1 2251\n.*\n123456789\nplaces 1 2 3 4 5 6 7 8 9 -10 -11 12 -1\n108126 -1234567884\nsingle .*widths: -?[0-9]+\nfields -?[0-9]+ -?[0-9]+ -?[0-9]+\nobject: PASS\n$")
     message(FATAL_ERROR "the build's compiler gives a program that prints:\n${want}")
 endif()
 foreach(opt -O0 -O2)

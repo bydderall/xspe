@@ -268,11 +268,21 @@
 
 ;;; ---- state and guest memory accesses ----------------------------------------------------------------
 
+(defun rec-ppc-disp-p (size off)
+  "whether an access of SIZE bytes holds the displacement OFF (32 bits of a signed one) itself: 16 bits, and 8 bytes at a
+   multiple of 4"
+  (declare (type u8 size) (type u32 off))
+  (and (< (wrap 32 (+ off #x8000)) #x10000) (or (/= size 8) (= (logand off 3) 0))))
+
 (defun rec-ppc-base-mem (size load r base off)
   "load (LOAD 1, zero-extended) or store SIZE bytes (1/2/4/8) of register R at [BASE + OFF] (BASE =/= 0), OFF 32 bits of a
-   signed displacement"
+   signed displacement. One that the access does not hold takes ip0 or ip1 for the sum"
   (declare (type u8 size load r base) (type u32 off))
-  (if (and (< (wrap 32 (+ off #x8000)) #x10000) (or (/= size 8) (= (logand off 3) 0)))
+  (when (and (= load 0) (= base +ppc-ip0+) (= r +ppc-ip1+) (not (rec-ppc-disp-p size off)))
+    (host-write-string "emitppc: a store's address and value leave no register for its displacement ")
+    (host-write-udec off) (host-newline)
+    (host-exit-status 2))
+  (if (rec-ppc-disp-p size off)
       (rec-ppc
        (if (= load 1)
            (case size
@@ -1467,7 +1477,7 @@
   :add-reg (rec-ppc (ppcw add :rt :dst :ra :a :rb :b))
   :add-imm (rec-ppc (ppcw addi :rt :dst :ra :a :si (logand :imm #xFFFF)))
   :fence (rec-ppc-lwsync)
-  :disp-p (or (/= sz 8) (= (logand imm 3) 0))
+  :disp-p (rec-ppc-disp-p sz (wrap 32 imm))
   :fast-alias t)
 
 (defun rec-ppc-bswap-le (wc dst src t1 t2)
