@@ -59,14 +59,28 @@
 (defconstant +dhcp-offer+       2)
 (defconstant +dhcp-request+     3)
 (defconstant +dhcp-ack+         5)
+(defconstant +dhcp-nak+         6)
 (defconstant +dhcp-release+     7)
 
-(defconstant +stack-max-tcp+    16)
-(defconstant +stack-max-udp+    16)
-(defconstant +stack-max-fwd+    8)
-(defconstant +stack-stage-size+ 2048)
-(defconstant +stack-mss+        1460)
-(defconstant +stack-rx-wnd+     16384)
+(defconstant +stack-max-tcp+        16)
+(defconstant +stack-max-udp+        16)
+(defconstant +stack-max-fwd+        8)
+(defconstant +stack-stage-size+     2048)
+(defconstant +stack-mss+            1460)
+(defconstant +stack-rx-wnd+         16384)
+(defconstant +stack-tx-win+         16384)          ; per-TCP unacked send window (power of two)
+(defconstant +stack-tx-win-mask+    16383)
+(defconstant +stack-tx-buf-bytes+   (* +stack-max-tcp+ +stack-tx-win+))
+(defconstant +vnet-host-poll-us+    1000)           ; at most 1 host poll per 1 ms of guest time
+(defconstant +stack-fwd-retry-us+   1000000)        ; retry failed forward bind at most once per 1 s
+(defconstant +stack-rto-init-us+    200000)         ; initial TCP data retransmit timeout (200 ms)
+(defconstant +stack-rto-max-us+     3200000)        ; max TCP data retransmit timeout (3.2 s)
+(defconstant +stack-rtx-max+        6)              ; max TCP data retransmits before RST
+(defconstant +stack-syn-rtx-base-us+ 1000000)       ; SYN / SYN+ACK retries at 1 s, 2 s, 4 s
+(defconstant +stack-syn-rtx-max+    3)
+(defconstant +stack-conn-timeout-us+ 15000000)      ; async connect timeout (15 s)
+(defconstant +stack-idle-wait-us+   30000000)       ; idle limit for FIN-WAIT / CLOSE-WAIT (30 s)
+(defconstant +stack-udp-idle-us+    60000000)       ; idle limit for UDP flows (60 s)
 
 ;; TCP connection states
 (defconstant +tcp-st-free+        0)
@@ -325,8 +339,10 @@
                 (> (+ eh tot) in-len) (< tot ihl)
                 (= src-ip 0) (= src-ip #xFFFFFFFF))
         (return-from vnet-build-icmp-prohib 0))
-      ;; Never send an ICMP error about an ICMP error (types 3, 4, 5, 11, 12)
-      (when (and (= proto +ip-proto-icmp+) (>= tot (+ ihl 1)))
+      ;; Never send an ICMP error about an ICMP error (types 3, 4, 5, 11, 12; first fragment only)
+      (when (and (= proto +ip-proto-icmp+)
+                 (= (logand (nbuf-be16 in-buf (+ eh 6)) #x1FFF) 0)
+                 (>= tot (+ ihl 1)))
         (let ((it (aref in-buf (+ eh ihl))))
           (declare (type u32 it))
           (when (or (= it 3) (= it 4) (= it 5) (= it 11) (= it 12))
@@ -362,23 +378,52 @@
         (nbuf-put-be16 out-buf 36 (inet-csum-add out-buf 34 (+ 34 icmp-len)))
         frame-len))))
 
-;;; ---- Uplink node (`uplink') --------------------------------------------------------------------
+;;; ---- Local/loopback IPv4 destination gate & Uplink node (`uplink') -----------------------------
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun vnet-local-ip-p (ip)
+    "T iff IPv4 address IP lies in loopback (127/8), RFC 1918 (10/8, 172.16/12, 192.168/16),
+     or link-local (169.254/16). Every outbound uplink destination must satisfy this."
+    (declare (type u32 ip))
+    (or (= (logand ip #xFF000000) #x7F000000) ; 127.0.0.0/8
+        (= (logand ip #xFF000000) #x0A000000) ; 10.0.0.0/8
+        (= (logand ip #xFFF00000) #xAC100000) ; 172.16.0.0/12
+        (= (logand ip #xFFFF0000) #xC0A80000) ; 192.168.0.0/16
+        (= (logand ip #xFFFF0000) #xA9FE0000))) ; 169.254.0.0/16
+
+  (defun vnet-local-cidr-p (base mask)
+    "T iff every IPv4 address in CIDR (BASE & MASK)/MASK lies within one of the local/loopback networks."
+    (declare (type u32 base mask))
+    (let ((b (logand base mask)))
+      (declare (type u32 b))
+      (or (and (= (logand mask #xFF000000) #xFF000000) (= (logand b #xFF000000) #x7F000000))
+          (and (= (logand mask #xFF000000) #xFF000000) (= (logand b #xFF000000) #x0A000000))
+          (and (= (logand mask #xFFF00000) #xFFF00000) (= (logand b #xFFF00000) #xAC100000))
+          (and (= (logand mask #xFFFF0000) #xFFFF0000) (= (logand b #xFFFF0000) #xC0A80000))
+          (and (= (logand mask #xFFFF0000) #xFFFF0000) (= (logand b #xFFFF0000) #xA9FE0000))))))
 
 (defstruct (vnet-uplink (:conc-name vnet-uplink-))
-  (opened 0 :type u64)                     ; sockets opened via net-open
+  (opened 0 :type u64)                     ; sockets opened via net-open / net-accept
   (closed 0 :type u64)                     ; sockets closed via net-close
   (active 0 :type u32)                     ; currently open sockets
+  (refused 0 :type u64)                    ; destinations refused by the local-network choke point
+  (last-refused 0 :type u32)               ; 1 if the last VNET-UPLINK-REACH was refused by policy
+  (last-connected 0 :type u32)             ; 1 if the last TCP reach completed immediately (rc=0)
+  (poll-acc-us 0 :type u64)                ; accumulated guest microseconds since last net-tick
+  (polls 0 :type u64)                      ; host net-tick calls performed
   (tx-dropped 0 :type u64)                 ; raw L2 frames dropped (raw backend not in step 1)
   (rx-frames 0 :type u64))
 
 (defun vnet-uplink-reset (u)
   (declare (type vnet-uplink u))
   (setf (vnet-uplink-opened u) 0 (vnet-uplink-closed u) 0 (vnet-uplink-active u) 0
+        (vnet-uplink-refused u) 0 (vnet-uplink-last-refused u) 0 (vnet-uplink-last-connected u) 0
+        (vnet-uplink-poll-acc-us u) 0 (vnet-uplink-polls u) 0
         (vnet-uplink-tx-dropped u) 0 (vnet-uplink-rx-frames u) 0)
   nil)
 
 (defun vnet-uplink-open (u domain type proto)
-  "Open a socket on lib:net through uplink U, counting every socket opened."
+  "Internal: open a socket on lib:net through uplink U, counting every socket opened."
   (declare (type vnet-uplink u) (type u32 domain type proto))
   (let ((s (net-open domain type proto)))
     (declare (type u32 s))
@@ -397,6 +442,76 @@
       (setf (vnet-uplink-active u) (- (vnet-uplink-active u) 1))))
   0)
 
+(defun vnet-uplink-reach (u proto sock dst-ip dst-port ea len)
+  "Single choke point for every outbound TCP connect and UDP datagram send.
+   Refuses any DST-IP outside loopback, 10/8, 172.16/12, 192.168/16 and 169.254/16
+   before touching lib:net. Returns socket handle on success, or +NET-FAIL+ on refusal/error."
+  (declare (type vnet-uplink u) (type u32 proto sock dst-ip dst-port ea len))
+  (setf (vnet-uplink-last-refused u) 0
+        (vnet-uplink-last-connected u) 0)
+  (unless (vnet-local-ip-p dst-ip)
+    (setf (vnet-uplink-refused u) (+ (vnet-uplink-refused u) 1)
+          (vnet-uplink-last-refused u) 1)
+    (return-from vnet-uplink-reach +net-fail+))
+  (cond
+    ((= proto +ip-proto-tcp+)
+     (let ((s (vnet-uplink-open u +net-inet+ +net-stream+ 6)))
+       (declare (type u32 s))
+       (when (= s +net-fail+) (return-from vnet-uplink-reach +net-fail+))
+       (net-set-nonblock s 1)
+       (net-addr-v4 dst-ip dst-port)
+       (let ((rc (net-connect s)))
+         (declare (type u32 rc))
+         (cond
+           ((= rc 0)
+            (setf (vnet-uplink-last-connected u) 1)
+            s)
+           ((or (= *net-error* +e-inprogress+) (= *net-error* +e-again+))
+            s)
+           (t
+            (vnet-uplink-close u s)
+            +net-fail+)))))
+    ((= proto +ip-proto-udp+)
+     (let ((s sock))
+       (declare (type u32 s))
+       (when (= s +net-fail+)
+         (setq s (vnet-uplink-open u +net-inet+ +net-dgram+ 17))
+         (when (= s +net-fail+) (return-from vnet-uplink-reach +net-fail+))
+         (net-set-nonblock s 1))
+       (net-addr-v4 dst-ip dst-port)
+       (net-send s ea len 0 1)
+       s))
+    (t +net-fail+)))
+
+(defun vnet-uplink-listen-loopback (u host-port)
+  "Open and bind an inbound TCP listener STRICTLY on 127.0.0.1:HOST-PORT -> socket or +NET-FAIL+."
+  (declare (type vnet-uplink u) (type u32 host-port))
+  (let ((ns (vnet-uplink-open u +net-inet+ +net-stream+ 6)))
+    (declare (type u32 ns))
+    (when (= ns +net-fail+) (return-from vnet-uplink-listen-loopback +net-fail+))
+    (net-set-nonblock ns 1)
+    (net-setopt ns +net-sol-socket+ 2 1) ; SO_REUSEADDR
+    (net-addr-v4 #x7F000001 host-port)
+    (if (and (= (net-bind ns) 0) (= (net-listen ns 4) 0))
+        ns
+        (progn (vnet-uplink-close u ns) +net-fail+))))
+
+(defun vnet-uplink-accept (u lsock)
+  "Accept one nonblocking connection from loopback listener LSOCK -> socket or +NET-FAIL+."
+  (declare (type vnet-uplink u) (type u32 lsock))
+  (let ((csock (net-accept lsock)))
+    (declare (type u32 csock))
+    (unless (= csock +net-fail+)
+      (setf (vnet-uplink-opened u) (+ (vnet-uplink-opened u) 1)
+            (vnet-uplink-active u) (+ (vnet-uplink-active u) 1))
+      (net-set-nonblock csock 1))
+    csock))
+
+(defun vnet-uplink-send-stream (u sock ea len)
+  "Write LEN bytes from flat EA to already-connected TCP stream socket SOCK."
+  (declare (type vnet-uplink u) (type u32 sock ea len) (ignore u))
+  (net-send sock ea len 0 0))
+
 ;; Uniform VNet node steps for `uplink'
 (defun vnet-uplink-out (u buf len)
   "Raw L2 uplink output (step 6 of vnet.md; step 1 terminates L2 in `stack')."
@@ -410,9 +525,16 @@
   0)
 
 (defun vnet-uplink-tick (u us)
-  "Poll host sockets once per machine tick."
-  (declare (type vnet-uplink u) (type u64 us) (ignore u us))
-  (net-tick)
+  "Advance uplink poll accumulator by US microseconds; poll host at most once per 1 ms."
+  (declare (type vnet-uplink u) (type u64 us))
+  (let ((acc (+ (vnet-uplink-poll-acc-us u) us)))
+    (declare (type u64 acc))
+    (if (>= acc +vnet-host-poll-us+)
+        (progn
+          (setf (vnet-uplink-poll-acc-us u) 0
+                (vnet-uplink-polls u) (+ (vnet-uplink-polls u) 1))
+          (net-tick))
+        (setf (vnet-uplink-poll-acc-us u) acc)))
   nil)
 
 ;;; ---- Stack node (`stack') ----------------------------------------------------------------------
@@ -440,12 +562,16 @@
   (ip-id 1 :type u32)
   (next-port 49152 :type u32)
   (now-us 0 :type u64)
+  (last-poll-us 0 :type u64)
+  (host-polls 0 :type u64)
   ;; Counters
   (arp-replies 0 :type u64)
   (icmp-replies 0 :type u64)
   (dhcp-offers 0 :type u64)
   (dhcp-acks 0 :type u64)
+  (dhcp-naks 0 :type u64)
   (tcp-opened 0 :type u64)
+  (tcp-retransmits 0 :type u64)
   (udp-opened 0 :type u64)
   (fwd-accepted 0 :type u64)
   (dropped 0 :type u64)
@@ -462,6 +588,13 @@
   (tcp-rcv-nxt (make-array 16 :element-type 'u32 :initial-element 0) :type (simple-array u32 (16)))
   (tcp-snd-wnd (make-array 16 :element-type 'u32 :initial-element 4096) :type (simple-array u32 (16)))
   (tcp-ts (make-array 16 :element-type 'u64 :initial-element 0) :type (simple-array u64 (16)))
+  (tcp-rtx-us (make-array 16 :element-type 'u64 :initial-element 0) :type (simple-array u64 (16)))
+  (tcp-rto-us (make-array 16 :element-type 'u64 :initial-element 200000) :type (simple-array u64 (16)))
+  (tcp-rtx-cnt (make-array 16 :element-type 'u32 :initial-element 0) :type (simple-array u32 (16)))
+  (tcp-fin-sent (make-array 16 :element-type 'u8 :initial-element 0) :type (simple-array u8 (16)))
+  (tcp-guest-fin (make-array 16 :element-type 'u8 :initial-element 0) :type (simple-array u8 (16)))
+  ;; Unacknowledged host->guest send window (+STACK-MAX-TCP+ * +STACK-TX-WIN+ = 262144 bytes)
+  (tcp-tx-buf (make-array 262144 :element-type 'u8 :initial-element 0) :type (simple-array u8 (262144)))
   ;; UDP flow table (+STACK-MAX-UDP+ = 16)
   (udp-used (make-array 16 :element-type 'u32 :initial-element 0) :type (simple-array u32 (16)))
   (udp-sock (make-array 16 :element-type 'u32 :initial-element #xFFFFFFFF) :type (simple-array u32 (16)))
@@ -474,7 +607,10 @@
   (fwd-used (make-array 8 :element-type 'u32 :initial-element 0) :type (simple-array u32 (8)))
   (fwd-hport (make-array 8 :element-type 'u32 :initial-element 0) :type (simple-array u32 (8)))
   (fwd-gport (make-array 8 :element-type 'u32 :initial-element 0) :type (simple-array u32 (8)))
-  (fwd-sock (make-array 8 :element-type 'u32 :initial-element #xFFFFFFFF) :type (simple-array u32 (8))))
+  (fwd-sock (make-array 8 :element-type 'u32 :initial-element #xFFFFFFFF) :type (simple-array u32 (8)))
+  (fwd-retry-us (make-array 8 :element-type 'u64 :initial-element 0) :type (simple-array u64 (8)))
+  (fwd-warned (make-array 8 :element-type 'u8 :initial-element 0) :type (simple-array u8 (8)))
+  (fwd-bind-tries (make-array 8 :element-type 'u32 :initial-element 0) :type (simple-array u32 (8))))
 
 (defun stack-next-ip-id (s)
   (declare (type vnet-stack s))
@@ -560,16 +696,24 @@
   (stack-close-all-sockets s)
   (vnet-uplink-reset (vnet-stack-uplink s))
   (vnet-rxq-reset (vnet-stack-rxq s))
+  (dotimes (i +stack-max-fwd+)
+    (setf (aref (vnet-stack-fwd-retry-us s) i) 0
+          (aref (vnet-stack-fwd-warned s) i) 0
+          (aref (vnet-stack-fwd-bind-tries s) i) 0))
   (setf (vnet-stack-stage-ea s) 0
         (vnet-stack-lease-active s) 0
         (vnet-stack-ip-id s) 1
         (vnet-stack-next-port s) 49152
         (vnet-stack-now-us s) 0
+        (vnet-stack-last-poll-us s) 0
+        (vnet-stack-host-polls s) 0
         (vnet-stack-arp-replies s) 0
         (vnet-stack-icmp-replies s) 0
         (vnet-stack-dhcp-offers s) 0
         (vnet-stack-dhcp-acks s) 0
+        (vnet-stack-dhcp-naks s) 0
         (vnet-stack-tcp-opened s) 0
+        (vnet-stack-tcp-retransmits s) 0
         (vnet-stack-udp-opened s) 0
         (vnet-stack-fwd-accepted s) 0
         (vnet-stack-dropped s) 0)
@@ -588,7 +732,10 @@
       (setf (aref (vnet-stack-fwd-used s) i) 0
             (aref (vnet-stack-fwd-hport s) i) 0
             (aref (vnet-stack-fwd-gport s) i) 0
-            (aref (vnet-stack-fwd-sock s) i) +net-fail+)))
+            (aref (vnet-stack-fwd-sock s) i) +net-fail+
+            (aref (vnet-stack-fwd-retry-us s) i) 0
+            (aref (vnet-stack-fwd-warned s) i) 0
+            (aref (vnet-stack-fwd-bind-tries s) i) 0)))
   nil)
 
 (defun vnet-stack-forward-add (s host-port guest-port)
@@ -601,7 +748,10 @@
       (setf (aref (vnet-stack-fwd-used s) i) 1
             (aref (vnet-stack-fwd-hport s) i) host-port
             (aref (vnet-stack-fwd-gport s) i) guest-port
-            (aref (vnet-stack-fwd-sock s) i) +net-fail+)
+            (aref (vnet-stack-fwd-sock s) i) +net-fail+
+            (aref (vnet-stack-fwd-retry-us s) i) 0
+            (aref (vnet-stack-fwd-warned s) i) 0
+            (aref (vnet-stack-fwd-bind-tries s) i) 0)
       (return-from vnet-stack-forward-add 1)))
   0)
 
@@ -698,7 +848,7 @@
     (vnet-rxq-push (vnet-stack-rxq s) out (+ 34 ulen))))
 
 (defun stack-handle-dhcp (s buf uoff ulen)
-  "Process a DHCP client request (BOOTREQUEST) and reply with OFFER/ACK (no Option 6 DNS when dns-ip=0)."
+  "Process a DHCP client request (BOOTREQUEST) and reply with OFFER/ACK/NAK (no Option 6 DNS when dns-ip=0)."
   (declare (type vnet-stack s) (type (simple-array u8 (2048)) buf) (type u32 uoff ulen))
   (let ((boff (+ uoff 8))
         (blen (- ulen 8)))
@@ -706,11 +856,13 @@
     (when (or (< blen 240) (/= (aref buf boff) 1)
               (/= (nbuf-be32 buf (+ boff 236)) +dhcp-magic+))
       (return-from stack-handle-dhcp nil))
-    ;; Scan DHCP options for Option 53 (DHCP Message Type)
+    ;; Scan DHCP options for Option 53 (Message Type), Option 50 (Requested IP), Option 54 (Server ID)
     (let ((pos (+ boff 240))
           (end (+ boff blen))
-          (mtype 0))
-      (declare (type u32 pos end mtype))
+          (mtype 0)
+          (req-ip 0)
+          (srv-id 0))
+      (declare (type u32 pos end mtype req-ip srv-id))
       (loop while (< pos end) do
         (let ((opt (aref buf pos)))
           (declare (type u32 opt))
@@ -719,19 +871,34 @@
                 ((>= (1+ pos) end) (return))
                 (t (let ((olen (aref buf (1+ pos))))
                      (declare (type u32 olen))
-                     (when (and (= opt 53) (>= olen 1) (< (+ pos 2) end))
-                       (setq mtype (aref buf (+ pos 2))))
+                     (cond
+                       ((and (= opt 53) (>= olen 1) (< (+ pos 2) end))
+                        (setq mtype (aref buf (+ pos 2))))
+                       ((and (= opt 50) (= olen 4) (<= (+ pos 6) end))
+                        (setq req-ip (nbuf-be32 buf (+ pos 2))))
+                       ((and (= opt 54) (= olen 4) (<= (+ pos 6) end))
+                        (setq srv-id (nbuf-be32 buf (+ pos 2)))))
                      (setq pos (+ pos 2 olen)))))))
       (when (= mtype +dhcp-release+)
         (setf (vnet-stack-lease-active s) 0)
         (return-from stack-handle-dhcp nil))
       (unless (or (= mtype +dhcp-discover+) (= mtype +dhcp-request+))
         (return-from stack-handle-dhcp nil))
-      (let* ((reply-type (if (= mtype +dhcp-discover+) +dhcp-offer+ +dhcp-ack+))
+      ;; RFC 2131 §4.3.2: ignore DHCPREQUEST directed at another server
+      (when (and (= mtype +dhcp-request+) (/= srv-id 0) (/= srv-id (vnet-stack-gw-ip s)))
+        (return-from stack-handle-dhcp nil))
+      (let* ((ciaddr (nbuf-be32 buf (+ boff 12)))
+             (want-ip (if (/= req-ip 0) req-ip ciaddr))
+             (nak-p (and (= mtype +dhcp-request+)
+                         (/= want-ip 0)
+                         (/= want-ip (vnet-stack-lease-ip s))))
+             (reply-type (cond ((= mtype +dhcp-discover+) +dhcp-offer+)
+                               (nak-p +dhcp-nak+)
+                               (t +dhcp-ack+)))
              (out (vnet-stack-tmp s))
              (p 42)
              (flags (nbuf-be16 buf (+ boff 10))))
-        (declare (type u32 reply-type p flags)
+        (declare (type u32 ciaddr want-ip reply-type p flags)
                  (type (simple-array u8 (2048)) out))
         ;; Zero BOOTP fixed header (240 bytes)
         (dotimes (i 240) (setf (aref out (+ p i)) 0))
@@ -742,9 +909,10 @@
         ;; Copy XID and flags
         (dotimes (i 4) (setf (aref out (+ p 4 i)) (aref buf (+ boff 4 i))))
         (nbuf-put-be16 out (+ p 10) flags)
-        ;; YIADDR = lease-ip, SIADDR = gw-ip
-        (nbuf-put-be32 out (+ p 16) (vnet-stack-lease-ip s))
-        (nbuf-put-be32 out (+ p 20) (vnet-stack-gw-ip s))
+        ;; YIADDR & SIADDR (0 on DHCPNAK per RFC 2131 §4.3.2)
+        (unless nak-p
+          (nbuf-put-be32 out (+ p 16) (vnet-stack-lease-ip s))
+          (nbuf-put-be32 out (+ p 20) (vnet-stack-gw-ip s)))
         ;; Copy CHADDR (16 bytes) & learn guest MAC
         (dotimes (i 16) (setf (aref out (+ p 28 i)) (aref buf (+ boff 28 i))))
         (dotimes (i 6) (setf (aref (vnet-stack-guest-mac s) i) (aref buf (+ boff 28 i))))
@@ -760,55 +928,67 @@
           (setf (aref out o) 54 (aref out (+ o 1)) 4)
           (nbuf-put-be32 out (+ o 2) (vnet-stack-gw-ip s))
           (setq o (+ o 6))
-          ;; Option 51: Lease Time (86400 s)
-          (setf (aref out o) 51 (aref out (+ o 1)) 4)
-          (nbuf-put-be32 out (+ o 2) 86400)
-          (setq o (+ o 6))
-          ;; Option 1: Subnet Mask
-          (setf (aref out o) 1 (aref out (+ o 1)) 4)
-          (nbuf-put-be32 out (+ o 2) (vnet-stack-netmask s))
-          (setq o (+ o 6))
-          ;; Option 3: Router / Gateway
-          (setf (aref out o) 3 (aref out (+ o 1)) 4)
-          (nbuf-put-be32 out (+ o 2) (vnet-stack-gw-ip s))
-          (setq o (+ o 6))
-          ;; Option 6: DNS Server ONLY when dns-ip /= 0 (default is 0 -> omitted!)
-          (when (/= (vnet-stack-dns-ip s) 0)
-            (setf (aref out o) 6 (aref out (+ o 1)) 4)
-            (nbuf-put-be32 out (+ o 2) (vnet-stack-dns-ip s))
-            (setq o (+ o 6)))
+          (unless nak-p
+            ;; Option 51: Lease Time (86400 s)
+            (setf (aref out o) 51 (aref out (+ o 1)) 4)
+            (nbuf-put-be32 out (+ o 2) 86400)
+            (setq o (+ o 6))
+            ;; Option 1: Subnet Mask
+            (setf (aref out o) 1 (aref out (+ o 1)) 4)
+            (nbuf-put-be32 out (+ o 2) (vnet-stack-netmask s))
+            (setq o (+ o 6))
+            ;; Option 3: Router / Gateway
+            (setf (aref out o) 3 (aref out (+ o 1)) 4)
+            (nbuf-put-be32 out (+ o 2) (vnet-stack-gw-ip s))
+            (setq o (+ o 6))
+            ;; Option 6: DNS Server ONLY when dns-ip /= 0 (default is 0 -> omitted!)
+            (when (/= (vnet-stack-dns-ip s) 0)
+              (setf (aref out o) 6 (aref out (+ o 1)) 4)
+              (nbuf-put-be32 out (+ o 2) (vnet-stack-dns-ip s))
+              (setq o (+ o 6))))
           ;; Option 255: End
           (setf (aref out o) 255)
           (setq o (1+ o))
           ;; Pad BOOTP reply to at least 300 bytes
           (loop while (< (- o p) 300) do (setf (aref out o) 0) (setq o (1+ o)))
-          (let ((use-bcast (or (logbitp 15 flags) (= (nbuf-be32 buf (+ boff 12)) 0))))
+          (let ((use-bcast (or nak-p (logbitp 15 flags) (= ciaddr 0))))
             (stack-send-udp-frame s
                                   (if use-bcast *vnet-bcast-mac* (vnet-stack-guest-mac s))
                                   (vnet-stack-gw-ip s) +dhcp-server-port+
                                   (if use-bcast #xFFFFFFFF (vnet-stack-lease-ip s))
                                   +dhcp-client-port+
                                   (- o p))))
-        (if (= reply-type +dhcp-offer+)
-            (setf (vnet-stack-dhcp-offers s) (+ (vnet-stack-dhcp-offers s) 1))
-            (setf (vnet-stack-lease-active s) 1
-                  (vnet-stack-dhcp-acks s) (+ (vnet-stack-dhcp-acks s) 1))))))
+        (cond
+          ((= reply-type +dhcp-offer+)
+           (setf (vnet-stack-dhcp-offers s) (+ (vnet-stack-dhcp-offers s) 1)))
+          (nak-p
+           (setf (vnet-stack-dhcp-naks s) (+ (vnet-stack-dhcp-naks s) 1)))
+          (t
+           (setf (vnet-stack-lease-active s) 1
+                 (vnet-stack-dhcp-acks s) (+ (vnet-stack-dhcp-acks s) 1)))))))
   nil)
 
 ;;; ---- UDP Flows (RFC 768) -----------------------------------------------------------------------
 
-(defun stack-find-or-alloc-udp (s gip gport rip rport)
-  "Find existing UDP flow or open a new lib:net datagram socket -> slot index, or +STACK-MAX-UDP+."
-  (declare (type vnet-stack s) (type u32 gip gport rip rport))
+(defun stack-send-icmp-prohib-in (s buf len)
+  "Synthesize and enqueue an ICMP Type 3 Code 13 refusal replying to incoming frame BUF[0..LEN)."
+  (declare (type vnet-stack s) (type (simple-array u8 (2048)) buf) (type u32 len))
+  (let ((rlen (vnet-build-icmp-prohib buf len (vnet-stack-tmp s)
+                                      (vnet-stack-gw-mac s) (vnet-stack-gw-ip s))))
+    (declare (type u32 rlen))
+    (when (> rlen 0)
+      (vnet-rxq-push (vnet-stack-rxq s) (vnet-stack-tmp s) rlen)))
+  nil)
+
+(defun stack-find-udp-slot (s gport rip rport)
+  "Find existing UDP flow slot, or reserve a free/evicted slot (without opening a socket yet)."
+  (declare (type vnet-stack s) (type u32 gport rip rport))
   (dotimes (i +stack-max-udp+)
     (when (and (= (aref (vnet-stack-udp-used s) i) 1)
                (= (aref (vnet-stack-udp-gport s) i) gport)
                (= (aref (vnet-stack-udp-rip s) i) rip)
                (= (aref (vnet-stack-udp-rport s) i) rport))
-      (setf (aref (vnet-stack-udp-ts s) i) (vnet-stack-now-us s))
-      (return-from stack-find-or-alloc-udp i)))
-  (when (= (vnet-stack-has-uplink s) 0) (return-from stack-find-or-alloc-udp +stack-max-udp+))
-  ;; Find free slot (or evict oldest)
+      (return-from stack-find-udp-slot i)))
   (let ((slot +stack-max-udp+) (oldest 0))
     (declare (type u32 slot oldest))
     (dotimes (i +stack-max-udp+)
@@ -822,23 +1002,11 @@
       (setf (aref (vnet-stack-udp-used s) oldest) 0
             (aref (vnet-stack-udp-sock s) oldest) +net-fail+)
       (setq slot oldest))
-    (let ((sock (vnet-uplink-open (vnet-stack-uplink s) +net-inet+ +net-dgram+ 17)))
-      (declare (type u32 sock))
-      (when (= sock +net-fail+) (return-from stack-find-or-alloc-udp +stack-max-udp+))
-      (net-set-nonblock sock 1)
-      (setf (aref (vnet-stack-udp-used s) slot) 1
-            (aref (vnet-stack-udp-sock s) slot) sock
-            (aref (vnet-stack-udp-gip s) slot) gip
-            (aref (vnet-stack-udp-gport s) slot) gport
-            (aref (vnet-stack-udp-rip s) slot) rip
-            (aref (vnet-stack-udp-rport s) slot) rport
-            (aref (vnet-stack-udp-ts s) slot) (vnet-stack-now-us s)
-            (vnet-stack-udp-opened s) (+ (vnet-stack-udp-opened s) 1))
-      slot)))
+    slot))
 
-(defun stack-handle-udp (s buf eh ihl tot src-ip dst-ip)
+(defun stack-handle-udp (s buf len eh ihl tot src-ip dst-ip)
   (declare (type vnet-stack s) (type (simple-array u8 (2048)) buf)
-           (type u32 eh ihl tot src-ip dst-ip))
+           (type u32 len eh ihl tot src-ip dst-ip))
   (let ((uoff (+ eh ihl))
         (avail (- tot ihl)))
     (declare (type u32 uoff avail))
@@ -852,20 +1020,36 @@
                  (or (= dst-ip #xFFFFFFFF) (= dst-ip (vnet-stack-gw-ip s))))
         (stack-handle-dhcp s buf uoff ulen)
         (return-from stack-handle-udp nil))
-      ;; Forward UDP datagram through uplink socket
-      (let ((slot (stack-find-or-alloc-udp s src-ip sport dst-ip dport)))
-        (declare (type u32 slot))
-        (when (= slot +stack-max-udp+)
-          (setf (vnet-stack-dropped s) (+ (vnet-stack-dropped s) 1))
-          (return-from stack-handle-udp nil))
-        (let ((ea (stack-stage s))
-              (plen (- ulen 8))
-              (sock (aref (vnet-stack-udp-sock s) slot)))
-          (declare (type u32 ea plen sock))
-          (when (= ea 0) (return-from stack-handle-udp nil))
-          (dotimes (i plen) (mem-write 8 (+ ea i) (aref buf (+ uoff 8 i))))
-          (net-addr-v4 dst-ip dport)
-          (net-send sock ea plen 0 1)))))
+      (when (= (vnet-stack-has-uplink s) 0)
+        (stack-send-icmp-prohib-in s buf len)
+        (return-from stack-handle-udp nil))
+      ;; Forward UDP datagram through the single uplink destination choke point
+      (let* ((slot (stack-find-udp-slot s sport dst-ip dport))
+             (was-used (aref (vnet-stack-udp-used s) slot))
+             (cur-sock (if (= was-used 1) (aref (vnet-stack-udp-sock s) slot) +net-fail+))
+             (ea (stack-stage s))
+             (plen (- ulen 8)))
+        (declare (type u32 slot was-used cur-sock ea plen))
+        (when (= ea 0) (return-from stack-handle-udp nil))
+        (dotimes (i plen) (mem-write 8 (+ ea i) (aref buf (+ uoff 8 i))))
+        (let* ((u (vnet-stack-uplink s))
+               (sock (vnet-uplink-reach u +ip-proto-udp+ cur-sock dst-ip dport ea plen)))
+          (declare (type vnet-uplink u) (type u32 sock))
+          (cond
+            ((= sock +net-fail+)
+             (if (= (vnet-uplink-last-refused u) 1)
+                 (stack-send-icmp-prohib-in s buf len)
+                 (setf (vnet-stack-dropped s) (+ (vnet-stack-dropped s) 1))))
+            (t
+             (when (= was-used 0)
+               (setf (aref (vnet-stack-udp-used s) slot) 1
+                     (aref (vnet-stack-udp-sock s) slot) sock
+                     (aref (vnet-stack-udp-gip s) slot) src-ip
+                     (aref (vnet-stack-udp-gport s) slot) sport
+                     (aref (vnet-stack-udp-rip s) slot) dst-ip
+                     (aref (vnet-stack-udp-rport s) slot) dport
+                     (vnet-stack-udp-opened s) (+ (vnet-stack-udp-opened s) 1)))
+             (setf (aref (vnet-stack-udp-ts s) slot) (vnet-stack-now-us s))))))))
   nil)
 
 ;;; ---- TCP Engine (RFC 9293) ---------------------------------------------------------------------
@@ -903,6 +1087,66 @@
       (nbuf-put-be16 out 50 (inet-csum-fold (inet-csum-sum psum out 34 (+ 34 tlen)))))
     (vnet-rxq-push (vnet-stack-rxq s) out (+ 34 tlen))))
 
+(defun stack-send-tcp-from-buf (s slot seq payload-len flags)
+  "Send a TCP data segment for SLOT reading PAYLOAD-LEN bytes from circular tcp-tx-buf at SEQ."
+  (declare (type vnet-stack s) (type u32 slot seq payload-len flags))
+  (let* ((tlen (+ 20 payload-len))
+         (out (vnet-stack-tmp s))
+         (tbuf (vnet-stack-tcp-tx-buf s))
+         (base (ash slot 14))
+         (gip (aref (vnet-stack-tcp-gip s) slot))
+         (gport (aref (vnet-stack-tcp-gport s) slot))
+         (rip (aref (vnet-stack-tcp-rip s) slot))
+         (rport (aref (vnet-stack-tcp-rport s) slot))
+         (ack (aref (vnet-stack-tcp-rcv-nxt s) slot)))
+    (declare (type u32 tlen base gip gport rip rport ack)
+             (type (simple-array u8 (2048)) out)
+             (type (simple-array u8 (262144)) tbuf))
+    (when (> (+ 34 tlen) +vnet-frame-max+) (return-from stack-send-tcp-from-buf 0))
+    (vnet-write-eth-ipv4 out (vnet-stack-guest-mac s) (vnet-stack-gw-mac s)
+                         (stack-next-ip-id s) +ip-proto-tcp+ rip gip tlen)
+    (nbuf-put-be16 out 34 rport)
+    (nbuf-put-be16 out 36 gport)
+    (nbuf-put-be32 out 38 seq)
+    (nbuf-put-be32 out 42 ack)
+    (setf (aref out 46) #x50
+          (aref out 47) (logand flags #xFF))
+    (nbuf-put-be16 out 48 +stack-rx-wnd+)
+    (nbuf-put-be16 out 50 0)
+    (nbuf-put-be16 out 52 0)
+    (dotimes (i payload-len)
+      (setf (aref out (+ 54 i))
+            (aref tbuf (+ base (logand (wrap 32 (+ seq i)) +stack-tx-win-mask+)))))
+    (let ((psum (inet-pseudo-sum rip gip +ip-proto-tcp+ tlen)))
+      (declare (type u32 psum))
+      (nbuf-put-be16 out 50 (inet-csum-fold (inet-csum-sum psum out 34 (+ 34 tlen)))))
+    (vnet-rxq-push (vnet-stack-rxq s) out (+ 34 tlen))))
+
+(defun stack-tcp-open-slot (s slot st sock inbound gip gport rip rport iss rcv-nxt wnd)
+  "Initialise TCP table entry SLOT (shared across immediate outbound, async outbound and inbound forward)."
+  (declare (type vnet-stack s)
+           (type u32 slot st sock inbound gip gport rip rport iss rcv-nxt wnd))
+  (let ((now (vnet-stack-now-us s)))
+    (declare (type u64 now))
+    (setf (aref (vnet-stack-tcp-st s) slot) st
+          (aref (vnet-stack-tcp-sock s) slot) sock
+          (aref (vnet-stack-tcp-inbound s) slot) inbound
+          (aref (vnet-stack-tcp-gip s) slot) gip
+          (aref (vnet-stack-tcp-gport s) slot) gport
+          (aref (vnet-stack-tcp-rip s) slot) rip
+          (aref (vnet-stack-tcp-rport s) slot) rport
+          (aref (vnet-stack-tcp-snd-una s) slot) iss
+          (aref (vnet-stack-tcp-snd-nxt s) slot) (wrap 32 (+ iss 1))
+          (aref (vnet-stack-tcp-rcv-nxt s) slot) rcv-nxt
+          (aref (vnet-stack-tcp-snd-wnd s) slot) wnd
+          (aref (vnet-stack-tcp-ts s) slot) now
+          (aref (vnet-stack-tcp-rtx-us s) slot) now
+          (aref (vnet-stack-tcp-rto-us s) slot) +stack-rto-init-us+
+          (aref (vnet-stack-tcp-rtx-cnt s) slot) 0
+          (aref (vnet-stack-tcp-fin-sent s) slot) 0
+          (aref (vnet-stack-tcp-guest-fin s) slot) 0))
+  nil)
+
 (defun stack-tcp-free (s idx)
   (declare (type vnet-stack s) (type u32 idx))
   (let ((sock (aref (vnet-stack-tcp-sock s) idx)))
@@ -911,7 +1155,10 @@
       (vnet-uplink-close (vnet-stack-uplink s) sock)
       (setf (aref (vnet-stack-tcp-sock s) idx) +net-fail+)))
   (setf (aref (vnet-stack-tcp-st s) idx) +tcp-st-free+
-        (aref (vnet-stack-tcp-inbound s) idx) 0)
+        (aref (vnet-stack-tcp-inbound s) idx) 0
+        (aref (vnet-stack-tcp-fin-sent s) idx) 0
+        (aref (vnet-stack-tcp-guest-fin s) idx) 0
+        (aref (vnet-stack-tcp-rtx-cnt s) idx) 0)
   nil)
 
 (defun stack-tcp-find (s gip gport rip rport)
@@ -967,17 +1214,29 @@
           (return-from stack-handle-tcp nil))
         ;; Existing TCB?
         (when (< idx +stack-max-tcp+)
-          (let ((st (aref (vnet-stack-tcp-st s) idx))
-                (sock (aref (vnet-stack-tcp-sock s) idx)))
-            (declare (type u32 st sock))
-            (setf (aref (vnet-stack-tcp-ts s) idx) (vnet-stack-now-us s)
-                  (aref (vnet-stack-tcp-snd-wnd s) idx) (max wnd 1))
-            (when (/= (logand flags +tcp-ack+) 0)
-              (setf (aref (vnet-stack-tcp-snd-una s) idx) ack))
+          (let* ((st (aref (vnet-stack-tcp-st s) idx))
+                 (sock (aref (vnet-stack-tcp-sock s) idx))
+                 (una (aref (vnet-stack-tcp-snd-una s) idx))
+                 (nxt (aref (vnet-stack-tcp-snd-nxt s) idx))
+                 (flight (wrap 32 (- nxt una)))
+                 (has-ack (/= (logand flags +tcp-ack+) 0))
+                 (ack-delta (wrap 32 (- ack una)))
+                 (ack-ok (and has-ack (<= ack-delta flight))))
+            (declare (type u32 st sock una nxt flight ack-delta))
+            (setf (aref (vnet-stack-tcp-ts s) idx) (vnet-stack-now-us s))
+            ;; Accept advertised window verbatim (including 0) on ACK or SYN
+            (when (or has-ack (/= (logand flags +tcp-syn+) 0))
+              (setf (aref (vnet-stack-tcp-snd-wnd s) idx) wnd))
+            ;; Accept ACK strictly within [snd-una, snd-nxt] modulo 2^32
+            (when (and ack-ok (> ack-delta 0))
+              (setf (aref (vnet-stack-tcp-snd-una s) idx) ack
+                    (aref (vnet-stack-tcp-rtx-cnt s) idx) 0
+                    (aref (vnet-stack-tcp-rto-us s) idx) +stack-rto-init-us+
+                    (aref (vnet-stack-tcp-rtx-us s) idx) (vnet-stack-now-us s)))
             (cond
               ;; Inbound forward: guest answered our SYN with SYN+ACK
               ((= st +tcp-st-syn-sent+)
-               (when (and (/= (logand flags +tcp-syn+) 0) (/= (logand flags +tcp-ack+) 0)
+               (when (and (/= (logand flags +tcp-syn+) 0) ack-ok
                           (= ack (aref (vnet-stack-tcp-snd-nxt s) idx)))
                  (setf (aref (vnet-stack-tcp-rcv-nxt s) idx) (wrap 32 (+ seq 1))
                        (aref (vnet-stack-tcp-st s) idx) +tcp-st-established+)
@@ -987,15 +1246,14 @@
                                      +tcp-ack+ +stack-rx-wnd+ 0 0)))
               ;; Outbound: guest answered our SYN+ACK with ACK
               ((= st +tcp-st-syn-rcvd+)
-               (when (and (/= (logand flags +tcp-ack+) 0)
-                          (= ack (aref (vnet-stack-tcp-snd-nxt s) idx)))
+               (when (and ack-ok (= ack (aref (vnet-stack-tcp-snd-nxt s) idx)))
                  (setf (aref (vnet-stack-tcp-st s) idx) +tcp-st-established+)
                  (when (> dlen 0)
                    (let ((ea (stack-stage s)))
                      (declare (type u32 ea))
                      (when (and (/= ea 0) (= seq (aref (vnet-stack-tcp-rcv-nxt s) idx)))
                        (dotimes (i dlen) (mem-write 8 (+ ea i) (aref buf (+ doff-abs i))))
-                       (let ((sent (net-send sock ea dlen 0 0)))
+                       (let ((sent (vnet-uplink-send-stream (vnet-stack-uplink s) sock ea dlen)))
                          (declare (type u32 sent))
                          (when (and (/= sent +net-fail+) (> sent 0))
                            (setf (aref (vnet-stack-tcp-rcv-nxt s) idx) (wrap 32 (+ seq sent)))
@@ -1003,46 +1261,50 @@
                                                (aref (vnet-stack-tcp-snd-nxt s) idx)
                                                (aref (vnet-stack-tcp-rcv-nxt s) idx)
                                                +tcp-ack+ +stack-rx-wnd+ 0 0))))))))
-              ;; Established or FIN-WAIT: deliver in-order guest payload to host socket
-              ((or (= st +tcp-st-established+) (= st +tcp-st-fin-wait+))
+              ;; Established, CLOSE-WAIT or FIN-WAIT
+              ((or (= st +tcp-st-established+) (= st +tcp-st-fin-wait+) (= st +tcp-st-close-wait+))
                (let ((need-ack 0))
                  (declare (type u32 need-ack))
-                 (when (and (> dlen 0) (= seq (aref (vnet-stack-tcp-rcv-nxt s) idx)))
-                   (let ((ea (stack-stage s)))
-                     (declare (type u32 ea))
-                     (when (/= ea 0)
-                       (dotimes (i dlen) (mem-write 8 (+ ea i) (aref buf (+ doff-abs i))))
-                       (let ((sent (net-send sock ea dlen 0 0)))
-                         (declare (type u32 sent))
-                         (cond ((/= sent +net-fail+)
-                                (setf (aref (vnet-stack-tcp-rcv-nxt s) idx) (wrap 32 (+ seq sent)))
-                                (setq need-ack 1))
-                               ((= *net-error* +e-again+)
-                                (setq need-ack 1))
-                               (t
-                                (stack-tcp-send-rst-in s buf len)
-                                (stack-tcp-free s idx)
-                                (return-from stack-handle-tcp nil)))))))
+                 (when (and (or (= st +tcp-st-established+) (= st +tcp-st-fin-wait+))
+                            (> dlen 0))
+                   (if (= seq (aref (vnet-stack-tcp-rcv-nxt s) idx))
+                       (let ((ea (stack-stage s)))
+                         (declare (type u32 ea))
+                         (when (/= ea 0)
+                           (dotimes (i dlen) (mem-write 8 (+ ea i) (aref buf (+ doff-abs i))))
+                           (let ((sent (vnet-uplink-send-stream (vnet-stack-uplink s) sock ea dlen)))
+                             (declare (type u32 sent))
+                             (cond ((/= sent +net-fail+)
+                                    (setf (aref (vnet-stack-tcp-rcv-nxt s) idx) (wrap 32 (+ seq sent)))
+                                    (setq need-ack 1))
+                                   ((= *net-error* +e-again+)
+                                    (setq need-ack 1))
+                                   (t
+                                    (stack-tcp-send-rst-in s buf len)
+                                    (stack-tcp-free s idx)
+                                    (return-from stack-handle-tcp nil))))))
+                       (setq need-ack 1)))
                  (when (and (/= (logand flags +tcp-fin+) 0)
+                            (= (aref (vnet-stack-tcp-guest-fin s) idx) 0)
                             (= (wrap 32 (+ seq dlen)) (aref (vnet-stack-tcp-rcv-nxt s) idx)))
                    (setf (aref (vnet-stack-tcp-rcv-nxt s) idx)
-                         (wrap 32 (+ (aref (vnet-stack-tcp-rcv-nxt s) idx) 1)))
+                         (wrap 32 (+ (aref (vnet-stack-tcp-rcv-nxt s) idx) 1))
+                         (aref (vnet-stack-tcp-guest-fin s) idx) 1)
                    (setq need-ack 1)
                    (net-shutdown sock 1)
-                   (if (= st +tcp-st-fin-wait+)
-                       (progn
-                         (stack-send-tcp-seg s src-ip sport dst-ip dport
-                                             (aref (vnet-stack-tcp-snd-nxt s) idx)
-                                             (aref (vnet-stack-tcp-rcv-nxt s) idx)
-                                             +tcp-ack+ +stack-rx-wnd+ 0 0)
-                         (stack-tcp-free s idx)
-                         (return-from stack-handle-tcp nil))
-                       (setf (aref (vnet-stack-tcp-st s) idx) +tcp-st-close-wait+)))
+                   (when (= st +tcp-st-established+)
+                     (setf (aref (vnet-stack-tcp-st s) idx) +tcp-st-close-wait+)))
                  (when (= need-ack 1)
                    (stack-send-tcp-seg s src-ip sport dst-ip dport
                                        (aref (vnet-stack-tcp-snd-nxt s) idx)
                                        (aref (vnet-stack-tcp-rcv-nxt s) idx)
-                                       +tcp-ack+ +stack-rx-wnd+ 0 0))))
+                                       +tcp-ack+ +stack-rx-wnd+ 0 0))
+                 ;; Close once both FINs are exchanged and our FIN is acknowledged
+                 (when (and (= (aref (vnet-stack-tcp-fin-sent s) idx) 1)
+                            (= (aref (vnet-stack-tcp-guest-fin s) idx) 1)
+                            (= (aref (vnet-stack-tcp-snd-una s) idx)
+                               (aref (vnet-stack-tcp-snd-nxt s) idx)))
+                   (stack-tcp-free s idx))))
               (t nil)))
           (return-from stack-handle-tcp nil))
         ;; No existing TCB: only a fresh SYN (SYN=1, ACK=0) to a non-gateway IP may open an outbound socket
@@ -1056,53 +1318,25 @@
           (when (= slot +stack-max-tcp+)
             (stack-tcp-send-rst-in s buf len)
             (return-from stack-handle-tcp nil))
-          (let ((sock (vnet-uplink-open (vnet-stack-uplink s) +net-inet+ +net-stream+ 6)))
-            (declare (type u32 sock))
+          ;; Route outbound TCP connect through the single uplink choke point
+          (let* ((u (vnet-stack-uplink s))
+                 (sock (vnet-uplink-reach u +ip-proto-tcp+ +net-fail+ dst-ip dport 0 0)))
+            (declare (type vnet-uplink u) (type u32 sock))
             (when (= sock +net-fail+)
               (stack-tcp-send-rst-in s buf len)
               (return-from stack-handle-tcp nil))
-            (net-set-nonblock sock 1)
-            (net-addr-v4 dst-ip dport)
-            (let ((rc (net-connect sock))
-                  (iss (wrap 32 (+ #x10000000 (* slot #x10000) (wrap 32 (vnet-stack-now-us s))))))
-              (declare (type u32 rc iss))
-              (cond
-                ((= rc 0)
-                 ;; Connected immediately (e.g. loopnet)
-                 (setf (aref (vnet-stack-tcp-st s) slot) +tcp-st-syn-rcvd+
-                       (aref (vnet-stack-tcp-sock s) slot) sock
-                       (aref (vnet-stack-tcp-inbound s) slot) 0
-                       (aref (vnet-stack-tcp-gip s) slot) src-ip
-                       (aref (vnet-stack-tcp-gport s) slot) sport
-                       (aref (vnet-stack-tcp-rip s) slot) dst-ip
-                       (aref (vnet-stack-tcp-rport s) slot) dport
-                       (aref (vnet-stack-tcp-snd-una s) slot) iss
-                       (aref (vnet-stack-tcp-snd-nxt s) slot) (wrap 32 (+ iss 1))
-                       (aref (vnet-stack-tcp-rcv-nxt s) slot) (wrap 32 (+ seq 1))
-                       (aref (vnet-stack-tcp-snd-wnd s) slot) (max wnd 1)
-                       (aref (vnet-stack-tcp-ts s) slot) (vnet-stack-now-us s)
-                       (vnet-stack-tcp-opened s) (+ (vnet-stack-tcp-opened s) 1))
-                 (stack-send-tcp-seg s src-ip sport dst-ip dport
-                                     iss (wrap 32 (+ seq 1))
-                                     (logior +tcp-syn+ +tcp-ack+) +stack-rx-wnd+ 0 0))
-                ((or (= *net-error* +e-inprogress+) (= *net-error* +e-again+))
-                 ;; Async connect in progress; finish in vnet-stack-tick
-                 (setf (aref (vnet-stack-tcp-st s) slot) +tcp-st-connecting+
-                       (aref (vnet-stack-tcp-sock s) slot) sock
-                       (aref (vnet-stack-tcp-inbound s) slot) 0
-                       (aref (vnet-stack-tcp-gip s) slot) src-ip
-                       (aref (vnet-stack-tcp-gport s) slot) sport
-                       (aref (vnet-stack-tcp-rip s) slot) dst-ip
-                       (aref (vnet-stack-tcp-rport s) slot) dport
-                       (aref (vnet-stack-tcp-snd-una s) slot) iss
-                       (aref (vnet-stack-tcp-snd-nxt s) slot) (wrap 32 (+ iss 1))
-                       (aref (vnet-stack-tcp-rcv-nxt s) slot) (wrap 32 (+ seq 1))
-                       (aref (vnet-stack-tcp-snd-wnd s) slot) (max wnd 1)
-                       (aref (vnet-stack-tcp-ts s) slot) (vnet-stack-now-us s)
-                       (vnet-stack-tcp-opened s) (+ (vnet-stack-tcp-opened s) 1)))
-                (t
-                 (vnet-uplink-close (vnet-stack-uplink s) sock)
-                 (stack-tcp-send-rst-in s buf len)))))))))
+            (let ((iss (wrap 32 (+ #x10000000 (* slot #x10000) (wrap 32 (vnet-stack-now-us s)))))
+                  (immed (= (vnet-uplink-last-connected u) 1)))
+              (declare (type u32 iss))
+              (stack-tcp-open-slot s slot
+                                   (if immed +tcp-st-syn-rcvd+ +tcp-st-connecting+)
+                                   sock 0 src-ip sport dst-ip dport
+                                   iss (wrap 32 (+ seq 1)) wnd)
+              (setf (vnet-stack-tcp-opened s) (+ (vnet-stack-tcp-opened s) 1))
+              (when immed
+                (stack-send-tcp-seg s src-ip sport dst-ip dport
+                                    iss (wrap 32 (+ seq 1))
+                                    (logior +tcp-syn+ +tcp-ack+) +stack-rx-wnd+ 0 0))))))))
   nil)
 
 ;;; ---- Stack Tick: inbound loopback forwards, TCP/UDP socket polling -----------------------------
@@ -1111,156 +1345,261 @@
   "Bind any unstarted inbound TCP forward listeners strictly on 127.0.0.1 and accept connections."
   (declare (type vnet-stack s))
   (when (= (vnet-stack-has-uplink s) 0) (return-from stack-poll-forwards nil))
-  (dotimes (i +stack-max-fwd+)
-    (when (= (aref (vnet-stack-fwd-used s) i) 1)
-      (let ((lsock (aref (vnet-stack-fwd-sock s) i)))
-        (declare (type u32 lsock))
-        ;; Lazily open & bind strictly on 127.0.0.1:hport
-        (when (= lsock +net-fail+)
-          (let ((ns (vnet-uplink-open (vnet-stack-uplink s) +net-inet+ +net-stream+ 6)))
-            (declare (type u32 ns))
-            (when (/= ns +net-fail+)
-              (net-set-nonblock ns 1)
-              (net-setopt ns +net-sol-socket+ 2 1) ; SO_REUSEADDR
-              ;; Bind STRICTLY to loopback 127.0.0.1 (#x7F000001) — never 0.0.0.0!
-              (net-addr-v4 #x7F000001 (aref (vnet-stack-fwd-hport s) i))
-              (if (and (= (net-bind ns) 0) (= (net-listen ns 4) 0))
-                  (progn (setf (aref (vnet-stack-fwd-sock s) i) ns)
-                         (setq lsock ns))
-                  (vnet-uplink-close (vnet-stack-uplink s) ns)))))
-        (when (/= lsock +net-fail+)
-          (let ((csock (net-accept lsock)))
-            (declare (type u32 csock))
-            (when (/= csock +net-fail+)
-              ;; Count the accepted socket on uplink
-              (setf (vnet-uplink-opened (vnet-stack-uplink s))
-                    (+ (vnet-uplink-opened (vnet-stack-uplink s)) 1)
-                    (vnet-uplink-active (vnet-stack-uplink s))
-                    (+ (vnet-uplink-active (vnet-stack-uplink s)) 1))
-              (net-set-nonblock csock 1)
-              (let ((slot (stack-tcp-alloc s)))
-                (declare (type u32 slot))
-                (if (= slot +stack-max-tcp+)
-                    (vnet-uplink-close (vnet-stack-uplink s) csock)
-                    (let ((iss (wrap 32 (+ #x20000000 (* slot #x10000) (wrap 32 (vnet-stack-now-us s)))))
-                          (rport (stack-next-ephemeral s)))
-                      (declare (type u32 iss rport))
-                      (setf (aref (vnet-stack-tcp-st s) slot) +tcp-st-syn-sent+
-                            (aref (vnet-stack-tcp-sock s) slot) csock
-                            (aref (vnet-stack-tcp-inbound s) slot) 1
-                            (aref (vnet-stack-tcp-gip s) slot) (vnet-stack-lease-ip s)
-                            (aref (vnet-stack-tcp-gport s) slot) (aref (vnet-stack-fwd-gport s) i)
-                            (aref (vnet-stack-tcp-rip s) slot) (vnet-stack-gw-ip s)
-                            (aref (vnet-stack-tcp-rport s) slot) rport
-                            (aref (vnet-stack-tcp-snd-una s) slot) iss
-                            (aref (vnet-stack-tcp-snd-nxt s) slot) (wrap 32 (+ iss 1))
-                            (aref (vnet-stack-tcp-rcv-nxt s) slot) 0
-                            (aref (vnet-stack-tcp-snd-wnd s) slot) 4096
-                            (aref (vnet-stack-tcp-ts s) slot) (vnet-stack-now-us s)
-                            (vnet-stack-fwd-accepted s) (+ (vnet-stack-fwd-accepted s) 1))
-                      (stack-send-tcp-seg s
-                                          (vnet-stack-lease-ip s) (aref (vnet-stack-fwd-gport s) i)
-                                          (vnet-stack-gw-ip s) rport
-                                          iss 0 +tcp-syn+ +stack-rx-wnd+ 0 0))))))))))
+  (let ((u (vnet-stack-uplink s))
+        (now (vnet-stack-now-us s)))
+    (declare (type vnet-uplink u) (type u64 now))
+    (dotimes (i +stack-max-fwd+)
+      (when (= (aref (vnet-stack-fwd-used s) i) 1)
+        (let ((lsock (aref (vnet-stack-fwd-sock s) i)))
+          (declare (type u32 lsock))
+          ;; Lazily open & bind strictly on 127.0.0.1:hport; retry failed bind at most once per 1 s
+          (when (and (= lsock +net-fail+)
+                     (>= now (aref (vnet-stack-fwd-retry-us s) i)))
+            (let ((hport (aref (vnet-stack-fwd-hport s) i))
+                  (gport (aref (vnet-stack-fwd-gport s) i)))
+              (declare (type u32 hport gport))
+              (setf (aref (vnet-stack-fwd-bind-tries s) i)
+                    (+ (aref (vnet-stack-fwd-bind-tries s) i) 1))
+              (let ((ns (vnet-uplink-listen-loopback u hport)))
+                (declare (type u32 ns))
+                (if (/= ns +net-fail+)
+                    (progn
+                      (setf (aref (vnet-stack-fwd-sock s) i) ns
+                            (aref (vnet-stack-fwd-warned s) i) 0
+                            (aref (vnet-stack-fwd-retry-us s) i) 0)
+                      (setq lsock ns))
+                    (progn
+                      (setf (aref (vnet-stack-fwd-retry-us s) i) (+ now +stack-fwd-retry-us+))
+                      (when (= (aref (vnet-stack-fwd-warned s) i) 0)
+                        (setf (aref (vnet-stack-fwd-warned s) i) 1)
+                        (say 0 "vnet: forward 127.0.0.1:" (udec hport) " -> " (udec gport)
+                             " bind failed (retrying every 1s)")))))))
+          (when (/= lsock +net-fail+)
+            (let ((csock (vnet-uplink-accept u lsock)))
+              (declare (type u32 csock))
+              (when (/= csock +net-fail+)
+                (let ((slot (stack-tcp-alloc s)))
+                  (declare (type u32 slot))
+                  (if (= slot +stack-max-tcp+)
+                      (vnet-uplink-close u csock)
+                      (let ((iss (wrap 32 (+ #x20000000 (* slot #x10000) (wrap 32 now))))
+                            (rport (stack-next-ephemeral s)))
+                        (declare (type u32 iss rport))
+                        (stack-tcp-open-slot s slot +tcp-st-syn-sent+ csock 1
+                                             (vnet-stack-lease-ip s) (aref (vnet-stack-fwd-gport s) i)
+                                             (vnet-stack-gw-ip s) rport iss 0 4096)
+                        (setf (vnet-stack-fwd-accepted s) (+ (vnet-stack-fwd-accepted s) 1))
+                        (stack-send-tcp-seg s
+                                            (vnet-stack-lease-ip s) (aref (vnet-stack-fwd-gport s) i)
+                                            (vnet-stack-gw-ip s) rport
+                                            iss 0 +tcp-syn+ +stack-rx-wnd+ 0 0)))))))))))
   nil)
 
 (defun stack-poll-tcp (s)
   (declare (type vnet-stack s))
-  (dotimes (i +stack-max-tcp+)
-    (let ((st (aref (vnet-stack-tcp-st s) i))
-          (sock (aref (vnet-stack-tcp-sock s) i)))
-      (declare (type u32 st sock))
-      (when (and (/= st +tcp-st-free+) (/= sock +net-fail+))
-        (cond
-          ((= st +tcp-st-connecting+)
-           (let ((ev (net-events sock)))
-             (declare (type u32 ev))
-             (cond
-               ((/= (logand ev (logior +net-pollerr+ +net-pollhup+ +net-pollnval+)) 0)
-                (stack-send-tcp-seg s (aref (vnet-stack-tcp-gip s) i) (aref (vnet-stack-tcp-gport s) i)
-                                    (aref (vnet-stack-tcp-rip s) i) (aref (vnet-stack-tcp-rport s) i)
-                                    0 (aref (vnet-stack-tcp-rcv-nxt s) i)
-                                    (logior +tcp-rst+ +tcp-ack+) 0 0 0)
-                (stack-tcp-free s i))
-               ((/= (logand ev +net-pollout+) 0)
-                (setf (aref (vnet-stack-tcp-st s) i) +tcp-st-syn-rcvd+)
-                (stack-send-tcp-seg s (aref (vnet-stack-tcp-gip s) i) (aref (vnet-stack-tcp-gport s) i)
-                                    (aref (vnet-stack-tcp-rip s) i) (aref (vnet-stack-tcp-rport s) i)
-                                    (aref (vnet-stack-tcp-snd-una s) i)
-                                    (aref (vnet-stack-tcp-rcv-nxt s) i)
-                                    (logior +tcp-syn+ +tcp-ack+) +stack-rx-wnd+ 0 0)))))
-          ((or (= st +tcp-st-established+) (= st +tcp-st-close-wait+))
-           ;; Poll for incoming data from host socket
-           (let ((ev (net-events sock)))
-             (declare (type u32 ev))
-             (cond
-               ((/= (logand ev (logior +net-pollerr+ +net-pollnval+)) 0)
-                (stack-send-tcp-seg s (aref (vnet-stack-tcp-gip s) i) (aref (vnet-stack-tcp-gport s) i)
-                                    (aref (vnet-stack-tcp-rip s) i) (aref (vnet-stack-tcp-rport s) i)
-                                    (aref (vnet-stack-tcp-snd-nxt s) i)
-                                    (aref (vnet-stack-tcp-rcv-nxt s) i)
-                                    (logior +tcp-rst+ +tcp-ack+) 0 0 0)
-                (stack-tcp-free s i))
-               ((/= (logand ev +net-pollin+) 0)
-                (let ((ea (stack-stage s)))
-                  (declare (type u32 ea))
-                  (when (and (/= ea 0) (< (vnet-rxq-count (vnet-stack-rxq s)) (- +vnet-rxq-slots+ 2)))
-                    (let ((n (net-recv sock ea (min +stack-mss+ (aref (vnet-stack-tcp-snd-wnd s) i)) 0)))
-                      (declare (type u32 n))
-                      (cond
-                        ((= n +net-fail+)
-                         (unless (= *net-error* +e-again+)
-                           (stack-send-tcp-seg s (aref (vnet-stack-tcp-gip s) i) (aref (vnet-stack-tcp-gport s) i)
-                                               (aref (vnet-stack-tcp-rip s) i) (aref (vnet-stack-tcp-rport s) i)
-                                               (aref (vnet-stack-tcp-snd-nxt s) i)
-                                               (aref (vnet-stack-tcp-rcv-nxt s) i)
-                                               (logior +tcp-rst+ +tcp-ack+) 0 0 0)
-                           (stack-tcp-free s i)))
-                        ((= n 0)
-                         ;; Host EOF -> send FIN+ACK
-                         (let ((seq (aref (vnet-stack-tcp-snd-nxt s) i)))
-                           (declare (type u32 seq))
-                           (setf (aref (vnet-stack-tcp-snd-nxt s) i) (wrap 32 (+ seq 1)))
-                           (stack-send-tcp-seg s (aref (vnet-stack-tcp-gip s) i) (aref (vnet-stack-tcp-gport s) i)
-                                               (aref (vnet-stack-tcp-rip s) i) (aref (vnet-stack-tcp-rport s) i)
-                                               seq (aref (vnet-stack-tcp-rcv-nxt s) i)
-                                               (logior +tcp-fin+ +tcp-ack+) +stack-rx-wnd+ 0 0)
-                           (if (= st +tcp-st-close-wait+)
-                               (stack-tcp-free s i)
-                               (setf (aref (vnet-stack-tcp-st s) i) +tcp-st-fin-wait+))))
-                        (t
-                         (let ((seq (aref (vnet-stack-tcp-snd-nxt s) i)))
-                           (declare (type u32 seq))
-                           (setf (aref (vnet-stack-tcp-snd-nxt s) i) (wrap 32 (+ seq n)))
-                           (stack-send-tcp-seg s (aref (vnet-stack-tcp-gip s) i) (aref (vnet-stack-tcp-gport s) i)
-                                               (aref (vnet-stack-tcp-rip s) i) (aref (vnet-stack-tcp-rport s) i)
-                                               seq (aref (vnet-stack-tcp-rcv-nxt s) i)
-                                               (logior +tcp-psh+ +tcp-ack+) +stack-rx-wnd+ ea n)))))))))))
-          (t nil)))))
+  (let ((now (vnet-stack-now-us s))
+        (rxq (vnet-stack-rxq s))
+        (tbuf (vnet-stack-tcp-tx-buf s)))
+    (declare (type u64 now) (type vnet-rxq rxq) (type (simple-array u8 (262144)) tbuf))
+    (dotimes (i +stack-max-tcp+)
+      (let ((st (aref (vnet-stack-tcp-st s) i))
+            (sock (aref (vnet-stack-tcp-sock s) i)))
+        (declare (type u32 st sock))
+        (when (and (/= st +tcp-st-free+) (/= sock +net-fail+))
+          (let ((ts (aref (vnet-stack-tcp-ts s) i))
+                (gip (aref (vnet-stack-tcp-gip s) i))
+                (gport (aref (vnet-stack-tcp-gport s) i))
+                (rip (aref (vnet-stack-tcp-rip s) i))
+                (rport (aref (vnet-stack-tcp-rport s) i)))
+            (declare (type u64 ts) (type u32 gip gport rip rport))
+            (cond
+              ;; Async outbound connect waiting for host completion
+              ((= st +tcp-st-connecting+)
+               (let ((ev (net-events sock)))
+                 (declare (type u32 ev))
+                 (cond
+                   ((or (/= (logand ev (logior +net-pollerr+ +net-pollhup+ +net-pollnval+)) 0)
+                        (>= (- now ts) +stack-conn-timeout-us+))
+                    (stack-send-tcp-seg s gip gport rip rport
+                                        0 (aref (vnet-stack-tcp-rcv-nxt s) i)
+                                        (logior +tcp-rst+ +tcp-ack+) 0 0 0)
+                    (stack-tcp-free s i))
+                   ((/= (logand ev +net-pollout+) 0)
+                    (setf (aref (vnet-stack-tcp-st s) i) +tcp-st-syn-rcvd+
+                          (aref (vnet-stack-tcp-ts s) i) now
+                          (aref (vnet-stack-tcp-rtx-us s) i) now
+                          (aref (vnet-stack-tcp-rtx-cnt s) i) 0)
+                    (stack-send-tcp-seg s gip gport rip rport
+                                        (aref (vnet-stack-tcp-snd-una s) i)
+                                        (aref (vnet-stack-tcp-rcv-nxt s) i)
+                                        (logior +tcp-syn+ +tcp-ack+) +stack-rx-wnd+ 0 0)))))
+              ;; Waiting for guest SYN+ACK (inbound) or final ACK (outbound): retry at 1 s, 2 s, 4 s then give up
+              ((or (= st +tcp-st-syn-sent+) (= st +tcp-st-syn-rcvd+))
+               (let* ((cnt (aref (vnet-stack-tcp-rtx-cnt s) i))
+                      (rtx-us (aref (vnet-stack-tcp-rtx-us s) i))
+                      (delay (ash +stack-syn-rtx-base-us+ (min cnt 2))))
+                 (declare (type u32 cnt) (type u64 rtx-us delay))
+                 (when (>= (- now rtx-us) delay)
+                   (if (>= cnt +stack-syn-rtx-max+)
+                       (stack-tcp-free s i)
+                       (progn
+                         (setf (aref (vnet-stack-tcp-rtx-cnt s) i) (1+ cnt)
+                               (aref (vnet-stack-tcp-rtx-us s) i) now
+                               (vnet-stack-tcp-retransmits s) (+ (vnet-stack-tcp-retransmits s) 1))
+                         (stack-send-tcp-seg s gip gport rip rport
+                                             (aref (vnet-stack-tcp-snd-una s) i)
+                                             (aref (vnet-stack-tcp-rcv-nxt s) i)
+                                             (if (= st +tcp-st-syn-sent+) +tcp-syn+ (logior +tcp-syn+ +tcp-ack+))
+                                             +stack-rx-wnd+ 0 0))))))
+              ;; Established, CLOSE-WAIT, or FIN-WAIT: timeouts, retransmissions, windowed host->guest send
+              ((or (= st +tcp-st-established+) (= st +tcp-st-close-wait+) (= st +tcp-st-fin-wait+))
+               ;; Idle timeout for waiting close states
+               (when (and (or (= st +tcp-st-fin-wait+) (= st +tcp-st-close-wait+))
+                          (>= (- now ts) +stack-idle-wait-us+))
+                 (when (= st +tcp-st-close-wait+)
+                   (stack-send-tcp-seg s gip gport rip rport
+                                       (aref (vnet-stack-tcp-snd-nxt s) i)
+                                       (aref (vnet-stack-tcp-rcv-nxt s) i)
+                                       (logior +tcp-rst+ +tcp-ack+) 0 0 0))
+                 (stack-tcp-free s i)
+                 (setq st +tcp-st-free+))
+               ;; Retransmit oldest unacknowledged data / FIN on RTO
+               (when (/= st +tcp-st-free+)
+                 (let* ((una (aref (vnet-stack-tcp-snd-una s) i))
+                        (nxt (aref (vnet-stack-tcp-snd-nxt s) i))
+                        (flight (wrap 32 (- nxt una)))
+                        (rtx-us (aref (vnet-stack-tcp-rtx-us s) i))
+                        (rto (aref (vnet-stack-tcp-rto-us s) i)))
+                   (declare (type u32 una nxt flight) (type u64 rtx-us rto))
+                   (when (and (> flight 0) (>= (- now rtx-us) rto)
+                              (< (vnet-rxq-count rxq) (- +vnet-rxq-slots+ 2)))
+                     (let ((cnt (aref (vnet-stack-tcp-rtx-cnt s) i)))
+                       (declare (type u32 cnt))
+                       (if (>= cnt +stack-rtx-max+)
+                           (progn
+                             (stack-send-tcp-seg s gip gport rip rport
+                                                 nxt (aref (vnet-stack-tcp-rcv-nxt s) i)
+                                                 (logior +tcp-rst+ +tcp-ack+) 0 0 0)
+                             (stack-tcp-free s i)
+                             (setq st +tcp-st-free+))
+                           (let* ((fin-p (= (aref (vnet-stack-tcp-fin-sent s) i) 1))
+                                  (data-flight (if (and fin-p (> flight 0)) (1- flight) flight)))
+                             (declare (type u32 data-flight))
+                             (setf (aref (vnet-stack-tcp-rtx-cnt s) i) (1+ cnt)
+                                   (aref (vnet-stack-tcp-rtx-us s) i) now
+                                   (aref (vnet-stack-tcp-rto-us s) i) (min (* rto 2) +stack-rto-max-us+)
+                                   (vnet-stack-tcp-retransmits s) (+ (vnet-stack-tcp-retransmits s) 1))
+                             (if (> data-flight 0)
+                                 (stack-send-tcp-from-buf s i una (min +stack-mss+ data-flight)
+                                                          (logior +tcp-psh+ +tcp-ack+))
+                                 (stack-send-tcp-seg s gip gport rip rport
+                                                     una (aref (vnet-stack-tcp-rcv-nxt s) i)
+                                                     (logior +tcp-fin+ +tcp-ack+) +stack-rx-wnd+ 0 0))))))))
+               ;; Send new host data strictly within (min snd-wnd +stack-tx-win+) - flight (0 at window 0)
+               (when (or (= st +tcp-st-established+) (= st +tcp-st-close-wait+))
+                 (let ((ev (net-events sock)))
+                   (declare (type u32 ev))
+                   (cond
+                     ((/= (logand ev (logior +net-pollerr+ +net-pollnval+)) 0)
+                      (stack-send-tcp-seg s gip gport rip rport
+                                          (aref (vnet-stack-tcp-snd-nxt s) i)
+                                          (aref (vnet-stack-tcp-rcv-nxt s) i)
+                                          (logior +tcp-rst+ +tcp-ack+) 0 0 0)
+                      (stack-tcp-free s i))
+                     ((/= (logand ev (logior +net-pollin+ +net-pollhup+)) 0)
+                      (let ((ea (stack-stage s))
+                            (segs 0))
+                        (declare (type u32 ea segs))
+                        (when (/= ea 0)
+                          (loop while (and (< segs 8)
+                                           (< (vnet-rxq-count rxq) (- +vnet-rxq-slots+ 2))) do
+                            (let* ((una (aref (vnet-stack-tcp-snd-una s) i))
+                                   (nxt (aref (vnet-stack-tcp-snd-nxt s) i))
+                                   (flight (wrap 32 (- nxt una)))
+                                   (eff-wnd (min (aref (vnet-stack-tcp-snd-wnd s) i) +stack-tx-win+))
+                                   (avail (if (> eff-wnd flight) (- eff-wnd flight) 0)))
+                              (declare (type u32 una nxt flight eff-wnd avail))
+                              (when (= avail 0) (return))
+                              (let ((n (net-recv sock ea (min +stack-mss+ avail) 0)))
+                                (declare (type u32 n))
+                                (cond
+                                  ((= n +net-fail+)
+                                   (unless (= *net-error* +e-again+)
+                                     (stack-send-tcp-seg s gip gport rip rport
+                                                         nxt (aref (vnet-stack-tcp-rcv-nxt s) i)
+                                                         (logior +tcp-rst+ +tcp-ack+) 0 0 0)
+                                     (stack-tcp-free s i))
+                                   (return))
+                                  ((= n 0)
+                                   ;; Host EOF -> send FIN+ACK
+                                   (setf (aref (vnet-stack-tcp-snd-nxt s) i) (wrap 32 (+ nxt 1))
+                                         (aref (vnet-stack-tcp-fin-sent s) i) 1
+                                         (aref (vnet-stack-tcp-ts s) i) now)
+                                   (when (= flight 0)
+                                     (setf (aref (vnet-stack-tcp-rtx-us s) i) now
+                                           (aref (vnet-stack-tcp-rto-us s) i) +stack-rto-init-us+
+                                           (aref (vnet-stack-tcp-rtx-cnt s) i) 0))
+                                   (stack-send-tcp-seg s gip gport rip rport
+                                                       nxt (aref (vnet-stack-tcp-rcv-nxt s) i)
+                                                       (logior +tcp-fin+ +tcp-ack+) +stack-rx-wnd+ 0 0)
+                                   (setf (aref (vnet-stack-tcp-st s) i) +tcp-st-fin-wait+)
+                                   (return))
+                                  (t
+                                   (let ((base (ash i 14)))
+                                     (declare (type u32 base))
+                                     (dotimes (k n)
+                                       (setf (aref tbuf (+ base (logand (wrap 32 (+ nxt k)) +stack-tx-win-mask+)))
+                                             (mem-read 8 (+ ea k)))))
+                                   (setf (aref (vnet-stack-tcp-snd-nxt s) i) (wrap 32 (+ nxt n))
+                                         (aref (vnet-stack-tcp-ts s) i) now)
+                                   (when (= flight 0)
+                                     (setf (aref (vnet-stack-tcp-rtx-us s) i) now
+                                           (aref (vnet-stack-tcp-rto-us s) i) +stack-rto-init-us+
+                                           (aref (vnet-stack-tcp-rtx-cnt s) i) 0))
+                                   (stack-send-tcp-from-buf s i nxt n (logior +tcp-psh+ +tcp-ack+))
+                                   (setq segs (1+ segs))))))))))))))
+              (t nil)))))))
   nil)
 
 (defun stack-poll-udp (s)
   (declare (type vnet-stack s))
-  (dotimes (i +stack-max-udp+)
-    (when (= (aref (vnet-stack-udp-used s) i) 1)
-      (let ((sock (aref (vnet-stack-udp-sock s) i)))
-        (declare (type u32 sock))
-        (when (and (/= sock +net-fail+) (/= (logand (net-events sock) +net-pollin+) 0))
-          (let ((ea (stack-stage s)))
-            (declare (type u32 ea))
-            (when (/= ea 0)
-              (let ((n (net-recv sock ea 1472 0)))
-                (declare (type u32 n))
-                (when (and (/= n +net-fail+) (<= (+ 42 n) +vnet-frame-max+))
-                  (let ((out (vnet-stack-tmp s)))
-                    (declare (type (simple-array u8 (2048)) out))
-                    (dotimes (k n) (setf (aref out (+ 42 k)) (mem-read 8 (+ ea k))))
-                    (stack-send-udp-frame s (vnet-stack-guest-mac s)
-                                          (if (/= *net-a4* 0) *net-a4* (aref (vnet-stack-udp-rip s) i))
-                                          (if (/= *net-port* 0) *net-port* (aref (vnet-stack-udp-rport s) i))
-                                          (aref (vnet-stack-udp-gip s) i)
-                                          (aref (vnet-stack-udp-gport s) i)
-                                          n))))))))))
+  (let ((now (vnet-stack-now-us s)))
+    (declare (type u64 now))
+    (dotimes (i +stack-max-udp+)
+      (when (= (aref (vnet-stack-udp-used s) i) 1)
+        (let ((sock (aref (vnet-stack-udp-sock s) i)))
+          (declare (type u32 sock))
+          (cond
+            ((>= (- now (aref (vnet-stack-udp-ts s) i)) +stack-udp-idle-us+)
+             (vnet-uplink-close (vnet-stack-uplink s) sock)
+             (setf (aref (vnet-stack-udp-used s) i) 0
+                   (aref (vnet-stack-udp-sock s) i) +net-fail+))
+            ((and (/= sock +net-fail+) (/= (logand (net-events sock) +net-pollin+) 0))
+             (let ((ea (stack-stage s))
+                   (rip (aref (vnet-stack-udp-rip s) i))
+                   (rport (aref (vnet-stack-udp-rport s) i)))
+               (declare (type u32 ea rip rport))
+               (when (/= ea 0)
+                 (let ((lim 0))
+                   (declare (type u32 lim))
+                   (loop while (and (< lim 8)
+                                    (< (vnet-rxq-count (vnet-stack-rxq s)) (- +vnet-rxq-slots+ 1))) do
+                     (let ((n (net-recv sock ea 1472 0)))
+                       (declare (type u32 n))
+                       (when (= n +net-fail+) (return))
+                       ;; Pass reply on ONLY when source matches this flow's remote IP and port
+                       (if (and (= *net-a4* rip) (= *net-port* rport) (<= (+ 42 n) +vnet-frame-max+))
+                           (let ((out (vnet-stack-tmp s)))
+                             (declare (type (simple-array u8 (2048)) out))
+                             (dotimes (k n) (setf (aref out (+ 42 k)) (mem-read 8 (+ ea k))))
+                             (setf (aref (vnet-stack-udp-ts s) i) now)
+                             (stack-send-udp-frame s (vnet-stack-guest-mac s)
+                                                   rip rport
+                                                   (aref (vnet-stack-udp-gip s) i)
+                                                   (aref (vnet-stack-udp-gport s) i)
+                                                   n))
+                           (setf (vnet-stack-dropped s) (+ (vnet-stack-dropped s) 1)))
+                       (setq lim (1+ lim)))))))))))))
   nil)
 
 (defun vnet-stack-loaded (s)
@@ -1275,12 +1614,17 @@
                           (aref (vnet-stack-tcp-rcv-nxt s) i)
                           (logior +tcp-rst+ +tcp-ack+) 0 0 0)
       (setf (aref (vnet-stack-tcp-st s) i) +tcp-st-free+
-            (aref (vnet-stack-tcp-sock s) i) +net-fail+)))
+            (aref (vnet-stack-tcp-sock s) i) +net-fail+
+            (aref (vnet-stack-tcp-fin-sent s) i) 0
+            (aref (vnet-stack-tcp-guest-fin s) i) 0
+            (aref (vnet-stack-tcp-rtx-cnt s) i) 0)))
   (dotimes (i +stack-max-udp+)
     (setf (aref (vnet-stack-udp-used s) i) 0
           (aref (vnet-stack-udp-sock s) i) +net-fail+))
   (dotimes (i +stack-max-fwd+)
-    (setf (aref (vnet-stack-fwd-sock s) i) +net-fail+))
+    (setf (aref (vnet-stack-fwd-sock s) i) +net-fail+
+          (aref (vnet-stack-fwd-retry-us s) i) 0
+          (aref (vnet-stack-fwd-warned s) i) 0))
   nil)
 
 ;;; ---- Uniform VNet node steps for `stack' -------------------------------------------------------
@@ -1310,7 +1654,7 @@
              (when (/= src-ip 0) (stack-learn-guest-mac s buf))
              (cond
                ((= proto +ip-proto-icmp+) (stack-handle-icmp s buf len eh ihl tot src-ip dst-ip))
-               ((= proto +ip-proto-udp+)  (stack-handle-udp s buf eh ihl tot src-ip dst-ip))
+               ((= proto +ip-proto-udp+)  (stack-handle-udp s buf len eh ihl tot src-ip dst-ip))
                ((= proto +ip-proto-tcp+)  (stack-handle-tcp s buf len eh ihl tot src-ip dst-ip))
                (t (setf (vnet-stack-dropped s) (+ (vnet-stack-dropped s) 1))))))))
       (t (setf (vnet-stack-dropped s) (+ (vnet-stack-dropped s) 1)))))
@@ -1322,10 +1666,15 @@
   1)
 
 (defun vnet-stack-tick (s us)
-  "Advance stack clock by US microseconds and poll forwards, TCP and UDP sockets."
+  "Advance stack clock by US microseconds; poll host forwards/TCP/UDP at most once per 1 ms."
   (declare (type vnet-stack s) (type u64 us))
-  (setf (vnet-stack-now-us s) (+ (vnet-stack-now-us s) us))
-  (stack-poll-forwards s)
-  (stack-poll-tcp s)
-  (stack-poll-udp s)
+  (let ((now (+ (vnet-stack-now-us s) us)))
+    (declare (type u64 now))
+    (setf (vnet-stack-now-us s) now)
+    (when (>= (- now (vnet-stack-last-poll-us s)) +vnet-host-poll-us+)
+      (setf (vnet-stack-last-poll-us s) now
+            (vnet-stack-host-polls s) (+ (vnet-stack-host-polls s) 1))
+      (stack-poll-forwards s)
+      (stack-poll-tcp s)
+      (stack-poll-udp s)))
   nil)

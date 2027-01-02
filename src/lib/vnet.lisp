@@ -153,18 +153,22 @@
   "Record refusal and enqueue immediate TCP RST or ICMP Type 3 Code 13 reply."
   (declare (type vnet-allow a) (type (simple-array u8 (2048)) buf) (type u32 len proto))
   (setf (vnet-allow-refused a) (+ (vnet-allow-refused a) 1))
-  (if (= proto +ip-proto-tcp+)
+  (let ((sent 0))
+    (declare (type u32 sent))
+    (when (= proto +ip-proto-tcp+)
       (let ((rlen (vnet-build-tcp-rst buf len (vnet-allow-tmp a) (vnet-allow-gw-mac a))))
         (declare (type u32 rlen))
         (when (> rlen 0)
           (vnet-rxq-push (vnet-allow-rxq a) (vnet-allow-tmp a) rlen)
-          (setf (vnet-allow-rst-sent a) (+ (vnet-allow-rst-sent a) 1))))
+          (setf (vnet-allow-rst-sent a) (+ (vnet-allow-rst-sent a) 1))
+          (setq sent 1))))
+    (when (= sent 0)
       (let ((rlen (vnet-build-icmp-prohib buf len (vnet-allow-tmp a)
                                           (vnet-allow-gw-mac a) (vnet-allow-gw-ip a))))
         (declare (type u32 rlen))
         (when (> rlen 0)
           (vnet-rxq-push (vnet-allow-rxq a) (vnet-allow-tmp a) rlen)
-          (setf (vnet-allow-icmp-prohib-sent a) (+ (vnet-allow-icmp-prohib-sent a) 1)))))
+          (setf (vnet-allow-icmp-prohib-sent a) (+ (vnet-allow-icmp-prohib-sent a) 1))))))
   0)
 
 ;; Uniform VNet node steps for `allow'
@@ -192,12 +196,18 @@
     (let* ((ver (ash (aref buf eh) -4))
            (ihl (* (logand (aref buf eh) #x0F) 4))
            (tot (nbuf-be16 buf (+ eh 2)))
+           (frag (logand (nbuf-be16 buf (+ eh 6)) #x3FFF))
            (proto (aref buf (+ eh 9)))
            (dst-ip (nbuf-be32 buf (+ eh 16))))
-      (declare (type u32 ver ihl tot proto dst-ip))
+      (declare (type u32 ver ihl tot frag proto dst-ip))
       (when (or (/= ver 4) (< ihl 20) (< tot ihl) (> (+ eh tot) len))
         (setf (vnet-allow-refused a) (+ (vnet-allow-refused a) 1))
         (return-from vnet-allow-out 0))
+      ;; Refuse IPv4 fragments (MF=1 or non-zero fragment offset) with an immediate answer
+      (when (/= frag 0)
+        (return-from vnet-allow-out
+          (vnet-allow-refuse-ipv4 a buf len
+                                  (if (= (logand frag #x1FFF) 0) proto 0))))
       (let ((l4 (+ eh ihl))
             (l4len (- tot ihl)))
         (declare (type u32 l4 l4len))
@@ -339,15 +349,19 @@
           (t (error "DEFVNET allow: invalid port range ~S" pr))))
 
   (defun vnet-parse-allow-rules (rules)
-    "Parse and deterministically sort static allow rules -> list of (proto ip mask plo phi)."
+    "Parse, enforce local/loopback CIDR containment, and deterministically sort static allow rules."
     (let ((parsed
             (mapcar (lambda (r)
                       (unless (and (consp r) (= (length r) 3))
                         (error "DEFVNET allow: rule must be (proto addr-range port-range), got ~S" r))
                       (let ((proto (vnet-parse-proto (first r))))
                         (multiple-value-bind (ip mask) (vnet-parse-cidr (second r))
-                          (multiple-value-bind (plo phi) (vnet-parse-port-range (third r))
-                            (list proto (logand ip mask) mask plo phi)))))
+                          (let ((base (logand ip mask)))
+                            (unless (vnet-local-cidr-p base mask)
+                              (error "DEFVNET allow: address range ~S leaves local/loopback networks (127/8, 10/8, 172.16/12, 192.168/16, 169.254/16)"
+                                     (second r)))
+                            (multiple-value-bind (plo phi) (vnet-parse-port-range (third r))
+                              (list proto base mask plo phi))))))
                     rules)))
       (sort parsed (lambda (a b)
                      (cond ((/= (first a) (first b)) (< (first a) (first b)))
@@ -355,6 +369,60 @@
                            ((/= (third a) (third b)) (< (third a) (third b)))
                            ((/= (fourth a) (fourth b)) (< (fourth a) (fourth b)))
                            (t (< (fifth a) (fifth b))))))))
+
+  (defun vnet-node-rxq-fn (kind)
+    "Return the RX queue accessor for VNet node KIND, or NIL if KIND has no RX queue."
+    (case kind
+      (:allow 'vnet-allow-rxq)
+      (:stack 'vnet-stack-rxq)
+      (t nil)))
+
+  (defun vnet-node-in-fn (kind)
+    "Return the inbound step function for VNet node KIND."
+    (case kind
+      (:card 'vnet-card-in)
+      (:allow 'vnet-allow-in)
+      (:stack 'vnet-stack-in)
+      (:uplink 'vnet-uplink-in)))
+
+  (defun vnet-node-state-expr (vinfo kind)
+    "Return the state expression for VNet node KIND in VINFO."
+    (case kind
+      (:card (getf vinfo :card-var))
+      (:allow (getf vinfo :allow-var))
+      (:stack (getf vinfo :stack-var))
+      (:uplink (getf vinfo :uplink-expr))))
+
+  (defun vnet-emit-rx-drains (vinfo deliver-fn scratch rx-deferred)
+    "Derive RX queue drain loops from all nodes in VINFO that own an RX queue."
+    (let ((nodes (getf vinfo :nodes))
+          (has-card (getf vinfo :has-card))
+          (card-var (getf vinfo :card-var))
+          (forms nil)
+          (upstream nil))
+      (dolist (k nodes)
+        (let ((rxq-fn (vnet-node-rxq-fn k)))
+          (when rxq-fn
+            (let ((qexpr `(,rxq-fn ,(vnet-node-state-expr vinfo k)))
+                  (in-calls (mapcar (lambda (uk)
+                                      `(,(vnet-node-in-fn uk) ,(vnet-node-state-expr vinfo uk) ,scratch rlen))
+                                    upstream)))
+              (push `(let ((lim 0))
+                       (declare (type u32 lim))
+                       (loop while (< lim +vnet-rxq-slots+) do
+                         (let ((rlen (vnet-rxq-peek ,qexpr ,scratch)))
+                           (declare (type u32 rlen))
+                           (when (= rlen 0) (return))
+                           (if (and ,@(when has-card `((= (vnet-card-link ,card-var) 1)))
+                                    (= (,deliver-fn ,scratch rlen) 1))
+                               (progn ,@in-calls
+                                      (vnet-rxq-pop ,qexpr)
+                                      (setq lim (1+ lim)))
+                               (progn (setq ,rx-deferred (+ ,rx-deferred 1))
+                                      (return))))))
+                    forms))))
+        (push k upstream))
+      (nreverse forms)))
 
   (defun vnet-resolve-host-ip (net-ip mask val)
     (cond ((integerp val) (logior (logand net-ip mask) val))
@@ -430,6 +498,11 @@
            (setq has-uplink t))
           (t (error "DEFVNET ~S: unknown node ~S (expected card, allow, stack, uplink)" name (first node))))))
     (setq node-kinds (nreverse node-kinds))
+    (when has-uplink
+      (let ((ap (position :allow node-kinds))
+            (up (position :uplink node-kinds)))
+        (unless (and ap up (< ap up))
+          (error "DEFVNET ~S: uplink requires an allow node before it" name))))
     (let* ((card-var (vnet-sym pkg "*~A-CARD*" sname))
            (allow-var (vnet-sym pkg "*~A-ALLOW*" sname))
            (stack-var (vnet-sym pkg "*~A-STACK*" sname))
@@ -576,10 +649,6 @@
          (mac (getf vinfo :mac))
          (has-card (getf vinfo :has-card))
          (card-var (getf vinfo :card-var))
-         (has-allow (getf vinfo :has-allow))
-         (allow-var (getf vinfo :allow-var))
-         (has-stack (getf vinfo :has-stack))
-         (stack-var (getf vinfo :stack-var))
          (v-out (getf vinfo :out-fn))
          (v-tick (getf vinfo :tick-fn))
          (v-reset (getf vinfo :reset-fn))
@@ -603,8 +672,13 @@
          (fwd-fn (vnet-sym pkg "~A-FORWARD-ADD" sname))
          (loaded-fn (vnet-sym pkg "~A-LOADED" sname))
          (wide-rx-p (> rx-size +vnet-buf-size+))
-         (pspec (list :name name :card card :vnet vnet :tx-queue qdepth
+         (rx-drains (vnet-emit-rx-drains vinfo deliver-fn scratch rx-deferred))
+         (pspec (list :name name :card card :tx-hook tx-hook :vnet vnet :tx-queue qdepth
                       :reset-fn reset-fn :tick-fn tick-fn :fwd-fn fwd-fn :loaded-fn loaded-fn)))
+    (let ((dup (find tx-hook *net-ports* :key (lambda (p) (getf (cdr p) :tx-hook)))))
+      (when dup
+        (error "DEFNET-PORT ~S: card ~S (~S) is already bound to port ~S"
+               name card tx-hook (car dup))))
     `(progn
        (eval-when (:compile-toplevel :load-toplevel :execute)
          (let ((hit (assoc ',name *net-ports*)))
@@ -686,34 +760,6 @@
                (,v-out ,scratch flen))))
          ;; 2. Advance every node's tick (host poll / stack socket poll)
          (,v-tick us)
-         ;; 3. Drain queued RX frames back toward the card through upstream -in nodes
-         ,@(when has-allow
-             `((let ((lim 0))
-                 (declare (type u32 lim))
-                 (loop while (< lim +vnet-rxq-slots+) do
-                   (let ((rlen (vnet-rxq-peek (vnet-allow-rxq ,allow-var) ,scratch)))
-                     (declare (type u32 rlen))
-                     (when (= rlen 0) (return))
-                     (if (and ,@(when has-card `((= (vnet-card-link ,card-var) 1)))
-                              (= (,deliver-fn ,scratch rlen) 1))
-                         (progn ,@(when has-card `((vnet-card-in ,card-var ,scratch rlen)))
-                                (vnet-rxq-pop (vnet-allow-rxq ,allow-var))
-                                (setq lim (1+ lim)))
-                         (progn (setq ,rx-deferred (+ ,rx-deferred 1))
-                                (return))))))))
-         ,@(when has-stack
-             `((let ((lim 0))
-                 (declare (type u32 lim))
-                 (loop while (< lim +vnet-rxq-slots+) do
-                   (let ((rlen (vnet-rxq-peek (vnet-stack-rxq ,stack-var) ,scratch)))
-                     (declare (type u32 rlen))
-                     (when (= rlen 0) (return))
-                     (if (and ,@(when has-card `((= (vnet-card-link ,card-var) 1)))
-                              (= (,deliver-fn ,scratch rlen) 1))
-                         (progn ,@(when has-allow `((vnet-allow-in ,allow-var ,scratch rlen)))
-                                ,@(when has-card `((vnet-card-in ,card-var ,scratch rlen)))
-                                (vnet-rxq-pop (vnet-stack-rxq ,stack-var))
-                                (setq lim (1+ lim)))
-                         (progn (setq ,rx-deferred (+ ,rx-deferred 1))
-                                (return))))))))
+         ;; 3. Drain queued RX frames back toward the card (derived from nodes with an RX queue)
+         ,@rx-drains
          nil))))

@@ -8,6 +8,12 @@ ok DHCP OFFER YIADDR=10.0.2.15
 ok DHCP OFFER SIADDR=10.0.2.2
 ok DHCP OFFER has Router (opt 3)
 ok DHCP OFFER omits DNS (opt 6)
+ok DHCP wrong req-ip gets NAK
+ok DHCP NAK YIADDR=0
+ok DHCP NAK counter=1
+ok DHCP lease still inactive after NAK
+ok DHCP wrong ciaddr gets NAK
+ok DHCP NAK counter=2
 ok DHCP ACK queued
 ok DHCP ACK omits DNS (opt 6)
 ok DHCP lease active
@@ -36,31 +42,69 @@ ok DNS UDP gets ICMP 3/13
 ok ICMP type=3
 ok ICMP code=13 (admin prohib)
 ok ICMP csum valid
-ok spoofed DHCP to outside IP refused
-ok spoofed DHCP gets ICMP 3/13
+ok IPv4 MF=1 fragment refused by allow
+ok IPv4 MF=1 fragment gets ICMP 3/13
+ok IPv4 non-first fragment refused by allow
+ok IPv4 non-first fragment gets ICMP 3/13
 ok 802.1Q 1522-byte frame accepted by card
 ok 1523-byte oversize frame dropped by card
 ok closed VNet opened 0 sockets
 ok closed VNet made 0 host calls
-ok loopnet TCP server bind
-ok loopnet TCP server listen
-ok loopnet UDP server bind
-ok without allow, TCP SYN opened socket
-ok open stack replied SYN+ACK
-ok SYN+ACK acks guest SYN
-ok server accepted guest TCP
-ok server recv 4 bytes
-ok server got '0123'
-ok server send 2 bytes
-ok guest received PSH+ACK
-ok host close sent FIN+ACK to guest
+ok uplink choke refused public TCP (0 sockets opened)
+ok uplink choke counted refusal
+ok uplink choke TCP refusal answered with RST+ACK
+ok uplink choke refused public UDP (0 sockets opened)
+ok uplink choke counted 2 refusals
+ok uplink choke UDP refusal answered with ICMP 3/13
+ok UDP server bind 18081
+ok UDP spoof bind 18089
 ok UDP server recv 5 bytes
-ok UDP server got 'abcde'
-ok UDP server echo 1 byte
-ok guest got UDP echo
+ok spoof send to flow socket
+ok spoofed UDP reply NOT delivered to guest
+ok spoofed UDP reply counted as dropped
+ok real server send to flow socket
+ok genuine UDP reply delivered
 ok rule-net refuses unlisted port 18083
 ok rule-net opened 0 sockets on refusal
 ok rule-net allows listed port 18082
+ok 1MiB TCP server bind
+ok 1MiB TCP server listen
+ok 1MiB SYN+ACK received
+ok 1MiB server accepted
+ok out-of-window ACK ignored
+ok host queues 100 bytes while wnd=0
+ok window 0 sends 0 frames
+ok window update resumed 100-byte segment
+ok lost segment retransmitted after RTO
+ok retransmit counter=1
+ok retransmitted seq matches
+ok retransmitted first/last byte exact
+ok 1MiB host->guest bytes exact
+ok 1MiB host->guest 0 byte mismatches
+ok 1MiB guest->host bytes exact
+ok 1MiB guest->host 0 byte mismatches
+ok small window closed to 0 mid-transfer
+ok 900us -> 0 stack host polls
+ok 900us -> 0 uplink host polls
+ok 1000us (1ms) -> 1 stack host poll
+ok 1000us (1ms) -> 1 uplink host poll
+ok occupy port 19095
+ok listen port 19095
+ok add forward on occupied port 19095
+vnet: forward 127.0.0.1:19095 -> 8080 bind failed (retrying every 1s)
+ok occupied port tried once in 0.5s
+ok occupied port warned once
+ok occupied port retried after 1.0s
+ok forward bound after port freed
+ok host client connects to non-listening guest
+ok initial inbound SYN queued
+ok active sockets increased by 1
+ok SYN retry 1 after 1s
+ok no SYN retry before 2s elapsed
+ok SYN retry 2 after 2s
+ok SYN retry 3 after 4s
+ok SYN-SENT gave up and freed slot
+ok host socket closed on give-up
 ok parse tcp:19090:8080 host
 ok parse tcp:19090:8080 guest
 ok reject udp forward
@@ -76,6 +120,9 @@ ok inbound SYN src ip=gateway
 ok stack completed inbound handshake with ACK
 ok host sends 'OK'
 ok guest got 'OK' from host
+ok host close sent FIN+ACK
+ok TCP slot in FIN-WAIT
+ok FIN-WAIT idle timeout freed slot
 ok loaded sends TCP RST for active conn
 ok RTL8139 MAC byte 0 from card node
 ok RTL8139 MAC byte 5 from card node
@@ -88,6 +135,9 @@ ok RX backpressure kept frame on 0
 ok frame still held in stack RXQ
 ok next tick delivered held ARP reply to RTL8139
 ok stack RXQ now empty
+ok refusal queued while RX off
+ok old-MAC refusal popped (did not block RXQ)
+ok second frame (new MAC) arrived after MAC change
 ok TX ring capped at RTL8139 :tx-queue 16
 ok TX ring overflow dropped 2 frames
 [exit 0]

@@ -1,4 +1,6 @@
-;;;; vnet.lisp - tests of DEFVNET, DEFNET-PORT, closed-by-default allow, stack protocols and loopback forwards.
+;;;; vnet.lisp - tests of DEFVNET, DEFNET-PORT, uplink choke point, closed allow, DHCP NAK,
+;;;;             fragments, UDP source check, RX filter unblocking, TCP 1 MiB windowed/rtx,
+;;;;             SYN/idle timeouts, 1 ms host-poll throttle and 1 s bind retry.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (defpackage :test.vnet
@@ -25,19 +27,22 @@
   (declare (type u32 len))
   (dotimes (i len) (setf (aref *pkt* i) 0)))
 
-(defun make-arp-req (spa tpa)
-  (declare (type u32 spa tpa))
+(defun make-arp-req-mac (mac spa tpa)
+  (declare (type (simple-array u8 (6)) mac) (type u32 spa tpa))
   (zero-pkt 60)
-  (dotimes (i 6) (setf (aref *pkt* i) #xFF (aref *pkt* (+ 6 i)) (aref *gmac* i)))
+  (dotimes (i 6) (setf (aref *pkt* i) #xFF (aref *pkt* (+ 6 i)) (aref mac i)))
   (nbuf-put-be16 *pkt* 12 +eth-arp+)
   (nbuf-put-be16 *pkt* 14 1)
   (nbuf-put-be16 *pkt* 16 +eth-ipv4+)
   (setf (aref *pkt* 18) 6 (aref *pkt* 19) 4)
   (nbuf-put-be16 *pkt* 20 1)
-  (dotimes (i 6) (setf (aref *pkt* (+ 22 i)) (aref *gmac* i)))
+  (dotimes (i 6) (setf (aref *pkt* (+ 22 i)) (aref mac i)))
   (nbuf-put-be32 *pkt* 28 spa)
   (nbuf-put-be32 *pkt* 38 tpa)
   60)
+
+(defun make-arp-req (spa tpa)
+  (make-arp-req-mac *gmac* spa tpa))
 
 (defun make-icmp-echo (src-ip dst-ip id seq)
   (declare (type u32 src-ip dst-ip id seq))
@@ -51,10 +56,10 @@
   (nbuf-put-be16 *pkt* 36 (inet-csum-add *pkt* 34 50))
   50)
 
-(defun make-dhcp (mtype xid)
-  (declare (type u32 mtype xid))
+(defun make-dhcp-ex (mtype xid ciaddr req-ip)
+  (declare (type u32 mtype xid ciaddr req-ip))
   (zero-pkt 350)
-  (let ((blen 248) (ulen 256))
+  (let ((blen 256) (ulen 264))
     (declare (type u32 blen ulen))
     (vnet-write-eth-ipv4 *pkt* *bmac* *gmac* 2 +ip-proto-udp+ 0 #xFFFFFFFF ulen)
     (nbuf-put-be16 *pkt* 34 +dhcp-client-port+)
@@ -64,13 +69,24 @@
     (setf (aref *pkt* 42) 1 (aref *pkt* 43) 1 (aref *pkt* 44) 6 (aref *pkt* 45) 0)
     (nbuf-put-be32 *pkt* 46 xid)
     (nbuf-put-be16 *pkt* 52 #x8000) ; broadcast flag
+    (nbuf-put-be32 *pkt* 54 ciaddr)
     (dotimes (i 6) (setf (aref *pkt* (+ 70 i)) (aref *gmac* i)))
     (nbuf-put-be32 *pkt* (+ 42 236) +dhcp-magic+)
-    (setf (aref *pkt* (+ 42 240)) 53 (aref *pkt* (+ 42 241)) 1 (aref *pkt* (+ 42 242)) mtype
-          (aref *pkt* (+ 42 243)) 255)
+    (let ((o (+ 42 240)))
+      (declare (type u32 o))
+      (setf (aref *pkt* o) 53 (aref *pkt* (+ o 1)) 1 (aref *pkt* (+ o 2)) mtype)
+      (setq o (+ o 3))
+      (when (/= req-ip 0)
+        (setf (aref *pkt* o) 50 (aref *pkt* (+ o 1)) 4)
+        (nbuf-put-be32 *pkt* (+ o 2) req-ip)
+        (setq o (+ o 6)))
+      (setf (aref *pkt* o) 255))
     (let ((psum (inet-pseudo-sum 0 #xFFFFFFFF +ip-proto-udp+ ulen)))
       (nbuf-put-be16 *pkt* 40 (inet-csum-fold (inet-csum-sum psum *pkt* 34 (+ 34 ulen)))))
     (+ 42 blen)))
+
+(defun make-dhcp (mtype xid)
+  (make-dhcp-ex mtype xid 0 0))
 
 (defun make-udp-pkt (src-ip sport dst-ip dport payload-len)
   (declare (type u32 src-ip sport dst-ip dport payload-len))
@@ -87,8 +103,8 @@
       (nbuf-put-be16 *pkt* 40 (inet-csum-fold (inet-csum-sum psum *pkt* 34 (+ 34 ulen)))))
     (+ 34 ulen)))
 
-(defun make-tcp-pkt (src-ip sport dst-ip dport seq ack flags payload-len)
-  (declare (type u32 src-ip sport dst-ip dport seq ack flags payload-len))
+(defun make-tcp-pkt-wnd (src-ip sport dst-ip dport seq ack flags wnd payload-len)
+  (declare (type u32 src-ip sport dst-ip dport seq ack flags wnd payload-len))
   (let ((tlen (+ 20 payload-len)))
     (declare (type u32 tlen))
     (zero-pkt (+ 34 tlen))
@@ -98,7 +114,7 @@
     (nbuf-put-be32 *pkt* 38 seq)
     (nbuf-put-be32 *pkt* 42 ack)
     (setf (aref *pkt* 46) #x50 (aref *pkt* 47) flags)
-    (nbuf-put-be16 *pkt* 48 8192)
+    (nbuf-put-be16 *pkt* 48 (logand wnd #xFFFF))
     (nbuf-put-be16 *pkt* 50 0)
     (nbuf-put-be16 *pkt* 52 0)
     (dotimes (i payload-len) (setf (aref *pkt* (+ 54 i)) (logand (+ #x30 i) #xFF)))
@@ -106,8 +122,32 @@
       (nbuf-put-be16 *pkt* 50 (inet-csum-fold (inet-csum-sum psum *pkt* 34 (+ 34 tlen)))))
     (+ 34 tlen)))
 
-(defun dhcp-has-option-p (buf len opt-code)
-  "Scan BOOTP/DHCP options in Ethernet frame BUF[0..LEN) for OPT-CODE."
+(defun make-tcp-pkt (src-ip sport dst-ip dport seq ack flags payload-len)
+  (make-tcp-pkt-wnd src-ip sport dst-ip dport seq ack flags 8192 payload-len))
+
+(defun make-tcp-pattern-pkt (src-ip sport dst-ip dport seq ack flags wnd pat-base payload-len)
+  (declare (type u32 src-ip sport dst-ip dport seq ack flags wnd pat-base payload-len))
+  (let ((tlen (+ 20 payload-len)))
+    (declare (type u32 tlen))
+    (vnet-write-eth-ipv4 *pkt* *gwmac* *gmac* 4 +ip-proto-tcp+ src-ip dst-ip tlen)
+    (nbuf-put-be16 *pkt* 34 sport)
+    (nbuf-put-be16 *pkt* 36 dport)
+    (nbuf-put-be32 *pkt* 38 seq)
+    (nbuf-put-be32 *pkt* 42 ack)
+    (setf (aref *pkt* 46) #x50 (aref *pkt* 47) flags)
+    (nbuf-put-be16 *pkt* 48 (logand wnd #xFFFF))
+    (nbuf-put-be16 *pkt* 50 0)
+    (nbuf-put-be16 *pkt* 52 0)
+    (dotimes (i payload-len)
+      (let ((pos (+ pat-base i)))
+        (declare (type u32 pos))
+        (setf (aref *pkt* (+ 54 i)) (logand (+ (* pos 37) (ash pos -8) #x5A) #xFF))))
+    (let ((psum (inet-pseudo-sum src-ip dst-ip +ip-proto-tcp+ tlen)))
+      (nbuf-put-be16 *pkt* 50 (inet-csum-fold (inet-csum-sum psum *pkt* 34 (+ 34 tlen)))))
+    (+ 34 tlen)))
+
+(defun dhcp-option-byte (buf len opt-code)
+  "Return first payload byte of DHCP OPT-CODE in frame BUF[0..LEN), or -1 if absent."
   (declare (type (simple-array u8 (2048)) buf) (type u32 len opt-code))
   (let ((pos (+ 42 240)))
     (declare (type u32 pos))
@@ -115,10 +155,13 @@
       (let ((op (aref buf pos)))
         (declare (type u32 op))
         (cond ((= op 0) (setq pos (1+ pos)))
-              ((= op 255) (return nil))
-              ((>= (1+ pos) len) (return nil))
-              ((= op opt-code) (return t))
+              ((= op 255) (return -1))
+              ((>= (1+ pos) len) (return -1))
+              ((and (= op opt-code) (< (+ pos 2) len)) (return (aref buf (+ pos 2))))
               (t (setq pos (+ pos 2 (aref buf (1+ pos))))))))))
+
+(defun dhcp-has-option-p (buf len opt-code)
+  (/= (dhcp-option-byte buf len opt-code) -1))
 
 ;;; ---- Test VNets & Port -------------------------------------------------------------------------
 
@@ -129,18 +172,28 @@
   (stack :net (10 0 2 0 24) :gateway 2 :lease 15 :dns nil)
   (uplink))
 
-;; 2. Open VNet (allow taken out!) for negative safety check & stack TCP/UDP tests
-(defvnet open-net
-  (card :mac (#x02 #x58 #x53 0 0 1))
-  (stack :net (10 0 2 0 24) :gateway 2 :lease 15 :dns nil)
-  (uplink))
-
-;; 3. Explicitly-allowed rule VNet
+;; 2. Explicitly-allowed local rule VNet
 (defvnet rule-net
   (card :mac (#x02 #x58 #x53 0 0 1))
   (allow (tcp (127 0 0 1 32) (18082 18082)))
   (stack :net (10 0 2 0 24) :gateway 2 :lease 15 :dns nil)
   (uplink))
+
+;; 3. Raw stack+uplink (constructed directly without `allow', no hole in DEFVNET)
+(declaim (type vnet-stack *raw-stack*))
+(defparameter *raw-stack* (make-vnet-stack))
+
+(defun raw-stack-reset ()
+  (vnet-stack-reset *raw-stack*)
+  (vnet-stack-configure *raw-stack* #x0A000200 #xFFFFFF00 #x0A000202 #x0A00020F 0
+                        #x02 #x58 #x53 0 0 1 1)
+  nil)
+
+(defun raw-stack-tick (us)
+  (declare (type u64 us))
+  (vnet-uplink-tick (vnet-stack-uplink *raw-stack*) us)
+  (vnet-stack-tick *raw-stack* us)
+  nil)
 
 ;; 4. Real card (RTL8139) bound via DEFNET-PORT to closed-net (tests :tx-queue 16 & wide 4096 RX buf)
 (declaim (type rtl8139 *nic*))
@@ -149,7 +202,7 @@
 
 ;;; ---- Tests -------------------------------------------------------------------------------------
 
-(defun run-closed-tests ()
+(defun run-closed-and-dhcp-fragment-tests ()
   (stage-reset)
   (loopnet-reset)
   (net-reset)
@@ -176,11 +229,27 @@
       (check "DHCP OFFER has Router (opt 3)" (dhcp-has-option-p *rx* rlen 3) t)
       (check "DHCP OFFER omits DNS (opt 6)" (dhcp-has-option-p *rx* rlen 6) nil)
       (vnet-rxq-pop (vnet-stack-rxq *closed-net-stack*))))
-  ;; DHCP REQUEST -> ACK, still no DNS
-  (let ((len (make-dhcp +dhcp-request+ #x11223344)))
+  ;; 2b. DHCP REQUEST for wrong IP (Option 50 = 10.0.2.99) -> DHCPNAK!
+  (let ((len (make-dhcp-ex +dhcp-request+ #x11223345 0 #x0A000263)))
     (closed-net-out *pkt* len)
     (let ((rlen (vnet-rxq-peek (vnet-stack-rxq *closed-net-stack*) *rx*)))
-      (check "DHCP ACK queued" (> rlen 0) t)
+      (check "DHCP wrong req-ip gets NAK" (dhcp-option-byte *rx* rlen 53) +dhcp-nak+)
+      (check "DHCP NAK YIADDR=0" (nbuf-be32 *rx* (+ 42 16)) 0)
+      (check "DHCP NAK counter=1" (vnet-stack-dhcp-naks *closed-net-stack*) 1)
+      (check "DHCP lease still inactive after NAK" (vnet-stack-lease-active *closed-net-stack*) 0)
+      (vnet-rxq-pop (vnet-stack-rxq *closed-net-stack*))))
+  ;; 2c. DHCP REQUEST for wrong ciaddr (10.0.2.99, no Option 50) -> DHCPNAK!
+  (let ((len (make-dhcp-ex +dhcp-request+ #x11223346 #x0A000263 0)))
+    (closed-net-out *pkt* len)
+    (let ((rlen (vnet-rxq-peek (vnet-stack-rxq *closed-net-stack*) *rx*)))
+      (check "DHCP wrong ciaddr gets NAK" (dhcp-option-byte *rx* rlen 53) +dhcp-nak+)
+      (check "DHCP NAK counter=2" (vnet-stack-dhcp-naks *closed-net-stack*) 2)
+      (vnet-rxq-pop (vnet-stack-rxq *closed-net-stack*))))
+  ;; 2d. DHCP REQUEST for lease 10.0.2.15 -> ACK, still no DNS
+  (let ((len (make-dhcp-ex +dhcp-request+ #x11223344 0 #x0A00020F)))
+    (closed-net-out *pkt* len)
+    (let ((rlen (vnet-rxq-peek (vnet-stack-rxq *closed-net-stack*) *rx*)))
+      (check "DHCP ACK queued" (dhcp-option-byte *rx* rlen 53) +dhcp-ack+)
       (check "DHCP ACK omits DNS (opt 6)" (dhcp-has-option-p *rx* rlen 6) nil)
       (check "DHCP lease active" (vnet-stack-lease-active *closed-net-stack*) 1)
       (vnet-rxq-pop (vnet-stack-rxq *closed-net-stack*))))
@@ -194,9 +263,9 @@
       (check "ICMP echo reply seq" (nbuf-be16 *rx* 40) 7)
       (check "ICMP echo reply checksum valid" (inet-csum-add *rx* 34 50) 0)
       (vnet-rxq-pop (vnet-stack-rxq *closed-net-stack*))))
-  ;; 4. Closed-by-default refusals: outside IP, local LAN IP, loopback, gateway TCP SYN, DNS query, spoofed DHCP
+  ;; 4. Closed-by-default refusals + IP fragment refusals
   ;; 4a. Outside TCP SYN -> immediate TCP RST+ACK
-  (let ((len (make-tcp-pkt #x0A00020F 40000 #x5DB8D822 80 #x12345678 0 +tcp-syn+ 0))) ; 93.184.216.34:80
+  (let ((len (make-tcp-pkt #x0A00020F 40000 #x5DB8D822 80 #x12345678 0 +tcp-syn+ 0)))
     (check "outside TCP SYN refused" (closed-net-out *pkt* len) 0)
     (let ((rlen (vnet-rxq-peek (vnet-allow-rxq *closed-net-allow*) *rx*)))
       (check "outside TCP gets RST" (= rlen 54) t)
@@ -227,11 +296,26 @@
         (check "ICMP code=13 (admin prohib)" (aref *rx* 35) +icmp-code-admin-prohib+)
         (check "ICMP csum valid" (inet-csum-add *rx* 34 rlen) 0)
         (vnet-rxq-pop (vnet-allow-rxq *closed-net-allow*)))))
-  ;; 4e. Spoofed DHCP port to outside IP (1.2.3.4:67) -> ICMP Type 3 Code 13
-  (let ((len (make-udp-pkt #x0A00020F 68 #x01020304 67 16)))
-    (check "spoofed DHCP to outside IP refused" (closed-net-out *pkt* len) 0)
+  ;; 4e. IPv4 fragments (even to gateway echo / allowed dest!) -> refused with immediate answer
+  ;; First fragment (MF=1, offset=0) of ICMP echo to gateway -> ICMP 3/13
+  (let ((len (make-icmp-echo #x0A00020F #x0A000202 #x4242 9)))
+    (nbuf-put-be16 *pkt* 20 #x2000) ; MF=1, off=0
+    (nbuf-put-be16 *pkt* 24 0)
+    (nbuf-put-be16 *pkt* 24 (inet-csum-add *pkt* 14 34))
+    (check "IPv4 MF=1 fragment refused by allow" (closed-net-out *pkt* len) 0)
     (let ((rlen (vnet-rxq-peek (vnet-allow-rxq *closed-net-allow*) *rx*)))
-      (check "spoofed DHCP gets ICMP 3/13" (and (> rlen 0) (= (aref *rx* 35) +icmp-code-admin-prohib+)) t)
+      (check "IPv4 MF=1 fragment gets ICMP 3/13"
+             (and (> rlen 0) (= (aref *rx* 34) +icmp-dst-unreach+) (= (aref *rx* 35) +icmp-code-admin-prohib+)) t)
+      (vnet-rxq-pop (vnet-allow-rxq *closed-net-allow*))))
+  ;; Non-first fragment (offset=8) of TCP -> ICMP 3/13
+  (let ((len (make-tcp-pkt #x0A00020F 40000 #x0A000202 80 #x1111 0 +tcp-ack+ 0)))
+    (nbuf-put-be16 *pkt* 20 #x0008) ; offset=8 (64 bytes)
+    (nbuf-put-be16 *pkt* 24 0)
+    (nbuf-put-be16 *pkt* 24 (inet-csum-add *pkt* 14 34))
+    (check "IPv4 non-first fragment refused by allow" (closed-net-out *pkt* len) 0)
+    (let ((rlen (vnet-rxq-peek (vnet-allow-rxq *closed-net-allow*) *rx*)))
+      (check "IPv4 non-first fragment gets ICMP 3/13"
+             (and (> rlen 0) (= (aref *rx* 34) +icmp-dst-unreach+) (= (aref *rx* 35) +icmp-code-admin-prohib+)) t)
       (vnet-rxq-pop (vnet-allow-rxq *closed-net-allow*))))
   ;; 4f. 802.1Q VLAN-tagged frame (1522 bytes) passes card validation, oversize (1523) dropped
   (zero-pkt 1522)
@@ -244,70 +328,62 @@
   (check "closed VNet opened 0 sockets" (vnet-uplink-opened (closed-net-uplink)) 0)
   (check "closed VNet made 0 host calls" *net-host-calls* 0))
 
-(defun run-open-and-rule-tests ()
+(defun run-uplink-choke-and-udp-source-tests ()
   (stage-reset)
   (loopnet-reset)
   (net-reset)
   (setq *net-mode* +net-mode-loop+)
-  (open-net-reset)
-  ;; Start a loopnet TCP server on 127.0.0.1:18080 and UDP server on 127.0.0.1:18081
-  (let ((tsrv (net-open +net-inet+ +net-stream+ 6))
-        (usrv (net-open +net-inet+ +net-dgram+ 17))
+  (raw-stack-reset)
+  ;; Even when calling vnet-stack-out directly (bypassing allow), uplink choke point refuses public IPs!
+  (let ((tlen (make-tcp-pkt #x0A00020F 41100 #x5DB8D822 80 100 0 +tcp-syn+ 0))) ; 93.184.216.34:80
+    (vnet-stack-out *raw-stack* *pkt* tlen)
+    (check "uplink choke refused public TCP (0 sockets opened)"
+           (vnet-uplink-opened (vnet-stack-uplink *raw-stack*)) 0)
+    (check "uplink choke counted refusal"
+           (vnet-uplink-refused (vnet-stack-uplink *raw-stack*)) 1)
+    (let ((rlen (vnet-rxq-peek (vnet-stack-rxq *raw-stack*) *rx*)))
+      (check "uplink choke TCP refusal answered with RST+ACK"
+             (and (= rlen 54) (= (aref *rx* 47) (logior +tcp-rst+ +tcp-ack+))) t)
+      (vnet-rxq-pop (vnet-stack-rxq *raw-stack*))))
+  (let ((ulen (make-udp-pkt #x0A00020F 41101 #x08080808 53 12))) ; 8.8.8.8:53
+    (vnet-stack-out *raw-stack* *pkt* ulen)
+    (check "uplink choke refused public UDP (0 sockets opened)"
+           (vnet-uplink-opened (vnet-stack-uplink *raw-stack*)) 0)
+    (check "uplink choke counted 2 refusals"
+           (vnet-uplink-refused (vnet-stack-uplink *raw-stack*)) 2)
+    (let ((rlen (vnet-rxq-peek (vnet-stack-rxq *raw-stack*) *rx*)))
+      (check "uplink choke UDP refusal answered with ICMP 3/13"
+             (and (> rlen 0) (= (aref *rx* 34) +icmp-dst-unreach+) (= (aref *rx* 35) +icmp-code-admin-prohib+)) t)
+      (vnet-rxq-pop (vnet-stack-rxq *raw-stack*))))
+  ;; UDP source verification: reply from a DIFFERENT port (18089) must be DROPPED; reply from 18081 delivered!
+  (let ((usrv (net-open +net-inet+ +net-dgram+ 17))
+        (spoof (net-open +net-inet+ +net-dgram+ 17))
         (ea (stage-alloc 128)))
-    (net-addr-v4 #x7F000001 18080)
-    (check "loopnet TCP server bind" (net-bind tsrv) 0)
-    (check "loopnet TCP server listen" (net-listen tsrv 4) 0)
     (net-addr-v4 #x7F000001 18081)
-    (check "loopnet UDP server bind" (net-bind usrv) 0)
-    ;; Without `allow`, guest TCP SYN opens a socket and completes handshake!
-    (let ((len (make-tcp-pkt #x0A00020F 41000 #x7F000001 18080 1000 0 +tcp-syn+ 0)))
-      (open-net-out *pkt* len)
-      (check "without allow, TCP SYN opened socket" (> (vnet-uplink-opened (open-net-uplink)) 0) t)
-      (let ((rlen (vnet-rxq-peek (vnet-stack-rxq *open-net-stack*) *rx*)))
-        (check "open stack replied SYN+ACK" (and (> rlen 0) (= (aref *rx* 47) (logior +tcp-syn+ +tcp-ack+))) t)
-        (let ((srv-seq (nbuf-be32 *rx* 38))
-              (srv-ack (nbuf-be32 *rx* 42)))
-          (check "SYN+ACK acks guest SYN" srv-ack 1001)
-          (vnet-rxq-pop (vnet-stack-rxq *open-net-stack*))
-          ;; Guest sends ACK + 4 bytes "0123"
-          (let ((alen (make-tcp-pkt #x0A00020F 41000 #x7F000001 18080 1001 (wrap 32 (+ srv-seq 1)) +tcp-ack+ 4)))
-            (open-net-out *pkt* alen)
-            ;; Pop ACK from stack
-            (vnet-rxq-pop (vnet-stack-rxq *open-net-stack*))
-            ;; Accept on server and read "0123"
-            (let ((peer (net-accept tsrv)))
-              (check "server accepted guest TCP" (/= peer +net-fail+) t)
-              (check "server recv 4 bytes" (net-recv peer ea 32 0) 4)
-              (check "server got '0123'" (list (mem-read 8 ea) (mem-read 8 (+ ea 1))
-                                               (mem-read 8 (+ ea 2)) (mem-read 8 (+ ea 3)))
-                     '(#x30 #x31 #x32 #x33))
-              ;; Server sends "HI" back to guest
-              (mem-write 8 (+ ea 64) 72)
-              (mem-write 8 (+ ea 65) 73)
-              (check "server send 2 bytes" (net-send peer (+ ea 64) 2 0 0) 2)
-              (open-net-tick 100)
-              (let ((dlen (vnet-rxq-peek (vnet-stack-rxq *open-net-stack*) *rx*)))
-                (check "guest received PSH+ACK" (and (= dlen 56) (= (aref *rx* 54) 72) (= (aref *rx* 55) 73)) t)
-                (vnet-rxq-pop (vnet-stack-rxq *open-net-stack*)))
-              (net-close peer)
-              (open-net-tick 100)
-              (let ((flen (vnet-rxq-peek (vnet-stack-rxq *open-net-stack*) *rx*)))
-                (check "host close sent FIN+ACK to guest"
-                       (and (= flen 54) (= (aref *rx* 47) (logior +tcp-fin+ +tcp-ack+))) t)
-                (vnet-rxq-pop (vnet-stack-rxq *open-net-stack*))))))))
-    ;; Without `allow`, guest UDP datagram opens socket and exchanges payload
+    (check "UDP server bind 18081" (net-bind usrv) 0)
+    (net-addr-v4 #x7F000001 18089)
+    (check "UDP spoof bind 18089" (net-bind spoof) 0)
     (let ((ulen (make-udp-pkt #x0A00020F 41001 #x7F000001 18081 5)))
-      (open-net-out *pkt* ulen)
+      (vnet-stack-out *raw-stack* *pkt* ulen)
       (check "UDP server recv 5 bytes" (net-recv usrv ea 32 0) 5)
-      (check "UDP server got 'abcde'" (mem-read 8 ea) #x61)
-      ;; Echo back to *net-a4*:*net-port*
-      (mem-write 8 (+ ea 64) #x5A)
-      (check "UDP server echo 1 byte" (net-send usrv (+ ea 64) 1 0 1) 1)
-      (open-net-tick 100)
-      (let ((rlen (vnet-rxq-peek (vnet-stack-rxq *open-net-stack*) *rx*)))
-        (check "guest got UDP echo" (and (= rlen 43) (= (aref *rx* 42) #x5A)) t)
-        (vnet-rxq-pop (vnet-stack-rxq *open-net-stack*))))
-    ;; Test explicit allow rule: 18082 allowed, 18083 refused
+      (let ((flow-a4 *net-a4*) (flow-port *net-port*))
+        ;; Send spoofed reply from port 18089 to guest flow's socket
+        (mem-write 8 (+ ea 64) #xEE)
+        (net-addr-v4 flow-a4 flow-port)
+        (check "spoof send to flow socket" (net-send spoof (+ ea 64) 1 0 1) 1)
+        (let ((d0 (vnet-stack-dropped *raw-stack*)))
+          (raw-stack-tick 1000)
+          (check "spoofed UDP reply NOT delivered to guest" (vnet-rxq-count (vnet-stack-rxq *raw-stack*)) 0)
+          (check "spoofed UDP reply counted as dropped" (vnet-stack-dropped *raw-stack*) (+ d0 1)))
+        ;; Send genuine reply from 18081
+        (mem-write 8 (+ ea 64) #x5A)
+        (net-addr-v4 flow-a4 flow-port)
+        (check "real server send to flow socket" (net-send usrv (+ ea 64) 1 0 1) 1)
+        (raw-stack-tick 1000)
+        (let ((rlen (vnet-rxq-peek (vnet-stack-rxq *raw-stack*) *rx*)))
+          (check "genuine UDP reply delivered" (and (= rlen 43) (= (aref *rx* 42) #x5A)) t)
+          (vnet-rxq-pop (vnet-stack-rxq *raw-stack*)))))
+    ;; Test explicit local allow rule: 18082 allowed, 18083 refused
     (rule-net-reset)
     (let ((rlen1 (make-tcp-pkt #x0A00020F 42000 #x7F000001 18083 500 0 +tcp-syn+ 0)))
       (check "rule-net refuses unlisted port 18083" (rule-net-out *pkt* rlen1) 0)
@@ -320,17 +396,228 @@
         (rule-net-out *pkt* rlen2)
         (check "rule-net allows listed port 18082" (= (vnet-uplink-opened (rule-net-uplink)) 1) t))
       (net-close srv2))
-    (net-close tsrv)
-    (net-close usrv)))
+    (net-close usrv)
+    (net-close spoof)))
 
-(defun run-inbound-forward-tests ()
+(defun run-tcp-window-rtx-and-1mib-tests ()
+  (stage-reset)
+  (loopnet-reset)
+  (net-reset)
+  (setq *net-mode* +net-mode-loop+)
+  (raw-stack-reset)
+  (let ((tsrv (net-open +net-inet+ +net-stream+ 6))
+        (ea (stage-alloc 4096)))
+    (net-addr-v4 #x7F000001 18080)
+    (check "1MiB TCP server bind" (net-bind tsrv) 0)
+    (check "1MiB TCP server listen" (net-listen tsrv 4) 0)
+    ;; Establish connection with initial guest window 2048
+    (let ((slen (make-tcp-pkt-wnd #x0A00020F 43000 #x7F000001 18080 1000 0 +tcp-syn+ 2048 0)))
+      (vnet-stack-out *raw-stack* *pkt* slen)
+      (let ((rlen (vnet-rxq-peek (vnet-stack-rxq *raw-stack*) *rx*)))
+        (check "1MiB SYN+ACK received" (and (> rlen 0) (= (aref *rx* 47) (logior +tcp-syn+ +tcp-ack+))) t)
+        (let* ((srv-seq (wrap 32 (+ (nbuf-be32 *rx* 38) 1)))
+               (g-seq 1001)
+               (peer 0))
+          (declare (type u32 srv-seq g-seq peer))
+          (vnet-rxq-pop (vnet-stack-rxq *raw-stack*))
+          ;; Complete handshake with guest window = 0!
+          (let ((alen (make-tcp-pkt-wnd #x0A00020F 43000 #x7F000001 18080 g-seq srv-seq +tcp-ack+ 0 0)))
+            (vnet-stack-out *raw-stack* *pkt* alen))
+          (setq peer (net-accept tsrv))
+          (check "1MiB server accepted" (/= peer +net-fail+) t)
+          (net-set-nonblock peer 1)
+          ;; 1. Verify bogus out-of-window ACK is ignored!
+          (let ((una0 (aref (vnet-stack-tcp-snd-una *raw-stack*) 0)))
+            (let ((bad (make-tcp-pkt-wnd #x0A00020F 43000 #x7F000001 18080 g-seq (wrap 32 (+ una0 500)) +tcp-ack+ 0 0)))
+              (vnet-stack-out *raw-stack* *pkt* bad))
+            (check "out-of-window ACK ignored" (aref (vnet-stack-tcp-snd-una *raw-stack*) 0) una0))
+          ;; 2. Verify window 0 sends NOTHING even when host has data queued!
+          (dotimes (i 100) (mem-write 8 (+ ea i) (logand (+ (* i 37) (ash i -8) #x5A) #xFF)))
+          (check "host queues 100 bytes while wnd=0" (net-send peer ea 100 0 0) 100)
+          (raw-stack-tick 1000)
+          (check "window 0 sends 0 frames" (vnet-rxq-count (vnet-stack-rxq *raw-stack*)) 0)
+          ;; 3. Guest opens window to 2048 -> stack resumes and sends the 100 bytes!
+          (let ((wup (make-tcp-pkt-wnd #x0A00020F 43000 #x7F000001 18080 g-seq srv-seq +tcp-ack+ 2048 0)))
+            (vnet-stack-out *raw-stack* *pkt* wup))
+          (raw-stack-tick 1000)
+          (let ((dlen (vnet-rxq-peek (vnet-stack-rxq *raw-stack*) *rx*)))
+            (check "window update resumed 100-byte segment" (= dlen 154) t)
+            ;; 4. Simulate packet LOSS: drop this segment without ACKing it, advance past RTO (200 ms)!
+            (vnet-rxq-pop (vnet-stack-rxq *raw-stack*)))
+          (raw-stack-tick 250000)
+          (let ((rtxlen (vnet-rxq-peek (vnet-stack-rxq *raw-stack*) *rx*)))
+            (check "lost segment retransmitted after RTO" (= rtxlen 154) t)
+            (check "retransmit counter=1" (vnet-stack-tcp-retransmits *raw-stack*) 1)
+            (check "retransmitted seq matches" (nbuf-be32 *rx* 38) srv-seq)
+            (check "retransmitted first/last byte exact"
+                   (and (= (aref *rx* 54) (logand #x5A #xFF))
+                        (= (aref *rx* 153) (logand (+ (* 99 37) #x5A) #xFF))) t)
+            (vnet-rxq-pop (vnet-stack-rxq *raw-stack*)))
+          (setq srv-seq (wrap 32 (+ srv-seq 100)))
+          ;; 5. Full 1 MiB (1,048,576 bytes) host -> guest AND guest -> host with small closing/opening window!
+          (let ((total 1048576)
+                (h-sent 100)
+                (g-got 100)
+                (g-sent 0)
+                (h-got 0)
+                (bad-h2g 0)
+                (bad-g2h 0)
+                (step 0)
+                (zero-checks 0))
+            (declare (type u32 total h-sent g-got g-sent h-got bad-h2g bad-g2h step zero-checks))
+            ;; ACK the first 100 bytes with small window 2048
+            (let ((a1 (make-tcp-pkt-wnd #x0A00020F 43000 #x7F000001 18080 g-seq srv-seq +tcp-ack+ 2048 0)))
+              (vnet-stack-out *raw-stack* *pkt* a1))
+            (loop while (or (< g-got total) (< h-got total)) do
+              ;; Host pushes up to 4096 bytes into peer socket
+              (when (< h-sent total)
+                (let ((chunk (min 4096 (- total h-sent))))
+                  (declare (type u32 chunk))
+                  (dotimes (i chunk)
+                    (let ((pos (+ h-sent i)))
+                      (declare (type u32 pos))
+                      (mem-write 8 (+ ea i) (logand (+ (* pos 37) (ash pos -8) #x5A) #xFF))))
+                  (let ((n (net-send peer ea chunk 0 0)))
+                    (declare (type u32 n))
+                    (when (and (/= n +net-fail+) (> n 0))
+                      (setq h-sent (+ h-sent n))))))
+              ;; Tick stack (1 ms) to send host->guest within small guest window
+              (raw-stack-tick 1000)
+              ;; Drain all host->guest segments from rxq and verify every single byte!
+              (loop while (> (vnet-rxq-count (vnet-stack-rxq *raw-stack*)) 0) do
+                (let ((flen (vnet-rxq-peek (vnet-stack-rxq *raw-stack*) *rx*)))
+                  (declare (type u32 flen))
+                  (vnet-rxq-pop (vnet-stack-rxq *raw-stack*))
+                  (when (>= flen 54)
+                    (let* ((doff (* (ash (aref *rx* 46) -4) 4))
+                           (plen (- flen (+ 34 doff)))
+                           (sseq (nbuf-be32 *rx* 38)))
+                      (declare (type u32 doff plen sseq))
+                      (when (and (> plen 0) (= sseq srv-seq))
+                        (dotimes (k plen)
+                          (let* ((pos (+ g-got k))
+                                 (want (logand (+ (* pos 37) (ash pos -8) #x5A) #xFF)))
+                            (declare (type u32 pos want))
+                            (when (/= (aref *rx* (+ 34 doff k)) want)
+                              (setq bad-h2g (1+ bad-h2g)))))
+                        (setq g-got (+ g-got plen)
+                              srv-seq (wrap 32 (+ srv-seq plen))))))))
+              ;; Periodically close guest window to 0, tick, verify 0 segments sent, then reopen!
+              (when (and (< g-got total) (= (logand step 63) 31))
+                (let ((zpkt (make-tcp-pkt-wnd #x0A00020F 43000 #x7F000001 18080 g-seq srv-seq +tcp-ack+ 0 0)))
+                  (vnet-stack-out *raw-stack* *pkt* zpkt))
+                (raw-stack-tick 1000)
+                (when (= (vnet-rxq-count (vnet-stack-rxq *raw-stack*)) 0)
+                  (setq zero-checks (1+ zero-checks))))
+              ;; Guest sends next chunk (up to 1460 bytes) + ACK with small cycling window (1460..4096)
+              (let* ((gchunk (if (< g-sent total) (min 1460 (- total g-sent)) 0))
+                     (gwnd (case (logand step 3) (0 1460) (1 2920) (2 2048) (t 4096)))
+                     (gpkt (make-tcp-pattern-pkt #x0A00020F 43000 #x7F000001 18080
+                                                 g-seq srv-seq +tcp-ack+ gwnd g-sent gchunk)))
+                (declare (type u32 gchunk gwnd gpkt))
+                (vnet-stack-out *raw-stack* *pkt* gpkt)
+                ;; Check stack's ACK for guest->host progress
+                (loop while (> (vnet-rxq-count (vnet-stack-rxq *raw-stack*)) 0) do
+                  (let ((flen (vnet-rxq-peek (vnet-stack-rxq *raw-stack*) *rx*)))
+                    (declare (type u32 flen))
+                    (vnet-rxq-pop (vnet-stack-rxq *raw-stack*))
+                    (when (>= flen 54)
+                      (let ((gack (nbuf-be32 *rx* 42)))
+                        (declare (type u32 gack))
+                        (let ((adv (wrap 32 (- gack g-seq))))
+                          (declare (type u32 adv))
+                          (when (and (> adv 0) (<= adv gchunk))
+                            (setq g-seq gack g-sent (+ g-sent adv))))))))
+                ;; Host reads guest->host data from peer socket and verifies every single byte!
+                (loop
+                  (let ((rn (net-recv peer ea 4096 0)))
+                    (declare (type u32 rn))
+                    (when (or (= rn +net-fail+) (= rn 0)) (return))
+                    (dotimes (k rn)
+                      (let* ((pos (+ h-got k))
+                             (want (logand (+ (* pos 37) (ash pos -8) #x5A) #xFF)))
+                        (declare (type u32 pos want))
+                        (when (/= (mem-read 8 (+ ea k)) want)
+                          (setq bad-g2h (1+ bad-g2h)))))
+                    (setq h-got (+ h-got rn)))))
+              (setq step (1+ step))
+              (when (> step 5000) (error "1MiB TCP loop did not converge")))
+            (check "1MiB host->guest bytes exact" g-got total)
+            (check "1MiB host->guest 0 byte mismatches" bad-h2g 0)
+            (check "1MiB guest->host bytes exact" h-got total)
+            (check "1MiB guest->host 0 byte mismatches" bad-g2h 0)
+            (check "small window closed to 0 mid-transfer" (> zero-checks 0) t))
+          (net-close peer))))
+    (net-close tsrv)))
+
+(defun run-inbound-timeout-and-throttle-tests ()
   (stage-reset)
   (loopnet-reset)
   (net-reset)
   (setq *net-mode* +net-mode-loop+)
   (closed-net-reset)
   (vnet-stack-clear-forwards *closed-net-stack*)
-  ;; Parse --net-forward tcp:HOSTPORT:PORT
+  ;; 1. Host-poll 1 ms throttle: 9 ticks of 100 us = 0 polls; 10th tick = 1 poll!
+  (dotimes (i 9) (closed-net-tick 100))
+  (check "900us -> 0 stack host polls" (vnet-stack-host-polls *closed-net-stack*) 0)
+  (check "900us -> 0 uplink host polls" (vnet-uplink-polls (closed-net-uplink)) 0)
+  (closed-net-tick 100)
+  (check "1000us (1ms) -> 1 stack host poll" (vnet-stack-host-polls *closed-net-stack*) 1)
+  (check "1000us (1ms) -> 1 uplink host poll" (vnet-uplink-polls (closed-net-uplink)) 1)
+  ;; 2. Failed bind said ONCE and retried at most once per 1 s!
+  (let ((occ (net-open +net-inet+ +net-stream+ 6)))
+    (net-addr-v4 #x7F000001 19095)
+    (check "occupy port 19095" (net-bind occ) 0)
+    (check "listen port 19095" (net-listen occ 4) 0)
+    (check "add forward on occupied port 19095" (closed-net-forward-add 19095 8080) 1)
+    ;; 500 ticks of 1 ms (0.5 s) -> only 1 bind try, warned once!
+    (dotimes (i 500) (closed-net-tick 1000))
+    (check "occupied port tried once in 0.5s" (aref (vnet-stack-fwd-bind-tries *closed-net-stack*) 0) 1)
+    (check "occupied port warned once" (aref (vnet-stack-fwd-warned *closed-net-stack*) 0) 1)
+    ;; Advance another 501 ms (reaches exactly 1.0 s after first try at t=2 ms) -> 2nd try
+    (dotimes (i 501) (closed-net-tick 1000))
+    (check "occupied port retried after 1.0s" (aref (vnet-stack-fwd-bind-tries *closed-net-stack*) 0) 2)
+    ;; Free port 19095 and advance 1.0 s -> binds cleanly on 127.0.0.1!
+    (net-close occ)
+    (closed-net-tick 1000000)
+    (check "forward bound after port freed" (/= (aref (vnet-stack-fwd-sock *closed-net-stack*) 0) +net-fail+) t)
+    ;; 3. Inbound SYN retry at 1, 2, 4 s then give up and close host socket!
+    (let ((cli (net-open +net-inet+ +net-stream+ 6))
+          (act0 (vnet-uplink-active (closed-net-uplink))))
+      (net-addr-v4 #x7F000001 19095)
+      (check "host client connects to non-listening guest" (net-connect cli) 0)
+      (closed-net-tick 1000)
+      ;; Initial SYN
+      (let ((l0 (vnet-rxq-peek (vnet-stack-rxq *closed-net-stack*) *rx*)))
+        (check "initial inbound SYN queued" (and (> l0 0) (= (aref *rx* 47) +tcp-syn+)) t)
+        (vnet-rxq-pop (vnet-stack-rxq *closed-net-stack*)))
+      (check "active sockets increased by 1" (vnet-uplink-active (closed-net-uplink)) (+ act0 1))
+      ;; Wait 1 s -> retry 1
+      (closed-net-tick 1000000)
+      (let ((l1 (vnet-rxq-peek (vnet-stack-rxq *closed-net-stack*) *rx*)))
+        (check "SYN retry 1 after 1s" (and (> l1 0) (= (aref *rx* 47) +tcp-syn+)) t)
+        (vnet-rxq-pop (vnet-stack-rxq *closed-net-stack*)))
+      ;; Wait 1 s (not yet 2 s!) -> no retry yet
+      (closed-net-tick 1000000)
+      (check "no SYN retry before 2s elapsed" (vnet-rxq-count (vnet-stack-rxq *closed-net-stack*)) 0)
+      ;; Wait 1 s more (total 2 s) -> retry 2
+      (closed-net-tick 1000000)
+      (let ((l2 (vnet-rxq-peek (vnet-stack-rxq *closed-net-stack*) *rx*)))
+        (check "SYN retry 2 after 2s" (and (> l2 0) (= (aref *rx* 47) +tcp-syn+)) t)
+        (vnet-rxq-pop (vnet-stack-rxq *closed-net-stack*)))
+      ;; Wait 4 s -> retry 3
+      (closed-net-tick 4000000)
+      (let ((l3 (vnet-rxq-peek (vnet-stack-rxq *closed-net-stack*) *rx*)))
+        (check "SYN retry 3 after 4s" (and (> l3 0) (= (aref *rx* 47) +tcp-syn+)) t)
+        (vnet-rxq-pop (vnet-stack-rxq *closed-net-stack*)))
+      ;; Wait 4 s -> give up, free TCP slot, close host socket!
+      (closed-net-tick 4000000)
+      (check "SYN-SENT gave up and freed slot" (aref (vnet-stack-tcp-st *closed-net-stack*) 0) +tcp-st-free+)
+      (check "host socket closed on give-up" (vnet-uplink-active (closed-net-uplink)) act0)
+      (net-close cli)))
+  ;; 4. Inbound forward full handshake, save-state load RST, and FIN-WAIT idle timeout
+  (closed-net-reset)
+  (vnet-stack-clear-forwards *closed-net-stack*)
   (let ((ea (stage-alloc 128)))
     (put-literal ea "tcp:19090:8080")
     (let ((fw (vnet-parse-forward ea 14)))
@@ -340,20 +627,17 @@
     (check "reject udp forward" (vnet-parse-forward ea 14) 0)
     (put-literal ea "tcp:0:8080")
     (check "reject port 0" (vnet-parse-forward ea 10) 0)
-    ;; Add forward on closed VNet and tick -> binds strictly on 127.0.0.1:19090
     (check "forward-add ok" (closed-net-forward-add 19090 8080) 1)
-    (closed-net-tick 100)
+    (closed-net-tick 1000)
     (let ((lsock (aref (vnet-stack-fwd-sock *closed-net-stack*) 0)))
       (check "forward listener opened" (/= lsock +net-fail+) t)
       (net-name lsock)
       (check "forward bound strictly to 127.0.0.1" *net-a4* #x7F000001)
       (check "forward bound to host port 19090" *net-port* 19090))
-    ;; Host client connects to 127.0.0.1:19090
     (let ((cli (net-open +net-inet+ +net-stream+ 6)))
       (net-addr-v4 #x7F000001 19090)
       (check "host client connects to loopback forward" (net-connect cli) 0)
-      (closed-net-tick 100)
-      ;; Guest receives TCP SYN on port 8080 from gateway 10.0.2.2
+      (closed-net-tick 1000)
       (let ((rlen (vnet-rxq-peek (vnet-stack-rxq *closed-net-stack*) *rx*)))
         (check "guest received inbound SYN" (and (> rlen 0) (= (aref *rx* 47) +tcp-syn+)) t)
         (let ((gw-port (nbuf-be16 *rx* 34))
@@ -362,31 +646,42 @@
           (check "inbound SYN dst port=8080" g-port 8080)
           (check "inbound SYN src ip=gateway" (nbuf-be32 *rx* 26) #x0A000202)
           (vnet-rxq-pop (vnet-stack-rxq *closed-net-stack*))
-          ;; Guest replies SYN+ACK through CLOSED allow -> passes!
           (let ((salen (make-tcp-pkt #x0A00020F 8080 #x0A000202 gw-port 7000 (wrap 32 (+ gw-seq 1))
                                      (logior +tcp-syn+ +tcp-ack+) 0)))
             (closed-net-out *pkt* salen)
-            ;; Pop stack's ACK
             (let ((acklen (vnet-rxq-peek (vnet-stack-rxq *closed-net-stack*) *rx*)))
               (check "stack completed inbound handshake with ACK"
                      (and (= acklen 54) (= (aref *rx* 47) +tcp-ack+)) t)
               (vnet-rxq-pop (vnet-stack-rxq *closed-net-stack*)))
-            ;; Host sends "OK", guest receives it
             (mem-write 8 ea 79) (mem-write 8 (+ ea 1) 75)
             (check "host sends 'OK'" (net-send cli ea 2 0 0) 2)
-            (closed-net-tick 100)
+            (closed-net-tick 1000)
             (let ((dlen (vnet-rxq-peek (vnet-stack-rxq *closed-net-stack*) *rx*)))
               (check "guest got 'OK' from host" (and (= dlen 56) (= (aref *rx* 54) 79) (= (aref *rx* 55) 75)) t)
               (vnet-rxq-pop (vnet-stack-rxq *closed-net-stack*)))
-            ;; Save-state load resets active TCP connections with RST
-            (closed-net-loaded)
-            (let ((rstlen (vnet-rxq-peek (vnet-stack-rxq *closed-net-stack*) *rx*)))
-              (check "loaded sends TCP RST for active conn"
-                     (and (= rstlen 54) (/= (logand (aref *rx* 47) +tcp-rst+) 0)) t)
-              (vnet-rxq-pop (vnet-stack-rxq *closed-net-stack*))))))
-      (net-close cli))))
+            ;; Host closes -> FIN-WAIT; guest stays silent for 30 s -> idle timeout frees slot!
+            (net-close cli)
+            (closed-net-tick 1000)
+            (let ((flen (vnet-rxq-peek (vnet-stack-rxq *closed-net-stack*) *rx*)))
+              (check "host close sent FIN+ACK" (and (= flen 54) (= (aref *rx* 47) (logior +tcp-fin+ +tcp-ack+))) t)
+              (vnet-rxq-pop (vnet-stack-rxq *closed-net-stack*)))
+            (check "TCP slot in FIN-WAIT" (aref (vnet-stack-tcp-st *closed-net-stack*) 0) +tcp-st-fin-wait+)
+            (closed-net-tick 30000000)
+            (check "FIN-WAIT idle timeout freed slot" (aref (vnet-stack-tcp-st *closed-net-stack*) 0) +tcp-st-free+)))))
+    ;; Verify save-state load sends RST for an active connection
+    (let ((cli2 (net-open +net-inet+ +net-stream+ 6)))
+      (net-addr-v4 #x7F000001 19090)
+      (net-connect cli2)
+      (closed-net-tick 1000)
+      (vnet-rxq-pop (vnet-stack-rxq *closed-net-stack*))
+      (closed-net-loaded)
+      (let ((rstlen (vnet-rxq-peek (vnet-stack-rxq *closed-net-stack*) *rx*)))
+        (check "loaded sends TCP RST for active conn"
+               (and (= rstlen 54) (/= (logand (aref *rx* 47) +tcp-rst+) 0)) t)
+        (vnet-rxq-pop (vnet-stack-rxq *closed-net-stack*)))
+      (net-close cli2))))
 
-(defun run-port-ring-and-backpressure-tests ()
+(defun run-port-ring-and-rx-filter-tests ()
   (host-wmem-reserve 36)
   (stage-reset)
   (loopnet-reset)
@@ -422,6 +717,26 @@
     (testlan-tick 100)
     (check "next tick delivered held ARP reply to RTL8139" (rtl8139-rx-frames *nic*) 1)
     (check "stack RXQ now empty" (vnet-rxq-count (vnet-stack-rxq *closed-net-stack*)) 0))
+  ;; Review Item 2 test: change guest's MAC with a refusal queued, then a second frame must STILL arrive!
+  (rtl8139-write-part *nic* #x37 1 #x04) ; CR.RE = 0 so refusal stays queued in allow's RXQ
+  (let ((rlen (make-tcp-pkt #x0A00020F 44000 #x5DB8D822 80 1234 0 +tcp-syn+ 0)))
+    (dotimes (i rlen) (dev-dma-write8 (+ #x20000 i) (aref *pkt* i)))
+    (rtl8139-write *nic* #x24 #x20000 #xFFFFFFFF) ; TSAD1
+    (rtl8139-write *nic* #x14 rlen #xFFFFFFFF)    ; TSD1
+    (testlan-tick 100)
+    (check "refusal queued while RX off" (vnet-rxq-count (vnet-allow-rxq *closed-net-allow*)) 1))
+  ;; Guest changes MAC to 02:58:53:00:00:99 and re-enables RX; queues second refused frame from new MAC
+  (rtl8139-set-mac *nic* #x02 #x58 #x53 0 0 #x99)
+  (rtl8139-write-part *nic* #x37 1 #x0C) ; CR = TE | RE
+  (let ((new-mac (make-array 6 :element-type 'u8 :initial-contents '(#x02 #x58 #x53 0 0 #x99)))
+        (rx-before (rtl8139-rx-frames *nic*)))
+    (let ((alen (make-arp-req-mac new-mac #x0A00020F #x0A000202)))
+      (dotimes (i alen) (dev-dma-write8 (+ #x20000 i) (aref *pkt* i)))
+      (rtl8139-write *nic* #x28 #x20000 #xFFFFFFFF) ; TSAD2
+      (rtl8139-write *nic* #x18 alen #xFFFFFFFF)    ; TSD2
+      (testlan-tick 100)
+      (check "old-MAC refusal popped (did not block RXQ)" (vnet-rxq-count (vnet-allow-rxq *closed-net-allow*)) 0)
+      (check "second frame (new MAC) arrived after MAC change" (rtl8139-rx-frames *nic*) (+ rx-before 1))))
   ;; Verify TX ring overflow drops and counts (RTL8139 :tx-queue = 16)
   (let ((len (make-arp-req #x0A00020F #x0A000202)))
     (dotimes (k 18)
@@ -429,7 +744,8 @@
     (check "TX ring capped at RTL8139 :tx-queue 16" *testlan-tx-count* 16)
     (check "TX ring overflow dropped 2 frames" *testlan-tx-dropped* 2)))
 
-(run-closed-tests)
-(run-open-and-rule-tests)
-(run-inbound-forward-tests)
-(run-port-ring-and-backpressure-tests)
+(run-closed-and-dhcp-fragment-tests)
+(run-uplink-choke-and-udp-source-tests)
+(run-tcp-window-rtx-and-1mib-tests)
+(run-inbound-timeout-and-throttle-tests)
+(run-port-ring-and-rx-filter-tests)

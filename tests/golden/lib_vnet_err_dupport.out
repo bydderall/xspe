@@ -1,0 +1,2 @@
+ctil: <src>/src/lib/vnet.lisp:<line>: DEFNET-PORT PORT-B: card RTL8139 (RTL8139-TX-HOOK) is already bound to port PORT-A: (ERROR "DEFNET-PORT ~S: card ~S (~S) is already bound to port ~S" LIB::NAME LIB::CARD LIB::TX-HOOK (CAR LIB::DUP))
+[exit 1]

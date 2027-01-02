@@ -1,0 +1,2 @@
+ctil: <src>/src/lib/vnet.lisp:<line>: DEFVNET BAD-NOALLOW: uplink requires an allow node before it: (ERROR "DEFVNET ~S: uplink requires an allow node before it" LIB::NAME)
+[exit 1]
