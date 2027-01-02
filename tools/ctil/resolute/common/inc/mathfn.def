@@ -1,0 +1,22 @@
+/* mathfn.def - the functions of C's <math.h> that lowered Lisp calls: MF1(f) is double f(double), MF2(f) is
+ * double f(double, double), and each has its single form, f with an f behind. ctil's lower.c writes no other (MF), and
+ * the math.h beside this file, a kit's on a system with no C library, declares each.
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+MF1(acos)
+MF1(asin)
+MF1(atan)
+MF2(atan2)
+MF1(ceil)
+MF1(cos)
+MF1(exp)
+MF1(fabs)
+MF1(floor)
+MF1(log)
+MF1(log10)
+MF1(log2)
+MF2(pow)
+MF1(sin)
+MF1(sqrt)
+MF1(tan)
+MF1(trunc)

@@ -26,31 +26,26 @@
 #define islessgreater(x, y) __builtin_islessgreater(x, y)
 #define isunordered(x, y) __builtin_isunordered(x, y)
 
-double fabs(double x);
-float fabsf(float x);
+/* what lowered Lisp calls */
+#define MF1(name) \
+	double name(double x); \
+	float name##f(float x);
+#define MF2(name) \
+	double name(double x, double y); \
+	float name##f(float x, float y);
+#include "mathfn.def"
+#undef MF1
+#undef MF2
+
+/* and what the kits' own C does */
 double copysign(double x, double y);
 float copysignf(float x, float y);
-double trunc(double x);
-float truncf(float x);
-double floor(double x);
-float floorf(float x);
-double ceil(double x);
-float ceilf(float x);
 double modf(double x, double *ip);
-double sqrt(double x);
-float sqrtf(float x);
 double scalbn(double x, int n);
 double ldexp(double x, int n);
 double fma(double x, double y, double z);
 float fmaf(float x, float y, float z);
-double log2(double x);
-float log2f(float x);
-double exp(double x);
-float expf(float x);
 double exp2(double x);
 float exp2f(float x);
-float powf(float x, float y);
-float sinf(float x);
-float cosf(float x);
 
 #endif

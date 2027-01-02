@@ -4523,6 +4523,24 @@ static cv lw_call(fctx *c, L fsym, L argforms, L form)
 
 /* ---- floats ------------------------------------------------------------------------ */
 
+/* the name of C's function F for a float of the kind K. mathfn.def has each, and a kit's <math.h> declares those */
+enum {
+#define MF1(f) MF_##f,
+#define MF2(f) MF_##f,
+#include "../../ctil/resolute/common/inc/mathfn.def"
+#undef MF1
+#undef MF2
+	MF_COUNT
+};
+static const char *const mf_name[MF_COUNT][2] = {
+#define MF1(f) {#f, #f "f"},
+#define MF2(f) {#f, #f "f"},
+#include "../../ctil/resolute/common/inc/mathfn.def"
+#undef MF1
+#undef MF2
+};
+#define MF(f, k) mf_name[MF_##f][(k) == LT_F32]
+
 static int is_flt(cv v) { return v.t && (v.t->k == LT_F32 || v.t->k == LT_F64); }
 
 static cv to_flt(cv v, int k)
@@ -5184,9 +5202,9 @@ static cv lw_prim(fctx *c, L form, int want, int *handled)
 	if (NV_EQ(nv, NV(ABS))) {
 		cv x = lw(c, car(a), 1);
 		if (x.t->k == LT_F32)
-			return CV(fmt("fabsf(%s)", x.e), x.t);
+			return CV(fmt("%s(%s)", MF(fabs, LT_F32), x.e), x.t);
 		if (x.t->k == LT_F64)
-			return CV(fmt("fabs(%s)", x.e), x.t);
+			return CV(fmt("%s(%s)", MF(fabs, LT_F64), x.e), x.t);
 		need_int(x, form);
 		if (!x.t->sgn)
 			return x;
@@ -5205,8 +5223,9 @@ static cv lw_prim(fctx *c, L form, int want, int *handled)
 		cv x = lw(c, car(a), 1), y;
 		if (CDR(a) == NIL) {
 			if (is_flt(x)) {
-				const char *f = n[0] == 'F' ? "floor" : n[0] == 'T' ? "trunc" : "ceil";
-				return CV(fmt("((int64_t)%s%s(%s))", f, x.t->k == LT_F32 ? "f" : "", x.e), lt_int(1, 64));
+				int k = x.t->k;
+				const char *f = n[0] == 'F' ? MF(floor, k) : n[0] == 'T' ? MF(trunc, k) : MF(ceil, k);
+				return CV(fmt("((int64_t)%s(%s))", f, x.e), lt_int(1, 64));
 			}
 			return need_int(x, form);
 		}
@@ -5215,10 +5234,10 @@ static cv lw_prim(fctx *c, L form, int want, int *handled)
 		/* a float operand: the quotient of FLOOR, TRUNCATE or CEILING is the integer rounding of x/y, in the
 		 * float type of the contagion (single when no operand is a double); a float MOD or REM is not lowered */
 		if ((is_flt(x) || is_flt(y)) && n[0] != 'M' && n[0] != 'R') {
-			int f32 = (!is_flt(x) || x.t->k == LT_F32) && (!is_flt(y) || y.t->k == LT_F32);
-			const char *f = n[0] == 'F' ? "floor" : n[0] == 'T' ? "trunc" : "ceil";
-			const char *ty = f32 ? "float" : "double";
-			return CV(fmt("((int64_t)%s%s((%s)(%s) / (%s)(%s)))", f, f32 ? "f" : "", ty, x.e, ty, y.e),
+			int k = (!is_flt(x) || x.t->k == LT_F32) && (!is_flt(y) || y.t->k == LT_F32) ? LT_F32 : LT_F64;
+			const char *f = n[0] == 'F' ? MF(floor, k) : n[0] == 'T' ? MF(trunc, k) : MF(ceil, k);
+			const char *ty = k == LT_F32 ? "float" : "double";
+			return CV(fmt("((int64_t)%s((%s)(%s) / (%s)(%s)))", f, ty, x.e, ty, y.e),
 				  lt_int(1, 64));
 		}
 		need_int(x, form);
@@ -5291,33 +5310,33 @@ static cv lw_prim(fctx *c, L form, int want, int *handled)
 		/* (atan y x): C's atan2 */
 		cv y = lw(c, car(a), 1), x = lw(c, car(CDR(a)), 1);
 		int k = (x.t->k == LT_F64 || y.t->k == LT_F64) ? LT_F64 : LT_F32;
-		return CV(fmt("atan2%s(%s, %s)", k == LT_F64 ? "" : "f", to_flt(y, k).e, to_flt(x, k).e), lt_k(k));
+		return CV(fmt("%s(%s, %s)", MF(atan2, k), to_flt(y, k).e, to_flt(x, k).e), lt_k(k));
 	}
 	if (NV_EQ(nv, NV(EXP)) || NV_EQ(nv, NV(SIN)) || NV_EQ(nv, NV(COS)) || NV_EQ(nv, NV(TAN)) || NV_EQ(nv, NV(ASIN)) ||
 	    NV_EQ(nv, NV(ACOS)) || NV_EQ(nv, NV(ATAN))) {
 		cv x = lw(c, car(a), 1);
-		const char *f = NV_EQ(nv, NV(EXP)) ? "exp" : NV_EQ(nv, NV(SIN)) ? "sin" : NV_EQ(nv, NV(COS)) ? "cos"
-			      : NV_EQ(nv, NV(TAN)) ? "tan" : NV_EQ(nv, NV(ASIN)) ? "asin" : NV_EQ(nv, NV(ACOS)) ? "acos" : "atan";
-		if (x.t->k == LT_F64)
-			return CV(fmt("%s(%s)", f, x.e), x.t);
-		return CV(fmt("%sf(%s)", f, to_flt(x, LT_F32).e), lt_k(LT_F32));
+		int k = x.t->k == LT_F64 ? LT_F64 : LT_F32;
+		const char *f = NV_EQ(nv, NV(EXP)) ? MF(exp, k) : NV_EQ(nv, NV(SIN)) ? MF(sin, k)
+			      : NV_EQ(nv, NV(COS)) ? MF(cos, k) : NV_EQ(nv, NV(TAN)) ? MF(tan, k)
+			      : NV_EQ(nv, NV(ASIN)) ? MF(asin, k) : NV_EQ(nv, NV(ACOS)) ? MF(acos, k) : MF(atan, k);
+		return CV(fmt("%s(%s)", f, to_flt(x, k).e), lt_k(k));
 	}
 	if (NV_EQ(nv, NV(LOG))) {
 		cv x = lw(c, car(a), 1);
 		int k = x.t->k == LT_F64 ? LT_F64 : LT_F32;
-		const char *sf = k == LT_F64 ? "" : "f";
+		const char *lg = MF(log, k);
 		if (CDR(a) == NIL)
-			return CV(fmt("log%s(%s)", sf, to_flt(x, k).e), lt_k(k));
+			return CV(fmt("%s(%s)", lg, to_flt(x, k).e), lt_k(k));
 		{
 			L b = car(CDR(a));
 			if ((KIND(b) == K_FLT && FLT_V(b) == 2.0) || (INTP(b) && iv_to_i64(INT_IV(b)) == 2))
-				return CV(fmt("log2%s(%s)", sf, to_flt(x, k).e), lt_k(k));
+				return CV(fmt("%s(%s)", MF(log2, k), to_flt(x, k).e), lt_k(k));
 			/* base 10: C's log10, as base 2 is its log2; logf(x) / logf(10) is not always log10f(x) */
 			if ((KIND(b) == K_FLT && FLT_V(b) == 10.0) || (INTP(b) && iv_to_i64(INT_IV(b)) == 10))
-				return CV(fmt("log10%s(%s)", sf, to_flt(x, k).e), lt_k(k));
+				return CV(fmt("%s(%s)", MF(log10, k), to_flt(x, k).e), lt_k(k));
 			{
 				cv y = lw(c, b, 1);
-				return CV(fmt("(log%s(%s) / log%s(%s))", sf, to_flt(x, k).e, sf, to_flt(y, k).e), lt_k(k));
+				return CV(fmt("(%s(%s) / %s(%s))", lg, to_flt(x, k).e, lg, to_flt(y, k).e), lt_k(k));
 			}
 		}
 	}
@@ -5325,15 +5344,15 @@ static cv lw_prim(fctx *c, L form, int want, int *handled)
 		cv x = lw(c, car(a), 1), y = lw(c, car(CDR(a)), 1);
 		if (is_flt(x) || is_flt(y)) {
 			int k = (x.t->k == LT_F64 || y.t->k == LT_F64) ? LT_F64 : LT_F32;
-			return CV(fmt("pow%s(%s, %s)", k == LT_F64 ? "" : "f", to_flt(x, k).e, to_flt(y, k).e), lt_k(k));
+			return CV(fmt("%s(%s, %s)", MF(pow, k), to_flt(x, k).e, to_flt(y, k).e), lt_k(k));
 		}
 		ctil_error(form, "EXPT of integers is not lowered (fold it at transpile time)");
 	}
 	if (NV_EQ(nv, NV(SQRT))) {
 		cv x = lw(c, car(a), 1);
 		if (x.t->k == LT_F64)
-			return CV(fmt(PFX "rf64(sqrt(%s))", x.e), x.t);
-		return CV(fmt(PFX "rf32(sqrtf(%s))", to_flt(x, LT_F32).e), lt_k(LT_F32));
+			return CV(fmt(PFX "rf64(%s(%s))", MF(sqrt, LT_F64), x.e), x.t);
+		return CV(fmt(PFX "rf32(%s(%s))", MF(sqrt, LT_F32), to_flt(x, LT_F32).e), lt_k(LT_F32));
 	}
 	if (NV_EQ(nv, NV(pct_FLOAT_BITS))) {
 		cv x = lw(c, car(a), 1);
