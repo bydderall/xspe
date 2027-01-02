@@ -16,6 +16,39 @@ static uint32_t lv2_free(void)
 	return m.free;
 }
 
+/* the table T of BYTES: a part of it is touched, given back and touched again, and then all of it */
+static void give_back(volatile uint8_t *t, uint32_t bytes)
+{
+	enum { PAGE = 0x10000, FROM = 101, PAGES = 64 }; /* an odd page more than the first: the second of a piece */
+	volatile uint8_t *p = t + 120 * MIB, *q = NULL;
+	uint32_t before = lv2_free(), with, k, bad = 0;
+	for (k = 0; k < (FROM + PAGES + 8) * PAGE; k += PAGE / 2)
+		p[k] = 7;
+	with = lv2_free();
+	CHECK(before - with >= (FROM + PAGES + 8) * PAGE, before - with);
+	/* from the middle of a page to the middle of another: those two stay as they are */
+	CTIL_N(vtrim)((void *)(uintptr_t)(p + FROM * PAGE - PAGE / 2), (PAGES + 1) * PAGE);
+	CHECK(lv2_free() - with >= (PAGES - 2) * PAGE, lv2_free() - with);
+	for (k = 0; k < (FROM + PAGES + 8) * PAGE; k += PAGE / 2) {
+		int gone = k / PAGE >= FROM && k / PAGE < FROM + PAGES;
+		bad += p[k] != (gone ? 0 : 7);
+		p[k] = 9;
+	}
+	CHECK(bad == 0, bad);
+	CHECK(lv2_free() == with, lv2_free() - with);
+	/* more addresses than LV2 has, one time after another, and none of their memory stays */
+	for (k = 0; k < 12; k++) {
+		q = CTIL_N(valloc)(400 * MIB);
+		bad += q[0] != 0 || q[400 * MIB - 1] != 0;
+		q[0] = q[400 * MIB - 1] = 1;
+		CTIL_N(vfree)((void *)(uintptr_t)q, 400 * MIB);
+	}
+	CHECK(bad == 0, bad);
+	CHECK(lv2_free() == with, lv2_free() - with);
+	CTIL_N(vtrim)((void *)(uintptr_t)t, bytes);
+	CHECK(lv2_free() > before, lv2_free() - before);
+}
+
 void CTIL_N(main)(void)
 {
 	static const uint32_t bytes[TABLES] = { 300 * MIB, 1, 200 * MIB + 5 };
@@ -62,6 +95,7 @@ void CTIL_N(main)(void)
 	lv2_puts("lazy: 16 MiB in ");
 	CTIL_N(host_write_host_string)(CTIL_UDEC((uint32_t)(lv2_usec() - us)));
 	lv2_puts(" us\n");
+	give_back(t[0], bytes[0]);
 #ifdef LAZY_ALL
 	for (k = 0; k < bytes[0]; k += 0x10000u)
 		t[0][k] = 1;

@@ -1572,6 +1572,19 @@ void *CTIL_N(valloc)(size_t bytes)
 		lv2_fatal("LV2 has no addresses left for valloc", "valloc");
 	return p;
 }
+
+/* BYTES of VALLOC's are given back; VTRIM: their memory alone, and they read as zeros (the whole 64 KiB pages among them) */
+void CTIL_N(vfree)(void *p, size_t bytes)
+{
+	if (p)
+		lazy_free(lv2_ptr(p), bytes ? bytes : 1);
+}
+
+void CTIL_N(vtrim)(void *p, size_t bytes)
+{
+	if (p)
+		lazy_trim(lv2_ptr(p), bytes);
+}
 #else
 enum { LAZY = 0 };
 static int lazy_fault(uint32_t at) { (void)at; return 0; }

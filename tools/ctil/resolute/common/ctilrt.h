@@ -261,6 +261,10 @@ void CTIL_N(trap_host)(const char *what, const char *where);
  * (core:define-valloc): mmap(MAP_PRIVATE|MAP_ANON|MAP_NORESERVE) on POSIX,
  * VirtualAlloc(MEM_RESERVE) + 64 KiB VEH demand-commit on Windows, calloc fallback elsewhere. */
 void *CTIL_N(valloc)(size_t bytes);
+/* where the host can (LV2's memory on demand so far): VALLOC's memory and addresses back, or its memory alone, which reads
+ * as zeros then */
+void CTIL_N(vfree)(void *p, size_t bytes);
+void CTIL_N(vtrim)(void *p, size_t bytes);
 
 /* Generated entry wrappers whose address is taken (%entry-address) are called
  * by x86-64 recompiled code with the System V AMD64 ABI, so on Windows x64

@@ -172,6 +172,7 @@ A tool of the build as a program of the console ([tool.cmake](../tools/lv2/tool.
 the bounds of a PC's, and what it uses of them depends on its input. LV2 leaves page faults to
 the program, so a tool is built with `CTIL_PAGES_ON_FAULT` ([lazy.h](../tools/ctil/resolute/lv2/lazy.h)): all its memory is addresses at first, the watching thread puts zeroed memory where
 an access stops, 64 or 128 KiB at a time, and the access goes on. Its log says at the end how much that was, which is the peak.
+`vtrim` gives a table's memory back between two phases and keeps its addresses, and `vfree` gives both back.
 Kits keep their parts: what such an event costs on a console is not measured yet (`tests/lv2/lazy.c` prints it).
 
 Such a tool computes for minutes, and a dark screen is taken for a console that hangs. So a thread beside it has the window
@@ -333,7 +334,7 @@ the PS3's kit, in hle and mle, 327 and 58 on host threads only.
 | memory of the resolute's own | 348 `sys_memory_allocate` | P |
 | an access where guest memory has no part: its last words | 128 `sys_event_queue_create`, 130 `sys_event_queue_receive` | C |
 | | 327 `sys_mmapper_enable_page_fault_notification`, 58 `sys_ppu_thread_get_page_fault_context` (below). If LV2 refuses 327, the run goes on without the watch. In the PS3's kit an access stops with `--deterministic` too, so a program that touches memory the console has not given fails there as on the console | P |
-| memory on demand, of the tools of the build | 330, 332, 334 and 327 as above, 57 `sys_ppu_thread_recover_page_fault` | ? |
+| memory on demand, of the tools of the build | 330, 332, 334 and 327 as above, 57 `sys_ppu_thread_recover_page_fault`; given back: 335 `sys_mmapper_unmap_shared_memory`, 329 `sys_mmapper_free_shared_memory` | ? |
 | the clock | `mftb`, 147 `sys_time_get_timebase_frequency`, 145 `sys_time_get_current_time`, 141 `sys_timer_usleep` | C |
 | the TTY | 403 `sys_tty_write` | C |
 | files | 801 open, 802 read, 803 write, 804 close, 808 stat, 809 fstat, 811 mkdir, 814 unlink, 818 lseek, 834 chmod | C |
