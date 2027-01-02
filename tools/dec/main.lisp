@@ -26,11 +26,11 @@
       (when (or (= *lf-sig-changed* 0) (>= walks 12)) (return walks)))))
 
 (defun say-functions ()
-  "a line for each function: F, its address, its size, why it was refused, its arguments (integer, float, stack), its result"
+  "a line for each function: F, its address, its size, why it was refused, its arguments (integer, float, stack), its result, its unit"
   (loop for f of-type (unsigned-byte 32) from 1 to (df-count)
         do (host-write-char 70) (say-field (df-addr f) 16) (say-field (df-size f) 16) (say-field (df-why f) 10)
            (say-field (aref *lf-sig-int* f) 16) (say-field (aref *lf-sig-float* f) 16) (say-field (aref *lf-sig-stack* f) 10)
-           (say-field (dec-lf-gives-back f) 16) (host-write-char 10))
+           (say-field (dec-lf-gives-back f) 16) (say-field (df-unit f) 10) (host-write-char 10))
   nil)
 
 (defun say-values ()
@@ -66,6 +66,7 @@
   (let ((walks (lift-all)))
     (declare (type (unsigned-byte 32) walks))
     (host-write-string "walks") (say-field walks 10) (host-write-string " functions") (say-field (df-count) 10) (host-write-char 10))
+  (dec-units)
   (if (>= (host-arg-byte 1 0) 0)
       ;; one function's values: its address, hexadecimal
       (let ((x 0) (k 0))
