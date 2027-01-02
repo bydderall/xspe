@@ -1287,7 +1287,12 @@
                       (core:gpuown-granule-cooldown-p core:*gpuown* #x280000000 #x1000))))
            (mx-gpuown-on-present)
            (unless (= *mx-gpuown-cwb-faults-this-frame* 0)
-             (error "nx_gpuown_wb: (n2) mx-gpuown-on-present did not reset fault counter")))
+             (error "nx_gpuown_wb: (n2) mx-gpuown-on-present did not reset fault counter"))
+           ;; (n3) and it is the clock of the cooldowns: each frame shown, and nothing else here, moves it by one
+           (let ((seq (core:go-present-seq core:*gpuown*)))
+             (mx-gpuown-on-present)
+             (unless (= (core:go-present-seq core:*gpuown*) (+ seq 1))
+               (error "nx_gpuown_wb: (n3) a shown frame did not move the cooldowns' clock"))))
       (setf (symbol-function 'gmmu-translate) orig-tr
             (symbol-function 'core:host-wmem-guard) orig-guard
             (symbol-function 'present:gfx-win-wb-count) orig-wbn

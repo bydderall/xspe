@@ -2649,7 +2649,6 @@
   nil)
 (defun mx-show (gva width height &optional (flip-v 0))
   (declare (type (unsigned-byte 64) gva) (type (unsigned-byte 32) width height flip-v) (ignorable width height))
-  (core:gpuown-advance-present core:*gpuown*)
   (mx-gpuown-on-present)
   (mx-async-cwb-poll)
   (present:present-dx12gfx-bump-sync)

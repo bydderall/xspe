@@ -2731,7 +2731,6 @@
    (GVA 0, or one the GPU did not draw: a copy or the CPU wrote it) -> 0"
   (declare (type (unsigned-byte 64) gva) (type (unsigned-byte 32) width height flip-v))
   (core:gpuuma-advance-present core:*gpuuma*)
-  (core:gpuown-advance-present core:*gpuown*)
   (mx-gpuown-on-present)
   (mx-async-cwb-poll)
   (present:present-show-target present:*present* gva width height flip-v))

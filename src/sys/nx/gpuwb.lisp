@@ -126,7 +126,9 @@
 (defparameter *mx-gpuown-land-win-n* 0)
 
 (defun mx-gpuown-on-present ()
-  "Reset per-frame CWB burst-fault counter on present."
+  "A frame was shown, by whichever way the machine shows one: the clock of the cooldowns goes on, and the faults of CWBs
+are counted from 0."
+  (core:gpuown-advance-present core:*gpuown*)
   (setq *mx-gpuown-cwb-faults-this-frame* 0)
   nil)
 
