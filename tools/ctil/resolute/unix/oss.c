@@ -106,18 +106,21 @@ static unsigned oss_native_rate(int unit)
 	return 0;
 }
 
-/* the fragments granted, read back */
+/* the fragments granted, read back. A driver that converts the rate itself (virtual_oss) may grant fragments that are
+   not whole frames (1026 bytes): the ring's period is then the whole frames in one, and the ring is written, not
+   mapped (oss_map), for the device's buffer is not frag * frags bytes */
 static int oss_space(struct oss_out *o)
 {
 	audio_buf_info bi;
 	if (ioctl(o->fd, SNDCTL_DSP_GETOSPACE, &bi) != 0)
 		return oss_fail(o, "SNDCTL_DSP_GETOSPACE");
-	if (bi.fragsize <= 0 || bi.fragstotal < 2 || bi.fragsize % (int)o->bpf) {
-		snprintf(o->why, sizeof o->why, "the driver granted %d fragments of %d bytes: not whole frames",
+	if (bi.fragsize < (int)o->bpf || bi.fragstotal < 2) {
+		snprintf(o->why, sizeof o->why, "the driver granted %d fragments of %d bytes: no ring of two periods",
 			 bi.fragstotal, bi.fragsize);
 		return -1;
 	}
-	o->frag = (unsigned)bi.fragsize;
+	o->granted = (unsigned)bi.fragsize;
+	o->frag = o->granted - o->granted % o->bpf;
 	o->frags = (unsigned)bi.fragstotal;
 	o->bytes = o->frag * o->frags;
 	return 0;
@@ -217,6 +220,11 @@ int oss_map(struct oss_out *o, void *at)
 	void *m;
 	if (!(o->caps & PCM_CAP_MMAP)) {
 		snprintf(o->why, sizeof o->why, "the device does not say it maps (no PCM_CAP_MMAP)");
+		return -1;
+	}
+	if (o->granted != o->frag) {
+		snprintf(o->why, sizeof o->why, "the device's fragments of %u bytes are not whole frames of %u",
+			 o->granted, o->bpf);
 		return -1;
 	}
 	if (at && (((uintptr_t)at | o->bytes) & (uintptr_t)(page - 1))) {
@@ -407,10 +415,13 @@ int oss_driver_underruns(struct oss_out *o)
 
 void oss_describe(const struct oss_out *o, char *s, size_t n)
 {
-	snprintf(s, n, "pcm%d: %s stereo at %u Hz%s, %u fragments of %u bytes (%u frames: %.1f ms), %s", o->unit,
+	char cut[64] = "";
+	if (o->granted != o->frag)
+		snprintf(cut, sizeof cut, " (whole frames of the driver's %u)", o->granted);
+	snprintf(s, n, "pcm%d: %s stereo at %u Hz%s, %u fragments of %u bytes%s (%u frames: %.1f ms), %s", o->unit,
 		 oss_fmt_name[o->fmt], o->rate,
 		 o->native_rate && o->native_rate != o->rate ? " (the driver converts it to the device's rate)" : "",
-		 o->frags, o->frag, o->bytes / o->bpf, 1000.0 * (o->bytes / o->bpf) / o->rate,
+		 o->frags, o->frag, cut, o->bytes / o->bpf, 1000.0 * (o->bytes / o->bpf) / o->rate,
 		 o->mapped ? "the buffer mapped" : "written");
 }
 

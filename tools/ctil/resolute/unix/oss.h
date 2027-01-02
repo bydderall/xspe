@@ -28,7 +28,8 @@ struct oss_out {
 	unsigned channels;      /* granted (2) */
 	unsigned fmt;           /* granted: an OSS_FMT_ */
 	unsigned bpf;           /* bytes a frame */
-	unsigned frag;          /* bytes a fragment: the ring's period */
+	unsigned frag;          /* the ring's period, bytes: the whole frames of a fragment */
+	unsigned granted;       /* bytes a fragment of the driver's: frag, or more where it is not whole frames */
 	unsigned frags;         /* fragments: the ring's periods */
 	unsigned bytes;         /* frag * frags: the ring */
 	unsigned native_rate;   /* the rate the device mixes at (FreeBSD: its vchans' rate), 0 unknown */

@@ -380,7 +380,10 @@ same answers to the same calls, so the resolute's audio code is one.
   mixer, and the frames between are made silence. A device that takes
   nothing for 4 rings (1 s at least) is called stopped, said, and not
   waited for again. Where the map is refused, each period is written
-  (`write(2)`, blocking, which paces). With `--audio-out` each period is
+  (`write(2)`, blocking, which paces). So is a device whose fragments are
+  not whole frames (virtual_oss, which converts the rate itself, grants
+  1026 bytes): the period is the whole frames in a fragment, and the open
+  says both numbers. With `--audio-out` each period is
   also written to the file as the device's buffer holds it (a check:
   `nes_pcm_bits`). With `--audio-mix os` the ring is at the machine's rate
   and the driver's feeder converts it.
