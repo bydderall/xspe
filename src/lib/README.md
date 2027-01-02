@@ -31,6 +31,7 @@ uses it and adds what is its own.
 | `chd.lisp` | MAME CHD v3/v4/v5 reader ([MAME-CHD]): uncompressed and Huffman+RLE v5 maps (CRC-16-CCITT checked), `zlib`/`zstd`/`lzma`/`huff`/`flac` and CD `cdzl`/`cdzs`/`cdlz`/`cdfl` codecs with ECMA-130 Mode 1 ECC regeneration, `CHT2`/`CHTR`/`CHCD` track tables, 4-slot hunk cache |
 | `cckd.lisp` | Hercules CKD disk images ([HYPERION], facts only): the raw form (CKD_P370) and the compressed one (CKD_C370: its L1 and L2 tables, each track as it is or one zlib stream, the null tracks of formats 0, 1 and 2 built), checked against their headers and read a track at a time; shadow files, the 64-bit forms, multi-file images and bzip2 tracks refused by name. `src/dev/storage/blk` opens one as a medium of a track a block |
 | `keyfile.lisp` | a keys file of `name = hex` lines (the Switch's prod.keys and title.keys, the 3DS's aes_keys.txt, the Wii's): staged whole, a key found by its name, the first line of a name taken and a later one with another value said |
+| `patch.lisp` | IPS, IPS32 and PCHTXT (IPSwitch) patches over guest memory: `patch-ips-apply`, `patch-pchtxt-apply` and `pchtxt-build-id`, with a header skip for a module's header and a byte write hook (`patch-write8`) that a wide-space OS layer redefines |
 | `png.lisp` | PNG: the chunks (CRCs checked), every colour type and depth, the five filters, Adam7, tRNS; decoded to 8-bit RGBA or ARGB |
 | `media/files.cmake` | `XSPE_MEDIA_IMG`, not in `XSPE_LIB`: BMP, Netpbm and XPM files decoded to 8-bit RGBA ([docs/media.md](../../docs/media.md), "Still pictures"). The pure-Lisp codec backend (`XSPE_MEDIA_HOST=lisp`, in `XSPE_LIB`) also lives in `src/lib/media/`: `mfmt.lisp` compiles `src/lib/mediafmt` descriptions (start codes, RBSP unescaping, headers, tables) to static Lisp at compile time, driving `h264tab`/`h264dsp`/`h264ent`/`h264.lisp` alongside `vidcom`/`vidsp`/`vp8`/`vp9`/`yuv`/`jpeg`/`mp3`/`aac`/`atrac3`/`atrac9`/`backend.lisp` |
 | `truetype.lisp` | TrueType fonts: a character's glyph (cmap 4 and 12), its width, and its picture at any size with exact coverage, in integers; no hinting, no CFF outlines |
@@ -65,7 +66,8 @@ Tests: `lib_cipher` and `lower_lib_cipher` (XTS and SHA-256 against known answer
 `define-rtti-symbols`), `hle_nid`
 (SHA-1), `hle_pngdec` and `lower_png` (PNG), `lib_imgfile` and `lower_lib_imgfile` (BMP, Netpbm, XPM), `lib_media_lisp`, `lower_lib_media_lisp`, `lib_media_vp`, `lower_lib_media_vp`, `lib_media_h264` and `lower_lib_media_h264` (pure-Lisp codecs), `jvm_clsread` (Java class files), `lib_loopnet` and
 `lower_lib_loopnet` (the loopback network, `tests/lib/loopnet.lisp`), `lib_net`, `lower_lib_net` and `lib_net_off`
-(the network state, `tests/lib/net.lisp`, `tests/lib/netoff.lisp`).
+(the network state, `tests/lib/net.lisp`, `tests/lib/netoff.lisp`), `lib_patch` (IPS, IPS32 and PCHTXT over flat
+guest memory, `tests/lib/patch.lisp`).
 
 ## XMA2 (`mediafmt/xma2.lisp`)
 
