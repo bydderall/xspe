@@ -23,7 +23,7 @@
       (setq *lf-sig-changed* 0 *lf-phase* walks walks (1+ walks))
       (dr-reset) (dc-reset)
       (loop for f of-type (unsigned-byte 32) from 1 to (df-count) do (guest-lift f))
-      (when (or (= *lf-sig-changed* 0) (>= walks 12)) (return walks)))))
+      (when (or (= *lf-sig-changed* 0) (>= walks 16)) (return walks)))))
 
 (defun say-functions ()
   "a line for each function: F, its address, its size, why it was refused, its arguments (integer, float, stack), its result, its unit"

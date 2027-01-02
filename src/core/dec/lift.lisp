@@ -16,6 +16,8 @@
 ;;;;   - an operand that an instruction rounds to fewer bits of fraction first has no more than those;
 ;;;;   - a float of half a register's width leaves nothing in the other half;
 ;;;;   - an address that the description translates (DEFINE-GUEST-ADDRESS-MAP) is the address the program means;
+;;;;   - an object of the frame whose address goes where nothing tells how much of it is used ends before the first word that
+;;;;     the function writes itself before it ever reads it;
 ;;;;   - a function keeps the registers that its convention (DEFABI) says it keeps.
 ;;;;
 ;;;; The SSA form is made while lifting, after [BRAUN13]: a read in a block with no write of the variable before it is a
@@ -911,6 +913,7 @@
   (*lf-leader* (unsigned-byte 8) 65536)      ; 1: a block starts at the instruction; 2: lifted inside one in this round
   (*lf-block-at* (unsigned-byte 32) 65536)
   (*lf-slot* (unsigned-byte 16) 4096)        ; what a granule of the frame is (+LF-SLOT-..+)
+  (*lf-slot-read* (unsigned-byte 8) 4096)    ; 1: read where it may not have been written
   (*lf-ban* (unsigned-byte 32) 1024) (*lf-bans* (unsigned-byte 32))
   (*lf-tab-pc* (unsigned-byte 32) 64) (*lf-tab-at* (unsigned-byte 64) 64) (*lf-tab-n* (unsigned-byte 32) 64)
   (*lf-tab-entry* (unsigned-byte 32) 64) (*lf-tabs* (unsigned-byte 32))
@@ -934,6 +937,9 @@
   (*lf-sig-used* (unsigned-byte 32) 65536)   ; results that a caller reads
   (*lf-sig-gives* (unsigned-byte 32) 65536)  ; results that the function has a value of its own in
   (*lf-sig-called* (unsigned-byte 8) 65536) (*lf-sig-changed* (unsigned-byte 32))
+  ;; how many bytes from where its argument points the function uses, for each of the first 8; with +LF-FAR+: these at least
+  (*lf-sig-reach* (unsigned-byte 32) 524288)
+  (*lf-arg-of* (unsigned-byte 32)) (*lf-arg-off* (unsigned-byte 32)) ; what DEC-LF-ARG-BASE found
   (*lf-loc* (unsigned-byte 32) 64) (*lf-locs* (unsigned-byte 32)))
 
 (defconstant +lf-slot-whole+ 1) (defconstant +lf-slot-memory+ 2) (defconstant +lf-slot-part+ 256) (defconstant +lf-slot-put+ 64)
@@ -1793,21 +1799,87 @@
                  (setq again t)))))
   nil)
 
-(defun dec-lf-escape (v)
-  "the address V is used as a value: if it is one of the frame, what is there is in memory"
+(defconstant +lf-far+ 65536)       ; in a reach: more than its other bits may be used, nothing says how much
+
+(defun dec-lf-reach (c k)
+  "how many bytes from where argument K of the call C points the function that is called uses, and +LF-FAR+ if it may be more"
+  (declare (type (unsigned-byte 32) c k))
+  (let* ((to (dec-value-of (dv-a c))) (f (if (or (= (dv-op to) (dop addr)) (dec-const-p to)) (dec-func-at (dv-imm to)) 0)))
+    (declare (type (unsigned-byte 32) to f))
+    (if (or (= f 0) (>= k 8)) +lf-far+ (aref *lf-sig-reach* (+ (* 8 f) k)))))
+
+(defun dec-lf-arg-base (v)
+  "is the address V one of the function's arguments, or some bytes after it? *LF-ARG-OF* says which, *LF-ARG-OFF* how many"
   (declare (type (unsigned-byte 32) v))
+  (let ((x (dec-value-of v)) (off 0))
+    (declare (type (unsigned-byte 32) x off))
+    (loop
+      (if (and (= (dv-op x) (dop add)) (dec-const-p (dec-value-of (dv-b x))) (< (+ off (dv-imm (dec-value-of (dv-b x)))) +lf-far+))
+          (setq off (wrap 32 (+ off (dv-imm (dec-value-of (dv-b x))))) x (dec-value-of (dv-a x)))
+          (return)))
+    (when (and (= (dv-op x) (dop add)) (dec-const-p (dec-value-of (dv-b x)))) (setq x (dec-value-of (dv-a x)) off +lf-far+))
+    (setq *lf-arg-of* (wrap 32 (dv-imm x)) *lf-arg-off* off)
+    (and (= (dv-op x) (dop arg)) (< (dv-imm x) 8))))
+
+(defun dec-lf-note-reach (v bytes)
+  "BYTES at the address V are used"
+  (declare (type (unsigned-byte 32) v bytes))
+  (when (dec-lf-arg-base v)
+    (let* ((i (+ (* 8 *lf-func*) *lf-arg-of*)) (old (aref *lf-sig-reach* i)) (near (if (= bytes +lf-far+) 0 (+ *lf-arg-off* (logandc2 bytes +lf-far+))))
+           (far (if (>= near +lf-far+) +lf-far+ (logand (logior old bytes) +lf-far+)))
+           (n (logior far (max (logandc2 old +lf-far+) (if (>= near +lf-far+) 0 near)))))
+      (declare (type (unsigned-byte 32) i old near far n))
+      (when (/= n old)
+        ;; one that goes round and round through calls of itself has no end
+        (setf (aref *lf-sig-reach* i) (if (> *lf-phase* 8) +lf-far+ n))
+        (setq *lf-sig-changed* (1+ *lf-sig-changed*)))))
+  nil)
+
+(defun dec-lf-note-reaches ()
+  "*LF-SIG-REACH* of the function in the tables: what it loads and stores, and the functions that it passes the address to. An
+   address that is stored, chosen between or has something unknown added may go anywhere"
+  (loop for b of-type (unsigned-byte 32) from 1 to (db-count)
+        do (let ((v (db-first b)))
+             (declare (type (unsigned-byte 32) v))
+             (loop
+               (when (= v 0) (return))
+               (let ((op (dv-op v)))
+                 (declare (type (unsigned-byte 8) op))
+                 (cond ((= op (dop load)) (dec-lf-note-reach (dv-a v) (ash (dv-width v) -3)))
+                       ((= op (dop store))
+                        (dec-lf-note-reach (dv-a v) (ash (dv-width (dec-value-of (dv-b v))) -3))
+                        (dec-lf-note-reach (dv-b v) +lf-far+))
+                       ((= op (dop call)) (dotimes (k (dec-nargs v)) (dec-lf-note-reach (dec-arg v k) (dec-lf-reach v k))))
+                       ((and (= op (dop add)) (dec-const-p (dec-value-of (dv-b v)))) nil)
+                       ((or (= op (dop add)) (= op (dop sub)) (= op (dop phi)) (= op (dop select)) (= op (dop opaque)) (= op (dop zext))
+                            (= op (dop trunc)) (= op (dop sext)) (= op (dop and)) (= op (dop or)) (= op (dop concat)))
+                        (dotimes (k (dec-nargs v)) (dec-lf-note-reach (dec-arg v k) +lf-far+)))))
+               (setq v (dv-next v)))))
+  nil)
+
+(defun dec-lf-escape (v reach)
+  "the address V is used as a value, of REACH bytes: if it is one of the frame, what is there is in memory"
+  (declare (type (unsigned-byte 32) v reach))
   (let ((x (dec-value-of v)))
     (declare (type (unsigned-byte 32) x))
     (when (= (dv-op x) (dop stack))
-      (let* ((i (dec-lf-granule (sext 64 (dv-imm x)))) (top (if (< i +lf-below+) +lf-below+ +lf-granules+)))
-        (declare (type (unsigned-byte 32) i top))
-        ;; how far the object goes nothing says: up to the end of the function's own frame
-        (loop for g of-type (unsigned-byte 32) from i below top
-              do (dec-lf-set-slot g +lf-slot-memory+)))))
+      (let* ((i (dec-lf-granule (sext 64 (dv-imm x)))) (top (if (< i +lf-below+) +lf-below+ +lf-granules+)) (g (ash *lf-word* -3)))
+        (declare (type (unsigned-byte 32) i top) (type (unsigned-byte 8) g))
+        ;; where nothing says how far the object goes: on to the end of the function's own frame, but for what is a variable
+        ;; of its own
+        (let ((near (min top (+ i 1 (floor (+ (mod (sext 64 (dv-imm x)) g) (max (logandc2 reach +lf-far+) 1) -1) g)))))
+          (declare (type (unsigned-byte 32) near))
+          (loop for k of-type (unsigned-byte 32) from i below (if (logtest reach +lf-far+) top near)
+                do (when (or (< k near) (= (aref *lf-slot* k) 0) (= (aref *lf-slot-read* k) 1)) (dec-lf-set-slot k +lf-slot-memory+)))))))
   nil)
 
 (defun dec-lf-escapes ()
   "the frame's words whose address is used other than to read or write there"
+  ;; the words that are read where the function has not written them on every way there: somebody else did
+  (dotimes (k +lf-granules+) (setf (aref *lf-slot-read* k) 0))
+  (loop for v of-type (unsigned-byte 32) from 1 to (dv-count)
+        do (when (and (= (dv-op v) (dop entry)) (/= (dv-block v) 0) (> (dv-uses v) 0) (>= (dv-imm v) +lf-var-stack+))
+             (setf (aref *lf-slot-read* (logand (- (dv-imm v) +lf-var-stack+) (1- +lf-granules+))) 1)))
   (loop for b of-type (unsigned-byte 32) from 1 to (db-count)
         do (let ((v (db-first b)))
              (declare (type (unsigned-byte 32) v))
@@ -1816,8 +1888,9 @@
                (let ((op (dv-op v)))
                  (declare (type (unsigned-byte 8) op))
                  (cond ((= op (dop load)) nil)
-                       ((= op (dop store)) (dec-lf-escape (dv-b v)))
-                       (t (dotimes (k (dec-nargs v)) (dec-lf-escape (dec-arg v k))))))
+                       ((= op (dop store)) (dec-lf-escape (dv-b v) +lf-far+))
+                       ((= op (dop call)) (dotimes (k (dec-nargs v)) (dec-lf-escape (dec-arg v k) (dec-lf-reach v k))))
+                       (t (dotimes (k (dec-nargs v)) (dec-lf-escape (dec-arg v k) +lf-far+)))))
                (setq v (dv-next v)))))
   nil)
 
@@ -2094,6 +2167,7 @@
   (dec-lf-simplify)
   (dec-settle)
   (dec-lf-addresses)
+  (dec-lf-note-reaches)
   (if (dec-full-p) (progn (setq *lf-why* +lf-why-full+) 2) 1))
 
 ;;; ---- finding the functions of a range of code ----------------------------------------------------------------------
@@ -2166,7 +2240,8 @@
         (setf (df-addr f) *lf-sweep-from* (df-size f) (wrap 32 (- end *lf-sweep-from*)) (df-flags f) 0 (df-name f) 0 (df-score f) 0
               (df-why f) 0 (df-type f) 0 (df-unit f) 0 (df-class f) 0 (df-slot f) 0
               (aref *lf-sig-int* f) 0 (aref *lf-sig-float* f) 0 (aref *lf-sig-stack* f) 0 (aref *lf-sig-used* f) 0
-              (aref *lf-sig-gives* f) 0 (aref *lf-sig-called* f) 0))))
+              (aref *lf-sig-gives* f) 0 (aref *lf-sig-called* f) 0)
+        (dotimes (k 8) (setf (aref *lf-sig-reach* (+ (* 8 f) k)) 0)))))
   (setq *lf-sweep-from* 0)
   nil)
 
