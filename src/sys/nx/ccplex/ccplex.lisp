@@ -785,8 +785,9 @@
           (when (and (= (flow-cpu-halted-p n) 1) (= (soc-cpu-powered n) 1) (not (logbitp n *ccplex-stopped*))
                      (= (ccplex-timer-sync n c) 1))
             (setq irq (gic-irq *gic* n) fiq (gic-fiq *gic* n)))
+          ;; a core held in its reset waits for nothing, whatever it did before
           (when (= (flow-cpu-sync n (logior irq (ash *lic-cpu-irq-line* 1)) (logior fiq (ash *lic-cpu-fiq-line* 1))
-                                  (a64-event c) (a64-wait c))
+                                  (a64-event c) (if (logbitp n *ccplex-on*) (a64-wait c) 0))
                    1)
             (setq *ccplex-on* (logand *ccplex-on* (lognot bit))))
           (if (= (soc-cpu-running n) 0)
