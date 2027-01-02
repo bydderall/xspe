@@ -328,9 +328,7 @@ set(XSPE_CORE_DOD ${CMAKE_CURRENT_LIST_DIR}/core/dod.lisp)
 # the decompiler (core/dec/README.md), in the order of its passes
 set(XSPE_CORE_DEC)
 foreach(f package table image fold idiom flow types cxx units names namefit struct emit lift)
-    if(EXISTS ${CMAKE_CURRENT_LIST_DIR}/core/dec/${f}.lisp)
-        list(APPEND XSPE_CORE_DEC ${CMAKE_CURRENT_LIST_DIR}/core/dec/${f}.lisp)
-    endif()
+    list(APPEND XSPE_CORE_DEC ${CMAKE_CURRENT_LIST_DIR}/core/dec/${f}.lisp)
 endforeach()
 # Portable zero-allocation DoD Lisp pathnames (#5980) (core/pathname.lisp): no plan search reads it
 set(XSPE_CORE_PATHNAME ${CMAKE_CURRENT_LIST_DIR}/core/pathname.lisp)
