@@ -30,7 +30,7 @@
      CLAMP and CLMP, TGT and TARGET; a hyphen does not count); ABSENT: nil for a family without it, else an error"
     (flet ((plain (n) (remove #\- (symbol-name n))))
       (let ((found (loop for f in families
-                         for fields = (if (eq isa :rdna) (rdna-grv-fields f) (gcn-grv-fields f))
+                         for fields = (funcall (if (eq isa :rdna) 'rdna-grv-fields 'gcn-grv-fields) f)
                          collect (cdr (some (lambda (n)
                                               (find (plain n) fields :key (lambda (x) (plain (first x)))
                                                                      :test #'string=))
