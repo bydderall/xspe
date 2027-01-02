@@ -1561,7 +1561,9 @@
              (levels (gpu-tex-levels w h d is-cube (gs texture u levels)))
              (wb (mx-tex-row-bytes comps w)) (rows (mx-tex-block-rows comps h))
              (bl (= (gs texture u layout) (gfx-code texture-layout block-linear)))
-             (tex-layout (gfx-texcache-layout-key (gs texture u layout) d3))
+             (is-1d (and (= dim (gfx-code shade-dim dim-1d)) (not d3) (not is-cube) (= h 1)
+                         (not (or (= host-dxf 20) (= host-dxf 40) (= host-dxf 45) (= host-dxf 55)))))
+             (tex-layout (logior (gfx-texcache-layout-key (gs texture u layout) d3) (if is-1d #x40 0)))
              (tile (gs texture u tile-mode)) (bh (logand tile 15)) (bd (if d3 (ash tile -4) 0))
              (pitch (gs texture u pitch)) (gva (gs texture u address))
              (layer-stride (if (or (= host-dxf 0) (= w 0) (= h 0) (= wb 0) (= rows 0))
@@ -1666,8 +1668,7 @@
                                   (present:present-dx12-tex-cwb-copy
                                    p gva code host-dxf fmt-bpb w h tex-layout
                                    (mxgfx-tex-cache-key tile layers srgb-bit is-cube)
-                                   pitch (if (and (= dim (gfx-code shade-dim dim-1d)) (not d3) (not is-cube) (= h 1))
-                                             32 (mxgfx-tex-dim-kind d3 is-cube)) size cwb-gen
+                                   pitch (if is-1d 32 (mxgfx-tex-dim-kind d3 is-cube)) size cwb-gen
                                    d (if bl 1 0) bh (if d3 bd 0)
                                    (if bl (mx-dx12-bl-detile-pso) 0)
                                    layers levels layer-stride fmt-bw fmt-bh)
@@ -1686,8 +1687,7 @@
               (present:present-dx12gfx-tex-cache-upload
                p gva code w h d layers levels tex-layout (mxgfx-tex-cache-key tile layers srgb-bit is-cube)
                pitch size (if is-cube 1 d) host-dxf
-               (if (and (= dim (gfx-code shade-dim dim-1d)) (not d3) (not is-cube) (= h 1))
-                   32 (mxgfx-tex-dim-kind d3 is-cube)) has-st
+               (if is-1d 32 (mxgfx-tex-dim-kind d3 is-cube)) has-st
                (dev.gpu.nvgpu::mx-bytes-hash gva (wrap 32 size))
                (let ((x *mx-dx12-tex*))
                  (setf (mxt-gva x) gva (mxt-layer-stride x) layer-stride (mxt-code x) code (mxt-comps x) comps

@@ -4994,7 +4994,8 @@ uint32_t CTIL_N(host_dx12p_detile_dispatch_to_tex)(uint64_t pso, uint32_t upload
 	uint32_t layer, uint32_t x, uint32_t y, uint32_t z, uint32_t width, uint32_t height, uint32_t depth)
 {
 	struct dx12p_target *t;
-	uint32_t d, bw = 1, bh = 1, bbytes = 4, row_blocks, row_count, src_row_bytes, dst_row_pitch, total_bytes;
+	uint32_t d, bw = 1, bh = 1, bbytes = 4, row_blocks, row_count, src_row_bytes, dst_row_pitch;
+	uint64_t total_bytes;
 	uint32_t fp_w, fp_h;
 	D3D12_RESOURCE_BARRIER uav_b;
 	D3D12_TEXTURE_COPY_LOCATION dst, src;
@@ -5036,8 +5037,8 @@ uint32_t CTIL_N(host_dx12p_detile_dispatch_to_tex)(uint64_t pso, uint32_t upload
 		row_count = (height + bh - 1u) / bh;
 		src_row_bytes = row_blocks * bbytes;
 		dst_row_pitch = (src_row_bytes + 255u) & ~255u;
-		total_bytes = dst_row_pitch * row_count * d;
-		if ((uint64_t)dst_byte_off + total_bytes > DX12P_DETILE_BYTES)
+		total_bytes = (uint64_t)dst_row_pitch * (uint64_t)row_count * (uint64_t)d;
+		if ((uint64_t)dst_byte_off + total_bytes > (uint64_t)DX12P_DETILE_BYTES)
 			return 0;
 		fp_w = (bw > 1u) ? (row_blocks * bw) : width;
 		fp_h = (bh > 1u) ? (row_count * bh) : height;
@@ -6149,7 +6150,8 @@ uint32_t CTIL_N(host_dx12p_texdec_dispatch_to_tex)(uint64_t detile_pso, uint64_t
 	uint32_t width, uint32_t height, uint32_t depth)
 {
 	struct dx12p_target *t;
-	uint32_t d, bw = 1, bh = 1, bbytes = 4, row_blocks, row_count, src_row_bytes, dst_row_pitch, total_bytes;
+	uint32_t d, bw = 1, bh = 1, bbytes = 4, row_blocks, row_count, src_row_bytes, dst_row_pitch;
+	uint64_t total_bytes;
 	uint32_t fp_w, fp_h;
 	D3D12_RESOURCE_BARRIER uav_b[2];
 	D3D12_TEXTURE_COPY_LOCATION dst, src;
@@ -6190,8 +6192,8 @@ uint32_t CTIL_N(host_dx12p_texdec_dispatch_to_tex)(uint64_t detile_pso, uint64_t
 		row_count = (height + bh - 1u) / bh;
 		src_row_bytes = row_blocks * bbytes;
 		dst_row_pitch = (src_row_bytes + 255u) & ~255u;
-		total_bytes = dst_row_pitch * row_count * d;
-		if ((uint64_t)dst_byte_off + total_bytes > DX12P_DETILE_BYTES)
+		total_bytes = (uint64_t)dst_row_pitch * (uint64_t)row_count * (uint64_t)d;
+		if ((uint64_t)dst_byte_off + total_bytes > (uint64_t)DX12P_DETILE_BYTES)
 			return 0;
 		fp_w = (bw > 1u) ? (row_blocks * bw) : width;
 		fp_h = (bh > 1u) ? (row_count * bh) : height;
