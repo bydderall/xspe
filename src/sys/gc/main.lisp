@@ -58,15 +58,29 @@
 (define-state :packages (:sys.gc :sys.wii.lle) :variables (*state-version*))
 (defconstant gc-state-version 14)
 
-(defmacro wii-apply-lang ()
+(defun gc-disc-japanese-p ()
+  "T when a GameCube/Wii disc header is loaded and its 4th byte (region) is 'J'"
+  (and (/= *di-hdr-buf* 0)
+       (or (= (mem-read 32 (+ *di-hdr-buf* #x1C)) sys.gc::+gcm-magic+)
+           (= (mem-read 32 (+ *di-hdr-buf* #x18)) sys.gc::+wii-magic+))
+       (= (mem-read 8 (+ *di-hdr-buf* 3)) 74)))
+
+(defmacro wii-apply-lang (id-expr)
   (let ((sym (find-symbol "*WII-SYSCONF-LANGUAGE*" "SYS.GC")))
-    (when sym `(setq ,sym (lang-wii (lang-id))))))
+    (when sym `(setq ,sym (lang-wii ,id-expr)))))
+
+(defun apply-language ()
+  "apply console language from --console-language/--language, host locale, or disc region"
+  (let ((id (lang-id-with-region (if (gc-disc-japanese-p) 1 0))))
+    (declare (type u8 id))
+    (setq sys.gc::*gc-sram-language* (lang-gc id))
+    (wii-apply-lang id))
+  nil)
 
 (defun apply-options ()
   "the options that set the machine's globals (again after a state is loaded)"
-  (setq *fmt-verbose* (min *opt-log* 3) *hash-every* *opt-hash* *cpi* *opt-cpi* *gc-deterministic* (if (= *opt-deterministic* 1) 1 0)
-        sys.gc::*gc-sram-language* (lang-gc (lang-id)))
-  (wii-apply-lang)
+  (setq *fmt-verbose* (min *opt-log* 3) *hash-every* *opt-hash* *cpi* *opt-cpi* *gc-deterministic* (if (= *opt-deterministic* 1) 1 0))
+  (apply-language)
   (gc-gpu-set-raster-check *opt-raster-check*))
 
 (defun machine-options-check ()
@@ -127,6 +141,7 @@
       (when (/= (wii-files-load titles titles-n nand nand-n *opt-nand-rw* otp otp-n make make-n) 0)
         (return-from machine-boot fmt-e-io))))
   (let ((r (dol-load *opt-image*)))
+    (when (= r 0) (apply-language))
     (when (and (= r 0) (= *opt-cards* 1))
       (setq r (mc-open 0))
       (when (= r 0) (setq r (mc-open 1))))
@@ -178,5 +193,8 @@
     (unless (= (present:pr-open present:*present*) 0) (gc-gpu-say-status))
     (say 2 "run: msr " (hex (ppu-msr *cpu*) 8) " lr " (hex (wrap 32 (ppu-lr *cpu*)) 8) " pi "
          (hex *pi-cause* 8) "/" (hex *pi-mask* 8) " srr0 " (hex (aref (ppu-spr *cpu*) 26) 8))))
+
+(defun machine-say-language ()
+  (say-console-language (if (gc-disc-japanese-p) 1 0)))
 
 (define-machine-entry)

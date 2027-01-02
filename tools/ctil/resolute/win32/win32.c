@@ -9178,6 +9178,26 @@ int32_t CTIL_N(host_arg_setting)(const char *name, uint32_t i)
 	return setting_keep(ctil_kit_name(name, kname, sizeof kname), CTIL_N(argv)[i], CTIL_N(argv)[i + 1]);
 }
 
+/* the host's locale / language tag (LC_ALL, LC_MESSAGES, LANG, else GetUserDefaultLocaleName), byte K, or -1 */
+int32_t CTIL_N(host_language_byte)(uint32_t k)
+{
+	char buf[128];
+	DWORD n = GetEnvironmentVariableA("LC_ALL", buf, (DWORD)sizeof buf);
+	if (n == 0 || n >= sizeof buf)
+		n = GetEnvironmentVariableA("LC_MESSAGES", buf, (DWORD)sizeof buf);
+	if (n == 0 || n >= sizeof buf)
+		n = GetEnvironmentVariableA("LANG", buf, (DWORD)sizeof buf);
+	if (n > 0 && n < sizeof buf)
+		return k < n ? (int32_t)(uint8_t)buf[k] : -1;
+	{
+		wchar_t wloc[LOCALE_NAME_MAX_LENGTH];
+		int wn = GetUserDefaultLocaleName(wloc, LOCALE_NAME_MAX_LENGTH);
+		if (wn <= 1 || k >= (uint32_t)(wn - 1))
+			return -1;
+		return wloc[k] < 128 ? (int32_t)wloc[k] : -1;
+	}
+}
+
 /* the console text that follows goes to the file the setting NAME gives (ON 1), or to the run's again (ON 0) -> 1 when
  * it goes to the file. The first time empties the file, the next ones add to it */
 uint8_t CTIL_N(host_console_file)(const char *name, uint8_t on)

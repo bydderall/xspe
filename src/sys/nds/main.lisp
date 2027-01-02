@@ -98,12 +98,19 @@
 
 (defun machine-size () (+ 256 (* 65536 384)))
 (defun machine-title-id () (title-word-code sys.nds::*gamecode*))
+(defun nds-card-japanese-p ()
+  "T when a loaded NDS gamecode's 4th byte (region) is 'J'"
+  (= (ldb (byte 8 24) sys.nds::*gamecode*) 74))
+
 (defun board-load ()
   (setq sys.nds::*nds-language* (lang-nds (lang-id)))
   (let ((r (build-case (:services (nds-load-card *opt-image* *opt-bios7*))
                        (t (nds-load-firmware *opt-image* *opt-bios9* *opt-bios7* *opt-firmware*)))))
+    (when (= r 0)
+      (setq sys.nds::*nds-language* (lang-nds (lang-id-with-region (if (nds-card-japanese-p) 1 0)))))
     (if (and (= r 0) (/= *opt-gba-card* arg-none))
         (nds-load-gba-card *opt-gba-card*)
         r)))
+(defun machine-say-language () (say-console-language (if (nds-card-japanese-p) 1 0)))
 (defun machine-image-optional-p () (build-case (:services nil) (t t)))
 (defun board-frame-hash () (nds-frame-hash))

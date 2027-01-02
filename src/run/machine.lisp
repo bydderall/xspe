@@ -139,7 +139,8 @@
       (:word "--video-out" *opt-video-out* "MODE" "the video modes the console offers the game: auto, the best it has (docs/run.md, \"Video out\"; default auto)" ("auto"))
       (:word "--net" *opt-net* "MODE" "the network the console has (docs/run.md, \"Network\"): loop, its loopback alone; off, none; lan and host, the host's network, in a build with it (default loop)" ("loop" "off" "lan" "host"))
       (:flag "--fullscreen" *opt-fullscreen* "the window full screen, at the screen's resolution, the picture in its aspect (default: a window the size of the console's mode)")
-      (:path "--language" *opt-language* "CODE" "system/game language code (e.g. ja, en-US, fr, de, it, es, zh-CN, ko, nl, pt, ru, zh-TW, en-GB, fr-CA, es-419, pt-BR; default en-US)")
+      (:path "--console-language" *opt-console-language* "LANGUAGE" "the language the console tells the game: auto (the host's language, else the disc's region or english), japanese, english, french, spanish, german, italian, dutch, portuguese, russian, korean, chinese, or a language code (default auto)")
+      (:path "--language" *opt-language* "CODE" "system/game language code (alias for --console-language; e.g. auto, ja, en-US, fr, de, it, es, zh-CN, ko, nl, pt, ru, zh-TW, en-GB, fr-CA, es-419, pt-BR; default auto)")
       (:flag "--help" *opt-help* "this text"))
     "the options every machine's binary takes")
   ;; --explore (docs/run.md, "Explore"): in a build with the explore switch an option, else refused with the switch
@@ -813,7 +814,7 @@
 
 (declaim (notinline machine-image-optional-p machine-upload-write-only-p))
 (declaim (notinline machine-boot machine-open machine-frames machine-clock machine-insns machine-run
-                    machine-status machine-trace machine-loaded machine-summary machine-peek machine-size machine-stall-dump
+                    machine-status machine-trace machine-loaded machine-summary machine-say-language machine-peek machine-size machine-stall-dump
                     machine-before-load machine-before-save machine-state-check machine-deterministic-p machine-state-lacks-p
                     machine-rest machine-window-ask machine-clock-host-p
                     machine-options-check machine-title-id machine-exit-status))
@@ -853,6 +854,10 @@
 (defun machine-before-save () nil)
 (defun machine-state-check (r) (declare (type (signed-byte 32) r)) r)
 (defun machine-summary (real-us) (declare (type u64 real-us) (ignorable real-us)) nil)
+(defun machine-say-language ()
+  "say the console language and why in the summary (default: when explicitly given)"
+  (when (lang-explicit-p) (say-console-language 0))
+  nil)
 (defun machine-exit-status () "the kit's exit status when the program ended (+run-exit+): its own, 0 here" 0)
 (defun machine-peek (address) (declare (type u32 address) (ignorable address)) 0)
 (defun machine-size () "the presenter's default width + 65536 * height" (+ 640 (* 65536 480)))
@@ -1489,6 +1494,7 @@ counter for both status and summary. FRAME takes DEFINE-MACHINE-FRAME arguments.
     ;; what follows reads what they work on, and closes the presenter
     (machine-units-rest)
     (machine-summary real)
+    (when (>= *opt-log* 1) (machine-say-language))
     (rec-kept-end)
     (counter-say-summary)
     (counter-say-table)

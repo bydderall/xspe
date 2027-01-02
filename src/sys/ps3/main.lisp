@@ -546,4 +546,6 @@
       (when (sched:sched-host-mode-p)
         (sched:sched-lock-prof-dump)))))
 
+(defun machine-say-language () (say-console-language 0))
+
 (define-machine-entry)

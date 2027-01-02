@@ -121,4 +121,6 @@
   (when (= *opt-state-hash* 1)
     (say 0 "run: state hash " (hex (state-hash) 16))))
 
+(defun machine-say-language () (say-console-language 0))
+
 (define-machine-entry)

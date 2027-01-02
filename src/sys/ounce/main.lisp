@@ -348,4 +348,6 @@
   (say 0 "run: instructions " (udec *ounce-insns*) ", frames " (udec (ounce-frames)))
   (rec-say-summary))
 
+(defun machine-say-language () (say-console-language 0))
+
 (define-machine-entry)

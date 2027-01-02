@@ -28,9 +28,17 @@
 (defconstant +lang-zh-hant+ 16)
 (defconstant +lang-pt-br+   17)
 (defconstant +lang-count+   18)
+(defconstant +lang-auto+    18)
 
-(declaim (type u32 *opt-language*))
+(defconstant +lang-src-default+          0)
+(defconstant +lang-src-console-language+ 1)
+(defconstant +lang-src-language+         2)
+(defconstant +lang-src-host+             3)
+(defconstant +lang-src-region-jp+        4)
+
+(declaim (type u32 *opt-language* *opt-console-language*))
 (defparameter *opt-language* arg-none)
+(defparameter *opt-console-language* arg-none)
 
 (defun lang-norm-byte (b)
   "normalize an ASCII byte for case-insensitive language matching: A..Z -> a..z, '_' -> '-'"
@@ -55,55 +63,172 @@
       (+lang-de+      "de" "de-de" "german")
       (+lang-it+      "it" "it-it" "italian")
       (+lang-es+      "es" "es-es" "spanish")
-      (+lang-zh-cn+   "zh-cn" "zh")
+      (+lang-zh-cn+   "zh-cn" "zh" "chinese")
       (+lang-ko+      "ko" "kr" "ko-kr" "korean")
       (+lang-nl+      "nl" "nl-nl" "dutch")
       (+lang-pt+      "pt" "pt-pt" "portuguese")
       (+lang-ru+      "ru" "ru-ru" "russian")
-      (+lang-zh-tw+   "zh-tw")
+      (+lang-zh-tw+   "zh-tw" "zh-hk" "zh-mo" "traditional-chinese")
       (+lang-en-gb+   "en-gb" "uk")
       (+lang-fr-ca+   "fr-ca")
       (+lang-es-419+  "es-419" "es-mx" "es-la")
-      (+lang-zh-hans+ "zh-hans")
-      (+lang-zh-hant+ "zh-hant")
+      (+lang-zh-hans+ "zh-hans" "zh-hans-cn" "zh-sg" "simplified-chinese")
+      (+lang-zh-hant+ "zh-hant" "zh-hant-tw" "zh-hant-hk")
       (+lang-pt-br+   "pt-br"))
     "declarative mapping from canonical language IDs to accepted CLI code aliases"))
 
 (defmacro define-lang-parser ()
   `(defun lang-parse-arg (i)
-     "parse command-line argument I as a canonical language ID (0..17), or -1 if unknown"
+     "parse command-line argument I as a canonical language ID (0..17), +LANG-AUTO+ (18) for auto, or -1 if unknown"
      (declare (type u32 i))
      (cond
+       ((arg-lang-is i "auto") +lang-auto+)
        ,@(loop for (id . names) in *lang-aliases*
                collect `((or ,@(loop for s in names collect `(arg-lang-is i ,s))) ,id))
        (t -1))))
 
 (define-lang-parser)
 
+(defun host-lang-norm-byte (k)
+  "normalized ASCII byte K of the host locale tag, or -1 at end / '.' / '@'"
+  (declare (type u32 k))
+  (let ((b (host-language-byte k)))
+    (declare (type s32 b))
+    (if (or (< b 0) (= b 46) (= b 64))
+        -1
+        (lang-norm-byte b))))
+
+(defmacro host-lang-is (literal)
+  "T when the host locale tag matches lowercase LITERAL case-insensitively ('_' == '-', stopping at '.'/'@')"
+  `(and ,@(loop for c across literal for k from 0
+                collect `(= (host-lang-norm-byte ,k) ,(char-code c)))
+        (= (host-lang-norm-byte ,(length literal)) -1)))
+
+(defmacro host-lang-prefix-is (literal)
+  "T when the host locale tag starts with LITERAL followed by end or '-'"
+  `(and ,@(loop for c across literal for k from 0
+                collect `(= (host-lang-norm-byte ,k) ,(char-code c)))
+        (let ((tail (host-lang-norm-byte ,(length literal))))
+          (declare (type s32 tail))
+          (or (= tail -1) (= tail 45)))))
+
+(defmacro define-host-lang-parser ()
+  `(defun lang-host-id ()
+     "canonical language ID 0..17 from the host's locale (HOST-LANGUAGE-BYTE), or -1 if unset or unknown"
+     (cond
+       ,@(loop for (id . names) in *lang-aliases*
+               collect `((or ,@(loop for s in names collect `(host-lang-is ,s))) ,id))
+       ((host-lang-prefix-is "ja") +lang-ja+)
+       ((host-lang-prefix-is "en") +lang-en-us+)
+       ((host-lang-prefix-is "fr") +lang-fr+)
+       ((host-lang-prefix-is "de") +lang-de+)
+       ((host-lang-prefix-is "it") +lang-it+)
+       ((host-lang-prefix-is "es") +lang-es+)
+       ((host-lang-prefix-is "zh") +lang-zh-cn+)
+       ((host-lang-prefix-is "ko") +lang-ko+)
+       ((host-lang-prefix-is "nl") +lang-nl+)
+       ((host-lang-prefix-is "pt") +lang-pt+)
+       ((host-lang-prefix-is "ru") +lang-ru+)
+       (t -1))))
+
+(define-host-lang-parser)
+
+(defun lang-explicit-p ()
+  "T when --console-language or --language was explicitly given with a concrete (non-auto) language"
+  (or (and (/= *opt-console-language* arg-none)
+           (let ((id (lang-parse-arg *opt-console-language*)))
+             (declare (type s32 id))
+             (and (>= id 0) (< id +lang-count+))))
+      (and (/= *opt-language* arg-none)
+           (let ((id (lang-parse-arg *opt-language*)))
+             (declare (type s32 id))
+             (and (>= id 0) (< id +lang-count+))))))
+
 (defun lang-given-p ()
-  "T when --language was explicitly given on the command line"
-  (/= *opt-language* arg-none))
+  "T when --console-language or --language was explicitly given with a concrete language"
+  (lang-explicit-p))
 
 (defun lang-check ()
-  "validate --language if given -> 0, or -1 after saying what was refused"
-  (if (= *opt-language* arg-none)
-      0
-      (if (< (lang-parse-arg *opt-language*) 0)
-          (progn
-            (option-error
-              (host-write-string "--language: unknown language code '")
-              (say-arg *opt-language*)
-              (host-write-string "' (expected e.g. ja, en-US, fr, de, it, es, zh-CN, ko, nl, pt, ru, zh-TW, en-GB, fr-CA, es-419, zh-Hans, zh-Hant, pt-BR)"))
-            -1)
-          0)))
+  "validate --console-language and --language if given -> 0, or -1 after saying what was refused"
+  (cond
+    ((and (/= *opt-console-language* arg-none) (< (lang-parse-arg *opt-console-language*) 0))
+     (option-error
+       (host-write-string "--console-language: unknown language '")
+       (say-arg *opt-console-language*)
+       (host-write-string "' (expected auto, japanese, english, french, spanish, german, italian, dutch, portuguese, russian, korean, chinese, or a language code)"))
+     -1)
+    ((and (/= *opt-language* arg-none) (< (lang-parse-arg *opt-language*) 0))
+     (option-error
+       (host-write-string "--language: unknown language code '")
+       (say-arg *opt-language*)
+       (host-write-string "' (expected e.g. auto, ja, en-US, fr, de, it, es, zh-CN, ko, nl, pt, ru, zh-TW, en-GB, fr-CA, es-419, zh-Hans, zh-Hant, pt-BR)"))
+     -1)
+    (t 0)))
+
+(defun lang-source (jp-p)
+  "how the effective console language was chosen (+LANG-SRC-*+)"
+  (declare (type u8 jp-p))
+  (cond
+    ((and (/= *opt-console-language* arg-none)
+          (let ((id (lang-parse-arg *opt-console-language*)))
+            (declare (type s32 id))
+            (and (>= id 0) (< id +lang-count+))))
+     +lang-src-console-language+)
+    ((and (/= *opt-language* arg-none)
+          (let ((id (lang-parse-arg *opt-language*)))
+            (declare (type s32 id))
+            (and (>= id 0) (< id +lang-count+))))
+     +lang-src-language+)
+    ((>= (lang-host-id) 0) +lang-src-host+)
+    ((/= jp-p 0) +lang-src-region-jp+)
+    (t +lang-src-default+)))
+
+(defun lang-id-with-region (jp-p)
+  "canonical language ID 0..17: explicit option, else host locale, else Japanese if JP-P /= 0, else English"
+  (declare (type u8 jp-p))
+  (let ((c (if (/= *opt-console-language* arg-none) (lang-parse-arg *opt-console-language*) -1)))
+    (declare (type s32 c))
+    (if (and (>= c 0) (< c +lang-count+))
+        (wrap 8 c)
+        (let ((l (if (/= *opt-language* arg-none) (lang-parse-arg *opt-language*) -1)))
+          (declare (type s32 l))
+          (if (and (>= l 0) (< l +lang-count+))
+              (wrap 8 l)
+              (let ((h (lang-host-id)))
+                (declare (type s32 h))
+                (cond ((>= h 0) (wrap 8 h))
+                      ((/= jp-p 0) +lang-ja+)
+                      (t +lang-en-us+))))))))
 
 (defun lang-id ()
-  "canonical language ID 0..17 from --language (default +LANG-EN-US+ when unset)"
-  (if (= *opt-language* arg-none)
-      +lang-en-us+
-      (let ((id (lang-parse-arg *opt-language*)))
-        (declare (type s32 id))
-        (if (< id 0) +lang-en-us+ (wrap 8 id)))))
+  "canonical language ID 0..17 from --console-language/--language, host locale, or default +LANG-EN-US+"
+  (lang-id-with-region 0))
+
+(defun say-lang-name (id)
+  "write the lowercase name of canonical language ID 0..17"
+  (declare (type u8 id))
+  (host-write-string
+    (case id
+      (0 "japanese") (1 "english") (2 "french") (3 "german") (4 "italian") (5 "spanish")
+      (6 "chinese") (7 "korean") (8 "dutch") (9 "portuguese") (10 "russian")
+      (11 "traditional-chinese") (12 "english-gb") (13 "french-ca") (14 "spanish-419")
+      (15 "simplified-chinese") (16 "traditional-chinese") (17 "portuguese-br")
+      (t "english")))
+  nil)
+
+(defun say-console-language (jp-p)
+  "write the summary line naming the console language and why it was chosen"
+  (declare (type u8 jp-p))
+  (host-write-string "run: console language ")
+  (say-lang-name (lang-id-with-region jp-p))
+  (case (lang-source jp-p)
+    (1 (host-write-string " (--console-language)"))
+    (2 (host-write-string " (--language)"))
+    (3 (host-write-string " (auto: host language)"))
+    (4 (host-write-string " (auto: the disc is Japanese)"))
+    (t (host-write-string " (auto: default english)")))
+  (host-newline)
+  nil)
 
 ;;; ---- per-console declarative language mapping tables -------------------------------------------
 ;;; Canonical index order (0..17):

@@ -72,4 +72,6 @@
        ", unknown calls " (udec *hle-unknown-calls*) ", real " (udec (floor real-us 1000)) " ms")
   (say 0 "display: flips " (udec *dsp-flips*) ", shown " (udec *dsp-shown*)))
 
+(defun machine-say-language () (say-console-language 0))
+
 (define-machine-entry)

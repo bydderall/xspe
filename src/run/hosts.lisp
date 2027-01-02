@@ -56,6 +56,14 @@
 (defhost host-stop-requested () s32
   *ref-stop-signal*)
 
+;; the host's locale / language tag (e.g. "ja-JP", "en_US.UTF-8"), byte K, or -1 at end / when unknown.
+;; Reference: none unless *REF-HOST-LANGUAGE* is set.
+(defvar *ref-host-language* nil "Reference only: host language tag string, or NIL")
+(defhost host-language-byte ((k u32)) s32
+  (if (and *ref-host-language* (< k (length *ref-host-language*)))
+      (char-code (char *ref-host-language* k))
+      -1))
+
 ;; host-fresh-line is core's (src/core/console.lisp): ~& and FRESH-LINE need it
 
 ;; the file system root (the setting FS_ROOT, else the platform's default) is held from here to the run's end: ALONE

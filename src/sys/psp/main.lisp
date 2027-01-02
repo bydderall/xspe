@@ -72,4 +72,6 @@
   (rec-say-summary)
   (psp-rec-summary))
 
+(defun machine-say-language () (say-console-language 0))
+
 (define-machine-entry)

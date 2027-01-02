@@ -142,4 +142,6 @@
     (dreamcast-rec-summary))
   nil)
 
+(defun machine-say-language () (say-console-language 0))
+
 (define-machine-entry)

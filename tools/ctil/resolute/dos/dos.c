@@ -376,6 +376,16 @@ int32_t CTIL_N(host_fs_root_hold)(uint32_t alone)
 }
 #endif
 
+#ifndef CTIL_HOST_BODY_HOST_LANGUAGE_BYTE
+int32_t CTIL_N(host_language_byte)(uint32_t k)
+{
+	const char *v = dos_getenv("LANG");
+	if (!v || !*v)
+		return -1;
+	return k < strlen(v) ? (int32_t)(uint8_t)v[k] : -1;
+}
+#endif
+
 int32_t CTIL_N(host_setting_byte)(const char *name, uint32_t k)
 {
 	char kname[sizeof settings[0].name];

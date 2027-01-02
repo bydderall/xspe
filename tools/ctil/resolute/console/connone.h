@@ -72,6 +72,14 @@ int32_t CTIL_N(host_fs_root_hold)(uint32_t alone)
 }
 #endif
 
+#ifndef CTIL_HOST_BODY_HOST_LANGUAGE_BYTE
+int32_t CTIL_N(host_language_byte)(uint32_t k)
+{
+	(void)k;
+	return -1;
+}
+#endif
+
 /* ---- what a run on this host has none of ---- */
 
 /* the control mode (a front end's hand on the run) */

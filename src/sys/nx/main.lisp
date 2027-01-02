@@ -718,4 +718,6 @@
   (nx-say-idle-skip)
   (rec-say-summary))
 
+(defun machine-say-language () (say-console-language 0))
+
 (define-machine-entry)

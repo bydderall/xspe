@@ -7,16 +7,19 @@
     ;; the host interfaces (hosts.lisp)
     #:host-arg-byte #:host-arg-setting #:host-write-char #:host-real-usec #:host-sleep-usec #:host-frame-on #:host-frame-wait #:host-exit-status
     #:host-stop-requested #:host-setting-given #:host-setting-fresh-dir #:host-setting-byte #:host-setting-set #:host-console-error #:*ref-console-error* #:*ref-host-settings* #:*ref-exit-status* #:*ref-stop-signal*
+    #:host-language-byte #:*ref-host-language*
     #:host-pad-script-step #:host-control-read #:host-control-arg #:host-control-wait #:host-hand-close
     #:host-fresh-line #:host-state-save #:host-state-load
     ;; the command line (cli.lisp)
     #:define-options #:arg-is #:arg-length #:arg-number #:arg-none #:arg-bad-number #:say-arg #:option-error
     #:*path-arg-len* #:stage-path-arg #:read-path-arg #:with-path-arg
     ;; system/game language (lang.lisp)
-    #:*opt-language* #:+lang-ja+ #:+lang-en-us+ #:+lang-fr+ #:+lang-de+ #:+lang-it+ #:+lang-es+
+    #:*opt-language* #:*opt-console-language* #:+lang-ja+ #:+lang-en-us+ #:+lang-fr+ #:+lang-de+ #:+lang-it+ #:+lang-es+
     #:+lang-zh-cn+ #:+lang-ko+ #:+lang-nl+ #:+lang-pt+ #:+lang-ru+ #:+lang-zh-tw+ #:+lang-en-gb+
-    #:+lang-fr-ca+ #:+lang-es-419+ #:+lang-zh-hans+ #:+lang-zh-hant+ #:+lang-pt-br+ #:+lang-count+
-    #:lang-parse-arg #:lang-given-p #:lang-check #:lang-id
+    #:+lang-fr-ca+ #:+lang-es-419+ #:+lang-zh-hans+ #:+lang-zh-hant+ #:+lang-pt-br+ #:+lang-count+ #:+lang-auto+
+    #:+lang-src-default+ #:+lang-src-console-language+ #:+lang-src-language+ #:+lang-src-host+ #:+lang-src-region-jp+
+    #:lang-parse-arg #:lang-given-p #:lang-explicit-p #:lang-host-id #:lang-check #:lang-id #:lang-id-with-region
+    #:lang-source #:say-lang-name #:say-console-language
     #:lang-ctr #:lang-wiiu #:lang-gc #:lang-wii #:lang-nds #:lang-ps2 #:lang-ps3 #:lang-orbis
     #:lang-psp #:lang-dreamcast #:lang-xbox
     ;; pacing to real time (pace.lisp)
@@ -29,7 +32,7 @@
     #:title-sfo-id #:title-json-title-id
     #:+run-go+ #:+run-exit+ #:+run-fault+ #:+run-stopped+
     #:machine-boot #:machine-open #:machine-frames #:machine-clock #:machine-insns #:machine-run
-    #:machine-status #:machine-deterministic-p #:machine-trace #:machine-loaded #:machine-summary #:machine-peek #:machine-size
+    #:machine-status #:machine-deterministic-p #:machine-trace #:machine-loaded #:machine-summary #:machine-say-language #:machine-peek #:machine-size
     #:machine-rest #:machine-window-ask #:machine-clock-host-p #:window-turn #:window-close-note #:run-insns-left
     #:machine-stall-dump #:machine-title-id #:machine-image-optional-p #:machine-upload-write-only-p
     #:machine-before-load #:machine-before-save #:machine-state-check #:machine-state-lacks-p #:machine-options-check #:machine-exit-status

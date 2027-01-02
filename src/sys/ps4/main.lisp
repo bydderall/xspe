@@ -66,4 +66,6 @@
        ", dispatches " (udec (isa.pm4:lvp-dispatches isa.pm4:*lvp*)) ", run " (udec (gpu-dispatch-count))
        ", skipped " (udec (gpu-dispatch-skip-count))))
 
+(defun machine-say-language () (say-console-language 0))
+
 (define-machine-entry)

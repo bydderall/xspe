@@ -12,23 +12,58 @@
 (defun check-lang-cli (code want)
   (setq lib::*ref-host-args* (list "--language" code "test.img")
         *opt-image* arg-none
-        *opt-language* arg-none)
+        *opt-language* arg-none
+        *opt-console-language* arg-none
+        *ref-host-language* nil)
   (assert-eq (format nil "parse-args ~A" code) (parse-args) 0)
   (unless (lang-given-p)
     (error "FAIL lang-given-p ~A: expected T" code))
   (assert-eq (format nil "lang-check ~A" code) (lang-check) 0)
   (assert-eq (format nil "lang-id ~A" code) (lang-id) want))
 
+(defun check-console-lang-cli (name want)
+  (setq lib::*ref-host-args* (list "--console-language" name "test.img")
+        *opt-image* arg-none
+        *opt-language* arg-none
+        *opt-console-language* arg-none
+        *ref-host-language* nil)
+  (assert-eq (format nil "parse-args --console-language ~A" name) (parse-args) 0)
+  (unless (lang-explicit-p)
+    (error "FAIL lang-explicit-p --console-language ~A: expected T" name))
+  (assert-eq (format nil "lang-check --console-language ~A" name) (lang-check) 0)
+  (assert-eq (format nil "lang-id --console-language ~A" name) (lang-id) want))
+
 (defun check-lang-bad (code)
   (setq lib::*ref-host-args* (list "--language" code "test.img")
         *opt-image* arg-none
-        *opt-language* arg-none)
+        *opt-language* arg-none
+        *opt-console-language* arg-none
+        *ref-host-language* nil)
   (assert-eq (format nil "parse-args bad ~A" code) (parse-args) 0)
   (assert-eq (format nil "lang-parse-arg bad ~A" code) (lang-parse-arg *opt-language*) -1)
   (let ((err (with-output-to-string (*standard-output*)
                (assert-eq (format nil "lang-check bad ~A" code) (lang-check) -1))))
     (unless (search "--language: unknown language code" err)
       (error "FAIL bad ~A: unexpected error ~S" code err))))
+
+(defun check-console-lang-bad (name)
+  (setq lib::*ref-host-args* (list "--console-language" name "test.img")
+        *opt-image* arg-none
+        *opt-language* arg-none
+        *opt-console-language* arg-none
+        *ref-host-language* nil)
+  (assert-eq (format nil "parse-args bad --console-language ~A" name) (parse-args) 0)
+  (assert-eq (format nil "lang-parse-arg bad --console-language ~A" name) (lang-parse-arg *opt-console-language*) -1)
+  (let ((err (with-output-to-string (*standard-output*)
+               (assert-eq (format nil "lang-check bad --console-language ~A" name) (lang-check) -1))))
+    (unless (search "--console-language: unknown language" err)
+      (error "FAIL bad --console-language ~A: unexpected error ~S" name err))))
+
+(defun check-summary (label jp-p want-substr)
+  (let ((out (with-output-to-string (*standard-output*)
+               (say-console-language jp-p))))
+    (unless (search want-substr out)
+      (error "FAIL summary ~A: expected ~S in ~S" label want-substr out))))
 
 (defun test-lang-main ()
   ;; Default when --language is omitted
@@ -138,6 +173,52 @@
   (assert-eq "xbox ko" (lang-xbox +lang-ko+) 7)
   (assert-eq "xbox zh-CN" (lang-xbox +lang-zh-cn+) 8)
   (assert-eq "xbox pt-BR" (lang-xbox +lang-pt-br+) 9)
+
+  ;; --console-language with PS2-style names and additional languages
+  (dolist (pair '(("japanese" 0) ("english" 1) ("french" 2) ("german" 3)
+                  ("italian" 4) ("spanish" 5) ("chinese" 6) ("korean" 7)
+                  ("dutch" 8) ("portuguese" 9) ("russian" 10) ("pt-BR" 17)))
+    (check-console-lang-cli (first pair) (second pair)))
+  (check-console-lang-bad "latin")
+
+  ;; --console-language auto asks the host's language first, then falls back to region
+  (setq lib::*ref-host-args* (list "--console-language" "auto" "test.img")
+        *opt-image* arg-none *opt-language* arg-none *opt-console-language* arg-none
+        *ref-host-language* "fr_FR.UTF-8")
+  (assert-eq "auto parse-args" (parse-args) 0)
+  (assert-eq "auto lang-check" (lang-check) 0)
+  (when (lang-explicit-p) (error "FAIL auto lang-explicit-p: expected NIL"))
+  (assert-eq "auto host fr_FR.UTF-8" (lang-id-with-region 1) +lang-fr+)
+  (check-summary "auto host fr" 1 "run: console language french (auto: host language)")
+
+  ;; Host locale parsing: encoding/modifier stripping, regional variants, primary subtag fallback, C/POSIX ignored
+  (dolist (pair '(("ja_JP.UTF-8" 0) ("en-GB" 12) ("fr-CA" 13) ("es_MX.UTF-8" 14)
+                  ("zh_TW.UTF-8" 11) ("zh-Hans-CN" 15) ("zh-Hant-TW" 16) ("pt_BR" 17)
+                  ("de_AT@euro" 3) ("en-AU" 1) ("C" -1) ("POSIX" -1) ("" -1)))
+    (setq *ref-host-language* (first pair))
+    (assert-eq (format nil "host ~A" (first pair)) (lang-host-id) (second pair)))
+
+  ;; Fallback to region when host locale is unset/C/POSIX
+  (setq *ref-host-language* "C")
+  (assert-eq "auto fallback jp disc" (lang-id-with-region 1) +lang-ja+)
+  (assert-eq "auto fallback non-jp disc" (lang-id-with-region 0) +lang-en-us+)
+  (check-summary "auto jp disc" 1 "run: console language japanese (auto: the disc is Japanese)")
+  (check-summary "auto default" 0 "run: console language english (auto: default english)")
+
+  ;; Explicit --console-language overrides host language and disc region
+  (setq lib::*ref-host-args* (list "--console-language" "spanish" "test.img")
+        *opt-image* arg-none *opt-language* arg-none *opt-console-language* arg-none
+        *ref-host-language* "ja_JP.UTF-8")
+  (assert-eq "explicit override parse" (parse-args) 0)
+  (assert-eq "explicit override id" (lang-id-with-region 1) +lang-es+)
+  (check-summary "explicit --console-language" 1 "run: console language spanish (--console-language)")
+
+  ;; Explicit --language summary reason
+  (setq lib::*ref-host-args* (list "--language" "de" "test.img")
+        *opt-image* arg-none *opt-language* arg-none *opt-console-language* arg-none
+        *ref-host-language* "ja_JP.UTF-8")
+  (assert-eq "explicit --language parse" (parse-args) 0)
+  (check-summary "explicit --language" 0 "run: console language german (--language)")
 
   (host-write-string "ok: --language parsing and console mappings")
   (host-newline)
