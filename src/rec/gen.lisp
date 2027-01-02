@@ -1239,8 +1239,14 @@
                      (t (if (isel::mentions-p e (list var)) #xFFFFFFFF 0)))))
       (walk expr)))
 
-  (defun plan-slot-shift (p slot)
-    "if scalar plan P computes SLOT >> k (k >= 0) with no other dependence, return k; else nil"
+  (defun plan-slot-shift (p slot memo)
+    "if scalar plan P computes SLOT >> k (k >= 0) with no other dependence, return k; else nil. MEMO (an EQ table) has
+     each part's answer for this SLOT"
+    (multiple-value-bind (v hit) (gethash p memo)
+      (if hit v (setf (gethash p memo) (plan-slot-shift-1 p slot memo)))))
+
+  (defun plan-slot-shift-1 (p slot memo)
+    "PLAN-SLOT-SHIFT of P itself, its parts' from MEMO"
     (cond ((and (consp p) (eq (car p) :leaf) (consp (second p)) (eq (car (second p)) :slot) (eq (second (second p)) slot))
            0)
           ((and (consp p) (eq (car p) :op) (eq (third p) :i64))
@@ -1248,7 +1254,7 @@
                   (var (gensym "S")) (hit nil) (sh0 nil) (multi nil))
              (loop for c in children for k in okinds for idx from 0
                    when (eq k :i64)
-                     do (let ((s (plan-slot-shift c slot)))
+                     do (let ((s (plan-slot-shift c slot memo)))
                           (when s
                             (if hit (setq multi t) (setq hit idx sh0 s)))))
              (when (and hit (not multi))
@@ -1268,10 +1274,7 @@
     "compile-time bitmask form (integer or static u32 form) of bits of SLOT read by PLAN"
     (let ((memo (make-hash-table :test 'eq))
           (shift-memo (make-hash-table :test 'eq)))
-      (labels ((get-shift (p)
-                 (multiple-value-bind (v hit) (gethash p shift-memo)
-                   (if hit v (setf (gethash p shift-memo) (plan-slot-shift p slot)))))
-               (walk (p)
+      (labels ((walk (p)
                  (cond ((or (null p) (atom p)) 0)
                        (t (multiple-value-bind (v hit) (gethash p memo)
                             (when hit (return-from walk v)))
@@ -1287,7 +1290,7 @@
                                      (let* ((okinds (fourth p)) (children (cddddr p))
                                             (var (gensym "S")) (extra nil) (rest-kids nil))
                                        (loop for c in children for k in okinds for idx from 0
-                                             for sh = (and (eq k :i64) (get-shift c))
+                                             for sh = (and (eq k :i64) (plan-slot-shift c slot shift-memo))
                                              do (if sh
                                                     (push (cons idx (if (= sh 0) var `(ash ,var ,(- sh)))) extra)
                                                     (push c rest-kids)))
@@ -3700,8 +3703,13 @@
                             (if (and (integerp uw) (<= 0 uw 63)) (1- (ash 1 uw)) all))))))
         (walk expr))))
 
-  (defun plan-nonzero-mask (p)
-    "conservative 64-bit mask of bits scalar plan P may set to 1, derived from tile bodies"
+  (defun plan-nonzero-mask (p &optional (memo (make-hash-table :test 'eq)))
+    "conservative 64-bit mask of bits scalar plan P may set to 1, derived from tile bodies. A plan is a DAG: MEMO (an EQ
+     table) has each part's answer, so a part that several others read is asked once"
+    (or (gethash p memo) (setf (gethash p memo) (plan-nonzero-mask-1 p memo))))
+
+  (defun plan-nonzero-mask-1 (p memo)
+    "PLAN-NONZERO-MASK of P itself, its parts' from MEMO"
     (let ((all #xFFFFFFFFFFFFFFFF))
       (case (car p)
         (:leaf (multiple-value-bind (n ok) (if (static-leaf-expr-p p) (static-const-eval (second p)) (values nil nil))
@@ -3709,7 +3717,7 @@
                      (logand n all)
                      (let ((uw (isel::uwidth (second p))))
                        (if (and (integerp uw) (<= 0 uw 63)) (1- (ash 1 uw)) all)))))
-        (:static (logior (plan-nonzero-mask (third p)) (plan-nonzero-mask (fourth p))))
+        (:static (logior (plan-nonzero-mask (third p) memo) (plan-nonzero-mask (fourth p) memo)))
         (:op
          (if (and (consp (second p)) (member (car (second p)) '(:cfout1 :ofout1 :cfout :ofout)))
              1
@@ -3729,7 +3737,7 @@
                                               (and (<= (- (ash 1 (1- w))) n) (< n (ash 1 (1- w)))))))
                                    (push (cons x n) values))
                                   (t
-                                   (push (cons x (if (eq k :i64) (plan-nonzero-mask c) all)) masks)))))
+                                   (push (cons x (if (eq k :i64) (plan-nonzero-mask c memo) all)) masks)))))
                      (expr-nonzero-mask (isel::simp (sublis values (getf tile :body))) masks))))))
         (t all))))
 
@@ -3796,12 +3804,13 @@
                       (cond ((and is-int (<= 0 sv 31)) (values (nth vi children) sv t))
                             (sv (values (nth vi children) sv nil)))))))))))))
 
-  (defun rmw-term-fits-mask-p (term clear-mask is-const)
-    "does scalar plan TERM only set bits inside CLEAR-MASK (integer if IS-CONST, else static u32 form)?"
+  (defun rmw-term-fits-mask-p (term clear-mask is-const &optional (memo (make-hash-table :test 'eq)))
+    "does scalar plan TERM only set bits inside CLEAR-MASK (integer if IS-CONST, else static u32 form)?
+     MEMO: PLAN-NONZERO-MASK's"
     (cond
       ((null term) t)
       (is-const
-       (let ((tm (plan-nonzero-mask term)))
+       (let ((tm (plan-nonzero-mask term memo)))
          (= (logand tm (lognot clear-mask)) 0)))
       (t
        (labels ((strip-wrap32 (e)
@@ -3824,7 +3833,7 @@
                          (consp cm) (eq (car cm) 'ash) (= (length cm) 3)
                          (equal (strip-sh (third cm)) (strip-sh sh)))
                 (multiple-value-bind (m0 ok) (static-const-eval (second cm))
-                  (and ok (= (logand (plan-nonzero-mask inner) (lognot m0)) 0)))))
+                  (and ok (= (logand (plan-nonzero-mask inner memo) (lognot m0)) 0)))))
             ;; Term is (AND x static-mask) with static-mask matching clear-mask
             (when (and (consp term) (eq (car term) :op) (eq (third term) :i64))
               (let* ((okinds (fourth term)) (children (cddddr term))
@@ -3861,7 +3870,7 @@
                                  (or (and (eq x a) (eq y b)) (and (eq x b) (eq y a))))
                         (values (nth i0 children) (nth i1 children)))))))))))))
 
-  (defun plan-rmw-leaf-steps (plan slot width)
+  (defun plan-rmw-leaf-steps (plan slot width &aux (memo (make-hash-table :test 'eq)))
     "if scalar PLAN for (:slot SLOT WIDTH) (1 <= WIDTH <= 64) is a bitwise RMW chain over (:leaf (:slot SLOT))
      modifying pairwise-disjoint subsets of bits 0..31, return ((mask-form . term-or-nil) ...); else nil"
     (when (and (integerp width) (> width 0) (<= width 64))
@@ -3876,7 +3885,7 @@
                       (when l
                         (dolist (pair (list (cons l r) (cons r l)))
                           (multiple-value-bind (prev cm is-const) (and-mask-tile (car pair) width)
-                            (when (and prev (rmw-term-fits-mask-p (cdr pair) cm is-const))
+                            (when (and prev (rmw-term-fits-mask-p (cdr pair) cm is-const memo))
                               (multiple-value-bind (ok steps) (unwind prev)
                                 (when ok
                                   (return-from unwind (values t (append steps (list (cons cm (cdr pair)))))))))))))
