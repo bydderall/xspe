@@ -44,14 +44,20 @@ size for segment loading and stack construction. `main.lisp` reads the
 register file, stack pointer, PC and syscall registers from the ISA and ABI
 declarations. The board supplies its step and trap handling.
 
-Programs currently use the interpreter. Step D will make the recompiler the default.
+AArch64 and i386 use the recompiler by default when the build has a guest
+and host pair. Use `--interp` to step through every instruction. AArch64
+returns to the machine on an exception or at the instruction limit. The
+i386 decoder leaves traps and instructions outside a native block to the
+machine. ARM, RV64 and x86-64 programs still run in the interpreter.
 
 The `linux_program` CTest runs the configured target. The native Linux
 `linux_programs_<target>` tests each build and run one resolved target,
 using the build's xcc and its backends. The freestanding probe writes to
 both streams. A second program starts the xcc C library, uses malloc and
 free and prints a sum read back from the allocation. Both must exit with
-status 7 and match stdout and stderr exactly.
+status 7 and match stdout and stderr exactly in both modes. On recompiled
+builds the libc probe also checks that native instructions ran by default
+and that the interpreter entered no blocks.
 
 ## Process memory
 

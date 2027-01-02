@@ -31,4 +31,10 @@ if(log MATCHES "cpu recompiled")
         message(FATAL_ERROR "${TRIPLE} did not run native instructions: ${log}")
     endif()
     message(STATUS "${TRIPLE}: ${CMAKE_MATCH_0}")
+    execute_process(COMMAND "${KIT}" --audio none --unpaced --log 1 --interp "${OUT}-libc"
+        RESULT_VARIABLE status OUTPUT_VARIABLE log ERROR_VARIABLE err TIMEOUT 30)
+    if(NOT status STREQUAL "7" OR NOT log MATCHES "entered 0," OR
+       NOT log MATCHES "instructions in blocks 0, native 0")
+        message(FATAL_ERROR "${TRIPLE} --interp exited ${status}: ${log} ${err}")
+    endif()
 endif()
