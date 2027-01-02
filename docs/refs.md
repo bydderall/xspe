@@ -4503,6 +4503,32 @@ The OpenHCI controller (src/dev/usb/ohci) is [OHCI], under the PS2 above.
   completion code bit taken from it was checked against [FBSDUSB], and
   the values the specification leaves to the implementation are
   [QEMU]'s.*
+- **[USB32]** USB Implementers Forum. *Universal Serial Bus 3.2
+  Specification*, Revision 1.0, September 2017 (*unverified*: public
+  specification, sections cited by number): Chapter 9 device framework
+  (`GET_INTERFACE` 9.4.4, `SET_INTERFACE` 9.4.10, `SET_SEL` 9.4.12,
+  Device/BOS/SuperSpeed Endpoint Companion descriptors 9.6.1, 9.6.2,
+  9.6.7), for src/dev/usb/core and src/dev/net/ax88179.
+- **[AX88179]** ASIX Electronics Corporation. *AX88179 USB 3.0 to
+  10/100/1000M Gigabit Ethernet Controller Datasheet* (public product
+  datasheet; *unverified* revision): VID `0B95h`, PID `1790h`, endpoints
+  `81h` (Interrupt IN), `82h` (Bulk IN) and `03h` (Bulk OUT), BOS and
+  FS/HS/SS descriptors, checksum offload engine, multicast filter and
+  PHY/EEPROM/eFuse interface, for src/dev/net/ax88179.
+- **[LINUXAX88179]** The Linux kernel, tag v6.12 (GPL-2.0, read for facts,
+  nothing copied): `drivers/net/usb/ax88179_178a.c`: vendor commands
+  (`AX_ACCESS_MAC`, `AX_ACCESS_PHY`, `AX_ACCESS_EEPROM`, `AX_ACCESS_EFUS`,
+  `AX_RELOAD_EEPROM_EFUSE`), MAC register offsets and flags (`02h..55h`),
+  internal PHY ID `03h` and `GMII_PHY_PHYSR` (`11h`), TX 8-byte header
+  and `0x80008000` padding flag, RX multi-frame footer and per-packet
+  headers (`AX_RXHDR_*`), `AX_RX_CTL_IPE` 2-byte IP alignment, and 8-byte
+  interrupt status packet (`ax88179_int_data`, `AX_INT_PPLS_LINK`), for
+  src/dev/net/ax88179.
+- **[FBSDAXGE]** FreeBSD 15.1-RELEASE (BSD-2-Clause, read for facts,
+  nothing copied): `sys/dev/usb/net/if_axge.c` and `if_axgereg.h`: MAC
+  register names (`AXGE_PLSR`, `AXGE_RCR`, `AXGE_MSR`, `AXGE_EPPRCR`,
+  `AXGE_CSCR`, `AXGE_RXCOE`, `AXGE_TXCOE`), TX `DICF` checksum-disable
+  control, and multi-frame RX parsing, for src/dev/net/ax88179.
 - **[FBSDUSB]** FreeBSD 15.1-RELEASE-p6, `/usr/src/sys/dev/usb/controller`,
   BSD-2-Clause: `ehcireg.h` (SHA-256
   `b5e0ee3cdde82b0357f0a58169ac295ac1b95ac4aa38f3ceead54df625c3a6ac`) and
