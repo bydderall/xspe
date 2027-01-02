@@ -654,3 +654,13 @@ xspe_lower_run(lower_lib_libc6 lib_libc6 ${lib_libc6})
 # read when a compiler is built: no run-time code, so no lowered run
 include(${PROJECT_SOURCE_DIR}/src/lib/libcxx/files.cmake)
 xspe_eval_test(lib_libcxx ${XSPE_CORE} ${XSPE_LIBCXX} ${CMAKE_CURRENT_LIST_DIR}/libcxx.lisp)
+# Static VNet (src/lib/netstack.lisp, src/lib/vnet.lisp) and DEFNET-PORT over RTL8139: ARP, DHCP (no DNS),
+# gateway ICMP echo, closed-by-default allow refusals (TCP RST / ICMP 3/13), open-net negative check,
+# loopback-only TCP forwards, TX ring drain on tick and RX backpressure
+set(xspe_vnet_saved ${XSPE_LISP})
+set(XSPE_LISP)
+include(${PROJECT_SOURCE_DIR}/src/dev/dev/files.cmake)
+include(${PROJECT_SOURCE_DIR}/src/dev/net/rtl8139/files.cmake)
+set(xspe_vnet_files ${XSPE_LISP})
+set(XSPE_LISP ${xspe_vnet_saved})
+xspe_eval_test(lib_vnet ${XSPE_CORE} ${XSPE_LIB} ${xspe_vnet_files} ${CMAKE_CURRENT_LIST_DIR}/vnet.lisp)

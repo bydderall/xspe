@@ -157,9 +157,7 @@
                 i (+ i 2)))
         (when (< i len)
           (setq sum (+ sum (ash (vn-buf-rd8 d +st-tx-buf+ i) 8))))
-        (loop while (> sum #xFFFF) do
-          (setq sum (+ (logand sum #xFFFF) (ash sum -16))))
-        (let ((cs (logand (lognot sum) #xFFFF)))
+        (let ((cs (inet-csum-fold sum)))
           (declare (type u32 cs))
           (vn-buf-wr8 d +st-tx-buf+ cso (logand (ash cs -8) #xFF))
           (vn-buf-wr8 d +st-tx-buf+ (1+ cso) (logand cs #xFF))))))
@@ -251,13 +249,18 @@
         1))))
 
 (defun virtnet-receive (d buf len)
-  "Inject an incoming Ethernet frame BUF[0..LEN) into virtio-net D -> 1 accepted/delivered, 0 dropped."
+  "Inject an incoming Ethernet frame BUF[0..LEN) into virtio-net D -> 1 accepted/delivered, 0 busy/dropped."
   (declare (type vio d) (type (simple-array u8 (4096)) buf) (type u32 len))
   (when (or (= len 0) (> len +vn-max-pkt+)) (return-from virtnet-receive 0))
+  (when (/= (vn-st d +st-rx-pend+) 0)
+    (vn-deliver-rx-staged d 0)
+    (when (/= (vn-st d +st-rx-pend+) 0)
+      (return-from virtnet-receive 0)))
   (unless (vn-rx-accept-p d buf len) (return-from virtnet-receive 0))
   (dotimes (i len) (vn-buf-wr8 d +st-rx-buf+ i (aref buf i)))
   (vn-set-st d +st-rx-pend+ len)
-  (if (= (vn-deliver-rx-staged d 0) 1) 1 1))
+  (vn-deliver-rx-staged d 0)
+  1)
 
 ;;; ---- TX & Control Virtqueues ([VIRTIO12] 5.1.6.2, 5.1.6.5) ----------------------------------
 

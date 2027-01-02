@@ -1,0 +1,93 @@
+ok ARP reply queued
+ok ARP reply EtherType
+ok ARP reply opcode=2
+ok ARP reply SPA=10.0.2.2
+ok ARP reply TPA=10.0.2.15
+ok DHCP OFFER queued
+ok DHCP OFFER YIADDR=10.0.2.15
+ok DHCP OFFER SIADDR=10.0.2.2
+ok DHCP OFFER has Router (opt 3)
+ok DHCP OFFER omits DNS (opt 6)
+ok DHCP ACK queued
+ok DHCP ACK omits DNS (opt 6)
+ok DHCP lease active
+ok ICMP echo reply queued
+ok ICMP echo reply type=0
+ok ICMP echo reply id
+ok ICMP echo reply seq
+ok ICMP echo reply checksum valid
+ok outside TCP SYN refused
+ok outside TCP gets RST
+ok outside TCP flags=RST|ACK
+ok outside TCP ack=seq+1
+ok outside TCP IP csum valid
+ok local LAN TCP SYN refused
+ok local LAN TCP gets RST
+ok local LAN TCP flags=RST|ACK
+ok gateway TCP SYN refused
+ok gateway TCP SYN gets RST
+ok DNS UDP refused
+ok DNS UDP gets ICMP 3/13
+ok ICMP type=3
+ok ICMP code=13 (admin prohib)
+ok ICMP csum valid
+ok DNS UDP refused
+ok DNS UDP gets ICMP 3/13
+ok ICMP type=3
+ok ICMP code=13 (admin prohib)
+ok ICMP csum valid
+ok spoofed DHCP to outside IP refused
+ok spoofed DHCP gets ICMP 3/13
+ok 802.1Q 1522-byte frame accepted by card
+ok 1523-byte oversize frame dropped by card
+ok closed VNet opened 0 sockets
+ok closed VNet made 0 host calls
+ok loopnet TCP server bind
+ok loopnet TCP server listen
+ok loopnet UDP server bind
+ok without allow, TCP SYN opened socket
+ok open stack replied SYN+ACK
+ok SYN+ACK acks guest SYN
+ok server accepted guest TCP
+ok server recv 4 bytes
+ok server got '0123'
+ok server send 2 bytes
+ok guest received PSH+ACK
+ok host close sent FIN+ACK to guest
+ok UDP server recv 5 bytes
+ok UDP server got 'abcde'
+ok UDP server echo 1 byte
+ok guest got UDP echo
+ok rule-net refuses unlisted port 18083
+ok rule-net opened 0 sockets on refusal
+ok rule-net allows listed port 18082
+ok parse tcp:19090:8080 host
+ok parse tcp:19090:8080 guest
+ok reject udp forward
+ok reject port 0
+ok forward-add ok
+ok forward listener opened
+ok forward bound strictly to 127.0.0.1
+ok forward bound to host port 19090
+ok host client connects to loopback forward
+ok guest received inbound SYN
+ok inbound SYN dst port=8080
+ok inbound SYN src ip=gateway
+ok stack completed inbound handshake with ACK
+ok host sends 'OK'
+ok guest got 'OK' from host
+ok loaded sends TCP RST for active conn
+ok RTL8139 MAC byte 0 from card node
+ok RTL8139 MAC byte 5 from card node
+ok TX register write enqueued 1 frame in ring
+ok TX register write did NOT run stack
+ok TX register write did NOT touch RX
+ok tick drained TX ring
+ok tick ran stack ARP reply
+ok RX backpressure kept frame on 0
+ok frame still held in stack RXQ
+ok next tick delivered held ARP reply to RTL8139
+ok stack RXQ now empty
+ok TX ring capped at RTL8139 :tx-queue 16
+ok TX ring overflow dropped 2 frames
+[exit 0]

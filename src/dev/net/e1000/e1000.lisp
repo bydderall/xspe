@@ -304,20 +304,6 @@
 
 ;;; ---- Checksum & Ethernet CRC helpers --------------------------------------------------------
 
-(defun inet-csum-add (buf start end)
-  "16-bit one's complement sum of BUF[START..END) in big-endian 16-bit words."
-  (declare (type (simple-array u8 (16384)) buf) (type u32 start end))
-  (let ((sum 0) (i start))
-    (declare (type u32 sum i))
-    (loop while (< (1+ i) end) do
-      (setq sum (+ sum (logior (ash (aref buf i) 8) (aref buf (1+ i))))
-            i (+ i 2)))
-    (when (< i end)
-      (setq sum (+ sum (ash (aref buf i) 8))))
-    (loop while (> sum #xFFFF) do
-      (setq sum (+ (logand sum #xFFFF) (ash sum -16))))
-    (logand (lognot sum) #xFFFF)))
-
 (defun e1000-put-csum (buf start end cso)
   (declare (type (simple-array u8 (16384)) buf) (type u32 start end cso))
   (when (and (< start end) (<= (+ cso 2) end))

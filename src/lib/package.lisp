@@ -326,6 +326,41 @@
     #:net-rname #:net-rname-begin #:net-rname-end #:net-name-ipv4 #:define-net-bytes
     ;; network card declaration (netcard.lisp)
     #:define-net-card #:net-card-info #:net-card-list #:*net-cards*
+    ;; VNet stack & uplink nodes (netstack.lisp)
+    #:+vnet-buf-size+ #:+vnet-frame-min+ #:+vnet-frame-max+ #:+vnet-rxq-slots+
+    #:+eth-ipv4+ #:+eth-arp+ #:+eth-vlan+
+    #:+ip-proto-icmp+ #:+ip-proto-tcp+ #:+ip-proto-udp+
+    #:+icmp-echo-reply+ #:+icmp-dst-unreach+ #:+icmp-echo-req+ #:+icmp-code-admin-prohib+
+    #:+tcp-fin+ #:+tcp-syn+ #:+tcp-rst+ #:+tcp-psh+ #:+tcp-ack+
+    #:+dhcp-server-port+ #:+dhcp-client-port+ #:+dhcp-magic+
+    #:+dhcp-discover+ #:+dhcp-offer+ #:+dhcp-request+ #:+dhcp-ack+ #:+dhcp-release+
+    #:nbuf-be16 #:nbuf-be32 #:nbuf-put-be16 #:nbuf-put-be32
+    #:inet-csum-fold #:inet-csum-sum #:inet-csum-add #:inet-pseudo-sum
+    #:vnet-cidr-mask #:vnet-eth-hdr-len #:vnet-eth-type
+    #:vnet-rxq #:make-vnet-rxq #:vnet-rxq-count #:vnet-rxq-dropped
+    #:vnet-rxq-reset #:vnet-rxq-push #:vnet-rxq-peek #:vnet-rxq-pop
+    #:vnet-write-eth-ipv4 #:vnet-build-tcp-rst #:vnet-build-icmp-prohib
+    #:vnet-uplink #:make-vnet-uplink #:vnet-uplink-opened #:vnet-uplink-closed #:vnet-uplink-active
+    #:vnet-uplink-tx-dropped #:vnet-uplink-rx-frames #:vnet-uplink-reset
+    #:vnet-uplink-open #:vnet-uplink-close #:vnet-uplink-out #:vnet-uplink-in #:vnet-uplink-tick
+    #:vnet-stack #:make-vnet-stack #:vnet-stack-net-ip #:vnet-stack-netmask
+    #:vnet-stack-gw-ip #:vnet-stack-lease-ip #:vnet-stack-dns-ip
+    #:vnet-stack-gw-mac #:vnet-stack-guest-mac #:vnet-stack-lease-active
+    #:vnet-stack-uplink #:vnet-stack-rxq #:vnet-stack-fwd-sock
+    #:vnet-stack-arp-replies #:vnet-stack-icmp-replies #:vnet-stack-dhcp-offers #:vnet-stack-dhcp-acks
+    #:vnet-stack-tcp-opened #:vnet-stack-udp-opened #:vnet-stack-fwd-accepted #:vnet-stack-dropped
+    #:vnet-stack-configure #:vnet-stack-reset #:vnet-stack-clear-forwards #:vnet-stack-forward-add
+    #:vnet-stack-loaded #:vnet-stack-out #:vnet-stack-in #:vnet-stack-tick
+    ;; VNet card/allow nodes, DEFVNET and DEFNET-PORT (vnet.lisp)
+    #:vnet-card #:make-vnet-card #:vnet-card-mac #:vnet-card-link
+    #:vnet-card-tx-frames #:vnet-card-rx-frames #:vnet-card-tx-dropped #:vnet-card-rx-dropped
+    #:vnet-card-configure #:vnet-card-reset #:vnet-card-out #:vnet-card-in #:vnet-card-tick
+    #:vnet-allow #:make-vnet-allow #:vnet-allow-rule-count #:vnet-allow-rxq
+    #:vnet-allow-allowed #:vnet-allow-refused #:vnet-allow-rst-sent #:vnet-allow-icmp-prohib-sent
+    #:vnet-allow-rx-frames #:vnet-allow-configure #:vnet-allow-clear-rules #:vnet-allow-add-rule
+    #:vnet-allow-reset #:vnet-allow-out #:vnet-allow-in #:vnet-allow-tick
+    #:vnet-parse-forward #:net-ports-present-p #:vnet-info #:*vnets* #:*net-ports*
+    #:defvnet #:defnet-port
     ;; ISO 9660 (iso.lisp)
     #:iso-sector #:*iso-raw-size* #:*iso-raw-skip* #:*iso-chd* #:*iso-chd-stride* #:*iso-handle* #:*iso-sectors* #:*iso-buf* #:*iso-root-lba* #:*iso-root-size*
     #:*iso-joliet-wanted* #:*iso-joliet*
