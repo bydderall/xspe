@@ -308,6 +308,7 @@
   (declare (type (unsigned-byte 64) addr))
   (let ((d (dec-datum-at addr 1)))
     (declare (type (unsigned-byte 32) d))
+    (when (and (/= d 0) (= (dy-type d) 0)) (setf (dy-type d) (dec-type-at addr)))
     (cond ((= d 0) (dec-em-plain +dec-em-bytes+ 0))
           ((/= (dy-type d) 0) (dy-type d))
           ((and (/= (dy-size d) 0) (<= (dy-size d) 8) (= (logcount (dy-size d)) 1))
