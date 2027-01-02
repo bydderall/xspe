@@ -880,7 +880,7 @@
       (declare (type u8 ci))
       (when (< ci +rec-nvscratch+)
         (setq *rec-vfree* (logand *rec-vfree* (lognot (ash 1 ci))))
-        (when (>= ci *rec-nvtemp*) (setq *rec-nvtemp* (1+ ci)))
+        (rec-vheld-note)
         (return-from rec-vslot-want (aref *rec-vscratch* ci)))))
   +no-reg+)
 
