@@ -799,6 +799,13 @@
     (declare (type u8 a))
     (if (/= a +no-reg+) a (rec-vslot-want (rec-gpr-off g)))))
 
+(defun rec-vheld-note ()
+  "*REC-NVTEMP*: the most scratch registers that the instruction held at once. A cached one that nothing holds is free"
+  (let ((n (logcount (logand (- (ash 1 +rec-nvscratch+) 1) (lognot *rec-vfree*)))))
+    (declare (type u8 n))
+    (when (> n *rec-nvtemp*) (setq *rec-nvtemp* n)))
+  nil)
+
 (defun rec-vtemp ()
   "a vector temporary for the current guest instruction: prefer empty free scratch, then clean LRU, then dirty LRU"
   (let ((i (rec-vc-pick-victim)))
@@ -811,7 +818,7 @@
       (setq *rec-vc-valid* (logand *rec-vc-valid* (lognot (ash (the u32 1) i))))
       (setf (aref *rec-vc-off* i) +rec-vc-none+))
     (setq *rec-vfree* (logand *rec-vfree* (lognot (ash 1 i))))
-    (when (>= i *rec-nvtemp*) (setq *rec-nvtemp* (1+ i)))
+    (rec-vheld-note)
     (aref *rec-vscratch* i)))
 
 (defun rec-vtemp-free (r keep)
@@ -884,7 +891,7 @@
               *rec-vc-tick* (wrap 32 (+ *rec-vc-tick* 1))
               *rec-vc-hits* (wrap 64 (+ *rec-vc-hits* 1)))
         (setf (aref *rec-vc-lru* ci) *rec-vc-tick*)
-        (when (>= ci *rec-nvtemp*) (setq *rec-nvtemp* (1+ ci)))
+        (rec-vheld-note)
         (return-from rec-vslot-in (aref *rec-vscratch* ci))))
     (let ((vi (rec-vc-pick-victim)))
       (declare (type u8 vi))
@@ -898,7 +905,7 @@
           (setf (aref *rec-vc-off* vi) off
                 (aref *rec-vc-width* vi) 128
                 (aref *rec-vc-lru* vi) *rec-vc-tick*)
-          (when (>= vi *rec-nvtemp*) (setq *rec-nvtemp* (1+ vi)))
+          (rec-vheld-note)
           (rec-vctx-load r off)
           (setq *rec-vctx-loads* (wrap 64 (+ *rec-vctx-loads* 1)))
           (return-from rec-vslot-in r)))))
@@ -1228,7 +1235,7 @@
                    *rec-vc-tick* (wrap 32 (+ *rec-vc-tick* 1))
                    *rec-vc-hits* (wrap 64 (+ *rec-vc-hits* 1)))
              (setf (aref *rec-vc-lru* ci) *rec-vc-tick*)
-             (when (>= ci *rec-nvtemp*) (setq *rec-nvtemp* (1+ ci)))
+             (rec-vheld-note)
              (return-from rec-fslot-in (aref *rec-vscratch* ci)))))
        (setq *rec-vctx-loads* (wrap 64 (+ *rec-vctx-loads* 1)))
        (rec-fstate-in off width))))

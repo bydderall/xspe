@@ -151,7 +151,7 @@
 (defparameter *rec-ntemp* 0 "scratch registers taken by the current guest instruction")
 (defparameter *rec-nvtemp* 0
   "XMM scratch registers taken by the current guest instruction: the most it held at once, as *rec-ntemp*
-   (rec-vtemp takes the first free one; spillsat.lisp compares it with gen.lisp's count)")
+   (rec-vheld-note; spillsat.lisp compares it with gen.lisp's count)")
 (declaim (type u8 *rec-aot-object*))
 (defparameter *rec-aot-object* 0
   "1: an object that only its own entries lead into: no table of its blocks, and no frame of the host's is ever dropped")
