@@ -1759,6 +1759,8 @@
 (defun aot-fix-at-at  (k) (declare (type u32 k)) (mem-read 32 (+ *aot-fix-ea* (ash (the u64 k) 4) 8)))
 (defun aot-fix-add-at (k) (declare (type u32 k)) (mem-read 8  (+ *aot-fix-ea* (ash (the u64 k) 4) 12)))
 (defun aot-fix-set-at (k at) (declare (type u32 k at)) (mem-write 32 (+ *aot-fix-ea* (ash (the u64 k) 4) 8) at) nil)
+(defconstant +aot-settled+ 17 "the kind of a jump that AOT-VENEERS has patched")
+(defun aot-fix-settle (k) (declare (type u32 k)) (mem-write 8 (+ *aot-fix-ea* (ash (the u64 k) 4) 12) +aot-settled+) nil)
 
 (defun aot-fix (at pc &optional (add 0))
   "the rel32 at AT of .text goes to the block at PC (aot-link-all), ADD bytes past its entry"
@@ -3036,18 +3038,21 @@
     (dotimes (i 4) (mem-write 8 (+ *aot-text-ea* at i) (ldb (byte 8 (* 8 i)) v))))
   nil)
 
+(defun aot-cold-target (kind)
+  "where a jump of KIND to a shared cold stub goes, once the stubs are written for the last time: an offset in .text"
+  (declare (type u8 kind))
+  (case kind
+    (6 *aot-epilogue-off*) (7 *aot-indmiss-off*) (9 *aot-slowret-off*) (10 *aot-indjump-off*) (11 *aot-farjump-off*)
+    (12 *aot-limit-off*) (t #xFFFFFFFF)))
+
 (defun aot-link-all ()
   "patch every recorded jump/call between blocks and into shared cold stubs, once all blocks are placed in .text"
   (dotimes (k (min *aot-nfix* *aot-max-fixes*))
     (let ((at (aot-fix-at-at k)) (pc (aot-fix-pc-at k)) (kind (aot-fix-add-at k)))
       (declare (type u32 at) (type u64 pc) (type u8 kind))
       (case kind
-        (6 (aot-jump-write at *aot-epilogue-off*))
-        (7 (aot-jump-write at *aot-indmiss-off*))
-        (9 (aot-jump-write at *aot-slowret-off*))
-        (10 (aot-jump-write at *aot-indjump-off*))
-        (11 (aot-jump-write at *aot-farjump-off*))
-        (12 (aot-jump-write at *aot-limit-off*))
+        (17 nil)                        ; +aot-settled+
+        ((6 7 9 10 11 12) (aot-jump-write at (aot-cold-target kind)))
         (16                             ; aot-fresh-entries has made it
           (aot-jump-write at (1- (wrap 32 (mem-read 32 (aot-unit-at 1 (floor (- pc *aot-base*) 8)))))))
         (14
@@ -3100,7 +3105,8 @@
 ;;; ---- veneers for short branches -------------------------------------------------------------------
 ;; A conditional branch reaches less far (A64: 1 MiB) than .text may be long. Before bytes go into .text, each
 ;; branch that could not reach past them, and does not reach a target already written, is turned to a jump
-;; written here, which reaches all of .text; the code before it goes on past it.
+;; written here, which reaches all of .text; the code before it goes on past it. Once more at the end: a branch of
+;; the last MiB may go back further than it reaches.
 
 (defconstant +aot-veneer-slack+ 1024
   "bytes that may come before the bytes that AOT-VENEERS is told of: an alignment, --place's padding (448) and
@@ -3120,9 +3126,9 @@
   (dotimes (i (aot-patch-bytes))
     (elfout:elf-text-byte (ldb (byte 8 (* 8 (if (aot-host-be-p) (- (- (aot-patch-bytes) 1) i) i))) w))))
 
-(defun aot-veneers (size)
-  "called before SIZE more bytes go into .text"
-  (declare (type u32 size))
+(defun aot-veneers (size &optional (last 0))
+  "called before SIZE more bytes go into .text, and with LAST 1 when every block and stub is there"
+  (declare (type u32 size) (type u8 last))
   (when (and (/= (rec-aot-veneer-word) 0) (not (aot-jump-reloc-p)))
     ;; a block's trailing jump may have been taken back, and its note with it
     (setq *aot-veneer-k* (min *aot-veneer-k* *aot-nfix*))
@@ -3139,16 +3145,18 @@
                  (let ((e (case kind
                             (5 (aot-inner-at (aot-fix-pc-at k)))
                             ((0 3 8) (aot-outer-target (aot-fix-pc-at k) kind))
-                            (t 0))))
+                            (t (if (= last 1) (wrap 32 (1+ (aot-cold-target kind))) 0)))))
                    (declare (type u32 e))
-                   (unless (and (/= e 0) (aot-reaches-p at (1- e)))
-                     (let ((over elfout:*elf-ntext*))
-                       (declare (type u32 over))
-                       (aot-text-word-put (rec-aot-veneer-word))
-                       (aot-text-word-put (rec-aot-veneer-word))
-                       (aot-jump-write over (+ over (* 2 (aot-patch-bytes))))
-                       (aot-jump-write at (+ over (aot-patch-bytes)))
-                       (aot-fix-set-at k (+ over (aot-patch-bytes)))))))
+                   (if (and (/= e 0) (aot-reaches-p at (1- e)))
+                       ;; to this one: a short return may be written once more, further on (AOT-WRITE-BLOCKS)
+                       (progn (aot-jump-write at (1- e)) (aot-fix-settle k))
+                       (let ((over elfout:*elf-ntext*))
+                         (declare (type u32 over))
+                         (aot-text-word-put (rec-aot-veneer-word))
+                         (aot-text-word-put (rec-aot-veneer-word))
+                         (aot-jump-write over (+ over (* 2 (aot-patch-bytes))))
+                         (aot-jump-write at (+ over (aot-patch-bytes)))
+                         (aot-fix-set-at k (+ over (aot-patch-bytes)))))))
                (setq *aot-veneer-k* (+ k 1)))))
   nil)
 
@@ -6463,6 +6471,7 @@
            (setq *rec-aot-frame* 0)))
     (setq *rec-mem-flat* 0 *rec-aot* 0 *rec-aot-data-be* 0 *rec-aot-frame* 0 *rec-aot-internal* 0 *rec-aot-extra-n* 0)
     (rec-aot-fp-reset-fn)
+    (aot-veneers +aot-veneer-long+ 1)
     (aot-fns)
     (when (= *aot-tu-obj* 1) (aot-fresh-entries))
     (when (and (= *aot-tu-obj* 1) (/= *aot-table-used* 0))
