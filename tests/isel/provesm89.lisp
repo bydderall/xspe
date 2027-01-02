@@ -28,8 +28,16 @@
     (format t "no-trap: f2i64-ir with f2i-ir's plan: ~(~A~)~%" (car no-trap))
     (unless (and (eq (car no-trap) :refuted) (member :host-tile-traps no-trap))
       (error "isel_prove_sm89 FAILED: a tile that traps where the guest does not was not refuted")))
-  (unless (= (count :proved rows :key #'caadr) (length rows))
-    (error "isel_prove_sm89 FAILED: unexpected non-proved identity coverings")))
+  ;; taken on their samples: MUFU's table is no operation of the prover's, and FRND's host form may give any NaN there
+  (let ((left (loop for r in rows
+                    unless (or (eq (caadr r) :proved)
+                               (and (member (caadr r) '(:unknown :unsupported))
+                                    (member (first r) '(isa.nvsass::mufu-rr isa.nvsass::mufu-ir isa.nvsass::mufu-cr
+                                                        isa.nvsass::frnd-rr isa.nvsass::frnd-ir isa.nvsass::frnd-cr
+                                                        isa.nvsass::frnd64-ir isa.nvsass::frnd64-cr))))
+                      collect (first r))))
+    (when left
+      (error "isel_prove_sm89 FAILED: identity coverings without a proof, not known to have none: ~(~{~A~^ ~}~)" left))))
 
 (let ((alt-rows (prove-sm89-scalar-tiles)))
   (prove-report "sm89 scalar tile alternatives" alt-rows)

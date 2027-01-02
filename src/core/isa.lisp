@@ -221,7 +221,9 @@
       (multiple-value-bind (mask match fields excludes) (parse-encoding encoding (isa-word-bits info))
         (let ((old (gethash name (isa-insns-by-name info)))
               (new (make-insn-info :name name :isa isa :encoding encoding :mask mask
-                                   :match match :fields fields :excludes excludes :asm asm :doc doc :body body
+                                   :match match :fields fields :excludes excludes :asm asm :doc doc
+                                   ;; a reader of bodies meets one vocabulary (DEFINSN's function is BODY as written)
+                                   :body (desugar-1-step body)
                                    :operands operands :props props
                                    :fn (insn-fn-name isa name))))
           (if old
@@ -828,6 +830,29 @@
                    (when (null (cdr (last x))) (mapc #'walk x)))))
         (walk body))
       (remove-if-not (lambda (f) (member f out)) fields)))
+
+  (defun undecided-field-calls (isa)
+    "an instruction set's own functions that ISA's bodies call on the word's fields and constants alone and that are not
+     pure (PURE-OP-P), declared effects left out: each (function . instructions). A reader of bodies takes such a call for
+     an operand though the word decides it; a test that it stands in is then no choice of the translation. A hook that
+     reads the guest at a constant place is rightly one"
+    (let ((out nil))
+      (dolist (insn (isa-insn-list isa) (nreverse out))
+        (let ((fields (insn-fields insn)))
+          (labels ((word-p (x)
+                     (cond ((atom x) (or (not (symbolp x)) (constantp x) (and (assoc x fields) t)))
+                           ((eq (car x) 'quote) t)
+                           (t (and (symbolp (car x)) (fboundp (car x)) (null (cdr (last x))) (every #'word-p (cdr x))))))
+                   (walk (x)
+                     (when (and (consp x) (not (eq (car x) 'quote)))
+                       (let ((f (car x)))
+                         (when (and (symbolp f) (cdr x) (fboundp f) (not (macro-function f)) (symbol-package f)
+                                    (not (member (package-name (symbol-package f)) *declared-only-packages* :test #'string=))
+                                    (not (pure-op-p f)) (not (effect-op-p f)) (word-p x))
+                           (let ((seen (or (assoc f out) (car (push (list f) out)))))
+                             (pushnew (insn-name insn) (cdr seen)))))
+                       (loop for y = x then (cdr y) while (consp y) do (walk (car y))))))
+            (walk (insn-body insn)))))))
 
   (defun guest-combined-assumptions (base changes most &optional named)
     "BASE with every set of 2 to MOST of CHANGES ((field . value) ...) at once, no two on one field, and with

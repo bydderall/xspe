@@ -273,10 +273,10 @@ movzx.r32.r/m8: dest 1
 movzx.r64.r/m8: dest 1
 movzx.r32.r/m16: dest 1
 movzx.r64.r/m16: dest 1
-mul.r/m8: sf u, zf u, af u, pf u, implicit -
-mul.r/m16: sf u, zf u, af u, pf u, implicit -, implicit -
-mul.r/m32: sf u, zf u, af u, pf u, implicit 1, implicit 2
-mul.r/m64: sf u, zf u, af u, pf u, implicit 1, implicit 1
+mul.r/m8: sf u, zf u, af u, pf u, of -, cf -, implicit -
+mul.r/m16: sf u, zf u, af u, pf u, of 8, cf 8, implicit -, implicit -
+mul.r/m32: sf u, zf u, af u, pf u, of 5, cf 5, implicit 1, implicit 2
+mul.r/m64: sf u, zf u, af u, pf u, of 5, cf 5, implicit 1, implicit 1
 neg.r/m8: dest 5, sf 4, zf 5, pf -, of 5, af -, cf 10
 neg.r/m16: dest 6, sf 4, zf 5, pf -, of 5, af -, cf 10
 neg.r/m32: dest 2, sf 3, zf 4, pf -, of 5, af -, cf 9
@@ -542,12 +542,12 @@ shrx.r64a.r/m64.r64b: dest 2
 forms: 541
 dest: covered 311, not covered 157
 implicit: covered 7, not covered 11
-cf: covered 114, not covered 176
+cf: covered 117, not covered 177
 pf: covered 3, not covered 222, undefined 59
 af: covered 25, not covered 99, undefined 160
 zf: covered 118, not covered 125, undefined 17
 sf: covered 114, not covered 121, undefined 49
-of: covered 142, not covered 78, undefined 78
+of: covered 145, not covered 79, undefined 78
 form: unread 47
 andnpd.xmm.xmm/m128: w64 -
 andnps.xmm.xmm/m128: w32 -

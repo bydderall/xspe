@@ -17,3 +17,8 @@
                        name one (if (string= one other) "the same" other) (getf fm :gpr-width)
                        (getf fm :has-flags-p) (getf fm :unified-cc-p) (getf fm :hw-carry-widths)
                        (host-count fm 1))))))
+
+;; what the word decides and a reader of bodies is not let decide, by name (a hook's read of a fixed vector is rightly one)
+(let ((left nil))
+  (maphash (lambda (isa info) (declare (ignore info)) (setq left (append left (mapcar #'car (core:undecided-field-calls isa))))) core:*isas*)
+  (format t "calls on a word's fields alone left to run time: ~:[none~;~:*~{~(~A~)~^ ~}~]~%" left))

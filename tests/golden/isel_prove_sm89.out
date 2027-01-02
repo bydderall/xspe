@@ -16,6 +16,7 @@ shf-ri: proved
 shf-rc: proved
 shf-ir: proved
 shf-cr: proved
+isberd: proved
 f2ip: proved
 fadd-rr: proved, host float results no NaN
 fadd-ri: proved, host float results no NaN
@@ -30,11 +31,26 @@ ffma-ri: proved, host float results no NaN
 ffma-rc: proved, host float results no NaN
 ffma-ir: proved, host float results no NaN
 ffma-cr: proved, host float results no NaN
+mufu-rr: unsupported "an operation the prover does not know: F32-BITS"
+mufu-ir: unsupported "an operation the prover does not know: F32-BITS"
+mufu-cr: unsupported "an operation the prover does not know: F32-BITS"
 f2i-rr: proved
 f2i-ir: proved
 f2i-cr: proved
+i2f-ir: proved
+i2f-cr: proved
+frnd-rr: unknown "refuted only by a host float result the prover leaves free: run there the guest gives #x7FC00000 and the plan #xFFC00000; 1 of the plan's host float forms are fed operands whose IEEE result is a NaN: their results there are any value, here the complement of the primitive's (with the primitive's the sides agree)"
+frnd-ir: unknown "refuted only by a host float result the prover leaves free: run there the guest gives #x7FC00000 and the plan #xFFC00000; 1 of the plan's host float forms are fed operands whose IEEE result is a NaN: their results there are any value, here the complement of the primitive's (with the primitive's the sides agree)"
+frnd-cr: unknown "refuted only by a host float result the prover leaves free: run there the guest gives #x7FC00000 and the plan #xFFC00000; 1 of the plan's host float forms are fed operands whose IEEE result is a NaN: their results there are any value, here the complement of the primitive's (with the primitive's the sides agree)"
 f2i64-ir: proved
 f2i64-cr: proved
+i2f64-ir: proved
+i2f64-cr: proved
+frnd64-ir: unknown "refuted only by a host float result the prover leaves free: run there the guest gives #x7FC00000 and the plan #xFFC00000; 1 of the plan's host float forms are fed operands whose IEEE result is a NaN: their results there are any value, here the complement of the primitive's (with the primitive's the sides agree)"
+frnd64-cr: unknown "refuted only by a host float result the prover leaves free: run there the guest gives #x7FC00000 and the plan #xFFC00000; 1 of the plan's host float forms are fed operands whose IEEE result is a NaN: their results there are any value, here the complement of the primitive's (with the primitive's the sides agree)"
+i2fp-rr: proved
+i2fp-ir: proved
+i2fp-cr: proved
 hadd2-rr: proved
 hadd2-ri: proved
 hadd2-rc: proved
@@ -49,10 +65,10 @@ hfma2-rc: proved
 hfma2-ir: proved
 hfma2-cr: proved
 lds: proved
-sm89 -> sm89: 51 coverings, 51 proved, 0 refuted, 0 unknown, 0 unsupported
-sm89 -> sm89: 23 plans with a tile that can trap, 23 proved to trap only where the guest does
+sm89 -> sm89: 67 coverings, 59 proved, 0 refuted, 5 unknown, 3 unsupported
+sm89 -> sm89: 39 plans with a tile that can trap, 39 proved to trap only where the guest does
 sm89 -> sm89: 0 refuted coverings not accepted:
-sm89 -> sm89: 0 coverings accepted on samples alone, their proof unknown or unsupported:
+sm89 -> sm89: 8 coverings accepted on samples alone, their proof unknown or unsupported: mufu-rr mufu-ir mufu-cr frnd-rr frnd-ir frnd-cr frnd64-ir frnd64-cr
 gate: popc-rr with brev-rr's plan: refuted, no plan
 no-trap: f2i64-ir with f2i-ir's plan: refuted
 iabs-rr: proved

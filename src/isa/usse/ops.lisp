@@ -75,8 +75,6 @@
 
 (defun usse-float-type-p (type) (declare (type (unsigned-byte 8) type)) (or (= type 3) (= type 4) (= type 5)))
 (defun usse-signed-type-p (type) (declare (type (unsigned-byte 8) type)) (or (= type 0) (= type 1) (= type 2)))
-;; a test on them of a word's types is a choice made when the word is translated (isel's STATIC-P)
-(core:declare-pure usse-float-type-p usse-signed-type-p)
 
 (defun usse-packed-count (type)
   "the components one 32-bit register holds: C10 three, else 4 / size"

@@ -7,6 +7,24 @@ declared pure plain-calls-p: ok
 eval-safe-p rejects shade-* and undeclared: ok
 gf2-walk descends WHEN/UNLESS and rejects CL macros/effects: ok
 commute-pair-needed-p skips keyword IR leaves and flags impure calls: ok
+a function of values is pure by its definition: ok
+refused, hook: ok
+refused, asks-hook: ok
+refused, reads-global: ok
+refused, writes-global: ok
+refused, reads-guest: ok
+refused, writes-guest: ok
+refused, reads-memory: ok
+refused, calls-reader: ok
+refused, expands-to-reader: ok
+refused, default-reads-global: ok
+refused, default-asks-hook: ok
+refused, pong: ok
+refused, ping: ok
+refused, stand-in: ok
+refused, near: ok
+refused, declared-effect: ok
+defined again with a read of state: refused from then on, and its caller; pure again with the first one: ok
 runtime shade-* count >= 32: ok
 runtime shade-* effectful count >= 11: ok
 runtime shade-* value-op count >= 21: ok

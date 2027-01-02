@@ -18,9 +18,6 @@
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (export '(mips-writes mips-guest-raw mips-xlen vr4300-branch-info vr4300-load-info))
 
-  (define-guest-budget isa.mips::r3000a 1000000
-    "the GTE's 22 commands: no cover of 17 of them ends in 40 times as many steps, a minute or two each")
-
   (defun mips-model-key (isa) (intern (symbol-name isa) :keyword))
 
   (defun mips-xlen (isa) (isa.mips:mips-model-prop :xlen (mips-model-key isa)))

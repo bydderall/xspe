@@ -15,7 +15,7 @@
 (defun cover-rewritten (expr form kind leaves memo)
   "COVER of FORM, a rewrite of EXPR; nothing when a range rewrite made it and that rewrite is under way on an
    expression no larger than EXPR"
-  (let* ((name (loop for (name vars pattern replacement widths) in *rewrites*
+  (let* ((name (loop for (name vars pattern replacement widths) in (plain-rules *rewrites*)
                      when (and widths
                                (let ((b (rewrite-applies vars pattern widths expr)))
                                  (and (not (eq b :fail)) (equal (sublis b replacement) form))))

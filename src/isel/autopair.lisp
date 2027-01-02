@@ -26,7 +26,7 @@
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (export '(guest-plans auto-pair-plans auto-pair-refusals define-auto-pair print-auto-pair auto-pair-trivial-p
-            define-guest-budget guest-budget auto-pair-plans-for auto-pair-search auto-pair-tilings-of
+            auto-pair-plans-for auto-pair-search auto-pair-tilings-of
             print-auto-pair-tilings print-auto-pair-proofs))
 
   (defvar *auto-pairs* nil
@@ -80,9 +80,7 @@
     "PRINT-GUEST-PROOFS of GUEST on HOST under TITLE from AUTO-PAIR-TILINGS-OF"
     (print-guest-proofs title guest (isel-host host) (auto-pair-tilings-of guest host names)))
 
-  (defvar *auto-pair-default-budget* 40000000 "*AUTO-PAIR-BUDGET*'s value where nothing else sets it")
-
-  (defvar *auto-pair-budget* *auto-pair-default-budget*
+  (defvar *auto-pair-budget* 40000000
     "the steps (core's EFFORT-CHECK) one instruction's search may take in GUEST-PLANS (WITH-EFFORT): past
      it the instruction is refused, the same on every machine and at every load, and a search refused so
      may run again with a larger budget. Measured on A64 -> x86-64 (819 searches): the median takes 1248
@@ -94,20 +92,6 @@
   (defvar *auto-pair-limit* *auto-pair-default-limit*
     "the seconds by the clock one instruction's search, or its checks and proofs, may take in GUEST-PLANS:
      a safety stop that fails the run. A pair can declare its own (DEFINE-AUTO-PAIR's :limit)")
-
-  (defvar *guest-budgets* nil "((guest . steps) ...): the budgets that guests declare (DEFINE-GUEST-BUDGET)")
-
-  (defmacro define-guest-budget (guest steps why)
-    "An instruction of GUEST has STEPS and not *AUTO-PAIR-DEFAULT-BUDGET* in GUEST-PLANS, on every host, for the
-     reason WHY: bodies that no search of any size covers yet would else cost each build the whole budget. A
-     budget that a caller sets (*AUTO-PAIR-BUDGET*) stands"
-    (declare (ignore why))
-    `(setq *guest-budgets* (cons (cons ',guest ,steps) (remove ',guest *guest-budgets* :key #'car))))
-
-  (defun guest-budget (isa)
-    "the steps of one instruction's search of ISA: a caller's *AUTO-PAIR-BUDGET*, else what ISA declares"
-    (or (and (eql *auto-pair-budget* *auto-pair-default-budget*) (cdr (assoc isa *guest-budgets*)))
-        *auto-pair-budget*))
 
   (defvar *auto-pair-samples* 8 "the samples each variant is checked on in GUEST-PLANS")
 
@@ -219,7 +203,6 @@
      of a whole plan: that no sample applied, or what its proof trusts (TRUST-NOTE)"
     (when (isel-superopt-enabled-p) (ensure-inferred-rules))
     (let* ((*auto-pair-limit* limit)
-           (*auto-pair-budget* (guest-budget isa))
            ;; a trap on what an instruction reads is a guard, not a refusal: the plan writes the conditions,
            ;; (:trap), and the recompiler leaves the instruction to the interpreter where they hold
            ;; (front.lisp, *TRAP-GUESTS*; docs/norm.md, "Trap conditions in isel")

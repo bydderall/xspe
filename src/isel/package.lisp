@@ -33,6 +33,7 @@
   (defvar *const-range-memo* (make-hash-table :test 'eq) "CONST-RANGE-1's: as UWIDTH's, but *SIZED-FORMS*, which only a file's load changes")
   (defvar *simp-memo* nil "SIMP's, (contexts): ((ctx . eq-table) ...), LRU, <= 16 contexts: as UWIDTH's; nil: no search runs")
   (defvar *simp-lane-leaves* nil "(entries): the lane maps' *UWIDTH-LEAF* functions made for SIMP, each (w params outer function)")
+  (pushnew "ISEL" *declared-only-packages* :test #'string=)
   (defvar *static-memo* nil "STATIC-P's: *FIELD-WIDTHS* *PURE-FNS* *STATIC-LEAVES*")
   (defvar *perm-memo* nil "an EQUAL table: a permutation's goal (PERM-GOAL) -> its answer: as UWIDTH's")
   (defvar *port-cover-memo* nil "an EQUAL table, PORT-IMPROVE-COVER's: kind, width, cost; not asked for: its search's leaves, fields, host")

@@ -34,7 +34,8 @@
   (defvar *ctil-host-word-bits* 64
     "Default native host word width in bits for DEFHOST/DEFOS-CALL lowering (8..64).")
 
-  (export '(*pure-ops* *effect-ops* declare-pure declare-effect pure-op-p effect-op-p))
+  (export '(*pure-ops* *effect-ops* declare-pure declare-effect pure-op-p effect-op-p
+            pure-definition-p pure-form-p lambda-list-variables host-function-p *declared-only-packages*))
 
   (defvar *pure-ops* (make-hash-table :test 'eq)
     "Operators explicitly declared pure (referentially transparent functions of their arguments alone):
@@ -44,19 +45,31 @@
     "Operators explicitly declared effectful (memory writes, atomics, barriers, traps, control transfer):
      never constant-folded, never CSE'd, and never dropped as dead code.")
 
+  (defvar *pure-defs* (make-hash-table :test 'eq)
+    "a function name -> (is it pure . what that was read from: each function's name and its PURE-SOURCE then); a declaration
+     empties it")
+
   (defun register-pure-op (sym)
+    (clrhash *pure-defs*)
     (remhash sym *effect-ops*)
     (setf (gethash sym *pure-ops*) t)
     sym)
 
   (defun register-effect-op (sym)
+    (clrhash *pure-defs*)
     (remhash sym *pure-ops*)
     (setf (gethash sym *effect-ops*) t)
     sym)
 
   (defun pure-op-p (op)
-    "T iff OP is explicitly declared pure (no state/lane/memory reads or side effects). Default: NIL (fail-safe)."
-    (and (symbolp op) (gethash op *pure-ops*) t))
+    "T iff OP is a function of its arguments alone (no state/lane/memory reads or side effects): declared, or, a function
+     of no *DECLARED-ONLY-PACKAGES*, by its own definition (PURE-DEFINITION-P). Default: NIL (fail-safe)."
+    (and (symbolp op)
+         (or (gethash op *pure-ops*)
+             (let ((p (symbol-package op)))
+               (and p (not (keywordp op)) (not (member (package-name p) *declared-only-packages* :test #'string=))
+                    (not (effect-op-p op)) (not (macro-function op)) (pure-definition-p op))))
+         t))
 
   (defun effect-op-p (op)
     "T iff OP is explicitly declared effectful (memory write, atomic, barrier, trap, control transfer)."
@@ -65,6 +78,106 @@
              (and (boundp '*effectful-vocabulary*)
                   (member (symbol-name op) *effectful-vocabulary* :test #'string=)))
          t))
+
+  (defvar *pure-walk* nil "while a definition is read: a list of one list, the (name . PURE-SOURCE) read so far")
+  (defvar *declared-only-packages* (list "COMMON-LISP" "CORE")
+    "the packages whose functions are pure only where they are declared to be: a word of theirs may be a marker or a
+     device's own primitive, with a body that does nothing (the compiler's packages add themselves)")
+
+  (defun pure-source (f)
+    "the function that F names now; NIL for none, a macro, and a hook (NOTINLINE: a machine may define it again)"
+    #+ctil (and (symbolp f) (fboundp f) (not (macro-function f)) (get f '%inline t) (symbol-function f))
+    #-ctil (progn f nil))
+
+  (defun pure-definition-p (f)
+    "is F a function of values: its Lisp definition (%FN-LAMBDA) reads no state, writes nothing but its own
+     variables and calls only such functions (the CDC 6600's floating point: (cdc60-fadd v1 v2 round double
+     f175))? A call of one is a value for symexec, not an effect. A function that reads a global variable that
+     is no constant, or names the state (CPU), is not, nor is a hook, nor one that leaves an argument unread: that one
+     means more than it computes, for a reader of bodies ((spv-ulp w tenths x) gives X, (dxbc-barrier flags) gives 0).
+     One that the walk has read or is reading is taken as pure: a single refusal ends the walk, so a yes means that all
+     of them are. An answer lasts while every function that it was read from is still the same one"
+    (let ((known (gethash f *pure-defs*)) (walk *pure-walk*))
+      (cond ((and known (every (lambda (s) (eq (pure-source (car s)) (cdr s))) (cdr known)))
+             (when walk
+               (dolist (s (cdr known)) (unless (assoc (car s) (car walk) :test #'eq) (push s (car walk)))))
+             (car known))
+            ((and walk (assoc f (car walk) :test #'eq)) t)
+            (t (let* ((*pure-walk* (or walk (list nil))) (source (pure-source f))
+                      (def (and source #+ctil (%fn-lambda source) #-ctil nil)))
+                 (push (cons f source) (car *pure-walk*))
+                 (let* ((vars (and def (lambda-list-variables (car def))))
+                        (forms (and def (append (mapcar (lambda (x) (and (consp x) (second x))) (car def)) (cdr def))))
+                        (ok (and def (pure-lambda-list-p (car def)) (pure-forms-p (cdr def) vars)
+                                 (every (lambda (v) (mentions-variable-p forms v)) vars))))
+                   ;; a no stands whatever else was being read, a yes of a function inside a walk waits for the walk
+                   (unless (and ok walk) (setf (gethash f *pure-defs*) (cons ok (car *pure-walk*))))
+                   ok))))))
+
+  (defun lambda-list-variables (ll)
+    "the variables a lambda list binds (its keywords left out, a default's form not read: PURE-LAMBDA-LIST-P)"
+    (loop for x in ll
+          unless (member x '(&optional &rest &key &aux &body &allow-other-keys))
+            append (if (consp x) (cons (if (consp (car x)) (second (car x)) (car x)) (cddr x)) (list x))))
+
+  (defun mentions-variable-p (x var)
+    "does a form in X name VAR, a quoted one and a declaration aside?"
+    (if (consp x)
+        (and (not (member (car x) '(quote declare)))
+             (or (mentions-variable-p (car x) var) (mentions-variable-p (cdr x) var)))
+        (eq x var)))
+
+  (defun pure-lambda-list-p (ll)
+    "is each default's form a value of the variables before it?"
+    (loop for (x . nil) on ll
+          for before = nil then (append (lambda-list-variables (list last)) before)
+          for last = x
+          always (or (atom x) (pure-form-p (second x) before))))
+
+  (defun pure-forms-p (forms locals)
+    (every (lambda (x) (pure-form-p x locals)) forms))
+
+  (defun pure-form-p (x locals)
+    "does X, a form with the variables LOCALS bound, compute a value with no effect and no read of state?"
+    (cond ((symbolp x) (or (null x) (eq x t) (keywordp x) (member x locals) (constantp x)))
+          ((atom x) t)
+          ((eq (car x) 'quote) t)
+          ((member (car x) '(declare)) t)
+          ((eq (car x) 'the) (pure-form-p (third x) locals))
+          ((member (car x) '(progn if block)) (pure-forms-p (if (eq (car x) 'block) (cddr x) (cdr x)) locals))
+          ((member (car x) '(return-from)) (pure-forms-p (cddr x) locals))
+          ((member (car x) '(let let*))
+           (let ((vars (mapcar (lambda (b) (if (consp b) (car b) b)) (second x))))
+             (and (every (lambda (b) (or (atom b) (pure-form-p (second b) (if (eq (car x) 'let*) (append vars locals) locals))))
+                         (second x))
+                  (pure-forms-p (cddr x) (append vars locals)))))
+          ((and (eq (car x) 'multiple-value-bind) (consp (cdr x)) (listp (second x)) (consp (cddr x)))
+           (and (pure-form-p (third x) locals)
+                (pure-forms-p (cdddr x) (append (second x) locals))))
+          ((and (eq (car x) 'multiple-value-setq) (consp (cdr x)) (listp (second x)) (consp (cddr x)))
+           (and (every (lambda (v) (member v locals)) (second x))
+                (pure-form-p (third x) locals)))
+          ((and (eq (car x) 'nth-value) (= (length x) 3))
+           (and (pure-form-p (second x) locals)
+                (pure-form-p (third x) locals)))
+          ((eq (car x) 'setq)
+           (loop for (v e) on (cdr x) by #'cddr always (and (member v locals) (pure-form-p e locals))))
+          ((eq (car x) 'tagbody) (every (lambda (y) (or (atom y) (pure-form-p y locals))) (cdr x)))
+          ((eq (car x) 'go) t)
+          ((not (symbolp (car x))) nil)
+          ((special-operator-p (car x)) nil)
+          ((macro-function (car x)) (pure-form-p (macroexpand-1 x) locals))
+          ;; a read of a mutable object it was given (a structure's slot, an array's element: the state passed
+          ;; in, a CPU) is a read of state
+          ((member (symbol-name (car x)) '("%STRUCT-REF" "AREF" "SVREF" "ELT" "SCHAR" "CHAR" "BIT" "SBIT")
+                   :test #'string=)
+           nil)
+          ;; a call: its arguments, and a pure operator (PURE-OP-P: declared, or by its own definition)
+          (t (and (pure-forms-p (cdr x) locals) (not (effect-op-p (car x)))
+                  (pure-op-p (car x)) (not (host-function-p (car x)))))))
+
+  (defun host-function-p (f)
+    (and (not (eq f 'core:host-tsc)) (member f core::*ctil-hosts* :key #'car)))
 
   ;; Standard Common Lisp pure value operators (no mutable state/array/table reads, no I/O, no side effects)
   (dolist (s '(+ - * / 1+ 1- abs min max mod rem floor ceiling truncate round

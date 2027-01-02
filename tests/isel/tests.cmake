@@ -196,6 +196,9 @@ xspe_eval_test(isel_corerules ${XSPE_CORE} ${XSPE_ISEL_CORE} ${CMAKE_CURRENT_LIS
 # poly, egraph, affine/dioph, lanes-at-once, and vmap/cellvec covers
 xspe_eval_test(isel_sugar1step ${XSPE_CORE} ${XSPE_SPU} ${XSPE_ISEL_CORE} ${XSPE_ISEL_CELLVEC}
     ${CMAKE_CURRENT_LIST_DIR}/sugar1step.lisp)
+# each short form (1+ 1- EVENP ODDP ZEROP PLUSP MINUSP NULL /= WHEN UNLESS COND CASE ECASE) in an instruction's body and in a
+# rule's pattern, beside its long form: the same writes, proof, width, plans and matches
+xspe_eval_test(isel_onevocab ${XSPE_CORE} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${CMAKE_CURRENT_LIST_DIR}/onevocab.lisp)
 # the UNIVAC 1219's words (src/isa/u1219): a right shift by a constant has a range (CONST-RANGE), core's
 # (ones n) folds (SIMP), its one's complement add written with no all-ones form left
 xspe_u1219_files(isel_u1219_l "u1219")

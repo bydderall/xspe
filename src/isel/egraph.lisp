@@ -517,7 +517,7 @@
      the classes' widths prove them"
     (mapcar (lambda (r) (list (first r) (second r) (third r) (fourth r)
                               (and (fifth r) (rewrite-axiom-when (second r) (fifth r)))))
-            *rewrites*))
+            (plain-rules *rewrites*)))
 
   (defun rewrite-axiom-widths (ax)
     "the :widths ((var w) ...) of axiom AX when it is a DEFREWRITE's"

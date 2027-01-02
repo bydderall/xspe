@@ -86,10 +86,10 @@ ext [504] when (/= rt 0)
   (gpr rt): (%1 shr.r/m32.imm8 (reg rs) sa) (%2 and.r/m32.imm32 %1 (- (ash 1 (+ rd 1)) 1))
 ins [1007] when (/= rt 0)
   (gpr rt): (%1 and.r/m32.imm32 (reg rt) (logxor (wrap 32 (ash (ash (- (ash 1 (+ rd 1)) 1) (- sa)) sa)) 4294967295)) (%2 and.r/m32.imm32 (reg rs) (ash (- (ash 1 (+ rd 1)) 1) (- sa))) (%3 sal.r/m64.imm8 %2 sa) (%4 or.r/m32.r32 %1 %3)
-cfc1 [252] when (/= rt 0) (or (eql rd '0) (if (eql rd '25) (eql rd '25) (if (eql rd '26) (eql rd '26) (if (eql rd '27) (eql rd '27) (eql rd '28)))) (eql rd '31))
-  (gpr rt): (%1 static (if (eql rd '25) (eql rd '25) (if (eql rd '26) (eql rd '26) (if (eql rd '27) (eql rd '27) (eql rd '28)))) 0 (slot fcr31)) (%2 static (eql rd '0) 13137 %1)
+cfc1 [252] when (/= rt 0) (or (= rd 0) (if (= rd 25) (= rd 25) (if (= rd 26) (= rd 26) (if (= rd 27) (= rd 27) (= rd 28)))) (= rd 31))
+  (gpr rt): (%1 static (if (= rd 25) (= rd 25) (if (= rd 26) (= rd 26) (if (= rd 27) (= rd 27) (= rd 28)))) 0 (slot fcr31)) (%2 static (= rd 0) 13137 %1)
 mfvc [252] when (/= rt 0)
-  (gpr rt): (%1 static (eql (- vcd 128) '2) (slot pfxd) (rf vfc (- vcd 128))) (%2 static (eql (- vcd 128) '1) (slot pfxt) %1) (%3 static (eql (- vcd 128) '0) (slot pfxs) %2) (%4 static (< vcd 144) %3 (reg rt)) (%5 static (< vcd 128) (rf vfr (logior (ash (logand vcd 28) 2) (ash (logand vcd 3) 2) (ash vcd -5))) %4)
+  (gpr rt): (%1 static (= (- vcd 128) 2) (slot pfxd) (rf vfc (- vcd 128))) (%2 static (= (- vcd 128) 1) (slot pfxt) %1) (%3 static (= (- vcd 128) 0) (slot pfxs) %2) (%4 static (< vcd 144) %3 (reg rt)) (%5 static (< vcd 128) (rf vfr (logior (ash (logand vcd 28) 2) (ash (logand vcd 3) 2) (ash vcd -5))) %4)
 allegrex: 44 instructions with one GPR result, 44 covered
 not covered:
 to r0, nothing written (no code): addu addiu subu and or xor nor andi ori xori lui sll srl sra sllv srlv srav slt sltu slti sltiu mfhi mflo movn movz mfc1 clo clz max min seb seh wsbh wsbw bitrev ror rorv ext ins cfc1 mfvc
@@ -296,11 +296,12 @@ lwc1 value: proved
 lv.s address: proved
 lv.s value: proved
 allegrex -> x86-64, loads: 18 coverings, 18 proved, 0 refuted, 0 unknown, 0 unsupported
-allegrex -> x86-64: 185 of 443 instructions with a proved plan (230 variants), 3 of them partial; 4 with only plans that write nothing (4 variants); 254 refused
-  86 no covering: the host's tiles cover none of its cases: add.s sub.s mul.s div.s sqrt.s cvt.s.w cvt.w.s vmul.s vmul.p vmul.t vmul.q vsat1.s vsat1.p vsat1.t vsat1.q vdiv.s vdiv.p vdiv.t vdiv.q vscl.s vscl.p vscl.t vscl.q bvf bvt bvfl bvtl vmin.s vmin.p vmin.t vmin.q vmax.s vmax.p vmax.t vmax.q vsge.s vsge.p vsge.t vsge.q vslt.s vslt.p vslt.t vslt.q vscmp.s vscmp.p vscmp.t vscmp.q vsgn.s vsgn.p vsgn.t vsgn.q vf2in.s vf2in.p vf2in.t vf2in.q vf2iz.s vf2iz.p vf2iz.t vf2iz.q vf2iu.s vf2iu.p vf2iu.t vf2iu.q vf2id.s vf2id.p vf2id.t vf2id.q vmscl.p vmscl.t vmscl.q vi2uc.q vi2us.p vi2us.q vocp.s vocp.p vocp.t vocp.q vbfy1.p vbfy1.q vbfy2.q vsrt1.q vsrt2.q vsrt3.q vsrt4.q vcrs.t vlgb.s
+allegrex -> x86-64: 210 of 443 instructions with a proved plan (255 variants), 3 of them partial; 4 with only plans that write nothing (4 variants); 229 refused
+  51 no covering: the host's tiles cover none of its cases: add.s sub.s mul.s div.s sqrt.s cvt.s.w cvt.w.s vmul.s vmul.p vmul.t vmul.q vdiv.s vdiv.p vdiv.t vdiv.q vscl.s vscl.p vscl.t vscl.q bvf bvt bvfl bvtl vmin.s vmin.p vmin.t vmin.q vmax.s vmax.p vmax.t vmax.q vscmp.s vscmp.p vscmp.t vscmp.q vsgn.s vsgn.p vsgn.t vsgn.q vmscl.p vmscl.t vmscl.q vi2uc.q vi2us.p vi2us.q vsrt1.q vsrt2.q vsrt3.q vsrt4.q vcrs.t vlgb.s
   36 no case: a write it cannot take: (:EFFECT ISA.MIPS::VFPU-DOT): vdot.s vdot.p vdot.t vdot.q vhdp.s vhdp.p vhdp.t vhdp.q vmmul.s vmmul.p vmmul.t vmmul.q vtfm2.p vtfm3.t vtfm4.q vhtfm2.p vhtfm3.t vhtfm4.q vtfm2.t vtfm2.q vtfm3.s vtfm3.q vtfm4.s vtfm4.p vdet.s vdet.p vdet.t vdet.q vfad.p vfad.t vfad.q vavg.p vavg.t vavg.q vcrsp.t vqmul.q
   25 no case: a write it cannot take: (:EFFECT RAISE): syscall break dbreak jalx c3 c1 mfc0 mtc0 cfc0 ctc0 eret tlbp tlbr tlbwi tlbwr c0 bc0f bc0t bc0fl bc0tl mfc2 mtc2 cfc2 ctc2 c2
   16 no case: a write it cannot take: (:PLACE (ISA.MIPS:MIPS-FCCH CPU)): c.f.s c.un.s c.eq.s c.ueq.s c.olt.s c.ult.s c.ole.s c.ule.s c.sf.s c.ngle.s c.seq.s c.ngl.s c.lt.s c.nge.s c.le.s c.ngt.s
+  14 not proved: refuted: vsat0.s vsat0.p vsat0.t vsat0.q vsat1.s vsat1.p vsat1.t vsat1.q vocp.p vocp.t vocp.q vbfy1.p vbfy1.q vbfy2.q
   12 no case: a write it cannot take: (:EFFECT ISA.MIPS::VFPU-RND): vrndi.s vrndi.p vrndi.t vrndi.q vrndf1.s vrndf1.p vrndf1.t vrndf1.q vrndf2.s vrndf2.p vrndf2.t vrndf2.q
   7 no case: a value symexec cannot follow: :UNSUPPORTED: lvl.q lvr.q svl.q svr.q vrot.p vrot.t vrot.q
   6 no case: a write it cannot take: (:EFFECT ISA.MIPS:MIPS-BUS-WRITE32): sw swl swr swc1 sv.s sv.q
@@ -316,7 +317,6 @@ allegrex -> x86-64: 185 of 443 instructions with a proved plan (230 variants), 3
   4 no case: a write it cannot take: (:EFFECT ISA.MIPS::VFPU-SIN): vsin.s vsin.p vsin.t vsin.q
   4 no case: a write it cannot take: (:EFFECT ISA.MIPS::VFPU-RSQRT): vrsq.s vrsq.p vrsq.t vrsq.q
   4 no case: a write it cannot take: (:EFFECT ISA.MIPS::VFPU-RCP): vrcp.s vrcp.p vrcp.t vrcp.q
-  4 not proved: refuted: vsat0.s vsat0.p vsat0.t vsat0.q
   4 no case: a write it cannot take: (:EFFECT ISA.MIPS::MIPS-FCCO): bc1f bc1t bc1fl bc1tl
   2 no case: a write it cannot take: (:EFFECT ISA.MIPS::VFPU-SWZ): vsocp.s vsocp.p
   2 no case: a write it cannot take: (:PLACE (ISA.MIPS:MIPS-LLBIT CPU)): ll dret

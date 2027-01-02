@@ -134,7 +134,7 @@
     #:u1 #:u2 #:u3 #:u4 #:u5 #:u6 #:u7 #:u8 #:u16 #:u24 #:u32 #:u64 #:u128 #:s8 #:s16 #:s32 #:s64 #:uword #:sword #:f32 #:f64 #:v128 #:v256 #:v512
     #:*ctil-entries* #:*ctil-engines* #:*ctil-hosts* #:*ctil-host-abi* #:*ctil-host-word-bits* #:*ctil-state* #:*ctil-state-except* #:*ctil-state-run* #:define-run-variables #:*guest-memory* #:*isas* #:add-overflow #:b2i #:bit-at
     #:*identities* #:defidentity #:identity-rewrite #:identity-cover-rewrites #:*desugar-memo* #:desugar-1-head #:desugar-1-step
-    #:rewrite-widths-hold-p #:*own-rewrites* #:rewrites-with-sets
+    #:rewrite-widths-hold-p #:*own-rewrites* #:plain-rules #:rewrites-with-sets
     #:*identity-rewrite-hooks* #:register-identity-rewrite-hook
     #:alg-context #:make-alg-context #:alg-context-p #:alg-ctx-coerce #:derive-alg-context
     #:alg-ctx-width #:alg-ctx-num-repr #:alg-ctx-bias #:alg-ctx-neg-zero-canon
@@ -651,7 +651,7 @@
     #:kept-search #:made-names #:first-names #:with-own-notes #:own-search #:search-entry-foreign-p #:*search-doubt* #:keyed-plans #:plan-set-file #:plan-set-read #:plan-set-write #:plan-set-search #:plan-set-entry #:equal-lists-once #:plan-set-plans #:plan-set-held #:plan-set-holds #:search-cache-form-file #:checked-plans #:plans-kept #:keep-plans #:*keyed-plans-kept* #:*keyed-plans-searched* #:insn-form-tag #:insn-in-part-p #:insn-part-names
     #:asm-operand-names #:resolve-field-alias #:parse-split-register-form
     #:resolve-split-register #:walk-with-field-aliases #:guest-combined-assumptions
-    #:expr-undefined-p #:expr-never-equal-p #:rf-targets-alias-p #:tested-insn-fields
+    #:expr-undefined-p #:expr-never-equal-p #:rf-targets-alias-p #:tested-insn-fields #:undecided-field-calls
     #:sort-plans-by-insn #:sort-multi-plans-by-insn #:lane-write #:float-literals
     #:field-position #:merge-field-writes #:guest-scratch-registers
     #:join-views #:join-part #:join-part-p #:join-view-fold #:join-view-unfold #:join-view-write #:join-view-pair

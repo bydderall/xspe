@@ -2,7 +2,7 @@ h264: stage 60 + send-packet 92472 + receive-frame 428 = decode 92960 ns (p99 28
 jpeg: stage 776 + send-packet 166220 + receive-frame 396 = decode 167392 ns (p99 973851); convert 36864 ns
 mp3: stage 31 + send-packet 28594 + receive-frame 336 = decode 28961 ns (p99 37564); convert 0 ns
 aac: stage 21 + send-packet 7339 + receive-frame 331 = decode 7691 ns (p99 11446); convert 0 ns
-send-packet kind sync, with frame threads (:ISSUE T :GIVES FRAME-DONE :DELAY-PACKETS (- THREADS 1))
+send-packet kind sync, with frame threads (:ISSUE T :GIVES FRAME-DONE :DELAY-PACKETS (1- THREADS))
 decode splits: (stage send-packet receive-frame)
 flush splits: (receive-frame): h264 428 ns a held picture
 [exit 0]

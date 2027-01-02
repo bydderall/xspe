@@ -1,0 +1,22 @@
+inc: 1 plan
+dec: 1 plan
+even: 1 plan
+odd: 1 plan
+zero: 1 plan
+plus: 1 plan
+minus: 1 plan
+differ: 1 plan
+no: 1 plan
+field: 1 plan
+lanes: no plan
+pick: 1 plan
+key: 1 plan
+key-form: 1 plan
+key-run: 1 plan
+every-key: 1 plan
+chain: 1 plan
+on: 1 plan
+off: 1 plan
+way: 1 plan
+20 rows, 0 bad
+[exit 0]

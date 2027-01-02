@@ -1,6 +1,42 @@
 ;;;; shade_purity.lisp - fail-safe pure-by-declaration, runtime shade-* sweep, effectful DCE/CSE guards.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
+(defpackage :isa.puretest (:use :cl :core))
+
+;; functions of a description, none declared: what their definitions say is all that is known of them
+(in-package :isa.puretest)
+(defvar *seen* 0)
+(declaim (type (unsigned-byte 8) *seen*))
+(defstruct guest (pc 0 :type (unsigned-byte 32)))
+(defmacro seen-too (x) `(+ ,x *seen*))
+(defun width-of (sel) (declare (type (unsigned-byte 8) sel)) (case sel (0 8) (1 16) (t 32)))
+(defun widths (sel) (declare (type (unsigned-byte 8) sel)) (let ((w (width-of sel))) (+ w w)))
+(defun halvings (n) (declare (type (unsigned-byte 8) n)) (if (< n 2) 0 (+ 1 (halvings (ash n -1)))))
+(defun values-by-default (x &optional (y (width-of x) given) &aux (z (+ x y)))
+  (declare (type (unsigned-byte 8) x y z)) (if given z y))
+;; each of these is refused, for what its name says
+(declaim (notinline hook))
+(defun hook (x) (declare (type (unsigned-byte 8) x)) x)
+(defun asks-hook (x) (declare (type (unsigned-byte 8) x)) (hook x))
+(defun reads-global (x) (declare (type (unsigned-byte 8) x)) (+ x *seen*))
+(defun writes-global (x) (declare (type (unsigned-byte 8) x)) (setq *seen* x) x)
+(defun reads-guest (cpu) (declare (type guest cpu)) (guest-pc cpu))
+(defun writes-guest (cpu) (declare (type guest cpu)) (setf (guest-pc cpu) 4) 4)
+(defun reads-memory (a) (declare (type (unsigned-byte 32) a)) (le-mem 32 a))
+(defun calls-reader (x) (declare (type (unsigned-byte 8) x)) (+ (width-of x) (reads-global x)))
+(defun expands-to-reader (x) (declare (type (unsigned-byte 8) x)) (seen-too x))
+(defun default-reads-global (x &optional (y *seen*)) (declare (type (unsigned-byte 8) x y)) (+ x y))
+(defun default-asks-hook (x &aux (y (hook x))) (declare (type (unsigned-byte 8) x y)) (+ x y))
+(defun pong (n) (declare (type (unsigned-byte 8) n)) (if (= n 0) 1 (ping (- n 1))))
+(defun ping (n) (declare (type (unsigned-byte 8) n)) (if (= n 0) (pong 0) (+ (pong (- n 1)) *seen*)))
+(defun stand-in (x) (declare (ignorable x) (type (unsigned-byte 8) x)) 0)
+(defun near (ulps x) (declare (ignorable ulps) (type (unsigned-byte 8) ulps x)) x)
+(defun declared-effect (x) (declare (type (unsigned-byte 8) x)) x)
+(declare-effect declared-effect)
+;; and two whose answer changes after they were asked (below)
+(defun changes (x) (declare (type (unsigned-byte 8) x)) (+ x 1))
+(defun calls-changes (x) (declare (type (unsigned-byte 8) x)) (+ (changes x) 1))
+
 (in-package :isel)
 
 (defun dummy-unregistered-stub (x)
@@ -41,6 +77,26 @@
                 (core:commute-pair-needed-p '(le-mem 32 (:reg 0)) '(:reg 1) #'static-p nil)
                 (core:commute-pair-needed-p '(shade-warp-ballot 1) '(:reg 1) #'static-p nil)
                 (core:commute-pair-needed-p '(dummy-unregistered-stub 1) '(:reg 1) #'static-p nil)))
+
+    ;; 1b. a description's function that nobody declared is pure by its definition, a recursion too, and refused for each
+    ;; way to be none: PONG is asked first, its answer rests on PING's
+    (check "a function of values is pure by its definition"
+           (and (every #'pure-op-p '(isa.puretest::width-of isa.puretest::widths isa.puretest::halvings isa.puretest::values-by-default))
+                (static-p '(isa.puretest::widths 1))))
+    (dolist (f '(isa.puretest::hook isa.puretest::asks-hook isa.puretest::reads-global isa.puretest::writes-global
+                 isa.puretest::reads-guest isa.puretest::writes-guest isa.puretest::reads-memory isa.puretest::calls-reader
+                 isa.puretest::expands-to-reader isa.puretest::default-reads-global isa.puretest::default-asks-hook isa.puretest::pong isa.puretest::ping isa.puretest::stand-in isa.puretest::near
+                 isa.puretest::declared-effect))
+      (check (format nil "refused, ~(~A~)" f) (and (fboundp f) (not (pure-op-p f)) (not (static-p (list f 1))))))
+    ;; an answer does not outlive the definition it was read from
+    (let ((asked (list (pure-op-p 'isa.puretest::changes) (pure-op-p 'isa.puretest::calls-changes)))
+          (first-one (symbol-function 'isa.puretest::changes)))
+      (setf (symbol-function 'isa.puretest::changes) (symbol-function 'isa.puretest::reads-global))
+      (let ((then (list (pure-op-p 'isa.puretest::changes) (pure-op-p 'isa.puretest::calls-changes))))
+        (setf (symbol-function 'isa.puretest::changes) first-one)
+        (check "defined again with a read of state: refused from then on, and its caller; pure again with the first one"
+               (and (equal asked '(t t)) (equal then '(nil nil))
+                    (pure-op-p 'isa.puretest::changes) (pure-op-p 'isa.puretest::calls-changes)))))
 
     ;; 2. Sweep EVERY runtime shading primitive registered via DEFSHADE-OP with all-constant arguments
     (let ((n-rt (length *shade-runtime-ops*))

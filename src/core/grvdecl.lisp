@@ -121,13 +121,9 @@
             (= (length idx) 3))
        (%grv-resolve-idx (third idx) env field-alist (1+ depth)))
       ;; An adjacent register in a pair still comes from the same field.
-      ((and (consp idx) (symbolp (car idx))
-            (member (symbol-name (car idx)) '("1+" "1-") :test #'string-equal)
-            (= (length idx) 2))
+      ((and (consp idx) (member (car idx) '(+ -)) (= (length idx) 3) (integerp (third idx)))
        (let ((base (%grv-resolve-idx (second idx) env field-alist (1+ depth))))
-         (if (integerp base)
-             (if (string-equal (symbol-name (car idx)) "1+") (1+ base) (1- base))
-             base)))
+         (if (integerp base) (funcall (car idx) base (third idx)) base)))
       ((and (consp idx) (symbolp (car idx))
             (member (symbol-name (car idx)) '("LOGAND" "+") :test #'string-equal)
             (= (length idx) 3))
@@ -304,7 +300,7 @@
                            (not (member hname *%grv-special-heads* :test #'string-equal)))
                       (multiple-value-bind (exp expanded-p) (macroexpand-1 form)
                         (if expanded-p
-                            (walk exp env (1+ depth))
+                            (walk (desugar-1-step exp) env (1+ depth))   ; a macro's own text, which REGISTER-INSN did not see
                             (dolist (sub (cdr form)) (walk sub env (1+ depth))))))
                      (t
                       (dolist (sub (cdr form)) (walk sub env (1+ depth))))))))

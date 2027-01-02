@@ -51,3 +51,9 @@
 (isel::check-form-length 'gbsm83 'ld-01 3)
 (isel::check-form-length 'gbsm83cb 'cb-bit-7c 2)
 (isel::check-form-length 'isa.z80::z80 nil nil)
+
+(in-package :isel)
+;; what the word decides and a reader of bodies is not let decide, by name (a hook's read of a fixed vector is rightly one)
+(let ((left nil))
+  (maphash (lambda (isa info) (declare (ignore info)) (setq left (append left (mapcar #'car (core:undecided-field-calls isa))))) core:*isas*)
+  (format t "calls on a word's fields alone left to run time: ~:[none~;~:*~{~(~A~)~^ ~}~]~%" (sort left #'string<)))

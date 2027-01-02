@@ -258,7 +258,7 @@
     (let ((opens (unify-hook-opens)))
       (unless (and *rewrite-index* (eq (first *rewrite-index*) *rewrites*) (eq (second *rewrite-index*) opens))
         (let ((table (make-hash-table :test 'equal)) (any nil) (i 0))
-          (dolist (r *rewrites*)
+          (dolist (r (plain-rules *rewrites*))
             (destructuring-bind (name vars pattern &rest more) r
               (declare (ignore name more))
               (let* ((e (match-entry (cons i r) pattern vars opens))
@@ -304,7 +304,7 @@
     (if (or (atom expr) (eq (car expr) 'quote))
         expr
         (let ((x (cons (car expr) (mapcar (lambda (y) (rewrite-normal y names)) (cdr expr)))))
-          (loop for (name vars pattern replacement widths) in *rewrites*
+          (loop for (name vars pattern replacement widths) in (plain-rules *rewrites*)
                 when (member name names)
                   do (let ((b (rewrite-applies vars pattern widths x)))
                        (unless (eq b :fail) (return-from rewrite-normal (rewrite-normal (sublis b replacement) names)))))

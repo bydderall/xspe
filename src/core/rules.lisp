@@ -28,7 +28,8 @@
     "pattern head symbol -> :simp identities whose pattern starts with that head, in DEFIDENTITY order")
 
   (defun register-identity (entry)
-    (let ((name (first entry)))
+    ;; in the vocabulary that the forms it is matched against are in; what defines a word of the other one stays as it is
+    (let* ((plain (desugar-1-step entry)) (entry (if (equal (third plain) (fourth plain)) entry plain)) (name (first entry)))
       (setq *identities* (append (remove name *identities* :key #'first) (list entry)))
       (clrhash *simp-identities-by-head*)
       (dolist (r *identities*)
@@ -106,20 +107,23 @@
   (defvar *desugar-memo* nil "optional EQ hash table caching DESUGAR-1-STEP over shared DAGs")
 
   (defun desugar-1-head (op args)
-    "O(1) single-node desugaring of 1-arg sugar (1+/1-/evenp/oddp) when ARGS are already normalized."
+    "O(1) single-node desugaring of 1-arg sugar (1+/1-/evenp/oddp/zerop/plusp/minusp) when ARGS are already normalized."
     (if (and (consp args) (null (cdr args)))
         (case op
           (1+ (list '+ (car args) 1))
           (1- (list '- (car args) 1))
           (evenp (list '= (list 'logand (car args) 1) 0))
           (oddp (list '/= (list 'logand (car args) 1) 0))
+          (zerop (list '= (car args) 0))
+          (plusp (list '> (car args) 0))
+          (minusp (list '< (car args) 0))
           (t (cons op args)))
         (cons op args)))
 
   (defun desugar-1-step (form)
     "Rewrite 1-arg syntactic sugar (1+ x) -> (+ x 1), (1- x) -> (- x 1),
-     (evenp x) -> (= (logand x 1) 0), and (oddp x) -> (/= (logand x 1) 0) recursively
-     (skipping QUOTE). Structurally shares unchanged subtrees and memoizes shared DAG nodes."
+     (evenp x) -> (= (logand x 1) 0), (oddp x) -> (/= (logand x 1) 0), and ZEROP, PLUSP, MINUSP
+     -> a comparison with 0, recursively (skipping QUOTE). Structurally shares unchanged subtrees and memoizes shared DAG nodes."
     (when (atom form) (return-from desugar-1-step form))
     (when (and *desugar-memo* (>= (hash-table-count *desugar-memo*) 16384))
       (clrhash *desugar-memo*))
@@ -134,7 +138,7 @@
                             (setq memo (make-hash-table :test 'eq)))
                           (let ((res
                                   (if (and (consp (cdr f)) (null (cddr f))
-                                           (member (car f) '(1+ 1- evenp oddp)))
+                                           (member (car f) '(1+ 1- evenp oddp zerop plusp minusp)))
                                       (desugar-1-head (car f) (list (walk (second f))))
                                       (let ((a (walk (car f))) (d (walk (cdr f))))
                                         (if (and (eq a (car f)) (eq d (cdr f))) f (cons a d))))))
@@ -378,6 +382,18 @@
 
   (defvar *own-rewrites* nil
     "((set . rewrite) ...): the rewrites that only who names their set tries, each as IDENTITY-COVER-REWRITES gives them")
+
+  (defvar *plain-rules* nil "((rules . result) ...): what PLAIN-RULES made of a list, the newest first")
+
+  (defun plain-rules (rules)
+    "RULES ((name vars pattern replacement ...) ...) in the vocabulary that the forms they are matched against are in
+     (DESUGAR-1-STEP), a rule in which nothing changes as it is: who reads a table of rules reads it here, whoever made it,
+     and meets the same list again"
+    (cdr (or (assoc rules *plain-rules* :test #'eq)
+             (let ((plain (mapcar #'desugar-1-step rules)))
+               (setq *plain-rules* (cons (cons rules (if (every #'eq plain rules) rules plain))
+                                         (loop for e in *plain-rules* repeat 31 collect e)))
+               (first *plain-rules*)))))
 
   (defvar *own-rewrites-memo* nil
     "((rewrites own sets . result) ...): what REWRITES-WITH-SETS made of OWN, *OWN-REWRITES* then, so that an index of a list

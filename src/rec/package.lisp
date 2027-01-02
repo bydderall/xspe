@@ -47,6 +47,10 @@
       (t (error "the recompiler takes instruction words of 1, 2, 4 or 8 bytes; ~S's DEFCONTROL :insn-bytes is ~S"
                 guest ib)))))
 
+;; a word of these files is pure where it is declared to be (core's PURE-OP-P), not by what its body does
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (pushnew (package-name (find-package :rec)) core:*declared-only-packages* :test #'string=))
+
 ;; A kit with a second recompiler loads these files once more, under a package of its own (src/rec/files.cmake,
 ;; XSPE_REC_SECOND; docs/rec.md, "Two recompilers in one kit")
 (eval-when (:compile-toplevel :load-toplevel :execute)

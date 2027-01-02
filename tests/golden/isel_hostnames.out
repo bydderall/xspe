@@ -3,4 +3,5 @@ ft32: 50 tiles, (:OP ISA.FT32::ADD :I64 (:I64 :I64) (:LEAF (:REG A)) (:LEAF (:RE
 mep: 74 tiles, (:OP ISA.MEP::ADD3 :I64 (:I64 :I64) (:LEAF (:REG A)) (:LEAF (:REG B))) at 627; by its name the same; flag-model gpr=32 flags=nil unified=nil carry=NIL count=1
 ip2k: 6 tiles, (:OP ISA.IP2K::ADDW_L :W (:W (:FIELD 8)) (:LEAF (:RF ISA.IP2K:W)) (:LEAF 1)) at 1; by its name the same; flag-model gpr=8 flags=t unified=nil carry=NIL count=1
 ceva: 11 tiles, (:OP ISA.CEVA::ADD_IMM8_A0 :A0 (:A0 (:FIELD 8)) (:LEAF (:RF ISA.CEVA:A0)) (:LEAF 1)) at 1; by its name the same; flag-model gpr=16 flags=t unified=t carry=NIL count=1
+calls on a word's fields alone left to run time: none
 [exit 0]

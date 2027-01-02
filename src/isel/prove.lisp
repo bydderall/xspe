@@ -2413,7 +2413,7 @@
      (symexec.lisp's PURE-DEFINITION-P: the CDC 6600's floating point, of its package)?"
     (and (consp x) (symbolp (car x)) (not (keywordp (car x)))
          (let ((p (symbol-package (car x))))
-           (and p (not (member (package-name p) '("COMMON-LISP" "CORE" "ISEL") :test #'string=))))
+           (and p (not (member (package-name p) *declared-only-packages* :test #'string=))))
          (pure-definition-p (car x))))
 
   (defvar *prove-abstract-common* t)

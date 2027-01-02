@@ -18,4 +18,5 @@ move [0] : 2 words
   3800052183000000 vmov data-type=5 src0-swiz=4 dest-bank=1 src1-bank=2 mask=3
   3800052183040040 vmov data-type=5 src0-swiz=4 dest-bank=1 src1-bank=2 mask=3 dest-n=1 src1-n=1
 usse host: 6 bodies, 288 lanes run, each against its body
+calls on a word's fields alone left to run time: none
 [exit 0]

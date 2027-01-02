@@ -114,7 +114,7 @@
 (defparameter *cxx-operators*
   '((progn :args) (ret :args) (when :args) (unless :args) (if :args) (if-constexpr :args)
     (and :args) (or :args) (not :args)
-    (+ :args) (- :args) (* :args) (truncate :args) (rem :args)
+    (+ :args) (- :args) (* :args) (truncate :args) (rem :args) (1+ :args) (1- :args) (evenp :args) (oddp :args)
     (< :args) (<= :args) (> :args) (>= :args) (= :args) (/= :args)
     ;; libc's words over bytes (form.lisp there)
     (uc :args) (set-uc :args) (to-uc :args) (p+ :args) (p- :args) (p= :args) (null-ptr :args) (nullp :args)

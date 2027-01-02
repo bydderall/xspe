@@ -64,3 +64,8 @@
                         (unless (and (= exc 0) (or (= want (nth c got)) (and (nan-p want) (nan-p (nth c got)))))
                           (pushnew (list name c vals want got exc) failed :key #'first)))))))))))))
   (format t "usse host: ~D bodies, ~D lanes run, each against its body~@[; differ: ~S~]~%" (length *bodies*) checked failed))
+
+;; what the word decides and a reader of bodies is not let decide, by name (a hook's read of a fixed vector is rightly one)
+(let ((left nil))
+  (maphash (lambda (isa info) (declare (ignore info)) (setq left (append left (mapcar #'car (core:undecided-field-calls isa))))) core:*isas*)
+  (format t "calls on a word's fields alone left to run time: ~:[none~;~:*~{~(~A~)~^ ~}~]~%" left))

@@ -33,8 +33,8 @@ i16mad u32 [2] (%1 "mul" (:|usse-srcn| 1) (:|usse-srcn| 2)) (%2 "add" %1 (:|usse
 i32mad u32 [2] (%1 "mul" (:|usse-srcn| 1) (:|usse-srcn| 2)) (%2 "add" %1 (:|usse-srcn| 3))
 i32mad2 u32 [2] (%1 "mul" (:|usse-src| 1) (:|usse-src| 2)) (%2 "add" %1 (:|usse-src| 3))
 i32mad2-sn u32 [0] (:LEAF (:|usse-src| 3))
-vtst pred [12] 139 static choices, 138 with a plan
-vtstmsk any [12] 139 static choices, 138 with a plan
+vtst pred [12] 138 static choices, 138 with a plan
+vtstmsk any [12] 138 static choices, 138 with a plan
 usse: 57 operations, 37 covered by grv kinds; by hand or refused: v32nmad-dot v16nmad-dot vdp vdual vpck smlsi smbo phas nop spec sop2 sop2m sop3 i8mad i8mad2 vldst smp kill depthf br
-coverings: 37, 2808 samples, each against the USSE semantics (3172 outside a plan)
+coverings: 37, 2824 samples, each against the USSE semantics (3156 outside a plan)
 [exit 0]
