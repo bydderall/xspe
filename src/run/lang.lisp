@@ -179,7 +179,7 @@
             (declare (type s32 id))
             (and (>= id 0) (< id +lang-count+))))
      +lang-src-language+)
-    ((>= (lang-host-id) 0) +lang-src-host+)
+    ((and (= *opt-deterministic* 0) (>= (lang-host-id) 0)) +lang-src-host+)
     ((/= jp-p 0) +lang-src-region-jp+)
     (t +lang-src-default+)))
 
@@ -194,7 +194,7 @@
           (declare (type s32 l))
           (if (and (>= l 0) (< l +lang-count+))
               (wrap 8 l)
-              (let ((h (lang-host-id)))
+              (let ((h (if (= *opt-deterministic* 0) (lang-host-id) -1)))
                 (declare (type s32 h))
                 (cond ((>= h 0) (wrap 8 h))
                       ((/= jp-p 0) +lang-ja+)

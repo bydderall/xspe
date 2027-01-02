@@ -220,6 +220,16 @@
   (assert-eq "explicit --language parse" (parse-args) 0)
   (check-summary "explicit --language" 0 "run: console language german (--language)")
 
+  ;; --deterministic skips host language in auto mode so runs stay reproducible across hosts
+  (setq lib::*ref-host-args* (list "--console-language" "auto" "--deterministic" "test.img")
+        *opt-image* arg-none *opt-language* arg-none *opt-console-language* arg-none
+        *opt-deterministic* 0 *ref-host-language* "fr_FR.UTF-8")
+  (assert-eq "det auto parse" (parse-args) 0)
+  (assert-eq "det auto skips host (jp disc)" (lang-id-with-region 1) +lang-ja+)
+  (assert-eq "det auto skips host (default)" (lang-id-with-region 0) +lang-en-us+)
+  (check-summary "det auto summary" 0 "run: console language english (auto: default english)")
+  (setq *opt-deterministic* 0)
+
   (host-write-string "ok: --language parsing and console mappings")
   (host-newline)
   nil)

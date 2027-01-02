@@ -7789,31 +7789,15 @@ int32_t CTIL_N(host_arg_setting)(const char *name, uint32_t i)
 	return setting_keep(ctil_kit_name(name, kname, sizeof kname), CTIL_N(argv)[i], CTIL_N(argv)[i + 1]);
 }
 
-/* lookup a POSIX locale variable from environ without mutating process locale */
-static const char *unix_locale_var(const char *key, size_t klen)
-{
-	extern char **environ;
-	char **ep;
-	if (!environ)
-		return NULL;
-	for (ep = environ; *ep; ep++) {
-		if (strncmp(*ep, key, klen) == 0 && (*ep)[klen] == '=') {
-			const char *v = *ep + klen + 1;
-			return *v ? v : NULL;
-		}
-	}
-	return NULL;
-}
-
 /* the host's locale / language tag (LC_ALL, LC_MESSAGES, LANG), byte K, or -1 at end / when unset */
 int32_t CTIL_N(host_language_byte)(uint32_t k)
 {
-	const char *v = unix_locale_var("LC_ALL", 6);
-	if (!v)
-		v = unix_locale_var("LC_MESSAGES", 11);
-	if (!v)
-		v = unix_locale_var("LANG", 4);
-	if (!v)
+	const char *v = getenv("LC_ALL");
+	if (!v || !*v)
+		v = getenv("LC_MESSAGES");
+	if (!v || !*v)
+		v = getenv("LANG");
+	if (!v || !*v)
 		return -1;
 	return k < strlen(v) ? (int32_t)(uint8_t)v[k] : -1;
 }
