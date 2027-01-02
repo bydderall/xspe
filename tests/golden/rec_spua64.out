@@ -1,5 +1,7 @@
 SPU -> A64 native emitters: 188 of 194 instructions
-PPU -> A64 native emitters: 337 of 378 instructions (VMX sample 13/13)
+PPU -> A64 native emitters: 338 of 378 instructions (VMX sample 13/13)
+SPU without an A64 emitter: dfma dfms dfnms dfnma fesd frds
+PPU without an A64 emitter: divw mftb sc hletrap lmw stmw lswi lswx stswi stswx lwarx ldarx stwcx. stdcx. fsqrt fsqrts fmadd fmadds fmsub fmsubs fnmadd fnmadds fnmsub fnmsubs fres frsqrte fcfid vpkshss vpkswss vmhraddshs vmsumuhs vsum2sws vsumsws vexptefp vlogefp vrsqrtefp vctuxs vctsxs stvrx stvrxl
 SPU -> A64 emitter decode check: 188/188 valid (max 1788 bytes/insn)
 SPU diff alu-carry: 18 SPU insns -> 448 A64 bytes (85 A64 steps, 11 V-aliases): bit-exact
 SPU diff bitwise-gather: 22 SPU insns -> 1040 A64 bytes (207 A64 steps, 5 V-aliases): bit-exact

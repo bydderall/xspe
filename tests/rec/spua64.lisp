@@ -68,6 +68,14 @@
        (defconstant +ppu-total-count+ ,(length (isa-insn-list 'isa.ppc::ppu)))
        (defconstant +ppu-vmx-sample-hit+ ,(count-if (lambda (n) (member n ppu-cov)) vmx-sample))
        (defconstant +ppu-vmx-sample-total+ ,(length vmx-sample))
+       ;; by name, so that an instruction that lost its emitter is told from one that gained one
+       (defun print-uncovered ()
+         ,@(loop for (guest isa cov) in (list (list "SPU" 'isa.spu::spu spu-cov) (list "PPU" 'isa.ppc::ppu ppu-cov))
+                 collect `(host-write-string
+                           ,(format nil "~A without an A64 emitter:~{ ~(~A~)~}" guest
+                                    (remove-if (lambda (n) (member n cov)) (mapcar #'insn-name (isa-insn-list isa)))))
+                 collect '(host-newline))
+         nil)
        (declaim (type (simple-array u32 (,(length spu-words))) *spu-sample-words*))
        (defparameter *spu-sample-words*
          (make-array ,(length spu-words) :element-type '(unsigned-byte 32)
@@ -660,6 +668,7 @@
              (host-write-udec +ppu-total-count+) (host-write-string " instructions (VMX sample ")
              (host-write-udec +ppu-vmx-sample-hit+) (host-write-string "/")
              (host-write-udec +ppu-vmx-sample-total+) (host-write-string ")") (host-newline)
+             (print-uncovered)
              (check-all-spu-emitters)))
          (parts
            '(("spu-alu"    . (spu-diff-run "alu-carry"       *spu-alu*    18 0))
