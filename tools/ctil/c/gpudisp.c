@@ -5443,8 +5443,6 @@ static int probe_time_cpu_dispatch(VkDevice dev, VkQueue q, VkCommandBuffer cb, 
  * inputs in the job or on the worker stack. No worker takes gpu_lock. */
 #ifdef _WIN32
 __declspec(dllimport) void *__stdcall CreateThread(void *, size_t, unsigned long (__stdcall *)(void *), void *, unsigned long, unsigned long *);
-__declspec(dllimport) unsigned long __stdcall WaitForSingleObject(void *, unsigned long);
-__declspec(dllimport) int __stdcall CloseHandle(void *);
 #else
 #include <pthread.h>
 #endif
@@ -5566,7 +5564,7 @@ static int vk_compile_ready(struct vk_compile *j, int wait)
 	int done = gpu_atomic_load_i(&j->done);
 	if (!done && wait && !j->warned) {
 #ifdef _WIN32
-		WaitForSingleObject(j->thread, (unsigned long)(j->limit / 1000000u));
+		WaitForSingleObject(j->thread, (uint32_t)((j->limit - 1) / 1000000u + 1));
 #else
 		struct timespec until;
 		if (!clock_gettime(CLOCK_REALTIME, &until)) {
