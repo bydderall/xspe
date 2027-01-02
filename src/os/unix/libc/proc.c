@@ -3,7 +3,7 @@
  * proc.c: POSIX's calls of a process ([POSIX]) through the bitcode's sys
  * calls 14 to 32 (src/isa/cbc/sys.lisp, <xcc/sys.h>): fork, exec and wait, pipes
  * and descriptors, poll, signals and their sets, alarm, the parent's death
- * (Linux's prctl), the processors, stat and the names of a directory.
+ * (Linux's prctl or FreeBSD's procctl), the processors, stat and the names of a directory.
  * Failed calls set errno (tools/xcc/README.md, B3 to B9).
  */
 #include <arpa/inet.h>
@@ -138,20 +138,24 @@ prctl(int o, unsigned long a, unsigned long b, unsigned long c, unsigned long d)
 	return (int)proc_ret(__xcc_sys(XCC_SYS_PARENT_DEATH, (long long)a, 0, 0, 0, 0, 0));
 }
 
-int
-getrusage(int who, struct rusage *usage)
-{
-	return (int)proc_ret(__xcc_sys(XCC_SYS_RUSAGE, who, (long long)(uintptr_t)usage, 0, 0, 0, 0));
-}
-
 #ifdef __FreeBSD__
 #include <sched.h>
 #include <sys/procctl.h>
 #include <sys/thr.h>
 
 int
+getrusage(int who, struct rusage *usage)
+{
+	return (int)proc_ret(__xcc_sys(XCC_SYS_RUSAGE, who, (long long)(uintptr_t)usage, 0, 0, 0, 0));
+}
+
+int
 thr_self(long *id)
 {
+	if (!id) {
+		errno = EFAULT;
+		return -1;
+	}
 	long long tid = proc_ret(__xcc_sys(XCC_SYS_SYSCALL, SYS_gettid, 0, 0, 0, 0, 0));
 	if (tid < 0)
 		return -1;

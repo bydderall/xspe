@@ -19,6 +19,8 @@
 #include <stdlib.h>
 #include <string.h>
 #ifdef __FreeBSD__
+#include <sched.h>
+#include <sys/procctl.h>
 #include <sys/resource.h>
 #include <sys/thr.h>
 #else
@@ -331,6 +333,13 @@ main(int argc, char **argv)
 #ifdef __FreeBSD__
 	long tid;
 	struct rusage usage;
+	cpu_set_t cpus;
+	int sig = 0;
+	if (procctl(P_PID, 0, PROC_PDEATHSIG_CTL, NULL) != -1 || errno != EFAULT ||
+	    procctl(P_PID, 1, PROC_PDEATHSIG_CTL, &sig) != -1 || errno != EINVAL)
+		return fail(92, "procctl invalid arguments");
+	if (sched_getaffinity(0, sizeof cpus, &cpus) != 0)
+		return fail(93, "sched_getaffinity");
 	if (thr_self(&tid) != 0 || tid <= 0)
 		return fail(50, "thr_self");
 	/* A short process can finish before FreeBSD samples its resident size. */

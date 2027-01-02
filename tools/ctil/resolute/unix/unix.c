@@ -3173,8 +3173,11 @@ int64_t CTIL_N(host_cbc_sys)(uint32_t k, uint64_t a0, uint64_t a1, uint64_t a2, 
 		return cbc_sys_ext(k, a0, a1, a2, a3, a4, a5);
 	if (k >= 57 && k <= 83)
 		return cbc_sys_mt_sock(k, a0, a1, a2, a3, a4, a5);
+#if !defined(__xspe_cc__) || defined(__FreeBSD__)
 	if (k == 91) { /* getrusage: two timevals followed by the resource counters */
 		struct rusage u;
+		if (!a1)
+			return cbc_err(EFAULT);
 		if ((int64_t)a0 != 0 && (int64_t)a0 != -1)
 			return cbc_err(EINVAL);
 		if (getrusage(a0 ? RUSAGE_CHILDREN : RUSAGE_SELF, &u) < 0)
@@ -3187,9 +3190,10 @@ int64_t CTIL_N(host_cbc_sys)(uint32_t k, uint64_t a0, uint64_t a1, uint64_t a2, 
 #endif
 		return CTIL_N(cbc_put)(a1, w, sizeof w) ? 0 : cbc_err(EFAULT);
 	}
+#endif
 	if (k == 84)
 		return cbc_sys_rlimit(a0, a1, a2);
-	fprintf(stderr, "cbc sys %" PRIu32 ": no such call (src/isa/cbc/sys.lisp: 1 to 84 reach the host, 0 ends "
+	fprintf(stderr, "cbc sys %" PRIu32 ": no such call (src/isa/cbc/sys.lisp: 0 ends "
 	    "the program in the bitcode): -ENOSYS\n", k);
 	return -38;
 }

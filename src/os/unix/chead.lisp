@@ -227,6 +227,7 @@ void *mmap(void *a, size_t n, int p, int f, int fd, off_t o); int munmap(void *a
 
 (defcc-header unix "sys/resource.h"
   "#include <sys/types.h>
+#ifdef __FreeBSD__
 #include <sys/time.h>
 #define RUSAGE_SELF 0
 #define RUSAGE_CHILDREN (-1)
@@ -236,6 +237,7 @@ struct rusage {
  long ru_inblock, ru_oublock, ru_msgsnd, ru_msgrcv, ru_nsignals, ru_nvcsw, ru_nivcsw;
 };
 int getrusage(int who, struct rusage *usage);
+#endif
 typedef unsigned long rlim_t; struct rlimit { rlim_t rlim_cur, rlim_max; }; int getrlimit(int r, struct rlimit *l); int setrlimit(int r, const struct rlimit *l);
 #define RLIMIT_CPU 0
 #define RLIMIT_FSIZE 1
