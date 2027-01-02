@@ -706,9 +706,11 @@
 
 (defun test-store-beside-code ()
   ;; TEST-CODE-INVALIDATION leaves the block of two words at +ORG+. What is stored beside it, in its line too, and what
-  ;; is stored 256 MiB from it, whose page has the same bucket, leaves it; its last byte takes it
+  ;; is stored 256 MiB from it leaves it, and that page is none of code; its last byte takes it
   (let* ((after (code-goes-p (+ +org+ 8) 8)) (far (code-goes-p (+ +org+ #x10000000) 4))
+         (shared (isa.a64::a64-code-page-p (+ +org+ #x10000000)))
          (inside (code-goes-p (+ +org+ 7) 1)) (gone (code-goes-p +org+ 4)))
+    (format t "the page 256 MiB from a block ~A~%" (if shared "counts as code" "is none of code"))
     (format t "store beside a block ~A, 256 MiB from it ~A, into it ~A, again ~A~%"
             (if after "drops" "keeps") (if far "drops" "keeps") (if inside "drops" "keeps") (if gone "drops" "keeps")))
   nil)

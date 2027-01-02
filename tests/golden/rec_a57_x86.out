@@ -15,6 +15,7 @@ mmu remap + tlbi: 17 steps, state 7AF799060CDF63C9 same
 code inv store: 14 steps, state A3C6F064F3DE1760 same
 code inv ic-ivau: 14 steps, state A3C6F064F3DE1760 same
 code inv ic-iallu: 14 steps, state A3C6F064F3DE1760 same
+the page 256 MiB from a block is none of code
 store beside a block keeps, 256 MiB from it keeps, into it drops, again keeps
 IC IALLU, the same words: the callee's page stays, the driver's stays
 IC IALLU, a word of the callee changed: the callee's page goes, the driver's stays
@@ -52,6 +53,7 @@ a full file goes on with its later half: 2 records, generation 8, 2 taken ok
 code inv store: 14 steps, state A3C6F064F3DE1760 same
 code inv ic-ivau: 14 steps, state A3C6F064F3DE1760 same
 code inv ic-iallu: 14 steps, state A3C6F064F3DE1760 same
+the page 256 MiB from a block is none of code
 store beside a block keeps, 256 MiB from it keeps, into it drops, again keeps
 IC IALLU, the same words: the callee's page stays, the driver's stays
 IC IALLU, a word of the callee changed: the callee's page goes, the driver's stays
@@ -68,6 +70,7 @@ a page of the loop mapped to another, with a TLBI: 96080016 counted, recompiled 
 code inv store: 14 steps, state A3C6F064F3DE1760 same
 code inv ic-ivau: 14 steps, state A3C6F064F3DE1760 same
 code inv ic-iallu: 14 steps, state A3C6F064F3DE1760 same
+the page 256 MiB from a block is none of code
 store beside a block keeps, 256 MiB from it keeps, into it drops, again keeps
 IC IALLU, the same words: the callee's page stays, the driver's stays
 IC IALLU, a word of the callee changed: the callee's page goes, the driver's stays

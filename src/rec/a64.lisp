@@ -265,7 +265,7 @@
            (defparameter *rec-a57-code-dirty* 0 "1 when a guest store or IC invalidated cached blocks")
            (defparameter *rec-a57-dirty-all* 0 "1 when all cached blocks must be dropped")
            (defparameter *rec-a57-recheck* 0 "1 when each cached block must be held against its words (IC IALLU)")
-           (defparameter *rec-a57-dirty-pgn* 0 "queued dirty physical page buckets")
+           (defparameter *rec-a57-dirty-pgn* 0 "queued dirty physical pages")
            (defparameter *rec-a57-dirty-pgs* (make-array 512 :element-type 'u32 :initial-element 0))
            (defparameter *rec-a57-touch0* 0)
            (defparameter *rec-a57-watch0* 0)
@@ -392,9 +392,31 @@
 
 ;;; ---- run loops ------------------------------------------------------------------------
 
+;; The a57's pages with blocks: a place for each 4 KiB page of the board's memory (*DRAM-SIZE*; 4 GiB in a build with no
+;; board). With fewer, pages of data share a place with pages of code: each store there is taken for one to code, and walks
+;; their blocks
+(defmacro rec-a57-dram-size ()
+  (let ((size (and (find-package :sys.nx.soc) (find-symbol "*DRAM-SIZE*" :sys.nx.soc))))
+    (if size (symbol-value size) #x100000000)))
+(defconstant +rec-a57-page-bits+ (integer-length (ash (1- (rec-a57-dram-size)) -12)))
+(defconstant +rec-a57-span-bits+ 8)     ; pages are gone through by spans of so many, where one had a block
+(defmacro rec-a57-page (pa)
+  "the place of the page at physical PA (or A64-FETCH-PA's answer) in the tables of pages"
+  `(wrap 32 (ldb (byte ,+rec-a57-page-bits+ 12) ,pa)))
+(defmacro do-rec-a57-pages ((pg) &body body)
+  "BODY for each place PG of a span in which a page had a block since the last reset"
+  (let ((span (gensym "SPAN")) (i (gensym "I")))
+    `(dotimes (,span ,(ash 1 (- +rec-a57-page-bits+ +rec-a57-span-bits+)))
+       (when (= (aref *rec-a57-pg-spans* ,span) 1)
+         (dotimes (,i ,(ash 1 +rec-a57-span-bits+))
+           (let ((,pg (wrap 32 (+ (ash ,span ,+rec-a57-span-bits+) ,i))))
+             (declare (type u32 ,pg))
+             ,@body))))))
+
 (defmacro define-a64-runtime ()
   (if (isa.a64::a64-has :el3)
       (let* ((n (ash 1 (rec-slot-bits)))
+             (pages (ash 1 +rec-a57-page-bits+)) (spans (ash pages (- +rec-a57-span-bits+)))
              (chain-ok (not (rec-i386-p)))
              (cc-pkg (find-package :sys.nx.ccplex))
              (touch (and cc-pkg (find-symbol "*SOC-TOUCH-GEN*" cc-pkg)))
@@ -413,8 +435,9 @@
            (declaim (type (simple-array u64 (,n)) *rec-a57-pc* *rec-a57-pa* *rec-a57-key*)
                     (type (simple-array u32 (,n)) *rec-a57-pg-next*)
                     (type (simple-array u8 (,n)) *rec-a57-has-fp*)
-                    (type (simple-array u32 (65536)) *rec-a57-pg-head*)
-                    (type (simple-array u64 (65536)) *rec-a57-pg-lines*)
+                    (type (simple-array u32 (,pages)) *rec-a57-pg-head*)
+                    (type (simple-array u8 (,spans)) *rec-a57-pg-spans*)
+                    (type (simple-array u64 (,pages)) *rec-a57-pg-lines*)
                     (type (simple-array u32 (16)) *rec-a57-pend-cell* *rec-a57-pend-gen*)
                     (type (simple-array u64 (16)) *rec-a57-pend-key*)
                     (type (simple-array u64 (128)) *rec-a57-ctx-tag* *rec-a57-ctx-val*)
@@ -429,9 +452,11 @@
            (defparameter *rec-a57-key* (make-array ,n :element-type 'u64 :initial-element 0))
            (defparameter *rec-a57-has-fp* (make-array ,n :element-type 'u8 :initial-element 0))
            (defparameter *rec-a57-pg-next* (make-array ,n :element-type 'u32 :initial-element 0))
-           (defparameter *rec-a57-pg-head* (make-array 65536 :element-type 'u32 :initial-element 0))
-           (defparameter *rec-a57-pg-lines* (make-array 65536 :element-type 'u64 :initial-element 0)
-             "a page bucket's 64-byte lines that a block was translated from, a bit each: a store beside them drops nothing")
+           (defparameter *rec-a57-pg-head* (make-array ,pages :element-type 'u32 :initial-element 0))
+           (defparameter *rec-a57-pg-lines* (make-array ,pages :element-type 'u64 :initial-element 0)
+             "a page's 64-byte lines that a block was translated from, a bit each: a store beside them drops nothing")
+           (defparameter *rec-a57-pg-spans* (make-array ,spans :element-type 'u8 :initial-element 0)
+             "1 for a span of pages (DO-REC-A57-PAGES) in which one had a block")
            (defparameter *rec-a57-pend-cell* (make-array 16 :element-type 'u32 :initial-element +code-full+))
            (defparameter *rec-a57-pend-gen* (make-array 16 :element-type 'u32 :initial-element 0))
            (defparameter *rec-a57-pend-key* (make-array 16 :element-type 'u64 :initial-element 0))
@@ -461,7 +486,8 @@
            (defun rec-reset-others ()
              "clear a57 per-page block lists, link contexts, pending link cells and code watch on rec-reset; the data pages'
               tables, which a state that was loaded has as they were in another run, are made afresh"
-             (dotimes (i 65536) (setf (aref *rec-a57-pg-head* i) 0 (aref *rec-a57-pg-lines* i) 0))
+             (do-rec-a57-pages (pg) (setf (aref *rec-a57-pg-head* pg) 0 (aref *rec-a57-pg-lines* pg) 0))
+             (dotimes (i ,spans) (setf (aref *rec-a57-pg-spans* i) 0))
              (dotimes (k 16)
                (setf (aref *rec-a57-pend-cell* k) +code-full+))
              (dotimes (i 128)
@@ -474,7 +500,7 @@
              nil)
 
            (defun rec-a57-mark-page-dirty (pg)
-             "queue physical page bucket PG for block drop and unlinking"
+             "queue physical page PG for block drop and unlinking"
              (declare (type u32 pg))
              (setq *rec-a57-code-dirty* 1)
              (when (= *rec-a57-dirty-all* 0)
@@ -501,7 +527,7 @@
              nil)
 
            (defun rec-a57-page-stands-p (pg)
-             "1 while every block of page bucket PG is made from the words that are there. What is not plain RAM is not
+             "1 while every block of page PG is made from the words that are there. What is not plain RAM is not
               read for this: its blocks go"
              (declare (type u32 pg))
              (let ((head (aref *rec-a57-pg-head* pg)))
@@ -517,7 +543,7 @@
              1)
 
            (defun rec-a57-page-drop (pg)
-             "drop the blocks of page bucket PG, their links still to be emptied (REC-UNLINK-DROPPED)"
+             "drop the blocks of page PG, their links still to be emptied (REC-UNLINK-DROPPED)"
              (declare (type u32 pg))
              (let ((head (aref *rec-a57-pg-head* pg)))
                (declare (type u32 head))
@@ -546,7 +572,7 @@
                        (dotimes (i *rec-a57-dirty-pgn*)
                          (rec-a57-page-drop (aref *rec-a57-dirty-pgs* i)))
                        (unless (= *rec-a57-recheck* 0)
-                         (dotimes (pg 65536)
+                         (do-rec-a57-pages (pg)
                            (when (= (rec-a57-page-stands-p pg) 0) (rec-a57-page-drop pg))))
                        (rec-unlink-dropped)
                        ,@(when (rec-links-host-p) '((rec-links-clear)))
@@ -559,7 +585,7 @@
            (defun isa.a64::a64-code-written (pa bytes)
              ;; the lines first, which few stores pass, then the page's blocks: only one whose own bytes are written goes
              (declare (type u64 pa) (type u32 bytes))
-             (let* ((pg (wrap 32 (logand (ash pa -12) #xFFFF))) (at (ldb (byte 12 0) pa)) (end (+ at bytes)))
+             (let* ((pg (rec-a57-page pa)) (at (ldb (byte 12 0) pa)) (end (+ at bytes)))
                (declare (type u32 pg at end))
                (unless (= (logand (aref *rec-a57-pg-lines* pg)
                                   (logior (ash (the u64 1) (ash at -6))
@@ -580,7 +606,7 @@
 
            (defun isa.a64::a64-code-page-p (pa)
              (declare (type u64 pa))
-             (/= (aref *rec-a57-pg-lines* (logand (ash pa -12) #xFFFF)) 0))
+             (/= (aref *rec-a57-pg-lines* (rec-a57-page pa)) 0))
 
            (defun isa.a64::a64-code-changed (pa)
              (declare (type u64 pa))
@@ -740,9 +766,9 @@
                (aref *rec-a57-ctx-val* idx)))
 
            (defun rec-a57-page-forget (s)
-             "remove slot S from its physical page bucket list before rec-drop"
+             "remove slot S from its physical page list before rec-drop"
              (declare (type u32 s))
-             (let* ((pg (wrap 32 (logand (ash (aref *rec-a57-pa* s) -12) #xFFFF)))
+             (let* ((pg (rec-a57-page (aref *rec-a57-pa* s)))
                     (at (aref *rec-a57-pg-head* pg))
                     (next (aref *rec-a57-pg-next* s)))
                (declare (type u32 pg at next))
@@ -766,7 +792,7 @@
              (let* ((key (rec-a57-key pc tag-pa class))
                     (slot (rec-slot key))
                     (tag (wrap 64 (1+ key)))
-                    (pg (wrap 32 (logand (ash tag-pa -12) #xFFFF))))
+                    (pg (rec-a57-page tag-pa)))
                (declare (type u64 key tag) (type u32 slot pg))
                (when (and (= (host-rec-tag *rec-tag* slot) tag)
                           (= (aref *rec-a57-pc* slot) pc)
@@ -823,6 +849,7 @@
                                 (aref *rec-a57-has-fp* s) has-fp
                                 (aref *rec-a57-pg-next* s) (aref *rec-a57-pg-head* pg)
                                 (aref *rec-a57-pg-head* pg) (1+ s)
+                                (aref *rec-a57-pg-spans* (ash pg ,(- +rec-a57-span-bits+))) 1
                                 (aref *rec-a57-pg-lines* pg)
                                 (let ((lines (aref *rec-a57-pg-lines* pg)) (l0 (ldb (byte 6 6) pc))
                                       (l1 (ash (min (+ (ldb (byte 12 0) pc) (* 4 (max *rec-blk-n* 1)) -1) #xFFF) -6)))
@@ -858,7 +885,7 @@
                (if (= (aref *rec-entry* slot) entry)
                    slot
                    (let* ((fe (a64-fetch-pa cpu (a64-pc cpu)))
-                          (pg (wrap 32 (logand (ash (logand fe #x3FFFFFFFFF000) -12) #xFFFF)))
+                          (pg (rec-a57-page fe))
                           (head (aref *rec-a57-pg-head* pg)) (found slot))
                      (declare (type u64 fe) (type u32 pg head found))
                      (loop
