@@ -1993,6 +1993,7 @@ foreach(area
         dev/video/tms9918
         dev/video/vga
         sys/s390
+        sys/virt/arm
         sys/virt/loong
         sys/ps1
         sys/ps2

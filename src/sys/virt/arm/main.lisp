@@ -9,18 +9,20 @@
 (defconstant +slice+ 100000)
 
 (declaim (type u64 *opt-ram* *opt-model-idx* *slices*)
-         (type u32 *opt-bios* *opt-pflash1* *opt-drive*))
+         (type u32 *opt-bios* *opt-pflash1* *opt-drive* *opt-net-forward*))
 (defparameter *opt-ram* 128)
 (defparameter *opt-model-idx* 0)
 (defparameter *opt-bios* arg-none)
 (defparameter *opt-pflash1* arg-none)
 (defparameter *opt-drive* arg-none)
+(defparameter *opt-net-forward* arg-none)
 (defparameter *slices* 0)
 
 (define-machine-options "IMAGE: ELF64/ELF32, ARM64 Linux Image, or raw firmware blob (optional with --bios)"
   (:path "--bios" *opt-bios* "FILE" "pflash0 firmware image (UEFI/AAVMF or bare-metal ROM)")
   (:path "--pflash1" *opt-pflash1* "FILE" "pflash1 variable store image")
   (:path "--drive" *opt-drive* "FILE" "raw block image for VirtIO-blk / SBSA AHCI")
+  (:path "--net-forward" *opt-net-forward* "SPEC" "forward tcp:HOSTPORT:PORT on 127.0.0.1 to the console")
   (:number "--ram" *opt-ram* "MIB" "guest RAM size in MiB (default 128)" :range (16 1024))
   (:number "--model" *opt-model-idx* "IDX" "active machine revision index when multiple revisions are subscribed" :range (0 15)))
 
@@ -39,7 +41,7 @@
   nil)
 
 (define-machine-counters :frames *slices* :insns *insns* :clock (floor *cycles* 62)
-                         :loaded ((apply-options)))
+                         :loaded ((apply-options) (lan-loaded)))
 
 (defun machine-peek (address)
   (declare (type u32 address))
@@ -68,6 +70,15 @@
       (let* ((p (stage-alloc 4096)) (n (host-arg *opt-image* p 4000)))
         (declare (type u32 p) (type s32 n))
         (setq r (if (> n 0) (arm-virt-load-image p (wrap 32 n)) fmt-e-io))))
+    (when (and (= r fmt-ok) (/= *opt-net-forward* arg-none))
+      (let* ((p (stage-alloc 128)) (n (host-arg *opt-net-forward* p 120)))
+        (declare (type u32 p) (type s32 n))
+        (let ((fw (if (> n 0) (vnet-parse-forward p (wrap 32 n)) 0)))
+          (declare (type u32 fw))
+          (if (= fw 0)
+              (progn (say 0 "virt-arm: invalid --net-forward (expected tcp:HOSTPORT:PORT)")
+                     (setq r fmt-e-format))
+              (lan-forward-add (ash fw -16) (logand fw #xFFFF))))))
     (when (= r fmt-ok)
       (arm-virt-boot)
       (say 1 "virt-arm: booted at pc " (hex *entry* 16) " ram " (udec *opt-ram*) " MiB"))

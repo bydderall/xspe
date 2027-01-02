@@ -31,6 +31,7 @@
          (type blk *blk0*)
          (type virtblk *vblk*)
          (type virtrng *vrng*)
+         (type vio *vnet*)
          (type ahci *ahci*)
          (type xhci *xhci*)
          (type bochs-vbe *bochs*)
@@ -51,6 +52,7 @@
 (defvar *blk0* (make-blk))
 (defvar *vblk* (make-virtblk))
 (defvar *vrng* (make-virtrng))
+(defvar *vnet* (make-vio))
 (defvar *ahci* (make-ahci))
 (defvar *xhci* (make-xhci))
 (defvar *bochs* (make-bochs-vbe))
@@ -80,6 +82,15 @@
 ;; PCIe ECAM host bridge minimal configuration space (bus 0 dev 0 fn 0: Red Hat / QEMU PCIe host 1B36:0008)
 (declaim (type (simple-array u32 (64)) *ecam-host-cfg*))
 (defvar *ecam-host-cfg* (make-array 64 :element-type 'u32 :initial-element 0))
+
+;; Closed-by-default VNet bound to VirtIO-MMIO slot 2 (*vnet*)
+(defvnet virt-arm-net
+  (card :mac (#x02 #x58 #x53 0 0 1))
+  (allow)
+  (stack :net (10 0 2 0 24) :gateway 2 :lease 15 :dns nil)
+  (uplink))
+
+(defnet-port lan :card virtnet :of *vnet* :vnet virt-arm-net)
 
 ;;; ---- RAM helpers -------------------------------------------------------------------------------
 
@@ -137,7 +148,8 @@
        (let ((sb (model-value :virtio-spi-base)))
          (declare (type u32 sb))
          (gic-spi *gic* sb (if (/= (vo-irq *vblk*) 0) 1 0))
-         (gic-spi *gic* (1+ sb) (if (/= (vo-irq *vrng*) 0) 1 0))))
+         (gic-spi *gic* (1+ sb) (if (/= (vo-irq *vrng*) 0) 1 0))
+         (gic-spi *gic* (+ sb 2) (if (/= (vo-irq *vnet*) 0) 1 0))))
       (t nil))
     (feature-case
       (:ahci (gic-spi *gic* (model-value :ahci-spi) (if (/= (ahci-line *ahci*) 0) 1 0)))
@@ -240,6 +252,7 @@
   (case slot
     (0 (vio-mmio-read *vblk* off mask))
     (1 (vio-mmio-read *vrng* off mask))
+    (2 (vio-mmio-read *vnet* off mask))
     (t (if (= off 0) +vio-mmio-magic+ (if (= off 4) 2 0))))) ; empty slot: DeviceID = 0
 
 (defun virtio-slot-write (slot off val mask)
@@ -249,6 +262,8 @@
          (when (/= ev +vio-ev-none+) (virtblk-event *vblk* ev))))
     (1 (let ((ev (vio-mmio-write *vrng* off val mask)))
          (when (/= ev +vio-ev-none+) (virtrng-event *vrng* ev))))
+    (2 (let ((ev (vio-mmio-write *vnet* off val mask)))
+         (when (/= ev +vio-ev-none+) (virtnet-event *vnet* ev))))
     (t nil))
   (arm-sync-irqs)
   nil)
@@ -630,6 +645,10 @@
   (virtrng-setup *vrng* +vio-rev-12+)
   (vio-mmio-init *vrng* 2)
   (vio-memory *vrng* (arm-ram-base) *ram-size*)
+  (virtnet-setup *vnet* +vio-rev-12+)
+  (vio-mmio-init *vnet* 2)
+  (vio-memory *vnet* (arm-ram-base) *ram-size*)
+  (lan-reset)
   (dotimes (i 64) (setf (aref *ecam-host-cfg* i) 0))
   ;; Generic PCIe host bridge ID (1B36:0008, class 060000h) *(unverified)* [QEMU]
   (setf (aref *ecam-host-cfg* 0) #x00081B36

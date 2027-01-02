@@ -1,0 +1,21 @@
+ok loopback TCP server bind
+ok loopback TCP server listen
+ok guest reached completion sentinel
+ok guest received all 9 replies
+ok closed VNet opened 0 host sockets
+ok loopback server accepted no connection
+ok reply 0 is TCP RST+ACK for outside IP
+ok reply 1 is TCP RST+ACK for local LAN IP
+ok reply 2 is TCP RST+ACK for loopback server
+ok reply 3 is ICMP 3/13 for outside DNS query
+ok reply 4 is ICMP 3/13 for local LAN DNS query
+ok reply 5 is ICMP 3/13 for gateway DNS query
+ok reply 6 is UDP DHCP offer
+ok DHCP offer omits Option 6 DNS
+ok reply 7 is ARP reply
+ok reply 8 is gateway ICMP echo reply
+ok without allow: uplink opened host sockets (> 0)
+ok without allow: loopback TCP SYN got SYN+ACK
+ok without allow: DNS queries got 0 ICMP 3/13 refusals
+PASS virt/arm vnet_safety
+[exit 0]

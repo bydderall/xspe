@@ -28,6 +28,7 @@ Modes: `lle`, `hle` (the first is the default; `-DXSPE_MODE`). The hle build run
 | `--bios FILE` | none | pflash0 firmware image (UEFI/AAVMF or bare-metal ROM) |
 | `--pflash1 FILE` | none | pflash1 variable store image |
 | `--drive FILE` | none | raw block image for VirtIO-blk / SBSA AHCI |
+| `--net-forward SPEC` | none | forward `tcp:HOSTPORT:PORT` on `127.0.0.1` to the console |
 | `--ram MIB` | none | guest RAM size in MiB (default 128) |
 | `--model IDX` | none | active machine revision index when multiple revisions are subscribed |
 

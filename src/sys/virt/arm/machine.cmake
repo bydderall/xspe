@@ -37,6 +37,7 @@ else()
         dev/dev dev/bus/pci dev/bus/virtio dev/irq/gic
         dev/io/pl011 dev/io/pl061 dev/timer/pl031 dev/misc/fwcfg
         dev/storage/blk dev/storage/ata dev/storage/ahci dev/storage/pflash dev/storage/virtblk
+        dev/net/virtnet
         dev/crypto/virtrng dev/video/fb dev/video/bochs dev/usb/core dev/usb/xhci)
     set(XSPE_MACHINE_MAIN ${CMAKE_CURRENT_LIST_DIR}/main.lisp)
     set(XSPE_MACHINE_ABI none)
