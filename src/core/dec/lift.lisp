@@ -13,6 +13,7 @@
 ;;;;   - an instruction does not trap: where one side of a test only raises an exception, the other is what happens;
 ;;;;   - the operands of a float operation are numbers, no NaN or subnormal one that the processor treats apart, and nothing
 ;;;;     reads the sticky exception flags;
+;;;;   - a float of half a register's width leaves nothing in the other half;
 ;;;;   - an address that the description translates (DEFINE-GUEST-ADDRESS-MAP) is the address the program means;
 ;;;;   - a function keeps the registers that its convention (DEFABI) says it keeps.
 ;;;;
@@ -611,6 +612,9 @@
                           `(let ((,v ,(lf-tr x n)))
                              (declare (type (unsigned-byte 32) ,v))
                              ,@(loop for k below per collect `(dec-lf-put (+ ,at ,k) (dec-mk-bits ,unit ,v ,(* k unit)))))))
+                       ;; a narrow float in a pair: what the other half holds then is no value of the program's
+                       ((and (= per 2) (<= n 64) (eq (getf f :role) :fpr) (let ((r (lf-nat x))) (and (>= (car r) 0) (< (cdr r) (ash 1 unit)))))
+                        `(progn (dec-lf-put ,at ,(lf-tr x unit)) (dec-lf-put (1+ ,at) (dec-vn-value (dop undef) ,unit 0 0 0 0))))
                        ((and (= per 2) (<= n 64))
                         (let ((v (gensym "V")))
                           `(let ((,v ,(lf-tr x n)))
@@ -782,7 +786,8 @@
         (let ((seen nil) (floats nil))
           (labels ((walk (x)
                      (when (and (consp x) (not (eq (car x) 'quote)))
-                       (cond ((and (eq (car x) :rf) (cddr x)) (pushnew (symbol-name (second x)) seen :test #'string=))
+                       ;; a register by number is a field's; a fixed one is a mode or a flag word
+                       (cond ((and (eq (car x) :rf) (cddr x) (not (integerp (third x)))) (pushnew (symbol-name (second x)) seen :test #'string=))
                              ((lf-in (car x) '("FADD" "FSUB" "FMUL" "FDIV")) (setq floats t)))
                        (loop for y on x while (consp y) do (walk (car y))))))
             (dolist (expanded '(nil t))
