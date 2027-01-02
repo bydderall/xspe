@@ -34,7 +34,7 @@
     #:handle-tmem #:tmem-max #:tmem-at #:tmem-size #:tmem-ref #:tmem-unref
     ;; the memory map (vmem.lisp): the check of an IPC user buffer, the heap a program sets and the line the end of a
     ;; run gives it
-    #:vm-ipc-user-buffer #:vm-mapped #:vm-mapped-run #:vm-gpu-sharable-p #:vm-heap-set #:vm-say-heap #:vm-state-loaded
+    #:vm-ipc-user-buffer #:vm-mapped #:vm-writable #:vm-record-mapped #:vm-mapped-run #:vm-gpu-sharable-p #:vm-heap-set #:vm-say-heap #:vm-state-loaded
     ;; the process's code views (codemem.lisp) and the process's handle (info.lisp), for ldr:ro's NROs and NRRs;
     ;; the code that goes with an unload (thread.lisp)
     #:cm-map-code #:cm-unmap-code #:cm-find-free #:cm-set-code-perm #:info-process-handle-p #:perm-none #:perm-r
@@ -47,6 +47,7 @@
     #:hook-suspend-save #:hook-suspend-restore #:ipc-suspend-save #:ipc-suspend-restore
     #:horizon-without-machine #:*k-todo*
     #:nn-audio-tick #:nn-audio-next-deadline #:os-run #:os-run-host #:os-stack-sync #:os-weak-call #:*k-handle* #:*k-svc-pc* #:+handle-wait+
+    #:k-weak-range-mapped-p #:*k-weak-yield-budget*
     #:word-cas #:mutex-wait #:mutex-hand-on #:mutex-hand-on-word #:cv-take-mutex #:lock-tag-live-p #:say-lock-taken
     #:thread-object #:addr-wake #:addr-signal #:cv-signal #:ns-usec #:wait-sleep #:wait-lock #:wait-cv #:wait-addr #:+cores+
     ;; a request that waits in the kernel (thread.lisp): the services park it, IPC writes no reply then

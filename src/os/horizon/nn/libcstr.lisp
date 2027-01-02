@@ -217,15 +217,15 @@
   (nn-strnlen s n))
 (defhook libc-strcmp "strcmp"
   :family libc-str :ret :i32 :args ((a :addr) (b :addr))
-  :effects :none
+  :effects :none :weak t
   (libc:lc-strcmp a b))
 (defhook libc-strcoll "strcoll"
   :family libc-str :ret :i32 :args ((a :addr) (b :addr))
-  :effects :none
+  :effects :none :weak t
   (libc:lc-strcoll a b))
 (defhook libc-strncmp "strncmp"
   :family libc-str :ret :i32 :args ((a :addr) (b :addr) (n :u64))
-  :effects :none
+  :effects :none :weak t
   (libc:lc-strncmp a b n))
 (defhook libc-strcasecmp "strcasecmp"
   :family libc-str :ret :i32 :args ((a :addr) (b :addr))
@@ -244,22 +244,22 @@
 
 (defhook libc-strcpy "strcpy"
   :family libc-str :ret :addr :args ((dst :addr) (src :addr))
-  :effects ((:writes dst (:text src)) (:reads src (:text src)))
+  :effects ((:writes dst (:text src)) (:reads src (:text src))) :weak t
   (libc:lc-strcpy dst src))
 
 (defhook libc-stpcpy "stpcpy"
   :family libc-str :ret :addr :args ((dst :addr) (src :addr))
-  :effects ((:writes dst (:text src)) (:reads src (:text src)))
+  :effects ((:writes dst (:text src)) (:reads src (:text src))) :weak t
   (libc:lc-stpcpy dst src))
 
 (defhook libc-strncpy "strncpy"
   :family libc-str :ret :addr :args ((dst :addr) (src :addr) (n :u64))
-  :effects ((:writes dst n) (:reads src n))
+  :effects ((:writes dst n) (:reads src n)) :weak t
   (libc:lc-strncpy dst src n))
 
 (defhook libc-strcat "strcat"
   :family libc-str :ret :addr :args ((dst :addr) (src :addr))
-  :effects ((:writes dst (:text dst src)) (:reads dst (:text dst)) (:reads src (:text src)))
+  :effects ((:writes dst (:text dst src)) (:reads dst (:text dst)) (:reads src (:text src))) :weak t
   (libc:lc-strcat dst src))
 
 (defhook libc-strncat "strncat"

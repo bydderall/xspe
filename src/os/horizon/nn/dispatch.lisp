@@ -160,7 +160,7 @@
   (defun hook-key-code (key) (ecase key (:any 0) (:sdk 1) (:nvn 2) (:movie 3)))
 
   (defun hook-handler-weak-kind (handler)
-    "Weak-dispatch kind (1..10) for boot-frozen lock-free nn hook HANDLER, or 0 for locked dispatch."
+    "Weak-dispatch kind (1..16) for boot-frozen lock-free nn hook HANDLER, or 0 for locked dispatch."
     (case handler
       (os-cs-init 1)
       (os-cs-enter 2)
@@ -172,6 +172,12 @@
       (os-sdk-mutex-unlock 8)
       (sync-steady-now 9)
       ((os-core-number os-core-number-impl) 10)
+      (os-mutex-lock 11)
+      (os-mutex-trylock 12)
+      (os-mutex-unlock 13)
+      (os-mutex-mine 14)
+      ((os-yield-thread os-yield-impl) 15)
+      (os-sleep-thread 16)
       (t 0))))
 
 (defmacro define-hook-dispatch ()
@@ -1245,6 +1251,108 @@
                  (setf (aref *k-svc-pc* slot) pc (a64-exc cpu) 0
                        (a64-pc cpu) (aref (a64-x cpu) 30) (aref *k-late* slot) 0
                        (aref (a64-x cpu) 0) (wrap 64 core)
+                       (aref *hook-weak-calls* idx) (wrap 64 (+ (aref *hook-weak-calls* idx) 1)))
+                 0))))
+        ((= kind +hook-weak-mutex-lock+)
+         (let ((m (aref (a64-x cpu) 0))
+               (tag (aref *k-handle* slot)))
+           (declare (type (unsigned-byte 64) m) (type (unsigned-byte 32) tag))
+           (if (and (sched-host-mode-p)
+                    (/= tag 0)
+                    (= (logand tag +handle-wait+) 0)
+                    (= (logand m 3) 0)
+                    (<= m (- (aspace-end) +sync-mtx-size+))
+                    (k-weak-range-mapped-p slot m +sync-mtx-size+)
+                    (word-cas (+ m +sync-mtx-cs-off+) 0 tag))
+               (let ((idx (+ base (1- kind))))
+                 (declare (type (unsigned-byte 32) idx))
+                 (setf (aref *k-svc-pc* slot) pc (a64-exc cpu) 0
+                       (a64-pc cpu) (aref (a64-x cpu) 30) (aref *k-late* slot) 0
+                       (aref *hook-weak-calls* idx) (wrap 64 (+ (aref *hook-weak-calls* idx) 1)))
+                 0)
+               os-call-not-weak)))
+        ((= kind +hook-weak-mutex-trylock+)
+         (let ((m (aref (a64-x cpu) 0))
+               (tag (aref *k-handle* slot)))
+           (declare (type (unsigned-byte 64) m) (type (unsigned-byte 32) tag))
+           (if (and (sched-host-mode-p)
+                    (/= tag 0)
+                    (= (logand tag +handle-wait+) 0)
+                    (= (logand m 3) 0)
+                    (<= m (- (aspace-end) +sync-mtx-size+))
+                    (k-weak-range-mapped-p slot m +sync-mtx-size+)
+                    (word-cas (+ m +sync-mtx-cs-off+) 0 tag))
+               (let ((idx (+ base (1- kind))))
+                 (declare (type (unsigned-byte 32) idx))
+                 (setf (aref *k-svc-pc* slot) pc (a64-exc cpu) 0
+                       (a64-pc cpu) (aref (a64-x cpu) 30) (aref *k-late* slot) 0
+                       (aref (a64-x cpu) 0) 1
+                       (aref *hook-weak-calls* idx) (wrap 64 (+ (aref *hook-weak-calls* idx) 1)))
+                 0)
+               os-call-not-weak)))
+        ((= kind +hook-weak-mutex-unlock+)
+         (let ((m (aref (a64-x cpu) 0))
+               (tag (aref *k-handle* slot)))
+           (declare (type (unsigned-byte 64) m) (type (unsigned-byte 32) tag))
+           (if (and (sched-host-mode-p)
+                    (/= tag 0)
+                    (= (logand tag +handle-wait+) 0)
+                    (= (logand m 3) 0)
+                    (<= m (- (aspace-end) +sync-mtx-size+))
+                    (k-weak-range-mapped-p slot m +sync-mtx-size+)
+                    (word-cas (+ m +sync-mtx-cs-off+) tag 0))
+               (let ((idx (+ base (1- kind))))
+                 (declare (type (unsigned-byte 32) idx))
+                 (setf (aref *k-svc-pc* slot) pc (a64-exc cpu) 0
+                       (a64-pc cpu) (aref (a64-x cpu) 30) (aref *k-late* slot) 0
+                       (aref *hook-weak-calls* idx) (wrap 64 (+ (aref *hook-weak-calls* idx) 1)))
+                 0)
+               os-call-not-weak)))
+        ((= kind +hook-weak-mutex-mine+)
+         (let ((m (aref (a64-x cpu) 0))
+               (tag (aref *k-handle* slot)))
+           (declare (type (unsigned-byte 64) m) (type (unsigned-byte 32) tag))
+           (if (and (sched-host-mode-p)
+                    (/= tag 0)
+                    (= (logand tag +handle-wait+) 0)
+                    (= (logand m 3) 0)
+                    (<= m (- (aspace-end) +sync-mtx-size+))
+                    (k-weak-range-mapped-p slot m +sync-mtx-size+))
+               (let ((v (host-wmem-load32 (ldb (byte +aspace-bits+ 0) (+ m +sync-mtx-cs-off+)))))
+                 (declare (type (unsigned-byte 32) v))
+                 (if (/= (logand v +handle-wait+) 0)
+                     os-call-not-weak
+                     (let ((idx (+ base (1- kind))))
+                       (declare (type (unsigned-byte 32) idx))
+                       (setf (aref *k-svc-pc* slot) pc (a64-exc cpu) 0
+                             (a64-pc cpu) (aref (a64-x cpu) 30) (aref *k-late* slot) 0
+                             (aref (a64-x cpu) 0) (if (= v tag) 1 0)
+                             (aref *hook-weak-calls* idx) (wrap 64 (+ (aref *hook-weak-calls* idx) 1)))
+                       0)))
+               os-call-not-weak)))
+        ((= kind +hook-weak-yield+)
+         (let ((rem (aref *k-weak-yield-budget* slot)))
+           (declare (type (unsigned-byte 16) rem))
+           (if (or (not (sched-host-mode-p)) (= rem 0))
+               os-call-not-weak
+               (let ((idx (+ base (1- kind))))
+                 (declare (type (unsigned-byte 32) idx))
+                 (setf (aref *k-weak-yield-budget* slot) (1- rem)
+                       (aref *k-svc-pc* slot) pc (a64-exc cpu) 0
+                       (a64-pc cpu) (aref (a64-x cpu) 30) (aref *k-late* slot) 0
+                       (aref *hook-weak-calls* idx) (wrap 64 (+ (aref *hook-weak-calls* idx) 1)))
+                 0))))
+        ((= kind +hook-weak-sleep+)
+         (let ((ns (sext 64 (aref (a64-x cpu) 0)))
+               (rem (aref *k-weak-yield-budget* slot)))
+           (declare (type (signed-byte 64) ns) (type (unsigned-byte 16) rem))
+           (if (or (not (sched-host-mode-p)) (> ns 0) (< ns -2) (= rem 0))
+               os-call-not-weak
+               (let ((idx (+ base (1- kind))))
+                 (declare (type (unsigned-byte 32) idx))
+                 (setf (aref *k-weak-yield-budget* slot) (1- rem)
+                       (aref *k-svc-pc* slot) pc (a64-exc cpu) 0
+                       (a64-pc cpu) (aref (a64-x cpu) 30) (aref *k-late* slot) 0
                        (aref *hook-weak-calls* idx) (wrap 64 (+ (aref *hook-weak-calls* idx) 1)))
                  0))))
         (t os-call-not-weak)))))
