@@ -11,7 +11,7 @@ file(REMOVE_RECURSE ${OUT})
 file(MAKE_DIRECTORY ${OUT})
 
 foreach(opt -O0 -O2)
-    execute_process(COMMAND ${XCC} ${opt} --standalone ${SRC} -o ${OUT}/native_cost${opt}
+    execute_process(COMMAND ${XCC} ${opt} --syslib --standalone ${SRC} -o ${OUT}/native_cost${opt}
         OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc)
     if(NOT rc EQUAL 0)
         message(FATAL_ERROR "xcc ${opt} --standalone native_cost.c failed (${rc}):\n${o}${e}")
@@ -33,7 +33,7 @@ endforeach()
 foreach(f io.c proc.c system.c)
     list(APPEND lib ${LIBC}/../../../src/os/unix/libc/${f})
 endforeach()
-execute_process(COMMAND ${XCC} -O2 --native --exe ${OUT}/native_cost.cbc ${SRC} ${lib}
+execute_process(COMMAND ${XCC} -O2 --syslib --native --exe ${OUT}/native_cost.cbc ${SRC} ${lib}
     OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc)
 if(NOT rc EQUAL 0)
     message(FATAL_ERROR "xcc --native --exe native_cost.c failed (${rc}):\n${o}${e}")
