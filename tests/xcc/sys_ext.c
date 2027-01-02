@@ -333,7 +333,10 @@ main(int argc, char **argv)
 	struct rusage usage;
 	if (thr_self(&tid) != 0 || tid <= 0)
 		return fail(50, "thr_self");
-	if (getrusage(RUSAGE_SELF, &usage) != 0 || usage.ru_maxrss <= 0)
+	/* A short process can finish before FreeBSD samples its resident size. */
+	memset(&usage, 0xff, sizeof usage);
+	if (getrusage(RUSAGE_SELF, &usage) != 0 || usage.ru_maxrss < 0 || usage.ru_nivcsw < 0 ||
+	    (unsigned long)usage.ru_utime.tv_usec >= 1000000 || (unsigned long)usage.ru_stime.tv_usec >= 1000000)
 		return fail(91, "getrusage");
 	if (getuid() == (uid_t)-1)
 		return fail(55, "getuid");
