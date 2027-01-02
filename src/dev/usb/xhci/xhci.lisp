@@ -1371,12 +1371,15 @@
                     (post-xfer-event o dq +cc-transaction+ (xhci-field trb-dw2 xfer len d2) slot dci 0))
                   (setf (aref (xhci-ep-marked o) si) (logior (aref (xhci-ep-marked o) si) (ash 1 dci))))))))
       (return-from service-endpoint nil))
-    (let ((p (1- port)) (go-on 1) (ep-steps +xhci-ep-visits+))
-      (declare (type u32 p go-on ep-steps))
+    (let ((p (1- port)) (go-on 1) (ep-steps +xhci-ep-visits+) (progress 0))
+      (declare (type u32 p go-on ep-steps progress))
       (loop while (and (= go-on 1) (= (xhci-fault o) 0) (= (aref (xhci-ep-state o) k) +ep-running+)) do
         (cond
           ((or (= ep-steps 0) (= (xhci-visits o) 0))
-           (dev-refuse o 8 "xhci: a transfer ring still has TRBs after its visit bound: its service stops there")
+           (if (> progress 0)
+               ;; Real TRBs ran; carry the remaining ready TRBs to the next microframe without a new doorbell
+               (setf (aref (xhci-ep-marked o) si) (logior (aref (xhci-ep-marked o) si) (ash 1 dci)))
+               (dev-refuse o 8 "xhci: a transfer ring still has TRBs after its visit bound: its service stops there"))
            (setq go-on 0))
           (t
            (let ((dq (aref (xhci-ep-dq o) k))
@@ -1405,6 +1408,7 @@
                                (progn
                                  (setq ep-steps (1- ep-steps))
                                  (setf (xhci-visits o) (1- (xhci-visits o)))
+                                 (when (/= ttype +trb-link+) (setq progress (1+ progress)))
                                  (cond
                                    ;; Link TRB ([XHCI] 6.4.4.1)
                                    ((= ttype +trb-link+)

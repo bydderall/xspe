@@ -67,4 +67,5 @@ ok 4.9.4 Stop EP at free=2 sets er-full=2 and defers PSC
 ok 4.9.4 Stop EP stays paused after 1-entry ERDP move
 ok 4.9.4 exactly 1 Event Ring Full Error posted while paused
 ok 4.9.4 resume delivers deferred PSC, Stop EP (2 events), Disable Slot
+ok 1030 ready TRBs: 1024 on first microframe, remaining 6 finish on next microframe with no second doorbell
 [exit 0]
