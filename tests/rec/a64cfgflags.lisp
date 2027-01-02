@@ -194,6 +194,30 @@
   (setq *rng* (wrap 64 (+ (wrap 64 (* *rng* 6364136223846793005)) 1442695040888963407)))
   (the u32 (ash *rng* -32)))
 
+(defun fused-dead (successor-live)
+  ;; CMP and B.EQ/B.NE fuse. The branch consumes the comparison directly,
+  ;; so only the successors need materialized NZCV. CSEL LT reads N and V.
+  (declare (type u32 successor-live))
+  (logandc2 #xF successor-live))
+
+(defmacro check-value (ok label value expected)
+  `(let ((actual ,value))
+     (declare (type u64 actual))
+     (host-write-string ,label) (host-write-udec actual)
+     (unless (= actual ,expected) (setq ,ok 0))))
+
+(defun cfg-dead ()
+  (logandc2 #xF (aref *rec-cfg-out-live* 0)))
+
+(defun dead-after-stop ()
+  ;; After invalidation a stop replacing the successor must expose all flags.
+  (put-i (+ +org+ #x1000) +brk-0+)
+  (rec-code-range-gone (+ +org+ #x1000) #x1000)
+  (rec-drop-stale)
+  (rec-lookup +org+)
+  (aref *rec-dead-fields-at* 0))
+
+
 (defun test-1-diamond ()
   (let ((bad 0) (dead-both 0) (dead-one 0) (bytes-off 0) (bytes-on 0))
     (declare (type u32 bad dead-both dead-one bytes-off bytes-on))
@@ -229,7 +253,7 @@
       (let ((a (if (< p 3) 5 9)) (b 5) (c (logand p 1)))
         (declare (type u64 a b c))
         (when (= (check-to-brk a b c 0 10 20 #xA) 0) (setq bad (+ bad 1)))))
-    ;; 1b: Diamond where ONE arm reads N,V (CSEL LT) before overwriting -> live = N|Z|V = 13, dead = C = 2
+    ;; 1b: Diamond where ONE arm reads N,V (CSEL LT) before overwriting -> N,V live and Z,C dead
     (put-i (+ +org+ #x14) (enc-csel 6 5 6 11))     ; csel x6, x5, x6, lt (reads N, V)
     (put-i (+ +org+ #x18) (enc-adds-imm 7 7 1))
     (put-i (+ +org+ #x1C) (enc-b 4))               ; b +0x20
@@ -311,7 +335,7 @@
     (rec-lookup +org+)
     (setq dead-cycle (aref *rec-dead-fields-at* 0))
     (when (= (check-to-brk 5 5 0 3 0 0 #xA) 0) (setq bad (+ bad 1)))
-    ;; 3b: Loop header kills NZCV BEFORE back-edge -> proved DEAD (dead0 = 11)
+    ;; 3b: Loop header kills NZCV BEFORE back-edge -> proved DEAD
     (put-i (+ +org+ #x20) (enc-adds-imm 3 3 1))    ; loop_hdr: adds x3, x3, #1 (kills NZCV!)
     (rec-reset)
     (rec-lookup +org+)
@@ -340,7 +364,7 @@
     (put-i (+ +org+ #x1004) +ret+)
     (rec-reset)
     (rec-lookup +org+)
-    (unless (= (aref *rec-dead-fields-at* 0) 0) (setq ok 0))
+    (check-value ok "4. dead: bl=" (aref *rec-dead-fields-at* 0) 0)
     ;; 1-hop B.EQ -> BL callee
     (put-i (+ +org+ #x0004) (enc-bcond 0 #x000C))   ; b.eq +0x10
     (put-i (+ +org+ #x0008) (enc-adds-imm 0 1 1))
@@ -348,24 +372,24 @@
     (put-i (+ +org+ #x0010) (enc-bl #x0FF0))        ; bl +0x1000
     (rec-reset)
     (rec-lookup +org+)
-    (unless (= (aref *rec-dead-fields-at* 0) 0) (setq ok 0))
+    (check-value ok " bl-hop=" (aref *rec-dead-fields-at* 0) 0)
 
     ;; 4b: SVC #0 / BRK #0 / NOP fallback -> LIVE
     (put-i (+ +org+ #x10) +svc-0+)
     (put-i (+ +org+ #x14) (enc-adds-imm 0 1 1))
     (rec-reset) (rec-cfg-liveness-query (+ +org+ #x10) 0 0)
-    (unless (= (aref *rec-cfg-out-live* 0) #xF) (setq ok 0))
+    (check-value ok " svc=" (cfg-dead) 0)
     (put-i (+ +org+ #x10) +nop+)
     (rec-reset) (rec-cfg-liveness-query (+ +org+ #x10) 0 0)
-    (unless (= (aref *rec-cfg-out-live* 0) #xF) (setq ok 0))
+    (check-value ok " nop=" (cfg-dead) 0)
 
     ;; 4c: Indirect BR / RET / BLR -> LIVE
     (put-i (+ +org+ #x10) (enc-br 8))
     (rec-reset) (rec-cfg-liveness-query (+ +org+ #x10) 0 0)
-    (unless (= (aref *rec-cfg-out-live* 0) #xF) (setq ok 0))
+    (check-value ok " br=" (cfg-dead) 0)
     (put-i (+ +org+ #x10) +ret+)
     (rec-reset) (rec-cfg-liveness-query (+ +org+ #x10) 0 0)
-    (unless (= (aref *rec-cfg-out-live* 0) #xF) (setq ok 0))
+    (check-value ok " ret=" (cfg-dead) 0)
 
     ;; 4d: Unmapped / guarded page AND safe same-page default restriction -> LIVE
     (put-i (+ +org+ #x5000) (enc-adds-imm 0 1 1))
@@ -373,10 +397,10 @@
     (setq *test-unmapped-pg* (ash (+ +org+ #x5000) -12))
     (rec-reset)
     (rec-cfg-liveness-query (+ +org+ #x5000) 0 0)
-    (unless (= (aref *rec-cfg-out-live* 0) #xF) (setq ok 0))
+    (check-value ok " unmapped=" (cfg-dead) 0)
     (setq *test-unmapped-pg* 0)
     ;; Safe same-page default (*test-allow-xpg* = 0): cross-page branch to Page 1 stays LIVE (dead0=0),
-    ;; while same-page target (+0x40) still resolves cleanly (dead0=11)!
+    ;; while same-page target (+0x40) still resolves cleanly.
     (put-i (+ +org+ #x0000) (enc-subs-reg 31 1 2))
     (put-i (+ +org+ #x0004) (enc-bcond 0 #x0FFC))  ; b.eq Page 1 (+0x1000)
     (put-i (+ +org+ #x0008) (enc-adds-imm 5 5 1))
@@ -386,19 +410,20 @@
     (setq *test-allow-xpg* 0)
     (rec-reset)
     (rec-lookup +org+)
-    (unless (= (aref *rec-dead-fields-at* 0) 0) (setq ok 0))
-    ;; Same-page target (+0x40) under *test-allow-xpg* = 0 -> dead0 = 11!
+    (check-value ok " cross-page=" (aref *rec-dead-fields-at* 0) 0)
+    ;; Same-page target (+0x40) under *test-allow-xpg* = 0 -> all flags dead
     (put-i (+ +org+ #x0004) (enc-bcond 0 #x003C))  ; b.eq +0x40 (same page!)
     (put-i (+ +org+ #x0040) (enc-adds-imm 6 6 1))
     (put-i (+ +org+ #x0044) +brk-0+)
     (rec-reset)
     (rec-lookup +org+)
-    (unless (= (aref *rec-dead-fields-at* 0) 11) (setq ok 0))
+    (check-value ok " same-page=" (aref *rec-dead-fields-at* 0) (fused-dead 0))
     ;; Standalone query with *rec-cfg-root-pc* = 0 under same-page default must NOT self-authorize!
     (rec-reset)
     (setq *rec-cfg-root-pc* 0)
     (rec-cfg-liveness-query (+ +org+ #x0040) 0 0)
-    (unless (and (= (aref *rec-cfg-out-live* 0) #xF) (= *rec-cfg-out-pgn* 0)) (setq ok 0))
+    (check-value ok " no-root=" (cfg-dead) 0)
+    (check-value ok " pages=" *rec-cfg-out-pgn* 0)
     (setq *test-allow-xpg* 1)
 
     ;; 4e: FastMem fault with partial :stale-at-fault in successor block
@@ -411,12 +436,12 @@
     (rec-track-add (slot-offset isa.a64::a64 isa.a64::nzcv) #xF #x3)
     (rec-cfg-liveness-query (+ +org+ #x6000) 0 1)
     ;; N,Z (#xC) non-stale -> LIVE; C,V (#x3) stale-at-fault & overwritten after LDR -> DEAD!
-    (unless (= (aref *rec-cfg-out-live* 0) #xC) (setq ok 0))
+    (check-value ok " partial-fault=" (cfg-dead) #x3)
     ;; With stale=0 and fm-active=1 -> all #xF LIVE!
     (rec-track-clear)
     (rec-track-add (slot-offset isa.a64::a64 isa.a64::nzcv) #xF 0)
     (rec-cfg-liveness-query (+ +org+ #x6000) 0 1)
-    (unless (= (aref *rec-cfg-out-live* 0) #xF) (setq ok 0))
+    (check-value ok " fault=" (cfg-dead) 0)
     (rec-track-clear)
 
     ;; 4f: Depth cap (> 16 hops -> LIVE & cap=1, without poisoning inner hop10 memo entry!)
@@ -426,26 +451,27 @@
     (put-i (+ +org+ #x7004 (* 20 8)) +brk-0+)
     (rec-reset)
     (rec-cfg-liveness-query (+ +org+ #x7000) 0 0)
-    (unless (and (= (aref *rec-cfg-out-live* 0) #xF) (= *rec-cfg-out-cap* 1)) (setq ok 0))
+    (check-value ok " depth=" (cfg-dead) 0)
+    (check-value ok " depth-cap=" *rec-cfg-out-cap* 1)
     ;; Hop 10 is only 10 hops from ADDS (< 16) -> must resolve cleanly to 0 (dead), NOT poisoned!
     (rec-cfg-liveness-query (+ +org+ #x7000 (* 10 8)) 0 0)
-    (unless (and (= (aref *rec-cfg-out-live* 0) 0) (= *rec-cfg-out-cap* 0)) (setq ok 0))
+    (check-value ok " inner=" (cfg-dead) #xF)
+    (check-value ok " inner-cap=" *rec-cfg-out-cap* 0)
 
-    ;; 4g: Leaf BL..RET trace inline followed immediately by a hook (SVC #0) at return site:
+    ;; 4g: Leaf BL..RET trace ends with SVC #0 at the return site. A64 counts the trapping instruction.
     ;;     must NOT query stale *rec-exit-target0* (callee) and falsely kill NZCV before SVC #0!
     (put-i (+ +org+ #x8000) (enc-adds-imm 1 1 1))
     (put-i (+ +org+ #x8004) (enc-bl #x3C))          ; bl +0x8040 (same-page leaf callee)
-    (put-i (+ +org+ #x8008) +svc-0+)                ; hook at return site nxt
+    (put-i (+ +org+ #x8008) +svc-0+)                ; counted SVC at return site
     (put-i (+ +org+ #x8040) (enc-adds-imm 2 2 1))   ; callee writes NZCV (would look dead if re-queried!)
     (put-i (+ +org+ #x8044) +ret+)
     (rec-reset)
     (rec-lookup (+ +org+ #x8000))
-    (unless (and (= *rec-blk-trace* 1)
-                 (= (aref *rec-len* (rec-slot (+ +org+ #x8000))) 4)
-                 (= (aref *rec-dead-fields-at* 2) 0))
-      (setq ok 0))
+    (check-value ok " trace=" *rec-blk-trace* 1)
+    (check-value ok " len=" (aref *rec-len* (rec-slot (+ +org+ #x8000))) 5)
+    (check-value ok " return-svc=" (aref *rec-dead-fields-at* 2) 0)
 
-    (host-write-string "4. stops: ok=") (host-write-udec ok) (host-newline)))
+    (host-write-string " ok=") (host-write-udec ok) (host-newline)))
 
 (defun test-5-memo-and-mode ()
   (let ((ok 1))
@@ -488,9 +514,9 @@
     (put-i (+ +org+ #x1004) +brk-0+)
     (rec-reset)
     (setq *rec-stale* 0 *rec-gone-all* 0 *rec-gone-n* 0)
-    ;; Compile Block A first (Page 1 is NEVER compiled) -> dead[0]=11, then execute fallthrough path ONLY
+    ;; Compile Block A first (Page 1 is NEVER compiled), then execute fallthrough path ONLY
     (rec-lookup +org+)
-    (unless (= (aref *rec-dead-fields-at* 0) 11) (setq ok 0))
+    (check-value ok "6. smc-dead: cross=" (aref *rec-dead-fields-at* 0) (fused-dead 0))
     (when (= (check-to-brk 5 5 0 0 100 200 #xA) 0) (setq bad (+ bad 1)))
     ;; Rewrite Page 1 (+0x1000) to READ N and V via CSEL LT (then ADDS kills remaining C,Z before BRK)!
     (put-i (+ +org+ #x1000) (enc-csel 6 5 6 11))   ; csel x6, x5, x6, lt (reads N, V!)
@@ -505,11 +531,12 @@
                    (> *rec-cfg-dep-drops* drop0)
                    (/= (host-rec-tag *rec-tag* (rec-slot +org+)) (+ +org+ 1)))
         (setq ok 0)))
-    ;; Recompile Block A: must now see N,V live (dead[0]=2 = C only!), then execute taken path
+    ;; Recompile Block A: must now see N,V live, then execute taken path
     (rec-lookup +org+)
-    (unless (= (aref *rec-dead-fields-at* 0) 2) (setq ok 0))
+    (check-value ok " cross-lt=" (aref *rec-dead-fields-at* 0) (fused-dead #x9))
     (when (= (check-to-brk 1 5 0 0 111 222 #x0) 0) (setq bad (+ bad 1)))
     (when (= (check-to-brk 5 1 0 0 111 222 #xF) 0) (setq bad (+ bad 1)))
+    (check-value ok " stop=" (dead-after-stop) 0)
 
     ;; 6b: Same-page SMC via rec-code-line-gone (Block B at +0x100, different cache line on same page!)
     (put-i (+ +org+ #x0000) (enc-subs-reg 31 1 2))
@@ -521,7 +548,7 @@
     (rec-reset)
     (setq *rec-stale* 0 *rec-gone-all* 0 *rec-gone-n* 0)
     (rec-lookup +org+)
-    (unless (= (aref *rec-dead-fields-at* 0) 11) (setq ok 0))
+    (check-value ok " same=" (aref *rec-dead-fields-at* 0) (fused-dead 0))
     (when (= (check-to-brk 5 5 0 0 100 200 #xA) 0) (setq bad (+ bad 1)))
     (put-i (+ +org+ #x0100) (enc-csel 6 5 6 11))
     (put-i (+ +org+ #x0104) (enc-adds-imm 7 7 1))
@@ -529,7 +556,7 @@
     (rec-code-line-gone (+ +org+ #x0100))
     (rec-drop-stale)
     (rec-lookup +org+)
-    (unless (= (aref *rec-dead-fields-at* 0) 2) (setq ok 0))
+    (check-value ok " same-lt=" (aref *rec-dead-fields-at* 0) (fused-dead #x9))
     (when (= (check-to-brk 1 5 0 0 111 222 #x0) 0) (setq bad (+ bad 1)))
     (when (= (check-to-brk 5 1 0 0 111 222 #xF) 0) (setq bad (+ bad 1)))
 
@@ -625,7 +652,7 @@
                    (= *rec-cfg-pg-lo* #xFFFFFFFFFFFFFFFF)
                    (= *rec-cfg-pg-hi* 0))
         (setq ok 0)))
-    (host-write-string "6. smc-inval: ok=") (host-write-udec ok)
+    (host-write-string " ok=") (host-write-udec ok)
     (host-write-string " bad=") (host-write-udec bad) (host-newline)))
 
 (defun build-random-cfg (seed)
@@ -768,7 +795,7 @@
       (when (/= (aref *rec-dead-fields-at* 0) 0) (setq n-0hop (+ n-0hop 1)))
       (setq *rec-cfg-liveness* 1)
       (rec-reset) (rec-lookup +org+)
-      (when (= (aref *rec-dead-fields-at* 0) 11) (setq n-cfg (+ n-cfg 1))))
+      (when (= (aref *rec-dead-fields-at* 0) (fused-dead 0)) (setq n-cfg (+ n-cfg 1))))
     (host-write-string "8. gap-2798: 0hop=") (host-write-udec n-0hop)
     (host-write-string " 1hop-sl=") (host-write-udec n-1hop-sl)
     (host-write-string " multihop-cfg=") (host-write-udec n-cfg)
@@ -800,8 +827,8 @@
     (let ((nrec-out *rec-aot-nrec*))
       (declare (type u32 nrec-out))
       (setq *rec-aot-cache-rec* 0 *rec-aot-text-lo* 0 *rec-aot-text-hi* 0)
-      (unless (and (= (aref *rec-dead-fields-at* 0) 11) (= nrec-out 0))
-        (setq ok 0)))
+      (check-value ok "9. aot: dead=" (aref *rec-dead-fields-at* 0) (fused-dead 0))
+      (check-value ok " outside=" nrec-out 0))
 
     ;; 9b: Both Page 0 and Page 1 inside module .text [+org+, +org+#x2000) -> recorded!
     (rec-reset)
@@ -811,7 +838,7 @@
     (let ((nbytes *rec-aot-pos*) (nrec-in *rec-aot-nrec*))
       (declare (type u32 nbytes nrec-in))
       (setq *rec-aot-cache-rec* 0 *rec-aot-text-lo* 0 *rec-aot-text-hi* 0)
-      (unless (= nrec-in 1) (setq ok 0))
+      (check-value ok " inside=" nrec-in 1)
       (rec-aot-put-u32 0 +rec-aot-blob-magic+)
       (rec-aot-put-u32 4 +rec-aot-blob-ver+)
       (rec-aot-put-u32 8 nrec-in)
@@ -820,7 +847,7 @@
       ;; 9c: Load with *rec-cfg-liveness*=0 must skip dep-n>0 records
       (rec-reset)
       (setq *rec-cfg-liveness* 0)
-      (unless (= (rec-aot-cache-load-buf nbytes 4 16 0) 0) (setq ok 0))
+      (check-value ok " disabled=" (rec-aot-cache-load-buf nbytes 4 16 0) 0)
 
       ;; 9d: Load with *rec-cfg-liveness*=1 restores block + 2 dep edges + exact parity
       (rec-reset)
@@ -828,8 +855,8 @@
       (let ((loaded (rec-aot-cache-load-buf nbytes 4 16 0))
             (pg1 (ash (+ +org+ #x1000) -12)))
         (declare (type u32 loaded) (type u64 pg1))
-        (unless (and (= loaded 1)
-                     (= (host-rec-tag *rec-tag* (rec-slot +org+)) (+ +org+ 1))
+        (check-value ok " loaded=" loaded 1)
+        (unless (and (= (host-rec-tag *rec-tag* (rec-slot +org+)) (+ +org+ 1))
                      (= *rec-dep-live* 2)
                      (rec-dep-hits-p pg1 pg1))
           (setq ok 0)))
@@ -843,12 +870,13 @@
       (rec-code-range-gone (+ +org+ #x1000) #x1000)
       (unless (= *rec-stale* 1) (setq ok 0))
       (rec-drop-stale)
-      (when (= (host-rec-tag *rec-tag* (rec-slot +org+)) (+ +org+ 1)) (setq ok 0))
+      (check-value ok " retained=" (if (= (host-rec-tag *rec-tag* (rec-slot +org+)) (+ +org+ 1)) 1 0) 0)
       (rec-lookup +org+)
-      (unless (= (aref *rec-dead-fields-at* 0) 2) (setq ok 0))
+      (check-value ok " lt=" (aref *rec-dead-fields-at* 0) (fused-dead #x9))
       (when (= (check-to-brk 1 5 0 0 111 222 #x0) 0) (setq bad (+ bad 1)))
       (when (= (check-to-brk 5 1 0 0 111 222 #xF) 0) (setq bad (+ bad 1))))
-    (host-write-string "9. aot-cache-deps: ok=") (host-write-udec ok)
+    (check-value ok " stop=" (dead-after-stop) 0)
+    (host-write-string " ok=") (host-write-udec ok)
     (host-write-string " bad=") (host-write-udec bad) (host-newline)))
 
 (define-entry main "main" ()

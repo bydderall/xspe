@@ -1,9 +1,9 @@
-1. diamond: dead-both=11 dead-one=2 smaller=1 bad=0
-2. multihop: dead-same=11 dead-xpg=11 xpg-deps=4 bad=0
-3. loops: dead-cycle=0 dead-kill-loop=11 bad=0
-4. stops: ok=1
+1. diamond: dead-both=15 dead-one=6 smaller=1 bad=0
+2. multihop: dead-same=15 dead-xpg=15 xpg-deps=4 bad=0
+3. loops: dead-cycle=0 dead-kill-loop=15 bad=0
+4. dead: bl=0 bl-hop=0 svc=0 nop=0 br=0 ret=0 unmapped=0 cross-page=0 same-page=15 no-root=0 pages=0 partial-fault=3 fault=0 depth=0 depth-cap=1 inner=15 inner-cap=0 trace=1 len=5 return-svc=0 ok=1
 5. memo-mode: ok=1
-6. smc-inval: ok=1 bad=0
+6. smc-dead: cross=15 cross-lt=6 stop=0 same=15 same-lt=6 ok=1 bad=0
 7. parity-savestate: cases=80 bad=0
 8. gap-2798: 0hop=0 1hop-sl=4 multihop-cfg=14/14
-9. aot-cache-deps: ok=1 bad=0
+9. aot: dead=15 outside=0 inside=1 disabled=0 loaded=1 retained=0 lt=6 stop=0 ok=1 bad=0
