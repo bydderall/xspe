@@ -13,7 +13,6 @@ leaf frames, intrusive vtables, cold exceptions, ...) is listed in [relaxations.
   * [Translations kept from one run to the next (`kept.lisp`)](#translations-kept-from-one-run-to-the-next-keptlisp)
   * [Code in a guest's own memory](#code-in-a-guests-own-memory)
   * [The SPU](#the-spu)
-  * [Where a program runs](#where-a-program-runs)
 * [Several threads](#several-threads)
 * [Links between blocks](#links-between-blocks)
   * [The table probe](#the-table-probe)

@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 # Erlang BEAM VM (`ISA.BEAM`) — Guest and Host ISA
 
-Single-source description of the **Erlang/OTP BEAM register virtual machine** (`:isa.beam`, models `otp24` and `otp27`, default `XSPE_BEAM_MODELS=otp27`) and its host layer ([src/isel/beam.lisp](../../isel/beam.lisp), package `:isel`), grounded in upstream Erlang/OTP `lib/compiler/src/genop.tab` (`[ERLANG-OTP]`).
+Single-source description of the **Erlang/OTP BEAM register virtual machine** (`:isa.beam`, models `otp24` and `otp27`, default `XSPE_BEAM_MODELS=otp27`) and its host layer (`define-insn-host` in [src/isel/host.lisp](../../isel/host.lisp), package `:isel`), grounded in upstream Erlang/OTP `lib/compiler/src/genop.tab` (`[ERLANG-OTP]`).
 
 ## Files
 
