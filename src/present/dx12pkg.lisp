@@ -149,6 +149,7 @@
     #:present-handle-close
     #:present-target-free #:present-target-handle #:present-target-view #:present-target-use
     #:present-target-touch #:present-target-touch-image #:present-target-active-p #:present-target-check-lost
+    #:present-color-target-image
     #:pr-target-lost-reads
     #:pr-target-address #:pr-target-evicted #:pr-target-format #:pr-target-height
     #:pr-target-image #:pr-target-made #:pr-target-new #:pr-target-offset
