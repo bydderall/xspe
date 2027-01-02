@@ -22,6 +22,7 @@ tools/ps3py (MIT) for the fields no reader of ours looks at (docs/refs.md).
 import argparse
 import hashlib
 import os
+import pathlib
 import re
 import struct
 import subprocess
@@ -261,7 +262,8 @@ def main(argv):
     p.add_argument('--title', required=True)
     p.add_argument('--icon', help='ICON0.PNG, 320 x 176')
     p.add_argument('--sign', metavar='DIR', help="ps3dev's bin folder: the SELFs are signed, not debug ones")
-    p.add_argument('--file', action='append', default=[], metavar='NAME=PATH', help='a file for USRDIR')
+    p.add_argument('--file', action='append', default=[], metavar='NAME=PATH',
+                   help='a file for USRDIR, or a folder with all that is in it; NAME may have folders')
     p.add_argument('elf')
     p.add_argument('out')
     a = ap.parse_args(argv)
@@ -286,10 +288,25 @@ def main(argv):
                 return signed_self(elf, a.sign, *cid) if a.sign else debug_self(elf, *cid)
 
             items += [('USRDIR', None), ('USRDIR/EBOOT.BIN', made(read(a.elf), content_id))]
+            files, folders = [], set()
             for f in a.file:
                 name, eq, path = f.partition('=')
-                if not eq or not re.fullmatch(r'[A-Za-z0-9_][A-Za-z0-9_.-]*', name) or name == 'EBOOT.BIN':
-                    raise Refused(f'--file {f}: NAME=PATH, NAME a plain file name that is not EBOOT.BIN')
+                part = '[A-Za-z0-9_][A-Za-z0-9_.-]*'
+                if not eq or not re.fullmatch(f'{part}(/{part})*', name) or name == 'EBOOT.BIN':
+                    raise Refused(f'--file {f}: NAME=PATH, NAME a plain path in USRDIR that is not EBOOT.BIN')
+                if not os.path.isdir(path):
+                    files.append((f, name, path))
+                    continue
+                for folder, inner, names in os.walk(path):
+                    inner.sort()
+                    at = os.path.normpath(os.path.join(name, os.path.relpath(folder, path)))
+                    files += [(f, f'{at}/{n}', os.path.join(folder, n)) for n in sorted(names)]
+            for f, name, path in files:
+                # (the installer makes no folder by itself: each stands before what is in it)
+                for folder in reversed([str(p) for p in pathlib.PurePosixPath(name).parents][:-1]):
+                    if folder not in folders:
+                        folders.add(folder)
+                        items.append((f'USRDIR/{folder}', None))
                 data = read(path)
                 if name.endswith('.self') and data[:4] == b'\x7fELF':
                     try:

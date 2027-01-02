@@ -11,12 +11,14 @@
  *   make.state   "at N": step N was started, and its log says how it ended. "go N": begin with step N; without the file,
  *                with the first. A recipe that failed leaves "go N" of the step that failed. The recipe's length and sum
  *                stand behind N: with another recipe the file says nothing, and that one begins with its first step.
+ *                Is there no word of step N's end, then the console was switched off in the middle of it, or LV2 ended it:
+ *                nothing but a person starts this program then, and step N is done anew.
  *   make.log     a line "[N/ALL] NAME ..." for each step, which is how the menu's builder says it on a PC
  *                (tools/gui/build.c), and at last "make: done" or why not.
  *   make.N.log   what step N said.
  *
- * A step is started only when LV2 has the memory for it; if not, both numbers are said. One that fails, or is gone without
- * the word of its end, ends the recipe. The menu comes back in every case. */
+ * A step is started only when LV2 has the memory for it; if not, both numbers are said. One that fails ends the recipe. The
+ * menu comes back in every case. */
 #include "lv2sc.h"
 #include "lv2prx.h"
 
@@ -252,7 +254,7 @@ static uint32_t stem(const struct step *s)
 	return n > 5 && begins(s->program + n - 5, s->program + n, ".self") ? n - 5 : n;
 }
 
-/* how step N ended -> 1 when it was right; else its end is said */
+/* how step N ended -> 1: it was right; 0: it failed; -1: there is no word of its end. The last two are said */
 static int ended(uint32_t n, const struct step *s)
 {
 	const char *log = beside(s->program, stem(s), ".log"), *to = step_log(n), *p;
@@ -280,7 +282,7 @@ static int ended(uint32_t n, const struct step *s)
 		say_number(n);
 		say(".log");
 	}
-	return 0;
+	return found ? 0 : -1;
 }
 
 int main(int argc, char **argv, char **envp)
@@ -322,10 +324,12 @@ int main(int argc, char **argv, char **envp)
 		return end(0);
 	}
 	if (at) {
-		if (!ended(n, &s))
+		int how = ended(n, &s);
+		if (!how)
 			return end(n);
-		n++;
-		if (n <= all)
+		if (how < 0)
+			say("\n");
+		else if (++n <= all)
 			steps(n, &s);
 	}
 	if (n > all) {

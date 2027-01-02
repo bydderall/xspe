@@ -127,11 +127,14 @@ make(shorter "${two}" "go 3" "make;one;make;two;make;bar" "${whole}" "" "${two}$
 make(longer "${two}" "go 2" "make;one;make;two;make;bar" "${whole}" "" "${first}")
 make(other "${two}" "at 2" "make;one;make;two;make;bar" "${whole}" "" "${two}step third 20 one.self\n")
 make(beyond "${first}" "at 5" "make;bar" ".*make: make.state names step 5 of 1" "")
-# one that is gone without the word of its end: LV2 starts nothing then, and the menu is opened by hand and starts make.self
+# one that is gone without the word of its end, by itself or as the console was switched off: LV2 starts nothing then, a
+# person does, and that step is done anew
 make(dies "${first}step second 30 two.self\n--dies\n" "" "make;one;make;two"
     "\\[1/2\\] first: needs 20 ${free}\n\\[2/2\\] second: needs 30 ${free}" "at 2")
-make(dead "${first}step second 30 two.self\n--dies\n" "at 2" "make;bar"
-    "\\[1/2\\] first: needs 20 ${free}\n\\[2/2\\] second: needs 30 ${free}\nmake: second did not come to its end: make.2.log" "go 2")
+set(begun "\\[1/2\\] first: needs 20 ${free}\n\\[2/2\\] second: needs 30 ${free}")
+set(anew "\nmake: second did not come to its end: make.2.log\n\\[2/2\\] second: needs 30 ${free}")
+make(dead "${first}step second 30 two.self\n--dies\n" "at 2" "make;two" "${begun}${anew}" "at 2")
+make(cut "${two}" "at 2" "make;two;make;bar" "${begun}${anew}${anew}\nmake: done" "")
 # what needs more than there is isn't started, and both numbers are said
 make(large "step large 705 one.self\n" "" "make;bar" "\\[1/1\\] large: needs 705 ${free}\nmake: no room for large: not started" "go 1")
 make(empty "" "" "make;bar" "make: make.txt has no step" "")

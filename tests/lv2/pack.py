@@ -112,18 +112,40 @@ def main(pack, out):
     with open(os.path.join(tools, 'bad'), 'w') as f:
         f.write('no tool')
 
-    def holds(pkg_bytes, what):
-        """is WHAT in the package's items, as they are once its stream is taken off?"""
+    def plain(pkg_bytes):
+        """the package's items, as they are once its stream is taken off"""
         sys.path.insert(0, os.path.dirname(pack))
         import lv2pack
         at, size = struct.unpack_from('>QQ', pkg_bytes, 0x20)
-        return what in lv2pack.stream(pkg_bytes[0x60:0x70], pkg_bytes[at:at + size])
+        return lv2pack.stream(pkg_bytes[0x60:0x70], pkg_bytes[at:at + size])
+
+    def holds(pkg_bytes, what):
+        return what in plain(pkg_bytes)
+
+    def items(pkg_bytes):
+        """each item's name with its bytes, None for a folder"""
+        data, got = plain(pkg_bytes), []
+        for i in range(struct.unpack_from('>I', pkg_bytes, 0x14)[0]):
+            na, nn, at, size, kind, _ = struct.unpack_from('>IIQQII', data, 32 * i)
+            got.append((data[na:na + nn].decode(), None if kind & 0xFF == 4 else data[at:at + size]))
+        return got
 
     rc, err, p = run('two', elf(), *pkg, '--file', f'bar.self={second}')
     check(rc == 0 and holds(p, run('plain', elf(), 'self')[2]), f'a second program: no debug SELF of it in the package: {err}')
     rc, err, p = run('signed', elf(), *pkg, '--sign', tools, '--file', f'bar.self={second}', '--file', f'raw.elf={second}')
     check(rc == 0 and holds(p, b'storeEBOOT.BINUP0001-XSPE00001_00-0000000000000000') and holds(p, b'plain') and holds(p, elf()),
           f'signed: {err}')
+    # a whole folder, and a file in a folder: every folder stands once, before what is in it
+    tree = os.path.join(out, 'tree')
+    os.makedirs(os.path.join(tree, 'deep', 'er'), exist_ok=True)
+    for name in ('b.txt', 'a.txt', 'deep/er/c.txt'):
+        with open(os.path.join(tree, name), 'w') as f:
+            f.write(f'in {name}')
+    rc, err, p = run('tree', elf(), *pkg, '--file', f'src={tree}', '--file', f'src/deep/z.txt={tree}/a.txt', '--file', f'last={tree}/b.txt')
+    want = [('src', None), ('src/a.txt', b'in a.txt'), ('src/b.txt', b'in b.txt'), ('src/deep', None), ('src/deep/er', None),
+            ('src/deep/er/c.txt', b'in deep/er/c.txt'), ('src/deep/z.txt', b'in a.txt'), ('last', b'in b.txt')]
+    got = [(n[len('USRDIR/'):], d) for n, d in items(p)[3:]] if rc == 0 else err
+    check(got == want, f'tree: the package has {got}')
     for name, data, args, why in (
             ('notool', elf(), (*pkg, '--sign', os.path.join(out, 'none')), 'none/make_self_npdrm'),
             ('noelf', b'MZ' + bytes(100), ('self',), 'no 64-bit big-endian ELF'),
@@ -139,7 +161,8 @@ def main(pack, out):
             ('badid', elf(), ('pkg', '--id', 'xspe1', '--title', 'A test'), '--id xspe1'),
             ('longtitle', elf(), ('pkg', '--id', 'XSPE00001', '--title', 'x' * 128), 'room for 128'),
             ('badsecond', elf(), (*pkg, '--file', f'bar.self={os.path.join(out, "noprx.elf")}'), 'no module parameters'),
-            ('badfile', elf(), (*pkg, '--file', '../up=/dev/null'), '--file ../up')):
+            ('badfile', elf(), (*pkg, '--file', '../up=/dev/null'), '--file ../up'),
+            ('badfolder', elf(), (*pkg, '--file', f'src/../../up={tree}'), '--file src/../../up')):
         rc, err, made = run(name, data, *args)
         check(rc == 1 and why in err and made is None, f'{name}: status {rc}, "{err.strip()}", where "{why}" was due')
     for b in bad:
