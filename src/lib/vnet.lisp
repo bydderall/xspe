@@ -150,25 +150,22 @@
   nil)
 
 (defun vnet-allow-refuse-ipv4 (a buf len proto)
-  "Record refusal and enqueue immediate TCP RST or ICMP Type 3 Code 13 reply."
+  "Record refusal and enqueue immediate TCP RST (for TCP) or ICMP Type 3 Code 13 reply.
+   A refused TCP segment that is itself a RST or has a cut-off TCP header gets no answer."
   (declare (type vnet-allow a) (type (simple-array u8 (2048)) buf) (type u32 len proto))
   (setf (vnet-allow-refused a) (+ (vnet-allow-refused a) 1))
-  (let ((sent 0))
-    (declare (type u32 sent))
-    (when (= proto +ip-proto-tcp+)
+  (if (= proto +ip-proto-tcp+)
       (let ((rlen (vnet-build-tcp-rst buf len (vnet-allow-tmp a) (vnet-allow-gw-mac a))))
         (declare (type u32 rlen))
         (when (> rlen 0)
           (vnet-rxq-push (vnet-allow-rxq a) (vnet-allow-tmp a) rlen)
-          (setf (vnet-allow-rst-sent a) (+ (vnet-allow-rst-sent a) 1))
-          (setq sent 1))))
-    (when (= sent 0)
+          (setf (vnet-allow-rst-sent a) (+ (vnet-allow-rst-sent a) 1))))
       (let ((rlen (vnet-build-icmp-prohib buf len (vnet-allow-tmp a)
                                           (vnet-allow-gw-mac a) (vnet-allow-gw-ip a))))
         (declare (type u32 rlen))
         (when (> rlen 0)
           (vnet-rxq-push (vnet-allow-rxq a) (vnet-allow-tmp a) rlen)
-          (setf (vnet-allow-icmp-prohib-sent a) (+ (vnet-allow-icmp-prohib-sent a) 1))))))
+          (setf (vnet-allow-icmp-prohib-sent a) (+ (vnet-allow-icmp-prohib-sent a) 1)))))
   0)
 
 ;; Uniform VNet node steps for `allow'
@@ -349,7 +346,10 @@
           (t (error "DEFVNET allow: invalid port range ~S" pr))))
 
   (defun vnet-parse-allow-rules (rules)
-    "Parse, enforce local/loopback CIDR containment, and deterministically sort static allow rules."
+    "Parse, enforce max count and local/loopback CIDR containment, and deterministically sort static allow rules."
+    (when (> (length rules) +allow-max-rules+)
+      (error "DEFVNET allow: ~D rules exceed +ALLOW-MAX-RULES+ (~D)"
+             (length rules) +allow-max-rules+))
     (let ((parsed
             (mapcar (lambda (r)
                       (unless (and (consp r) (= (length r) 3))
@@ -486,6 +486,9 @@
                      gw-ip (vnet-resolve-host-ip nip mask gw)
                      lease-ip (vnet-resolve-host-ip nip mask lease)
                      dns-ip (if dns (vnet-resolve-host-ip nip mask dns) 0)))
+             (when (> (length fwds) +stack-max-fwd+)
+               (error "DEFVNET ~S stack: ~D forwards exceed +STACK-MAX-FWD+ (~D)"
+                      name (length fwds) +stack-max-fwd+))
              (dolist (fw fwds)
                (unless (and (consp fw) (= (length fw) 3)
                             (string= (symbol-name (first fw)) "TCP")
@@ -507,16 +510,18 @@
            (allow-var (vnet-sym pkg "*~A-ALLOW*" sname))
            (stack-var (vnet-sym pkg "*~A-STACK*" sname))
            (uplink-var (vnet-sym pkg "*~A-UPLINK*" sname))
+           (host-id-var (vnet-sym pkg "*~A-HOST-ID*" sname))
+           (bind-host-fn (vnet-sym pkg "~A-BIND-HOST" sname))
            (uplink-acc (vnet-sym pkg "~A-UPLINK" sname))
            (out-fn (vnet-sym pkg "~A-OUT" sname))
            (in-fn (vnet-sym pkg "~A-IN" sname))
            (tick-fn (vnet-sym pkg "~A-TICK" sname))
            (reset-fn (vnet-sym pkg "~A-RESET" sname))
+           (before-load-fn (vnet-sym pkg "~A-BEFORE-LOAD" sname))
            (loaded-fn (vnet-sym pkg "~A-LOADED" sname))
            (fwd-fn (vnet-sym pkg "~A-FORWARD-ADD" sname))
-           (uplink-expr (cond ((and has-uplink has-stack) `(vnet-stack-uplink ,stack-var))
-                              (has-uplink uplink-var)
-                              (t nil)))
+           (has-host (or has-stack has-uplink))
+           (uplink-expr (when has-uplink uplink-var))
            ;; Build straight-line -out chain from declared node order
            (out-body
              (labels ((chain (ks)
@@ -556,7 +561,8 @@
                        :has-stack has-stack :stack-var stack-var
                        :has-uplink has-uplink :uplink-expr uplink-expr :uplink-acc uplink-acc
                        :out-fn out-fn :in-fn in-fn :tick-fn tick-fn
-                       :reset-fn reset-fn :loaded-fn loaded-fn :fwd-fn fwd-fn)))
+                       :reset-fn reset-fn :before-load-fn before-load-fn :loaded-fn loaded-fn
+                       :fwd-fn fwd-fn)))
       `(progn
          (eval-when (:compile-toplevel :load-toplevel :execute)
            (let ((hit (assoc ',name *vnets*)))
@@ -570,12 +576,27 @@
          ,@(when has-stack
              `((declaim (type vnet-stack ,stack-var))
                (defparameter ,stack-var (make-vnet-stack))))
-         ,@(when (and has-uplink (not has-stack))
-             `((declaim (type vnet-uplink ,uplink-var))
-               (defparameter ,uplink-var (make-vnet-uplink))))
+         ,@(when has-host
+             `((declaim (type u32 ,host-id-var))
+               (defparameter ,host-id-var +vnet-no-host+)
+               (define-run-variables ,host-id-var)))
          ,@(when has-uplink
-             `((defun ,uplink-acc () ,uplink-expr)))
+             `((declaim (type vnet-uplink ,uplink-var))
+               (defparameter ,uplink-var (make-vnet-uplink))
+               (define-run-variables ,uplink-var)))
+         ,@(when has-host
+             `((defun ,bind-host-fn ()
+                 (when (= ,host-id-var +vnet-no-host+)
+                   (setq ,host-id-var (vnet-host-alloc)))
+                 ,@(when has-uplink `((setf (vnet-uplink-id ,uplink-var) ,host-id-var)))
+                 ,@(when has-stack `((setf (vnet-stack-host-id ,stack-var) ,host-id-var)))
+                 ,host-id-var)))
+         ,@(when has-uplink
+             `((defun ,uplink-acc ()
+                 (,bind-host-fn)
+                 ,uplink-var)))
          (defun ,reset-fn ()
+           ,@(when has-host `((,bind-host-fn)))
            ,@(when has-card
                `((vnet-card-reset ,card-var)
                  (vnet-card-configure ,card-var ,@mac)))
@@ -599,13 +620,22 @@
            ,@(when (and has-uplink (not has-stack))
                `((vnet-uplink-reset ,uplink-var)))
            nil)
+         (defun ,before-load-fn ()
+           ,@(when has-host
+               `((when (< ,host-id-var +vnet-max-hosts+)
+                   (vnet-host-close-all ,host-id-var))))
+           nil)
          (defun ,loaded-fn ()
-           ,@(when has-stack `((vnet-stack-loaded ,stack-var)))
+           ,@(when has-host `((,bind-host-fn)))
+           ,@(when has-stack
+               `((vnet-stack-set-uplink ,stack-var ,(if has-uplink 1 0))
+                 (vnet-stack-loaded ,stack-var)))
            nil)
          (defun ,fwd-fn (host-port guest-port)
            (declare (type u32 host-port guest-port) (ignorable host-port guest-port))
            ,(if has-stack
-                `(vnet-stack-forward-add ,stack-var host-port guest-port)
+                `(progn (,bind-host-fn)
+                        (vnet-stack-forward-add ,stack-var host-port guest-port))
                 0))
          (defun ,out-fn (buf len)
            (declare (type (simple-array u8 (2048)) buf) (type u32 len) (ignorable buf len))
@@ -652,6 +682,7 @@
          (v-out (getf vinfo :out-fn))
          (v-tick (getf vinfo :tick-fn))
          (v-reset (getf vinfo :reset-fn))
+         (v-before-load (getf vinfo :before-load-fn))
          (v-loaded (getf vinfo :loaded-fn))
          (v-fwd (getf vinfo :fwd-fn))
          ;; Port state variables & functions
@@ -670,11 +701,13 @@
          (tick-fn (vnet-sym pkg "~A-TICK" sname))
          (link-set-fn (vnet-sym pkg "~A-SET-LINK" sname))
          (fwd-fn (vnet-sym pkg "~A-FORWARD-ADD" sname))
+         (before-load-fn (vnet-sym pkg "~A-BEFORE-LOAD" sname))
          (loaded-fn (vnet-sym pkg "~A-LOADED" sname))
          (wide-rx-p (> rx-size +vnet-buf-size+))
          (rx-drains (vnet-emit-rx-drains vinfo deliver-fn scratch rx-deferred))
          (pspec (list :name name :card card :tx-hook tx-hook :vnet vnet :tx-queue qdepth
-                      :reset-fn reset-fn :tick-fn tick-fn :fwd-fn fwd-fn :loaded-fn loaded-fn)))
+                      :reset-fn reset-fn :tick-fn tick-fn :fwd-fn fwd-fn
+                      :before-load-fn before-load-fn :loaded-fn loaded-fn)))
     (let ((dup (find tx-hook *net-ports* :key (lambda (p) (getf (cdr p) :tx-hook)))))
       (when dup
         (error "DEFNET-PORT ~S: card ~S (~S) is already bound to port ~S"
@@ -741,6 +774,9 @@
        (defun ,fwd-fn (host-port guest-port)
          (declare (type u32 host-port guest-port))
          (,v-fwd host-port guest-port))
+       (defun ,before-load-fn ()
+         (,v-before-load)
+         nil)
        (defun ,loaded-fn ()
          (,v-loaded)
          nil)

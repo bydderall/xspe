@@ -17,7 +17,8 @@
     #:+stop-none+ #:+stop-exit+ #:+stop-fault+ #:+stop-reset+
     #:*virt-arm-net-card* #:*virt-arm-net-allow* #:*virt-arm-net-stack*
     #:virt-arm-net-uplink #:virt-arm-net-out #:virt-arm-net-in #:virt-arm-net-tick
-    #:lan-reset #:lan-tick #:lan-set-link #:lan-forward-add #:lan-loaded
+    #:virt-arm-net-before-load
+    #:lan-reset #:lan-tick #:lan-set-link #:lan-forward-add #:lan-before-load #:lan-loaded
     #:*lan-tx-count* #:*lan-tx-dropped* #:*lan-rx-deferred*
     #:arm-ram-rd #:arm-ram-wr
     #:arm-virt-reset #:arm-virt-load-image #:arm-virt-load-pflash #:arm-virt-attach-disk

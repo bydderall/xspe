@@ -334,7 +334,8 @@
     #:+tcp-fin+ #:+tcp-syn+ #:+tcp-rst+ #:+tcp-psh+ #:+tcp-ack+
     #:+dhcp-server-port+ #:+dhcp-client-port+ #:+dhcp-magic+
     #:+dhcp-discover+ #:+dhcp-offer+ #:+dhcp-request+ #:+dhcp-ack+ #:+dhcp-nak+ #:+dhcp-release+
-    #:+stack-tx-win+ #:+vnet-host-poll-us+ #:+tcp-st-free+ #:+tcp-st-syn-sent+ #:+tcp-st-syn-rcvd+
+    #:+stack-tx-win+ #:+vnet-host-poll-us+ #:+vnet-max-hosts+ #:+vnet-no-host+
+    #:+tcp-st-free+ #:+tcp-st-syn-sent+ #:+tcp-st-syn-rcvd+
     #:+tcp-st-established+ #:+tcp-st-fin-wait+ #:+tcp-st-close-wait+
     #:nbuf-be16 #:nbuf-be32 #:nbuf-put-be16 #:nbuf-put-be32
     #:inet-csum-fold #:inet-csum-sum #:inet-csum-add #:inet-pseudo-sum
@@ -342,7 +343,9 @@
     #:vnet-rxq #:make-vnet-rxq #:vnet-rxq-count #:vnet-rxq-dropped
     #:vnet-rxq-reset #:vnet-rxq-push #:vnet-rxq-peek #:vnet-rxq-pop
     #:vnet-write-eth-ipv4 #:vnet-build-tcp-rst #:vnet-build-icmp-prohib
-    #:vnet-uplink #:make-vnet-uplink #:vnet-uplink-opened #:vnet-uplink-closed #:vnet-uplink-active
+    #:vnet-host-alloc #:vnet-host-close-all
+    #:vnet-uplink #:make-vnet-uplink #:vnet-uplink-id
+    #:vnet-uplink-opened #:vnet-uplink-closed #:vnet-uplink-active
     #:vnet-uplink-refused #:vnet-uplink-polls #:vnet-uplink-tx-dropped #:vnet-uplink-rx-frames
     #:vnet-uplink-reset #:vnet-uplink-reach #:vnet-uplink-listen-loopback #:vnet-uplink-accept
     #:vnet-uplink-send-stream #:vnet-uplink-open #:vnet-uplink-close
@@ -350,15 +353,19 @@
     #:vnet-stack #:make-vnet-stack #:vnet-stack-net-ip #:vnet-stack-netmask
     #:vnet-stack-gw-ip #:vnet-stack-lease-ip #:vnet-stack-dns-ip
     #:vnet-stack-gw-mac #:vnet-stack-guest-mac #:vnet-stack-lease-active
-    #:vnet-stack-uplink #:vnet-stack-rxq #:vnet-stack-now-us #:vnet-stack-host-polls
-    #:vnet-stack-fwd-sock #:vnet-stack-fwd-bind-tries #:vnet-stack-fwd-warned
+    #:vnet-stack-host-id #:vnet-stack-has-uplink #:vnet-stack-set-uplink
+    #:vnet-stack-rxq #:vnet-stack-now-us #:vnet-stack-host-polls
+    #:vnet-stack-tcp-sock-at #:vnet-stack-udp-sock-at
+    #:vnet-stack-fwd-sock-at #:vnet-stack-fwd-bind-tries-at #:vnet-stack-fwd-warned-at
+    #:vnet-stack-uplink-opened #:vnet-stack-uplink-closed #:vnet-stack-uplink-active
+    #:vnet-stack-uplink-refused #:vnet-stack-uplink-tick
     #:vnet-stack-tcp-st #:vnet-stack-tcp-snd-una #:vnet-stack-tcp-snd-nxt #:vnet-stack-tcp-snd-wnd
     #:vnet-stack-arp-replies #:vnet-stack-icmp-replies
     #:vnet-stack-dhcp-offers #:vnet-stack-dhcp-acks #:vnet-stack-dhcp-naks
     #:vnet-stack-tcp-opened #:vnet-stack-tcp-retransmits #:vnet-stack-udp-opened
     #:vnet-stack-fwd-accepted #:vnet-stack-dropped
     #:vnet-stack-configure #:vnet-stack-reset #:vnet-stack-clear-forwards #:vnet-stack-forward-add
-    #:vnet-stack-loaded #:vnet-stack-out #:vnet-stack-in #:vnet-stack-tick
+    #:vnet-stack-before-load #:vnet-stack-loaded #:vnet-stack-out #:vnet-stack-in #:vnet-stack-tick
     ;; VNet card/allow nodes, DEFVNET and DEFNET-PORT (vnet.lisp)
     #:vnet-card #:make-vnet-card #:vnet-card-mac #:vnet-card-link
     #:vnet-card-tx-frames #:vnet-card-rx-frames #:vnet-card-tx-dropped #:vnet-card-rx-dropped

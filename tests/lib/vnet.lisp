@@ -191,7 +191,7 @@
 
 (defun raw-stack-tick (us)
   (declare (type u64 us))
-  (vnet-uplink-tick (vnet-stack-uplink *raw-stack*) us)
+  (vnet-stack-uplink-tick *raw-stack* us)
   (vnet-stack-tick *raw-stack* us)
   nil)
 
@@ -329,7 +329,6 @@
   (check "closed VNet made 0 host calls" *net-host-calls* 0))
 
 (defun run-uplink-choke-and-udp-source-tests ()
-  (stage-reset)
   (loopnet-reset)
   (net-reset)
   (setq *net-mode* +net-mode-loop+)
@@ -338,9 +337,9 @@
   (let ((tlen (make-tcp-pkt #x0A00020F 41100 #x5DB8D822 80 100 0 +tcp-syn+ 0))) ; 93.184.216.34:80
     (vnet-stack-out *raw-stack* *pkt* tlen)
     (check "uplink choke refused public TCP (0 sockets opened)"
-           (vnet-uplink-opened (vnet-stack-uplink *raw-stack*)) 0)
+           (vnet-stack-uplink-opened *raw-stack*) 0)
     (check "uplink choke counted refusal"
-           (vnet-uplink-refused (vnet-stack-uplink *raw-stack*)) 1)
+           (vnet-stack-uplink-refused *raw-stack*) 1)
     (let ((rlen (vnet-rxq-peek (vnet-stack-rxq *raw-stack*) *rx*)))
       (check "uplink choke TCP refusal answered with RST+ACK"
              (and (= rlen 54) (= (aref *rx* 47) (logior +tcp-rst+ +tcp-ack+))) t)
@@ -348,9 +347,9 @@
   (let ((ulen (make-udp-pkt #x0A00020F 41101 #x08080808 53 12))) ; 8.8.8.8:53
     (vnet-stack-out *raw-stack* *pkt* ulen)
     (check "uplink choke refused public UDP (0 sockets opened)"
-           (vnet-uplink-opened (vnet-stack-uplink *raw-stack*)) 0)
+           (vnet-stack-uplink-opened *raw-stack*) 0)
     (check "uplink choke counted 2 refusals"
-           (vnet-uplink-refused (vnet-stack-uplink *raw-stack*)) 2)
+           (vnet-stack-uplink-refused *raw-stack*) 2)
     (let ((rlen (vnet-rxq-peek (vnet-stack-rxq *raw-stack*) *rx*)))
       (check "uplink choke UDP refusal answered with ICMP 3/13"
              (and (> rlen 0) (= (aref *rx* 34) +icmp-dst-unreach+) (= (aref *rx* 35) +icmp-code-admin-prohib+)) t)
@@ -400,7 +399,6 @@
     (net-close spoof)))
 
 (defun run-tcp-window-rtx-and-1mib-tests ()
-  (stage-reset)
   (loopnet-reset)
   (net-reset)
   (setq *net-mode* +net-mode-loop+)
@@ -551,7 +549,6 @@
     (net-close tsrv)))
 
 (defun run-inbound-timeout-and-throttle-tests ()
-  (stage-reset)
   (loopnet-reset)
   (net-reset)
   (setq *net-mode* +net-mode-loop+)
@@ -572,15 +569,15 @@
     (check "add forward on occupied port 19095" (closed-net-forward-add 19095 8080) 1)
     ;; 500 ticks of 1 ms (0.5 s) -> only 1 bind try, warned once!
     (dotimes (i 500) (closed-net-tick 1000))
-    (check "occupied port tried once in 0.5s" (aref (vnet-stack-fwd-bind-tries *closed-net-stack*) 0) 1)
-    (check "occupied port warned once" (aref (vnet-stack-fwd-warned *closed-net-stack*) 0) 1)
+    (check "occupied port tried once in 0.5s" (vnet-stack-fwd-bind-tries-at *closed-net-stack* 0) 1)
+    (check "occupied port warned once" (vnet-stack-fwd-warned-at *closed-net-stack* 0) 1)
     ;; Advance another 501 ms (reaches exactly 1.0 s after first try at t=2 ms) -> 2nd try
     (dotimes (i 501) (closed-net-tick 1000))
-    (check "occupied port retried after 1.0s" (aref (vnet-stack-fwd-bind-tries *closed-net-stack*) 0) 2)
+    (check "occupied port retried after 1.0s" (vnet-stack-fwd-bind-tries-at *closed-net-stack* 0) 2)
     ;; Free port 19095 and advance 1.0 s -> binds cleanly on 127.0.0.1!
     (net-close occ)
     (closed-net-tick 1000000)
-    (check "forward bound after port freed" (/= (aref (vnet-stack-fwd-sock *closed-net-stack*) 0) +net-fail+) t)
+    (check "forward bound after port freed" (/= (vnet-stack-fwd-sock-at *closed-net-stack* 0) +net-fail+) t)
     ;; 3. Inbound SYN retry at 1, 2, 4 s then give up and close host socket!
     (let ((cli (net-open +net-inet+ +net-stream+ 6))
           (act0 (vnet-uplink-active (closed-net-uplink))))
@@ -629,7 +626,7 @@
     (check "reject port 0" (vnet-parse-forward ea 10) 0)
     (check "forward-add ok" (closed-net-forward-add 19090 8080) 1)
     (closed-net-tick 1000)
-    (let ((lsock (aref (vnet-stack-fwd-sock *closed-net-stack*) 0)))
+    (let ((lsock (vnet-stack-fwd-sock-at *closed-net-stack* 0)))
       (check "forward listener opened" (/= lsock +net-fail+) t)
       (net-name lsock)
       (check "forward bound strictly to 127.0.0.1" *net-a4* #x7F000001)
@@ -683,7 +680,6 @@
 
 (defun run-port-ring-and-rx-filter-tests ()
   (host-wmem-reserve 36)
-  (stage-reset)
   (loopnet-reset)
   (net-reset)
   (setq *net-mode* +net-mode-loop+)

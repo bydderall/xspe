@@ -438,7 +438,7 @@
           (declare (type u32 flen) (type u64 pa))
           (dotimes (i flen) (setf (aref *pkt* i) (wrap 8 (arm-ram-rd (+ pa i) 1))))
           (vnet-stack-out *open-stack* *pkt* flen)))
-      (vnet-uplink-tick (vnet-stack-uplink *open-stack*) 1000)
+      (vnet-stack-uplink-tick *open-stack* 1000)
       (vnet-stack-tick *open-stack* 1000)
       (loop while (> (vnet-rxq-count (vnet-stack-rxq *open-stack*)) 0) do
         (let ((rlen (vnet-rxq-peek (vnet-stack-rxq *open-stack*) *rx*)))
@@ -452,9 +452,9 @@
             (setq got-icmp-prohib (1+ got-icmp-prohib)))
           (vnet-rxq-pop (vnet-stack-rxq *open-stack*))))
       (chk "without allow: local probes opened host sockets (> 0)"
-           (if (> (vnet-uplink-opened (vnet-stack-uplink *open-stack*)) 0) 1 0) 1)
+           (if (> (vnet-stack-uplink-opened *open-stack*) 0) 1 0) 1)
       (chk "without allow: uplink choke still refused public probes (2)"
-           (vnet-uplink-refused (vnet-stack-uplink *open-stack*)) 2)
+           (vnet-stack-uplink-refused *open-stack*) 2)
       (chk "without allow: loopback TCP SYN got SYN+ACK" got-syn-ack 1)
       (chk "without allow: outside DNS refused by uplink choke, local/gw DNS not" got-icmp-prohib 1))
     (net-close tsrv))

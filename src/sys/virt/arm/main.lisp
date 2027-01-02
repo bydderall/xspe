@@ -31,7 +31,7 @@
 (defun machine-image-optional-p () t)
 
 (defun machine-before-save () (dev.storage.blk:blk-state-note) nil)
-(defun machine-before-load () (dev.storage.blk:blk-state-forget) nil)
+(defun machine-before-load () (dev.storage.blk:blk-state-forget) (lan-before-load) nil)
 (defun machine-state-check (r) (declare (type (signed-byte 32) r)) (dev.storage.blk:blk-state-check r))
 
 (defun apply-options ()
