@@ -6,8 +6,58 @@
 #include <stdlib.h>
 #include <string.h>
 
+#ifndef COBJMACROS
+#define COBJMACROS
+#endif
+#include <windows.h>
+#include <d3dcommon.h>
+
 #include "dx12.h"
 #include "setting.h"
+
+typedef HRESULT(WINAPI *pfn_d3d_compile)(LPCVOID, SIZE_T, LPCSTR, const D3D_SHADER_MACRO *, ID3DInclude *, LPCSTR,
+	LPCSTR, UINT, UINT, ID3DBlob **, ID3DBlob **);
+
+/* Use the detile root signature and 256-byte row pitch for one 4x4 RGBA8 tile. */
+static uint64_t make_copy_pso(void)
+{
+	static const char cs_src[] =
+		"cbuffer C : register(b0) { uint4 val; };\n"
+		"RWByteAddressBuffer detile : register(u1);\n"
+		"[numthreads(4, 4, 1)]\n"
+		"void main(uint3 pos : SV_DispatchThreadID) {\n"
+		"  detile.Store(512 + pos.y * 256 + pos.x * 4, val.x + pos.y * 4 + pos.x);\n"
+		"}\n";
+	HMODULE d3dcomp;
+	pfn_d3d_compile compile_fn;
+	ID3DBlob *cs_blob = NULL, *err_blob = NULL;
+	uint64_t pso = 0;
+
+	d3dcomp = LoadLibraryExW(L"d3dcompiler_47.dll", NULL, LOAD_LIBRARY_SEARCH_SYSTEM32);
+	if (!d3dcomp)
+		return 0;
+	compile_fn = (pfn_d3d_compile)(uintptr_t)GetProcAddress(d3dcomp, "D3DCompile");
+	if (!compile_fn) {
+		FreeLibrary(d3dcomp);
+		return 0;
+	}
+	if (FAILED(compile_fn(cs_src, sizeof(cs_src) - 1u, "detile_copy.hlsl", NULL, NULL, "main", "cs_5_0", 0u, 0u,
+			      &cs_blob, &err_blob))) {
+		if (err_blob) {
+			fprintf(stderr, "%s\n", (const char *)ID3D10Blob_GetBufferPointer(err_blob));
+			ID3D10Blob_Release(err_blob);
+		}
+		FreeLibrary(d3dcomp);
+		return 0;
+	}
+	if (err_blob)
+		ID3D10Blob_Release(err_blob);
+	pso = CTIL_N(host_dx12p_detile_pso)((uint64_t)(uintptr_t)ID3D10Blob_GetBufferPointer(cs_blob),
+					    (uint32_t)ID3D10Blob_GetBufferSize(cs_blob));
+	ID3D10Blob_Release(cs_blob);
+	FreeLibrary(d3dcomp);
+	return pso;
+}
 
 const struct ctil_state_var CTIL_N(state)[] = { { NULL, NULL, 0 } };
 
@@ -29,12 +79,14 @@ void CTIL_N(main)(void)
 	float rgba[4] = { 1.0f, 0.0f, 0.0f, 1.0f };
 	int32_t rc, errs;
 
-	(void)CTIL_N(setting_put)("DX12_DEBUG", NULL, "1");
+	CHECK(CTIL_N(setting_put)("DX12_DEBUG", NULL, "1") == 0);
 	rc = CTIL_N(host_dx12p_open)(64u, 64u, 2u);
 	if (rc != 0) {
 		printf("SKIP: no D3D12 adapter (rc=%d)\n", (int)rc);
 		return;
 	}
+
+	CHECK(CTIL_N(host_dx12_debug_active)() != 0u);
 
 	/* 1) 2D render target -> snapshot copy + readback parity + 0 D3D12 debug errors. */
 	cv.format = DX12_FORMAT_R8G8B8A8_UNORM;
@@ -136,8 +188,13 @@ void CTIL_N(main)(void)
 		Dx12DescriptorRangeDesc rng;
 		Dx12RootParamDesc rp[11];
 		Dx12RootSignatureDesc rsd;
-		uint64_t rs;
+		uint64_t rs, pso;
 		uint32_t i;
+		const struct { uint32_t image, level, layer, z; } copies[] = {
+			{ src_m,  0u, 0u, 0u }, { src_m,  0u, 1u, 0u },
+			{ src_3d, 0u, 0u, 0u }, { src_3d, 0u, 0u, 3u },
+			{ src_m,  1u, 1u, 0u }
+		};
 		CHECK(tex1d != 0u && tex1d_bad == 0u && tex2d_u != 0u);
 		CHECK(CTIL_N(host_dx12p_image_geom)(tex1d, geom) == 1u);
 		CHECK(geom[0] == 16u && geom[1] == 1u && geom[2] == 1u && geom[3] == 1u && geom[4] == 2u &&
@@ -175,21 +232,39 @@ void CTIL_N(main)(void)
 		CHECK(CTIL_N(host_dx12p_cs_bind_uavs)(1u, uav_imgs, uav_dims) == 0);
 		uav_dims[0] = 3u;
 		CHECK(CTIL_N(host_dx12p_cs_bind_uavs)(1u, uav_imgs, uav_dims) == 1);
-		/* 7) detile_dispatch_to_tex bounds validation rejects out-of-range level/layer/z/depth. */
-		CHECK(CTIL_N(host_dx12p_detile_dispatch_to_tex)(1u, 0u, 64u, 0u, 512u, 1u, 1u,
+		/* 7) Use a real PSO so missing scratch resources cannot mask all five bounds checks. */
+		pso = make_copy_pso();
+		CHECK(pso != 0u);
+		CHECK(CTIL_N(host_dx12p_detile_dispatch_to_tex)(pso, 0u, 64u, 0u, 512u, 1u, 1u,
 			src_m, 9u, 0u, 0u, 0u, 0u, 16u, 16u, 1u) == 0u);
-		CHECK(CTIL_N(host_dx12p_detile_dispatch_to_tex)(1u, 0u, 64u, 0u, 512u, 1u, 1u,
+		CHECK(CTIL_N(host_dx12p_detile_dispatch_to_tex)(pso, 0u, 64u, 0u, 512u, 1u, 1u,
 			src_m, 0u, 2u, 0u, 0u, 0u, 16u, 16u, 1u) == 0u);
-		CHECK(CTIL_N(host_dx12p_detile_dispatch_to_tex)(1u, 0u, 64u, 0u, 512u, 1u, 1u,
+		CHECK(CTIL_N(host_dx12p_detile_dispatch_to_tex)(pso, 0u, 64u, 0u, 512u, 1u, 1u,
 			src_m, 0u, 0u, 0u, 0u, 0u, 16u, 16u, 2u) == 0u);
-		CHECK(CTIL_N(host_dx12p_detile_dispatch_to_tex)(1u, 0u, 64u, 0u, 512u, 1u, 1u,
+		CHECK(CTIL_N(host_dx12p_detile_dispatch_to_tex)(pso, 0u, 64u, 0u, 512u, 1u, 1u,
 			src_3d, 0u, 1u, 0u, 0u, 0u, 8u, 8u, 1u) == 0u);
-		CHECK(CTIL_N(host_dx12p_detile_dispatch_to_tex)(1u, 0u, 64u, 0u, 512u, 1u, 1u,
+		CHECK(CTIL_N(host_dx12p_detile_dispatch_to_tex)(pso, 0u, 64u, 0u, 512u, 1u, 1u,
 			src_3d, 0u, 0u, 0u, 0u, 3u, 8u, 8u, 2u) == 0u);
+		/* 8) Write both array layers and the first and last depth slices. A write
+		   to mip one must leave mip zero intact. Give each dispatch its own CBV. */
+		for (i = 0; i < sizeof copies / sizeof copies[0]; i++) {
+			uint32_t cbv = 2048u + i * 256u;
+			CTIL_N(host_dx12p_put32)(cbv, 0xff123400u + 16u * i);
+			CHECK(CTIL_N(host_dx12p_detile_dispatch_to_tex)(pso, 0u, 64u, cbv, 512u, 1u, 1u,
+				copies[i].image, copies[i].level, copies[i].layer, 0u, 0u, copies[i].z, 4u, 4u, 1u) == 1u);
+		}
+		/* The readback API uses the plane for the array layer or the volume slice at mip zero. */
+		for (i = 0; i < 4u; i++) {
+			uint32_t plane = copies[i].image == src_3d ? copies[i].z : copies[i].layer;
+			CHECK(CTIL_N(host_dx12p_read_image_rect)(copies[i].image, 0u, 0u, 4u, 4u, i * 64u, 4u, plane) == 0);
+		}
 		/* texdec_init_pool cleanly ends any active render pass before copying LUT pool. */
 		CHECK(CTIL_N(host_dx12p_texdec_init_pool)(0u, 256u) == 256u);
 		CTIL_N(host_dx12p_frame_end)(0u);
 		CTIL_N(host_dx12p_wait)();
+		for (i = 0; i < 64u; i++)
+			CHECK(CTIL_N(host_dx12p_get)(i * 4u, 4u) == 0xff123400u + i);
+		printf("DETILE 5 refused, 5 accepted, 64 distinct pixels matched across 2 layers and 2 slices\n");
 		CTIL_N(host_dx12_release)(rs);
 		CTIL_N(host_dx12p_srv_free)(srv1d);
 		CTIL_N(host_dx12p_image_free)(tex2d_u);
