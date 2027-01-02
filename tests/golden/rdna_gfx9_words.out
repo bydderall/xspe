@@ -1,0 +1,4 @@
+exp mrt0: ok
+v_interp_p1_f32: ok
+image_sample_lz: ok
+[exit 0]

@@ -40,7 +40,7 @@
              (setq *ag-scc* (ag-bconst scc))
              (setf (aref *ag-sgpr* 126) (rt-c exec) (aref *ag-sgpr* 127) (rt-c (ash exec -32)))
              (let* ,(loop for (v form) in sts
-                          collect (list v (subst '(rt-c simm) '(ag-c (ldb (byte 16 0) (gx-lo x)))
+                          collect (list v (subst '(rt-c simm) '(ag-c (amd-field sopk simm16 (gx-lo x)))
                                                  (subst '(rt-c k) '(ag-c (gx-literal x)) form :test #'equal) :test #'equal)))
                (mapcar #'rt-node (list ,@(mapcar #'first sts))))))))
 

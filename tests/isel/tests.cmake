@@ -2227,7 +2227,8 @@ xspe_eval_test(isel_nv2aspv ${nv2aspv_lisp} ${PROJECT_SOURCE_DIR}/src/isel/grvru
 # the exact float model), straight-line graphs compiled and the containers read back by isa.dxbc's decoder
 set(grvdxbc_plans ${CMAKE_CURRENT_BINARY_DIR}/grvdxbcpl.lisp)
 set(grvdxbc_plans_in ${XSPE_CORE} ${XSPE_DXBC} ${XSPE_ISEL_CORE} ${XSPE_ISEL_DXBC} ${grvspv_grv_exact}
-    ${PROJECT_SOURCE_DIR}/src/isel/grvrules.lisp ${PROJECT_SOURCE_DIR}/src/isel/grvdxbc.lisp)
+    ${PROJECT_SOURCE_DIR}/src/core/grvdecl.lisp ${PROJECT_SOURCE_DIR}/src/isel/grvrules.lisp
+    ${PROJECT_SOURCE_DIR}/src/isel/grvdxbc.lisp)
 add_custom_command(OUTPUT ${grvdxbc_plans}
     COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> "-DINPUT=${grvdxbc_plans_in}"
         -DSCRIPT=${PROJECT_SOURCE_DIR}/cmake/grvdxbc.lisp -DOUT=${grvdxbc_plans}
@@ -2236,7 +2237,8 @@ add_custom_command(OUTPUT ${grvdxbc_plans}
     COMMENT "isel: grv's plans on DXBC, the exact float model"
     VERBATIM)
 add_custom_target(grvdxbc_plans ALL DEPENDS ${grvdxbc_plans})
-set(spvdxbc_grv ${grvspv_grv_exact} ${PROJECT_SOURCE_DIR}/src/isel/grvrun.lisp ${PROJECT_SOURCE_DIR}/src/isel/grvdxbc.lisp
+set(spvdxbc_grv ${grvspv_grv_exact} ${PROJECT_SOURCE_DIR}/src/core/grvdecl.lisp
+    ${PROJECT_SOURCE_DIR}/src/isel/grvrun.lisp ${PROJECT_SOURCE_DIR}/src/isel/grvdxbc.lisp
     ${grvdxbc_plans} ${PROJECT_SOURCE_DIR}/src/isel/grvop.lisp)
 xspe_eval_test(isel_grvdxbc ${XSPE_CORE} ${XSPE_DXBC} ${XSPE_ISEL_CORE} ${XSPE_ISEL_DXBC} ${spvdxbc_grv}
     ${CMAKE_CURRENT_LIST_DIR}/grvdxbc.lisp)

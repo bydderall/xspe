@@ -1,0 +1,11 @@
+(:out isa.i386::imul.r/m32 isa.i386::edx) over dest eax: (ash (wrap 64 (* (sext 32 isa.i386::eax) (sext 32 isa.i386::dest))) -32)
+(:out isa.i386::mul.r/m32 isa.i386::edx) over src eax: (ash (* isa.i386::eax isa.i386::src) -32)
+CF as a value: setb.r/m8 movzx.r32.r/m8
+OF as a value: seto.r/m8 movzx.r32.r/m8
+(:cc isa.i386::bt.r/m16.r16 isa.i386::setae.r/m8): bt.r/m16.r16, setae.r/m8, movzx.r32.r/m8; their prices' sum
+(:cf isa.i386::bt.r/m16.r16 isa.i386::adc.r/m32.imm32): bt.r/m16.r16, adc.r/m32.imm32; their prices' sum
+(:cfout isa.i386::bt.r/m16.r16 isa.i386::adc.r/m32.imm32): bt.r/m16.r16, adc.r/m32.imm32, setb.r/m8, movzx.r32.r/m8; their prices' sum
+(:ofout isa.i386::bt.r/m16.r16 isa.i386::adc.r/m32.imm32): bt.r/m16.r16, adc.r/m32.imm32, seto.r/m8, movzx.r32.r/m8; their prices' sum
+(:cfout1 isa.i386::add.r/m8.imm8): add.r/m8.imm8, setb.r/m8, movzx.r32.r/m8; their prices' sum
+(:ofout1 isa.i386::add.r/m8.imm8): add.r/m8.imm8, seto.r/m8, movzx.r32.r/m8; their prices' sum
+[exit 0]

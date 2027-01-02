@@ -431,13 +431,15 @@ set(kernplan_rdna_rt
     ${PROJECT_SOURCE_DIR}/src/isa/rdna/formats.lisp
     ${PROJECT_SOURCE_DIR}/src/isa/rdna/gen/rdna2.lisp
     ${PROJECT_SOURCE_DIR}/src/isa/rdna/encode.lisp
-    ${PROJECT_SOURCE_DIR}/src/isa/rdna/gfx.lisp)
+    ${PROJECT_SOURCE_DIR}/src/isa/rdna/gfx.lisp
+    # what rdnaforms.lisp reads the forms' classes and operands from
+    ${PROJECT_SOURCE_DIR}/src/lib/amdsrc.lisp
+    ${PROJECT_SOURCE_DIR}/src/isa/rdna/decode.lisp
+    ${PROJECT_SOURCE_DIR}/src/isa/rdna/sem.lisp
+    ${PROJECT_SOURCE_DIR}/src/isa/rdna/gen/sem-rdna2.lisp)
 set(kernplan_rdna_plans ${CMAKE_CURRENT_BINARY_DIR}/grvrdnapl.lisp)
 set(kernplan_rdna_extra
     ${kernplan_rdna_rt}
-    ${PROJECT_SOURCE_DIR}/src/isa/rdna/decode.lisp
-    ${PROJECT_SOURCE_DIR}/src/isa/rdna/sem.lisp
-    ${PROJECT_SOURCE_DIR}/src/isa/rdna/gen/sem-rdna2.lisp
     ${PROJECT_SOURCE_DIR}/src/isa/rdna/gen/unread-rdna2.lisp
     ${PROJECT_SOURCE_DIR}/src/isa/rdna/cost.lisp
     ${PROJECT_SOURCE_DIR}/src/isa/rdna/cost/amd/rdna2/navi22.lisp
@@ -459,11 +461,12 @@ set(kernplan_adreno_rt
     ${PROJECT_SOURCE_DIR}/src/isa/adreno/defregs.lisp
     ${PROJECT_SOURCE_DIR}/src/isa/adreno/defir3.lisp
     ${PROJECT_SOURCE_DIR}/src/isa/adreno/gen/ir3.lisp
-    ${PROJECT_SOURCE_DIR}/src/isa/adreno/ir3.lisp)
+    ${PROJECT_SOURCE_DIR}/src/isa/adreno/ir3.lisp
+    # what ir3forms.lisp reads the forms from
+    ${PROJECT_SOURCE_DIR}/src/isa/adreno/alu.lisp)
 set(kernplan_adreno_plans ${CMAKE_CURRENT_BINARY_DIR}/grvadrenopl.lisp)
 set(kernplan_adreno_extra
     ${kernplan_adreno_rt}
-    ${PROJECT_SOURCE_DIR}/src/isa/adreno/alu.lisp
     ${PROJECT_SOURCE_DIR}/src/isa/adreno/ir3sem.lisp
     ${PROJECT_SOURCE_DIR}/src/isel/ir3forms.lisp
     ${PROJECT_SOURCE_DIR}/src/isel/ir3.lisp)
@@ -636,7 +639,11 @@ set(kernplan_gfx9_rt
     ${PROJECT_SOURCE_DIR}/src/isa/rdna/formats.lisp
     ${PROJECT_SOURCE_DIR}/src/isa/rdna/gen/gfx9.lisp
     ${PROJECT_SOURCE_DIR}/src/isa/rdna/encode.lisp
-    ${PROJECT_SOURCE_DIR}/src/isa/rdna/gfx.lisp)
+    ${PROJECT_SOURCE_DIR}/src/isa/rdna/gfx.lisp
+    ${PROJECT_SOURCE_DIR}/src/lib/amdsrc.lisp
+    ${PROJECT_SOURCE_DIR}/src/isa/rdna/decode.lisp
+    ${PROJECT_SOURCE_DIR}/src/isa/rdna/sem.lisp
+    ${PROJECT_SOURCE_DIR}/src/isa/rdna/gen/sem-gfx9.lisp)
 set(ctil_engine_lisp_kerngfx9
     ${XSPE_GRV_LISP}
     ${kernplan_gfx9_rt}
