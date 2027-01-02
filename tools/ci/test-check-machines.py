@@ -128,8 +128,8 @@ set(XSPE_MACHINE_REC_PAIRS aabb)
     'tools/ci/undefined-names-ok.txt': '',
 }
 # with the files whose functions CORE_FILES (and refusal.lisp -> isa.lisp -> rtti.lisp) call: such a case walks every function
-MODES_CORE = (*CORE_FILES, 'src/core/dag.lisp', 'src/core/refusal.lisp', 'src/core/worker.lisp', 'src/core/isa.lisp', 'src/core/rtti.lisp')
-MODES_SHARED = ('cmake/gpudefault.cmake', 'cmake/costauto.cmake', 'tools/ci/undefined-names.lisp', *MODES_CORE)
+MODES_CORE = (*CORE_FILES, 'src/core/rules.lisp', 'src/core/dag.lisp', 'src/core/refusal.lisp', 'src/core/worker.lisp', 'src/core/isa.lisp', 'src/core/rtti.lisp')
+MODES_SHARED = ('cmake/gpudefault.cmake', 'cmake/models.cmake', 'cmake/costauto.cmake', 'tools/ci/undefined-names.lisp', *MODES_CORE)
 
 
 def check_modes(ctil: Path, td: Path) -> str:
