@@ -38,6 +38,26 @@ static __attribute__((noinline)) int sum(int n, ...)
     return s;
 }
 
+struct three {
+    uint8_t b[3];
+};
+
+/* the bytes of the caller's places themselves: a value of less than 8 bytes is a place's last ones, as another compiler's
+ * code for the target has it (version 2 of the PowerPC64 ABI) */
+static __attribute__((noinline)) uint32_t places(int n, ...)
+{
+    va_list ap;
+    const uint8_t *p;
+    struct three t;
+    va_start(ap, n);
+    p = (const uint8_t *)ap;
+    if (va_arg(ap, int) != 0x11223344)
+        return 1;
+    t = va_arg(ap, struct three);
+    va_end(ap);
+    return (uint32_t)p[4] << 24 | (uint32_t)p[7] << 16 | (uint32_t)p[13] << 8 | (p[15] == t.b[2] ? t.b[0] : 0);
+}
+
 static __attribute__((noinline)) int many(int a, int b, int c, int d, int e, int f, int g, int h, char i, short j, int k)
 {
     return a + b + c + d + e + f + g + h + i * 100 + j * 1000 + k * 100000;
@@ -75,6 +95,10 @@ check(uint32_t k)
     case 19: return __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__;
     /* the clock's record is the host's: -ENOSYS, and nothing written */
     case 20: return (uint32_t)-__xcc_sys(8, 0, (long long)(uintptr_t)ts) + (uint32_t)(ts[0] != 0) * 1000;
+    case 21: {
+        struct three t = { { 0x55, 0x66, 0x77 } };
+        return places(1, 0x11223344, t);
+    }
     default: return 0;
     }
 }

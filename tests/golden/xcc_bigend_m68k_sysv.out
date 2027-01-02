@@ -20,4 +20,5 @@ check 18 0000000000007788
 check 19 0000000000000001
 cbc sys 8: not converted for a big-endian image, whose memory records it reads or writes: -ENOSYS
 check 20 0000000000000026
+check 21 0000000011445555
 [exit 0]

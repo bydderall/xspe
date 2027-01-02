@@ -546,7 +546,11 @@ int __sync_fetch_and_add(); int __sync_fetch_and_sub(); int __sync_fetch_and_and
 #define __builtin_expect(e, c) (e)
 #define __xcc_va_slot(t) ((sizeof(t) + 7) / 8 * 8)
 #define __builtin_va_start(a, ...) ((void)((a) = __xcc_va_area()))
+#if __BYTE_ORDER__ == 4321
+#define __builtin_va_arg(a, t) (*(t *)(((a) += __xcc_va_slot(t)) - (sizeof(t) < 8 ? sizeof(t) : __xcc_va_slot(t))))
+#else
 #define __builtin_va_arg(a, t) (*(t *)(((a) += __xcc_va_slot(t)) - __xcc_va_slot(t)))
+#endif
 #define __builtin_va_end(a) ((void)(a))
 #define __builtin_va_copy(d, s) ((void)((d) = (s)))
 #define __builtin_offsetof(t, m) ((__SIZE_TYPE__)&((t*)0)->m)

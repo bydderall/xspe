@@ -49,7 +49,8 @@ endforeach()
 if(bad)
     message(FATAL_ERROR "cbcaot_ppc64 ELF64 check failed:\n${bad}")
 endif()
-# Verify PPC64 unified param-slot hcall compiles, while reg-overflow hcalls, BE host objects, and ELFv1 thunks refuse by name
+# Verify PPC64 unified param-slot hcall compiles, a ninth argument goes to its place on the stack, past the links' 48
+# bytes and the eight registers' (std r11,112(r1)), and BE host objects and ELFv1 thunks refuse by name
 file(WRITE "${OUT}/ppc_hcall_ok.c"
     "extern int host_di(double x, int y);\nint main(void) { return host_di(1.5, 42); }\n")
 execute_process(COMMAND "${XCC}" --native --exe "${OUT}/ppc_hcall_ok.exe" "${OUT}/ppc_hcall_ok.c" ${lib}
@@ -75,10 +76,24 @@ function(check_ppc_refuse tag sym code extra_lib)
         message(FATAL_ERROR "cbcaot_ppc64 failed to refuse ${tag} by name (rc=${rc}):\n${o}${e}")
     endif()
 endfunction()
-check_ppc_refuse(ppc_over9 host_over9
-    "extern int host_over9(int a,int b,int c,int d,int e,int f,int g,int h,int i); int main(void) { return host_over9(1,2,3,4,5,6,7,8,9); }" "${lib}")
-check_ppc_refuse(ppc_fp_slot_over host_d8i
-    "extern int host_d8i(double a,double b,double c,double d,double e,double f,double g,double h,int i); int main(void) { return host_d8i(1,2,3,4,5,6,7,8,9); }" "${lib}")
+function(check_ppc_ninth tag code)
+    file(WRITE "${OUT}/${tag}.c" "${code}\n")
+    foreach(step "${XCC};--native;--exe;${OUT}/${tag}.exe;${OUT}/${tag}.c;${lib}" "${CBCAOT_PPC64};${OUT}/${tag}.exe")
+        execute_process(COMMAND ${step} OUTPUT_FILE "${OUT}/${tag}.o" ERROR_VARIABLE e RESULT_VARIABLE rc TIMEOUT 120)
+        if(NOT rc EQUAL 0)
+            list(JOIN step " " line)
+            message(FATAL_ERROR "${line}\nended with ${rc}:\n${e}")
+        endif()
+    endforeach()
+    file(READ "${OUT}/${tag}.o" hex HEX)
+    if(NOT hex MATCHES "f9610070")
+        message(FATAL_ERROR "${tag}: no store of the ninth argument at 112(r1)")
+    endif()
+endfunction()
+check_ppc_ninth(ppc_over9
+    "extern int host_over9(int a,int b,int c,int d,int e,int f,int g,int h,int i); int main(void) { return host_over9(1,2,3,4,5,6,7,8,9); }")
+check_ppc_ninth(ppc_fp_slot_over
+    "extern int host_d8i(double a,double b,double c,double d,double e,double f,double g,double h,int i); int main(void) { return host_d8i(1,2,3,4,5,6,7,8,9); }")
 check_ppc_refuse(ppc_be_obj host_be_var
     "extern int host_be_var; int main(void) { return host_be_var; }" "${lib}")
 check_ppc_refuse(ppc_elfv1_thunk exp_elfv1_fn
