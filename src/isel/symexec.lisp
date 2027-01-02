@@ -95,10 +95,12 @@
   (defun fold-test (test)
     ":true, :false or :unknown, with the field assumptions substituted"
     (let ((x (sublis-shared *assume* test)))
-      (if (or (free-symbols-p x) (not (consp x)) (not (plain-calls-p x)))
+      (cond
+        ((or (free-symbols-p x) (not (consp x)) (not (plain-calls-p x)))
           (let ((s (if (and (consp x) (fboundp 'simp)) (simp x) x)))
-            (cond ((null s) :false) ((eq s t) :true) ((integerp s) :true) (t :unknown)))
-          (if (eval x) :true :false))))
+            (cond ((null s) :false) ((eq s t) :true) ((integerp s) :true) (t :unknown))))
+        ((eval x) :true)
+        (t :false))))
 
   (defvar *sx-state-view* nil
     "the generic DEFINSN pair's wider view of an instruction, for a pair that binds it (c60c60.lisp): every
