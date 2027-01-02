@@ -3553,10 +3553,10 @@
                            (and lo hi (>= lo 0) (< hi (ash 1 (second s))))))))
              (cond ((narrow (second expr) (third expr)) (push `(logand ,(third (second expr)) ,(third expr)) out))
                    ((narrow (third expr) (second expr)) (push `(logand ,(second expr) ,(third (third expr))) out)))))
-         ;; whether a value has a 1 bit below bit k, k known when the code runs and any k from 64 up
-         ;; meaning every bit (what a shift down by k loses: the PowerPC's carry of an algebraic shift),
-         ;; as the value with its bits from k up cleared (BMI2's BZHI reads its index so); the value a
-         ;; 64-bit pattern or a signed one of 64 bits or fewer, which is 0 when its low 64 bits are
+         ;; whether a value has a 1 bit below bit k, k known when the code runs and any k from 64 up meaning every bit (what
+         ;; a shift down by k loses: the PowerPC's carry of an algebraic shift), without the choice where k has 6 bits, and as
+         ;; the value with its bits from k up cleared (BMI2's BZHI reads its index so); the value a 64-bit pattern or a signed
+         ;; one of 64 bits or fewer, which is 0 when its low 64 bits are
          (when (and (eq (car expr) 'b2i) (= (length expr) 2) (consp (second expr)) (eq (car (second expr)) '/=)
                     (= (length (second expr)) 3) (eql (third (second expr)) 0))
            (let ((e (second (second expr))))
@@ -3567,11 +3567,9 @@
                             (equal low `(logand ,v (- (ash 1 ,k) 1)))
                             (or (let ((u (uwidth v))) (and u (<= u 64)))
                                 (and (consp v) (eq (car v) 'sext) (integerp (second v)) (<= (second v) 64))))
+                   (when (<= (uwidth k) 6) (push `(b2i (/= ,low 0)) out))
                    (let ((v64 (if (let ((u (uwidth v))) (and u (<= u 64))) v `(wrap 64 ,v))))
-                     (push `(b2i (/= (if (< (wrap 8 ,k) 64)
-                                         (wrap 64 (dpb 0 (byte (- 64 (wrap 8 ,k)) (wrap 8 ,k)) ,v64))
-                                         ,v64)
-                                     0))
+                     (push `(b2i (/= (if (< (wrap 8 ,k) 64) (wrap 64 (dpb 0 (byte (- 64 (wrap 8 ,k)) (wrap 8 ,k)) ,v64)) ,v64) 0))
                            out)
                      ;; and, k a register's low 7 bits (BZHI's index is 8: srad's), with the mask a shift
                      ;; makes: bit 6 of k set is every bit, else the bits below k's low 6 (SHLX takes its

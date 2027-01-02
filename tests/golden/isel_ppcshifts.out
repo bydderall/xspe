@@ -1,0 +1,5 @@
+sraw on the PowerPC: 20, 42
+srawi on the PowerPC: 17, 39
+srad on the PowerPC: 29, 51
+sradi on the PowerPC: 20, 42
+[exit 0]

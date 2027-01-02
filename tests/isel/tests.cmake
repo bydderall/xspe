@@ -1207,6 +1207,9 @@ xspe_eval_test(isel_joincover ${XSPE_CORE} ${XSPE_X86} ${isel_u1219_l} ${XSPE_IS
 xspe_eval_test(isel_junkbits ${XSPE_CORE} ${isel_r3k_flat} ${isel_ppc_cell} ${XSPE_ISEL_CORE}
     ${PROJECT_SOURCE_DIR}/src/isel/guest-mips.lisp ${XSPE_ISEL_PPC}
     ${CMAKE_CURRENT_LIST_DIR}/junkbits.lisp)
+# the PPU's shifts down on the PowerPC host: each has a plan, its carry among what it writes
+xspe_eval_test(isel_ppcshifts ${XSPE_CORE} ${isel_ppc_cell} ${XSPE_ISEL_CORE} ${XSPE_ISEL_PPC}
+    ${PROJECT_SOURCE_DIR}/src/isel/guest-ppc.lisp ${CMAKE_CURRENT_LIST_DIR}/ppcshifts.lisp)
 # x86-64's AF (the carry out of bit 3) on the PPU: covered, and proved with x86 as the guest ISA
 xspe_eval_test(isel_x86af ${XSPE_CORE} ${XSPE_X86} ${isel_ppc_cell} ${XSPE_ISEL_CORE} ${XSPE_ISEL_PPC}
     ${CMAKE_CURRENT_LIST_DIR}/x86af.lisp)
