@@ -27,10 +27,8 @@ cmake -S . -B build-hz -G Ninja -DCMAKE_C_COMPILER=clang -DXSPE_PLATFORM=horizon
 cmake --build build-hz --target kit
 ```
 
-The configure needs an A64 building machine now. On an x86-64 one it stops at `XSPE_COST_CPU=skl: no such A64 cost
-model`, because `cmake/hostcpu.cmake` takes the building machine's CPU for the kit's (it does so for every platform
-but Android). `-DXSPE_COST_CPU=generic` passes the configure, and the build then stops at `there is no package named
-ISA.X86`; `-DXSPE_CPU_MODEL=armv8.0-a` stops at the building compiler's flags. Tried on FreeBSD/amd64 with clang 23.
+The building machine may have any processor. The kit is always for the console's Cortex-A57 (`cmake/hostcpu.cmake`), with
+its cost model and the instructions that every A64 processor has. `-DXSPE_A64_FEATURES=<features>` adds others.
 
 `XSPE_HOST` is `a64`. Guest memory is a window (`XSPE_HOST_MEM_WINDOW`, default 256 MiB or the machine's
 `XSPE_MACHINE_MEM_WINDOW`). The window is taken from the heap, so a kit whose window is past 256 MiB (`subleq` has

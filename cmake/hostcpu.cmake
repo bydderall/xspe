@@ -21,7 +21,7 @@
 # (XSPE_ANDROID_ABI, as src/files.cmake resolves XSPE_HOST; cmake/androidapi.cmake).
 # An Android kit runs on a device, never taken to be the building machine, also
 # when the CPUs match: it takes the ABI's baseline [ANDROIDABI] unless
-# XSPE_A64_FEATURES or XSPE_X86_FEATURES names the device's features. An iOS kit
+# XSPE_A64_FEATURES or XSPE_X86_FEATURES names the device's features. So does a Switch kit, whose core is known. An iOS kit
 # made on an arm64 Mac is the same: the baseline, never the Mac's features.
 #
 # Writes <build>/gen/hostcpu.lisp (XSPE_HOST_CPU_LISP: (defmodel host ...),
@@ -50,6 +50,9 @@ if(XSPE_PLATFORM STREQUAL "android")
     elseif(XSPE_ANDROID_ABI MATCHES "^x86")
         set(xspe_hc_proc x86_64)
     endif()
+elseif(XSPE_PLATFORM STREQUAL "horizon")
+    # the console's own processor, whatever machine builds
+    set(xspe_hc_proc aarch64)
 endif()
 set(xspe_hc_isa x86)
 if(xspe_hc_proc MATCHES "^(arm64|ARM64|aarch64|AARCH64)$")
@@ -76,7 +79,7 @@ if((xspe_hc_isa STREQUAL "a64" AND xspe_hc_build_proc MATCHES "^(arm64|ARM64|aar
    OR (xspe_hc_isa STREQUAL "i386" AND xspe_hc_build_proc MATCHES "^(i[3-6]86|x86|x86_64|amd64|AMD64)$"))
     set(xspe_hc_can_run ON)
 endif()
-if(XSPE_PLATFORM STREQUAL "android" OR (CMAKE_SYSTEM_NAME STREQUAL "iOS" AND xspe_hc_isa STREQUAL "a64"))
+if(XSPE_PLATFORM MATCHES "^(android|horizon)$" OR (CMAKE_SYSTEM_NAME STREQUAL "iOS" AND xspe_hc_isa STREQUAL "a64"))
     set(xspe_hc_can_run OFF)
 endif()
 
@@ -246,6 +249,10 @@ elseif(xspe_hc_isa STREQUAL "a64" AND XSPE_PLATFORM STREQUAL "android")
         set(xspe_hc_march armv8-a)
         set(xspe_hc_march_of "the ABI's level")
     endif()
+    xspe_cost_a64_for(XSPE_HOST_COST_CPU "${xspe_hc_march}")
+elseif(XSPE_PLATFORM STREQUAL "horizon")
+    set(xspe_hc_march cortex-a57)
+    set(xspe_hc_march_of "the console's processor")
     xspe_cost_a64_for(XSPE_HOST_COST_CPU "${xspe_hc_march}")
 elseif(xspe_hc_isa STREQUAL "a64")
     if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
