@@ -325,6 +325,13 @@ set(XSPE_CORE_STACKEXP ${CMAKE_CURRENT_LIST_DIR}/core/stackexp.lisp)
 set(XSPE_CORE_DEVREG ${CMAKE_CURRENT_LIST_DIR}/core/devreg.lisp)
 # Data-Oriented cons pools (#5939) and zero-cost lowerable Lisp idioms (#5940) (core/dod.lisp): no plan search reads it
 set(XSPE_CORE_DOD ${CMAKE_CURRENT_LIST_DIR}/core/dod.lisp)
+# the decompiler (core/dec/README.md), in the order of its passes
+set(XSPE_CORE_DEC)
+foreach(f package table image idiom flow types cxx units names struct emit lift)
+    if(EXISTS ${CMAKE_CURRENT_LIST_DIR}/core/dec/${f}.lisp)
+        list(APPEND XSPE_CORE_DEC ${CMAKE_CURRENT_LIST_DIR}/core/dec/${f}.lisp)
+    endif()
+endforeach()
 # Portable zero-allocation DoD Lisp pathnames (#5980) (core/pathname.lisp): no plan search reads it
 set(XSPE_CORE_PATHNAME ${CMAKE_CURRENT_LIST_DIR}/core/pathname.lisp)
 # what lies where in an address space, and the searched way from a guest's to its host's: the form (core/addrspace.lisp)

@@ -749,6 +749,12 @@ xspe_eval_test(core_pt_sparse_tlb ${XSPE_CORE} ${xspe_tests}/core/pt_sparse_tlb.
 # declarative memory, bus and pipeline access costs (src/core/accesscost.lisp): :regions, :fixed and :pipeline
 xspe_eval_test(core_accesscost ${XSPE_CORE} ${XSPE_CORE_ACCESSCOST} ${xspe_tests}/core/accesscost.lisp ${xspe_tests}/core/run.lisp)
 # Data-Oriented cons pools (#5939) and zero-cost lowerable Lisp idioms (#5940) (src/core/dod.lisp)
+# the decompiler's passes (src/core/dec/README.md), each on functions built by hand: tests/core/dec/<pass>.lisp
+file(GLOB dec_tests ${xspe_tests}/core/dec/*.lisp)
+foreach(f IN LISTS dec_tests)
+    get_filename_component(n ${f} NAME_WE)
+    xspe_eval_test(core_dec_${n} ${XSPE_CORE} ${XSPE_CORE_DOD} ${XSPE_CORE_DEC} ${f})
+endforeach()
 xspe_eval_test(core_dod_idioms ${XSPE_CORE} ${XSPE_CORE_DOD} ${CMAKE_CURRENT_SOURCE_DIR}/lower/dod_idioms.lisp ${xspe_tests}/core/run.lisp)
 # Portable zero-allocation DoD Lisp pathnames (#5980) (src/core/pathname.lisp)
 xspe_eval_test(core_pathname ${XSPE_CORE} ${XSPE_CORE_PATHNAME} ${xspe_tests}/core/pathname.lisp ${xspe_tests}/core/run.lisp)

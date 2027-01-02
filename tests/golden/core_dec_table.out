@@ -1,0 +1,5 @@
+texts 1 8, the first again 1
+values left 2; the product in block 0; given back 3, used 1
+edges into the last block 1, from 1; the constant -4
+14151617 1011 17161514; past the end 0, zeros 0, code T NIL
+[exit 0]
