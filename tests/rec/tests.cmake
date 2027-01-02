@@ -1215,6 +1215,13 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$" AND XSPE_REC_BYTES)
     set_tests_properties(rec_a57_x86 PROPERTIES LABELS golden ${xspe_rec_props})
     set_property(GLOBAL PROPERTY xspe_input_rec_a57_x86 "${rec_a57_x86_lisp};${CMAKE_CURRENT_LIST_DIR}/a57diff.lisp")
     xspe_ctil_opts(TESTS rec_a57_x86 OPTS --workers ${xspe_rec_workers})
+    # rec-a57-block link-ctx freshness across rec-reset during rec-a57-lookup (#6639 M3)
+    set(rec_a57_ctx_lisp ${rec_a57_x86_lisp})
+    list(REMOVE_ITEM rec_a57_ctx_lisp ${XSPE_ISEL_A64X86})
+    string(REPLACE "${CMAKE_CURRENT_LIST_DIR}/a57plans.lisp" "${CMAKE_CURRENT_LIST_DIR}/a57nopl.lisp"
+        rec_a57_ctx_lisp "${rec_a57_ctx_lisp}")
+    xspe_lower_run(rec_a57_ctx rec_a57_ctx NO_ECL ${rec_a57_ctx_lisp} ${CMAKE_CURRENT_LIST_DIR}/a57ctx.lisp)
+    set_tests_properties(rec_a57_ctx PROPERTIES ${xspe_rec_props})
     # the heatmap (block.lisp): a program's instructions and chains as its blocks count them, through links too, against
     # the interpreter's. rec_a57_x86's files in a build with the guest-profile switch, with the plans of its own few
     # instructions
