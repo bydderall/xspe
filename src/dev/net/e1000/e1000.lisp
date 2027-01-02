@@ -131,7 +131,7 @@
 
 ;;; ---- Machine / test hooks -------------------------------------------------------------------
 
-(declaim (notinline e1000-dma-read8 e1000-dma-write8 e1000-tx-hook))
+(declaim (notinline e1000-dma-read8 e1000-dma-write8))
 
 (defun e1000-dma-read8 (e pa)
   "Read 1 byte from guest physical memory at PA."
@@ -144,10 +144,12 @@
   (dev-dma-write8 pa (logand v #xFF))
   nil)
 
-(defun e1000-tx-hook (e len)
-  "Called when a complete Ethernet frame of LEN bytes is ready in (e1000-tx-buf e)."
-  (declare (type e1000 e) (type u32 len) (ignore e len))
-  nil)
+(define-net-card e1000
+  :tx (aref (e1000-tx-buf c) i)
+  :rx (e1000-receive 16384)
+  :mac e1000-set-mac
+  :link nil
+  :tx-queue 64)
 
 (defun dma-rd16 (e pa)
   (declare (type e1000 e) (type u64 pa))

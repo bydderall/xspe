@@ -46,7 +46,7 @@
   (tx-frames 0 :type u64)
   (rx-frames 0 :type u64))
 
-(declaim (notinline ni-dma-read8 ni-dma-write8 ni-tx-hook))
+(declaim (notinline ni-dma-read8 ni-dma-write8))
 
 (defun ni-dma-read8 (n pa)
   (declare (type ni n) (type u64 pa) (ignore n))
@@ -57,9 +57,12 @@
   (dev-dma-write8 pa (logand v #xFF))
   nil)
 
-(defun ni-tx-hook (n len)
-  (declare (type ni n) (type u32 len) (ignore n len))
-  nil)
+(define-net-card ni
+  :tx (aref (ni-tx-buf c) i)
+  :rx (ni-receive 2048)
+  :mac ni-set-mac
+  :link nil
+  :tx-queue 32)
 
 (defun ni-rd32 (n pa)
   (declare (type ni n) (type u64 pa))
@@ -298,7 +301,7 @@
   (tx-frames 0 :type u64)
   (rx-frames 0 :type u64))
 
-(declaim (notinline debna-dma-read8 debna-dma-write8 debna-tx-hook))
+(declaim (notinline debna-dma-read8 debna-dma-write8))
 
 (defun debna-dma-read8 (b pa)
   (declare (type debna b) (type u64 pa) (ignore b))
@@ -309,9 +312,12 @@
   (dev-dma-write8 pa (logand v #xFF))
   nil)
 
-(defun debna-tx-hook (b len)
-  (declare (type debna b) (type u32 len) (ignore b len))
-  nil)
+(define-net-card debna
+  :tx (aref (debna-tx-buf c) i)
+  :rx (debna-receive 2048)
+  :mac debna-set-mac
+  :link nil
+  :tx-queue 16)
 
 (defun debna-set-mac (b b0 b1 b2 b3 b4 b5)
   (declare (type debna b) (type u32 b0 b1 b2 b3 b4 b5))

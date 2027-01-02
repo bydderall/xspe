@@ -10,6 +10,6 @@
     #:+virtnet-f-ctrl-rx+ #:+virtnet-f-ctrl-vlan+ #:+virtnet-f-guest-announce+
     #:+virtnet-f-mq+ #:+virtnet-f-ctrl-mac-addr+
     #:+virtnet-s-link-up+ #:+virtnet-s-announce+
-    #:virtnet-setup #:virtnet-event #:virtnet-set-mac #:virtnet-set-link
+    #:virtnet #:virtnet-setup #:virtnet-event #:virtnet-set-mac #:virtnet-set-link
     #:virtnet-receive #:virtnet-tx-hook
     #:virtnet-tx-frames #:virtnet-rx-frames #:virtnet-ctrl-cmds #:virtnet-rx-flags))

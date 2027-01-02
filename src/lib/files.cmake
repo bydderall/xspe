@@ -87,5 +87,6 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/loopnet.lisp
     ${CMAKE_CURRENT_LIST_DIR}/nethost.lisp
     ${CMAKE_CURRENT_LIST_DIR}/netdns.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/netcard.lisp
     ${CMAKE_CURRENT_LIST_DIR}/touch.lisp
     ${CMAKE_CURRENT_LIST_DIR}/window.lisp)

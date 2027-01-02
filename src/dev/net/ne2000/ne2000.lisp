@@ -87,12 +87,12 @@
   (tx-frames 0 :type u64)
   (rx-frames 0 :type u64))
 
-(declaim (notinline ne2000-tx-hook))
-
-(defun ne2000-tx-hook (n len)
-  "Called when a TX frame of LEN bytes is ready in (ne2000-tx-buf n)."
-  (declare (type ne2000 n) (type u32 len) (ignore n len))
-  nil)
+(define-net-card ne2000
+  :tx (aref (ne2000-tx-buf c) i)
+  :rx (ne2000-receive 2048)
+  :mac ne2000-set-mac
+  :link nil
+  :tx-queue 16)
 
 ;;; ---- Helpers & Interrupts -------------------------------------------------------------------
 

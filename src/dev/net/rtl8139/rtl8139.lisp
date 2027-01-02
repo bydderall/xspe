@@ -82,7 +82,7 @@
 
 ;;; ---- Machine / test hooks -------------------------------------------------------------------
 
-(declaim (notinline rtl8139-dma-read8 rtl8139-dma-write8 rtl8139-tx-hook))
+(declaim (notinline rtl8139-dma-read8 rtl8139-dma-write8))
 
 (defun rtl8139-dma-read8 (r pa)
   (declare (type rtl8139 r) (type u64 pa) (ignore r))
@@ -93,10 +93,12 @@
   (dev-dma-write8 pa (logand v #xFF))
   nil)
 
-(defun rtl8139-tx-hook (r len)
-  "Called when a TX frame of LEN bytes is ready in (rtl8139-tx-buf r)."
-  (declare (type rtl8139 r) (type u32 len) (ignore r len))
-  nil)
+(define-net-card rtl8139
+  :tx (aref (rtl8139-tx-buf c) i)
+  :rx (rtl8139-receive 4096)
+  :mac rtl8139-set-mac
+  :link nil
+  :tx-queue 16)
 
 ;;; ---- Interrupts & helpers -------------------------------------------------------------------
 

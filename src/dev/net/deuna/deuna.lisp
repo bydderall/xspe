@@ -90,7 +90,7 @@
 
 ;;; ---- DMA & TX Hooks -------------------------------------------------------------------------
 
-(declaim (notinline deuna-dma-read8 deuna-dma-write8 deuna-tx-hook))
+(declaim (notinline deuna-dma-read8 deuna-dma-write8))
 
 (defun deuna-dma-read8 (u pa)
   (declare (type deuna u) (type u64 pa) (ignore u))
@@ -101,9 +101,12 @@
   (dev-dma-write8 pa (logand v #xFF))
   nil)
 
-(defun deuna-tx-hook (u len)
-  (declare (type deuna u) (type u32 len) (ignore u len))
-  nil)
+(define-net-card deuna
+  :tx (aref (deuna-tx-buf c) i)
+  :rx (deuna-receive 2048)
+  :mac deuna-set-mac
+  :link nil
+  :tx-queue 32)
 
 (defun xu-rd16 (u pa)
   (declare (type deuna u) (type u64 pa))

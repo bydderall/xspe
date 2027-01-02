@@ -62,7 +62,7 @@
 
 ;;; ---- DMA & TX Hooks -------------------------------------------------------------------------
 
-(declaim (notinline deqna-dma-read8 deqna-dma-write8 deqna-tx-hook))
+(declaim (notinline deqna-dma-read8 deqna-dma-write8))
 
 (defun deqna-dma-read8 (d pa)
   (declare (type deqna d) (type u64 pa) (ignore d))
@@ -73,10 +73,12 @@
   (dev-dma-write8 pa (logand v #xFF))
   nil)
 
-(defun deqna-tx-hook (d len)
-  "Called when a TX frame of LEN bytes is ready in (deqna-tx-buf d)."
-  (declare (type deqna d) (type u32 len) (ignore d len))
-  nil)
+(define-net-card deqna
+  :tx (aref (deqna-tx-buf c) i)
+  :rx (deqna-receive 2048)
+  :mac deqna-set-mac
+  :link nil
+  :tx-queue 32)
 
 (defun xq-rd16 (d pa)
   (declare (type deqna d) (type u64 pa))

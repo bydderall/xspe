@@ -66,7 +66,7 @@
 
 ;;; ---- Machine / test hooks -------------------------------------------------------------------
 
-(declaim (notinline pcnet-dma-read8 pcnet-dma-write8 pcnet-tx-hook))
+(declaim (notinline pcnet-dma-read8 pcnet-dma-write8))
 
 (defun pcnet-dma-read8 (p pa)
   (declare (type pcnet p) (type u64 pa) (ignore p))
@@ -77,10 +77,12 @@
   (dev-dma-write8 pa (logand v #xFF))
   nil)
 
-(defun pcnet-tx-hook (p len)
-  "Called when a TX frame of LEN bytes is ready in (pcnet-tx-buf p)."
-  (declare (type pcnet p) (type u32 len) (ignore p len))
-  nil)
+(define-net-card pcnet
+  :tx (aref (pcnet-tx-buf c) i)
+  :rx (pcnet-receive 4096)
+  :mac pcnet-set-mac
+  :link nil
+  :tx-queue 64)
 
 (defun dma-rd16 (p pa)
   (declare (type pcnet p) (type u64 pa))

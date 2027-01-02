@@ -119,14 +119,15 @@
   (declare (type vio d))
   (vn-st d +st-rx-flags+))
 
-;;; ---- Machine / test TX hook -----------------------------------------------------------------
+;;; ---- Network card declaration ---------------------------------------------------------------
 
-(declaim (notinline virtnet-tx-hook))
-
-(defun virtnet-tx-hook (d len)
-  "Called when a TX Ethernet frame of LEN bytes is staged in (dev-regs d) at +ST-TX-BUF+."
-  (declare (type vio d) (type u32 len) (ignore d len))
-  nil)
+(define-net-card virtnet
+  :type vio
+  :tx (vn-buf-rd8 c +st-tx-buf+ i)
+  :rx (virtnet-receive 4096)
+  :mac virtnet-set-mac
+  :link virtnet-set-link
+  :tx-queue 64)
 
 ;;; ---- Header sizing & checksum helper ([VIRTIO12] 5.1.6) -------------------------------------
 

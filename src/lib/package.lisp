@@ -324,6 +324,8 @@
     #:host-net-resolve #:host-net-rname
     #:net-resolve #:net-resolve-begin #:net-resolve-end
     #:net-rname #:net-rname-begin #:net-rname-end #:net-name-ipv4 #:define-net-bytes
+    ;; network card declaration (netcard.lisp)
+    #:define-net-card #:net-card-info #:net-card-list #:*net-cards*
     ;; ISO 9660 (iso.lisp)
     #:iso-sector #:*iso-raw-size* #:*iso-raw-skip* #:*iso-chd* #:*iso-chd-stride* #:*iso-handle* #:*iso-sectors* #:*iso-buf* #:*iso-root-lba* #:*iso-root-size*
     #:*iso-joliet-wanted* #:*iso-joliet*
