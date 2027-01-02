@@ -14,7 +14,7 @@
   (defun linux-va-bits (system)
     ;; The memory backend may address less than the architecture permits.
     (min (unix-system-fact system :va-bits)
-         (if (mem-wide-p) +mem-wide-bits+ (os.unix::unix-word-bits system)))))
+         (if (mem-wide-p) (mem-wide-bits) (os.unix::unix-word-bits system)))))
 
 (declaim (type u64 *linux-entry* *linux-sp*))
 (defparameter *linux-entry* 0)

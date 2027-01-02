@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # cmake -DROOT=<source> -DBIN=<dir> -P mem_wide_targets.cmake:
-# Verify that XSPE_MEM_WIDE=ON (e.g. XSPE_MACHINE=win32) applies CTIL_MEM_IN_WMEM=39 to the kit target
+# Verify that XSPE_MEM_WIDE=ON (e.g. XSPE_MACHINE=win32, 42-bit wide space) applies CTIL_MEM_IN_WMEM=42 to the kit target
 # (${XSPE_PREFIX}) alone and never leaks it to cbcaot (which compiles with CTIL_WMEM_NATIVE=1), acpi,
 # fdt, or xspe_xmb_lisp; and that XSPE_HOST=i386 never leaks -m32 or guest-memory CTIL_MEM_* flags
 # into native 64-bit cbcaot targets.
@@ -61,7 +61,7 @@ if(NOT DEFINED CMAKE_C_COMPILER OR CMAKE_C_COMPILER STREQUAL "")
     find_program(CMAKE_C_COMPILER NAMES clang cc gcc cl)
 endif()
 
-# 1. XSPE_MACHINE=win32 sets XSPE_MEM_WIDE=ON: CTIL_MEM_IN_WMEM=39 must be on ${XSPE_PREFIX} alone
+# 1. XSPE_MACHINE=win32 sets XSPE_MEM_WIDE=ON (XSPE_MACHINE_MEM_WIDE_BITS=42): CTIL_MEM_IN_WMEM=42 must be on ${XSPE_PREFIX} alone
 run_probe(win32_mem_wide [=[
 set(XSPE_MACHINE win32 CACHE STRING "" FORCE)
 set(XSPE_BUILD_FDT ON CACHE BOOL "" FORCE)
@@ -75,8 +75,8 @@ if(NOT TARGET ${kp})
     message(FATAL_ERROR "win32_mem_wide: expected kit target ${kp}")
 endif()
 get_target_property(kit_defs ${kp} COMPILE_DEFINITIONS)
-if(NOT "CTIL_MEM_IN_WMEM=39" IN_LIST kit_defs)
-    message(FATAL_ERROR "win32_mem_wide: ${kp} missing CTIL_MEM_IN_WMEM=39 (got '${kit_defs}')")
+if(NOT "CTIL_MEM_IN_WMEM=42" IN_LIST kit_defs)
+    message(FATAL_ERROR "win32_mem_wide: ${kp} missing CTIL_MEM_IN_WMEM=42 (got '${kit_defs}')")
 endif()
 if(NOT CMAKE_CROSSCOMPILING AND NOT CMAKE_C_COMPILER_ID STREQUAL "XCC"
         AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64|aarch64|arm64|ARM64|riscv64)$")

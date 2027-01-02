@@ -1665,7 +1665,7 @@ add_test(NAME cmake_xcc_all_targets COMMAND ${CMAKE_COMMAND} -DROOT=${PROJECT_SO
          "-DCMAKE_MAKE_PROGRAM=${CMAKE_MAKE_PROGRAM}" "-DCMAKE_C_COMPILER=${CMAKE_C_COMPILER}"
          "-DCMAKE_OSX_ARCHITECTURES=${CMAKE_OSX_ARCHITECTURES}"
          -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/xcc_all_targets.cmake)
-# XSPE_MEM_WIDE=ON scopes CTIL_MEM_IN_WMEM=39 to the kit target alone (never cbcaot/acpi/fdt), and XSPE_HOST=i386
+# XSPE_MEM_WIDE=ON scopes CTIL_MEM_IN_WMEM=<bits> to the kit target alone (never cbcaot/acpi/fdt), and XSPE_HOST=i386
 # never leaks -m32 or guest-memory CTIL_MEM_* flags into native 64-bit cbcaot targets
 add_test(NAME cmake_mem_wide_targets COMMAND ${CMAKE_COMMAND} -DROOT=${PROJECT_SOURCE_DIR}
          -DBIN=${CMAKE_CURRENT_BINARY_DIR}/mem_wide_targets "-DGEN=${CMAKE_GENERATOR}"
