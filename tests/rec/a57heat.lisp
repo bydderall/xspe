@@ -141,6 +141,8 @@
       (host-write-string (if (and (> cost 0) (= (* (floor cost runs) runs) cost)) "one for each run" "WRONG"))
       (host-newline))
     (rec-reset)
+    ;; a block that is begun and never kept, in the place of one that ran before the drop: it has no row
+    (rec-heat-begin 1 #x1234)
     (step-all)
     (run-all na)
     (compare "and again after a drop of every block")
@@ -156,7 +158,7 @@
     (dotimes (i +rec-heat-keys+) (setf (aref *rec-heat-cost* i) 0))
     (dotimes (i +rec-heat-chains+) (setf (aref *rec-heat-chain-cost* i) 0))
     (rec-heat-rows)
-    (rec-heat-entered 1)
+    (rec-heat-entered 2)
     (compare "one entry too many")
     (full-table))
   0)

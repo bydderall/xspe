@@ -1629,7 +1629,7 @@
                     ,@(when flag-track '((fl-try 0))))
                 (declare (type u32 taken-jmp vd0 fp0 end-limit) (type u64 d0) (type u8 reg-ok ,@(when flag-track '(fl-try)))
                          (ignorable taken-jmp d0 vd0 fp0 reg-ok))
-              ,@(when heat '((when (= *rec-aot* 0) (rec-heat-begin (host-rec-shared-tls)))))
+              ,@(when heat `((when (= *rec-aot* 0) (rec-heat-begin (host-rec-shared-tls) ,base-pc))))
               (loop
                 (setq *rec-vdirty* 0 *rec-blk-idiom* 0
                       entry (rec-emit-prologue) mask 0 i 0 bnat 0 bfall 0)

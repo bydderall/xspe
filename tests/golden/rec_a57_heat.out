@@ -8,7 +8,12 @@ run: rec most run: add-addsub-imm-64 6000, sub-addsub-imm-64 4000, bl 2000, ret 
 run: rec pairs most run: add-addsub-imm-64 + bl 2000, add-addsub-imm-64 + sub-addsub-imm-64 2000, sub-addsub-imm-64 + hint 2000, sub-addsub-imm-64 + cbnz-64 2000, add-addsub-imm-64 + ret 2000, hint + add-addsub-imm-64 2000, movz-64 + add-addsub-imm-64 2
 run: rec triples most run: sub-addsub-imm-64 + hint + add-addsub-imm-64 2000, add-addsub-imm-64 + sub-addsub-imm-64 + hint 2000, hint + add-addsub-imm-64 + bl 2000, movz-64 + add-addsub-imm-64 + sub-addsub-imm-64 2
 the file is made
-{"guest":"rec","kind":"total","entries":6002,"insns":18004,"ran":18004,"lost2":0,"lost3":0}
+{"guest":"rec","kind":"total","entries":6002,"insns":18004,"ran":18004,"lost2":0,"lost3":0,"gone":9002}
+{"guest":"rec","kind":"block","pc":1073741824,"len":6,"runs":1}
+{"guest":"rec","kind":"block","pc":1073741860,"len":2,"runs":1000}
+{"guest":"rec","kind":"block","pc":1073741848,"len":2,"runs":1000}
+{"guest":"rec","kind":"block","pc":1073741828,"len":5,"runs":999}
+{"guest":"rec","kind":"block","pc":1073741856,"len":1,"runs":1}
 {"guest":"rec","kind":"insn","names":["add-addsub-imm-64"],"runs":6000,"interpreted":0,"unpriced":0,"cost":0}
 {"guest":"rec","kind":"insn","names":["sub-addsub-imm-64"],"runs":4000,"interpreted":0,"unpriced":0,"cost":0}
 {"guest":"rec","kind":"insn","names":["movz-64"],"runs":2,"interpreted":0,"unpriced":0,"cost":0}

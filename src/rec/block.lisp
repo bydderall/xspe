@@ -1205,14 +1205,14 @@
          (defconstant +rec-heat-keys+ ,keys "an instruction's key: its number in the ISA, and 8192 for a local table's")
          (defconstant +rec-heat-chains+ ,chains "places for chains, of two and of three together")
          (defconstant +rec-heat-probes+ 64 "the places one chain may take")
-         (declaim (type (simple-array u64 (,blocks)) *rec-heat-runs*)
+         (declaim (type (simple-array u64 (,blocks)) *rec-heat-runs* *rec-heat-ran* *rec-heat-pc*)
                   (type (simple-array u32 (,blocks)) *rec-heat-at*)
                   (type (simple-array u8 (,blocks)) *rec-heat-len*)
                   (type (simple-array u64 (,insns)) *rec-heat-insn*)
                   (type (simple-array u64 (#.+rec-max-insns+)) *rec-heat-cur*)
                   (type (simple-array u64 (,keys)) *rec-heat-native* *rec-heat-interp* *rec-heat-cost* *rec-heat-bare*)
                   (type (simple-array u64 (,chains)) *rec-heat-chain* *rec-heat-chain-runs* *rec-heat-chain-cost*)
-                  (type (simple-array u64 (2)) *rec-heat-entries* *rec-heat-counted*)
+                  (type (simple-array u64 (2)) *rec-heat-entries* *rec-heat-counted* *rec-heat-gone*)
                   (type (simple-array u64 (4)) *rec-heat-lost*)
                   (type u32 *rec-heat-n* *rec-heat-used* *rec-heat-id* *rec-heat-price* *rec-heat-top*)
                   (type u64 *rec-heat-stray* *rec-heat-top-v*))
@@ -1220,6 +1220,11 @@
          (define-tls *rec-heat-cur* *rec-heat-id* *rec-heat-given* *rec-heat-price*)
          (defparameter *rec-heat-runs* (make-array ,blocks :element-type 'u64 :initial-element 0)
            "times each block was entered since its count was last added up")
+         (defparameter *rec-heat-ran* (make-array ,blocks :element-type 'u64 :initial-element 0)
+           "the times before that, since it was made")
+         (defparameter *rec-heat-pc* (make-array ,blocks :element-type 'u64 :initial-element 0) "where it starts")
+         (defparameter *rec-heat-gone* (make-array 2 :element-type 'u64 :initial-element 0)
+           "instructions that blocks dropped since then ran, of each guest: they have no row of their own")
          (defparameter *rec-heat-at* (make-array ,blocks :element-type 'u32 :initial-element 0)
            "its first instruction in *REC-HEAT-INSN*")
          (defparameter *rec-heat-len* (make-array ,blocks :element-type 'u8 :initial-element 0)
@@ -1258,10 +1263,10 @@
            "no room for one more block's instructions? Then every block is dropped (REC-FULL-CAUSE)"
            (or (>= *rec-heat-n* +rec-heat-blocks+) (> (+ *rec-heat-used* +rec-max-insns+) +rec-heat-insns+)))
 
-         (defun rec-heat-begin (locked)
-           "a place for the block about to be translated, LOCKED 1 with the translation lock held. A lookup that
-            translates under the lock takes the place first and says so (*REC-HEAT-GIVEN*)"
-           (declare (type u8 locked))
+         (defun rec-heat-begin (locked pc)
+           "a place for the block about to be translated from PC on, LOCKED 1 with the translation lock held. A lookup
+            that translates under the lock takes the place first and says so (*REC-HEAT-GIVEN*)"
+           (declare (type u8 locked) (type u64 pc))
            (when (= *rec-heat-given* 1)
              (setq *rec-heat-given* 0)
              (return-from rec-heat-begin nil))
@@ -1269,7 +1274,9 @@
            (setq *rec-heat-id* 0)
            (unless (rec-heat-full-p)
              (setq *rec-heat-id* *rec-heat-n* *rec-heat-n* (+ *rec-heat-n* 1))
-             (setf (aref *rec-heat-len* *rec-heat-id*) 0))
+             (setf (aref *rec-heat-len* *rec-heat-id*) 0
+                   (aref *rec-heat-ran* *rec-heat-id*) 0
+                   (aref *rec-heat-pc* *rec-heat-id*) pc))
            (when (= locked 0) (host-rec-unlock))
            nil)
 
@@ -1317,7 +1324,8 @@
                    (k1 0) (k2 0) (c1 0) (c2 0))
                (declare (type u64 runs) (type u32 at len c1 c2) (type (unsigned-byte 14) k1 k2))
                (when (and (> runs 0) (> len 0))
-                 (setf (aref *rec-heat-runs* b) 0)
+                 (setf (aref *rec-heat-runs* b) 0
+                       (aref *rec-heat-ran* b) (wrap 64 (+ (aref *rec-heat-ran* b) runs)))
                  (let ((g (if (>= (logand (aref *rec-heat-insn* at) (- +rec-heat-keys+ 1)) 8192) 1 0)))
                    (declare (type u32 g))
                    (setf (aref *rec-heat-entries* g) (wrap 64 (+ (aref *rec-heat-entries* g) runs))
@@ -1345,6 +1353,11 @@
          (defun rec-heat-reset ()
            "every block is dropped: what they ran added up, and their places free"
            (rec-heat-fold)
+           (dotimes (b *rec-heat-n*)
+             (let ((g (if (logbitp 13 (aref *rec-heat-insn* (aref *rec-heat-at* b))) 1 0)))
+               (declare (type u32 g))
+               (setf (aref *rec-heat-gone* g)
+                     (wrap 64 (+ (aref *rec-heat-gone* g) (* (aref *rec-heat-ran* b) (aref *rec-heat-len* b)))))))
            (setq *rec-heat-n* 1 *rec-heat-used* 0)
            nil)
 
@@ -1433,8 +1446,16 @@
              "every count as JSON lines (docs/run.md)"
              ,(str (format nil "{\"guest\":\"~A\",\"kind\":\"total\",\"entries\":" low) `(aref *rec-heat-entries* ,g)
                    ",\"insns\":" `(aref *rec-heat-counted* ,g) ",\"ran\":" ran
-                   ",\"lost2\":" '(aref *rec-heat-lost* 2) ",\"lost3\":" '(aref *rec-heat-lost* 3) "}")
+                   ",\"lost2\":" '(aref *rec-heat-lost* 2) ",\"lost3\":" '(aref *rec-heat-lost* 3)
+                   ",\"gone\":" `(aref *rec-heat-gone* ,g) "}")
              (host-newline)
+             (dotimes (b *rec-heat-n*)
+               (let ((runs (aref *rec-heat-ran* b)) (at (aref *rec-heat-at* b)))
+                 (declare (type u64 runs) (type u32 at))
+                 (when (and (> runs 0) (eql (logbitp 13 (aref *rec-heat-insn* at)) ,(= g 1)))
+                   ,(str (format nil "{\"guest\":\"~A\",\"kind\":\"block\",\"pc\":" low) '(aref *rec-heat-pc* b)
+                         ",\"len\":" '(aref *rec-heat-len* b) ",\"runs\":" 'runs "}")
+                   (host-newline))))
              (dotimes (i 8192)
                (let ((k (+ i ,(* 8192 g))))
                  (declare (type u32 k))

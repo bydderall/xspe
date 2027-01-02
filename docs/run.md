@@ -1305,7 +1305,8 @@ pad already), the rest as usual.
   that was taken), of the instructions, and of the `pairs` and `triples` that follow
   each other in a block. `--heatmap FILE` writes every count as JSON lines (`cost` in
   thousandths of a cycle, `interpreted` the runs in the interpreter, `unpriced` those
-  in code that is no plan's: neither has a cost), which `tools/prof/heatmap.py FILE`
+  in code that is no plan's: neither has a cost), and a `block` line for each block
+  that was still there at the end (`pc`, `len` instructions, `runs`), which `tools/prof/heatmap.py FILE`
   turns into tables, and into a chart with `--svg OUT`.
 * `--peek ADDR`: guest words, for `llvm-mc --disassemble -triple=powerpc64`.
 * `--log 4` on Horizon (the Switch and the Switch 2, a build with the

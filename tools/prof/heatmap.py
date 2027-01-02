@@ -2,11 +2,12 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """heatmap.py - which guest instructions, and which chains of two and three, a kit's recompiled blocks ran and paid for.
 
-  heatmap.py FILE [--by runs|cost] [--top N] [--guest NAME] [--svg OUT]
+  heatmap.py FILE [--by runs|cost] [--top N] [--guest NAME] [--svg OUT] [--blocks N]
 
 FILE is what a kit built with -DXSPE_GUEST_PROFILE=ON writes for --heatmap FILE (docs/run.md): JSON lines, one for each
 guest's sums, each instruction and each chain. A cost is times run x the price of the plan that was taken, in thousandths
-of a cycle; what the interpreter ran and what no plan made has none. --svg writes the same lists as a bar chart.
+of a cycle; what the interpreter ran and what no plan made has none. --svg writes the same lists as a bar chart. --blocks
+lists the N blocks whose instructions ran most, by address: of those that were still there at the run's end.
 """
 import argparse
 import html
@@ -15,16 +16,19 @@ import sys
 
 
 def read(lines):
-    """-> {guest: {"total": row, 1: [row...], 2: [...], 3: [...]}}, the lists by how many instructions a row names"""
+    """-> {guest: {"total": row, "block": [row...], 1: [row...], 2: [...], 3: [...]}}, the numbered lists by how many
+    instructions a row names"""
     guests = {}
     for n, line in enumerate(lines, 1):
         if not line.strip():
             continue
         try:
             row = json.loads(line)
-            g = guests.setdefault(row["guest"], {"total": None, 1: [], 2: [], 3: []})
+            g = guests.setdefault(row["guest"], {"total": None, "block": [], 1: [], 2: [], 3: []})
             if row["kind"] == "total":
                 g["total"] = row
+            elif row["kind"] == "block":
+                g["block"].append((row["pc"], row["len"], row["runs"]))
             else:
                 g[len(row["names"])].append(row)
         except (ValueError, KeyError) as e:
@@ -71,6 +75,16 @@ def table(name, g, by, top):
     return "\n".join(out)
 
 
+def blocks(g, top):
+    """the TOP blocks by what they ran, each with its share of every instruction -> the lines"""
+    whole = g["total"]["insns"] or 1
+    gone = g["total"].get("gone", 0)
+    out = [f"  blocks, by instructions run; {gone / whole:.2%} ran in blocks that were dropped before the end"]
+    for pc, n, runs in sorted(g["block"], key=lambda b: (-b[1] * b[2], b[0]))[:top]:
+        out.append(f"  {n * runs / whole:7.2%} {runs:>16} times {n:3} instructions  {pc:#x}")
+    return "\n".join(out)
+
+
 def svg(guests, by, top):
     """one bar for each row, its length the share"""
     body, y = [], 20
@@ -95,6 +109,7 @@ def main(argv=None):
     p.add_argument("--top", type=int, default=20)
     p.add_argument("--guest")
     p.add_argument("--svg")
+    p.add_argument("--blocks", type=int, default=0)
     a = p.parse_args(argv)
     with open(a.file, encoding="utf-8") as f:
         guests = read(f)
@@ -104,6 +119,8 @@ def main(argv=None):
         guests = {a.guest: guests[a.guest]}
     for name, g in guests.items():
         print(table(name, g, a.by, a.top))
+        if a.blocks:
+            print(blocks(g, a.blocks))
     if a.svg:
         with open(a.svg, "w", encoding="utf-8") as f:
             f.write(svg(guests, a.by, a.top))

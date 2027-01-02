@@ -801,7 +801,7 @@
                             *rec-a57-direct* direct)
                       ;; the lock is held here, which the translator would take for the stub
                       ,@(when (rec-links-host-p) '((rec-probe-stub-ensure-locked)))
-                      ,@(when (rec-heat-p) '((rec-heat-begin 1) (setq *rec-heat-given* 1)))
+                      ,@(when (rec-heat-p) '((rec-heat-begin 1 pc) (setq *rec-heat-given* 1)))
                       (when (> class 0)
                         (setq *rec-a57-prefix-end* (wrap 64 (+ pc (* 4 (rec-short-most class))))))
                       ;; a block ends with its page. What is not plain RAM is not read ahead: its blocks never stand
