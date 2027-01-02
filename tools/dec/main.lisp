@@ -22,7 +22,7 @@
     (loop
       (setq *lf-sig-changed* 0 *lf-phase* walks walks (1+ walks))
       (dr-reset) (dc-reset)
-      (loop for f of-type (unsigned-byte 32) from 1 to (df-count) do (vr4300-lift f))
+      (loop for f of-type (unsigned-byte 32) from 1 to (df-count) do (guest-lift f))
       (when (or (= *lf-sig-changed* 0) (>= walks 12)) (return walks)))))
 
 (defun say-functions ()
@@ -57,11 +57,10 @@
 
 (define-entry main "main" ()
   (dec-begin-program)
-  (setq *dec-big-endian* 1)
-  (vr4300-setup)
+  (guest-setup)
   (when (= (load-segments 0) 0) (host-write-string "xdec: the segments cannot be read") (host-write-char 10) (return-from main nil))
   (loop for g of-type (unsigned-byte 32) from 1 to (dg-count)
-        do (when (logtest (dg-flags g) +dec-seg-exec+) (vr4300-sweep (dg-addr g) (+ (dg-addr g) (dg-size g)))))
+        do (when (logtest (dg-flags g) +dec-seg-exec+) (guest-sweep (dg-addr g) (+ (dg-addr g) (dg-size g)))))
   (dec-sort-funcs)
   (let ((walks (lift-all)))
     (declare (type (unsigned-byte 32) walks))
@@ -75,6 +74,6 @@
                 (declare (type (signed-byte 32) c))
                 (when (< c 0) (return))
                 (setq x (logior (wrap 64 (ash x 4)) (wrap 8 (if (<= c 57) (- c 48) (- c 87)))) k (1+ k))))
-        (let ((f (dec-func-at x))) (declare (type (unsigned-byte 32) f)) (when (/= f 0) (vr4300-lift f) (say-values))))
+        (let ((f (dec-func-at x))) (declare (type (unsigned-byte 32) f)) (when (/= f 0) (guest-lift f) (say-values))))
       (say-functions))
   nil)

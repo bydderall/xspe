@@ -10,7 +10,8 @@ set(dec_guest_mips-vr4300 ${PROJECT_SOURCE_DIR}/src/isel/guest-mips.lisp)
 foreach(g mips-vr4300)
     set(lisp ${XSPE_CORE} ${dec_isa_${g}} ${XSPE_ISEL_CORE} ${dec_guest_${g}} ${XSPE_CORE_ADDRSPACE} ${XSPE_CORE_DOD}
         ${PROJECT_SOURCE_DIR}/src/lib/package.lisp ${PROJECT_SOURCE_DIR}/src/lib/util.lisp ${PROJECT_SOURCE_DIR}/src/lib/hosts.lisp
-        ${XSPE_CORE_DEC} ${CMAKE_CURRENT_SOURCE_DIR}/load.lisp ${CMAKE_CURRENT_SOURCE_DIR}/${g}.lisp
+        ${XSPE_CORE_DEC} ${CMAKE_CURRENT_SOURCE_DIR}/load.lisp ${CMAKE_CURRENT_SOURCE_DIR}/guest.lisp
+        ${CMAKE_CURRENT_SOURCE_DIR}/${g}.lisp
         ${CMAKE_CURRENT_SOURCE_DIR}/main.lisp)
     set(c ${CMAKE_CURRENT_BINARY_DIR}/xdec-${g}.c)
     add_custom_command(OUTPUT ${c}

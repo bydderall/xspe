@@ -29,6 +29,7 @@
   (defvar *lf* nil "the lifter being made: a plist")
   (defvar *lf-fields* nil "((field . width) ...) of the instruction")
   (defvar *lf-env* nil "((name kind . nat) ...): the body's variables; kind :static (a host value) or :value")
+  (defvar *lf-defs* nil "((name . form) ...): what the body binds its variables to, for LF-APART-P")
   (defvar *lf-floats* nil "((name . width) ...): the body's variables that hold a float's bits")
 
   (defun lf-is (x name) (and (symbolp x) x (string= (symbol-name x) name)))
@@ -48,7 +49,8 @@
   (defparameter *lf-static-ops*
     '("+" "-" "*" "LOGAND" "LOGIOR" "LOGXOR" "LOGNOT" "ASH" "WRAP" "SEXT" "BIT-AT" "BIT-FIELD" "IF" "AND" "OR" "NOT" "=" "/="
       "<" ">" "<=" ">=" "EQL" "EQ" "ZEROP" "COND" "LET" "LET*" "PROGN" "MIN" "MAX" "FLOOR" "MOD" "ONES" "LOGBITP" "LOGTEST" "LDB"
-      "BYTE" "1+" "1-" "B2I"))
+      "BYTE" "1+" "1-" "B2I" "INTEGER-LENGTH" "LOGANDC2" "CEILING" "LOGCOUNT" "CASE" "DPB" "TRUNCATE" "REM" "EXPT" "ABS"
+      "LANE-REPEAT"))
 
   (defun lf-static-p (x)
     "does X read only the instruction's fields?"
@@ -63,6 +65,7 @@
                          (second x))
                   (every #'lf-static-p (cddr x)))))
           ((lf-is (car x) "COND") (every (lambda (c) (every #'lf-static-p c)) (cdr x)))
+          ((lf-is (car x) "CASE") (and (lf-static-p (second x)) (every (lambda (c) (every #'lf-static-p (cdr c))) (cddr x))))
           ((lf-in (car x) *lf-static-ops*) (every #'lf-static-p (cdr x)))))
 
   ;; ---- places
@@ -73,7 +76,7 @@
       (flet ((by-slot (s) (find s files :key (lambda (f) (getf f :slot)))))
         (cond ((atom x) nil)
               ((eq (car x) :reg) (values (find :gpr files :key (lambda (f) (getf f :role))) (second x)))
-              ((eq (car x) :rf)
+              ((lf-is (car x) "RF")
                (values (find (symbol-name (second x)) files :key (lambda (f) (symbol-name (getf f :name))) :test #'string=)
                        (or (third x) 0)))
               ((and (lf-is (car x) "AREF") (consp (second x)) (symbolp (car (second x))))
@@ -95,16 +98,61 @@
   (defun lf-fmt (x) (case x (:f16 16) (:f32 32) (:f64 64) (t (lf-no "float format" x))))
   (defparameter *lf-float-2* '(("FADD" . fadd) ("FSUB" . fsub) ("FMUL" . fmul) ("FDIV" . fdiv)))
   (defparameter *lf-float-cmp* '(("FEQ" . feq) ("FLT" . flt) ("FLE" . fle) ("FUNORD" . funord)))
-  (defparameter *lf-apart* '("FNAN-P" "FSNAN-P" "FQNAN-P" "FINF-P" "FSUBNORMAL-P" "ADD-OVERFLOW" "SUB-OVERFLOW" "FFLAGS")
+  (defparameter *lf-apart* '("FNAN-P" "FSNAN-P" "FQNAN-P" "FINF-P" "FSUBNORMAL-P" "FFLAGS")
     "tests of what the decompiler takes as not happening (the header)")
   (defparameter *lf-tests*
-    '("=" "/=" "<" ">" "<=" ">=" "EQL" "EQ" "AND" "OR" "NOT" "ZEROP" "PLUSP" "MINUSP" "LOGTEST" "LOGBITP"))
+    '("=" "/=" "<" ">" "<=" ">=" "EQL" "EQ" "AND" "OR" "NOT" "ZEROP" "PLUSP" "MINUSP" "LOGTEST" "LOGBITP" "FZERO-P"))
 
   (defun lf-address-map (x)
     "the address of the call X of a function declared to translate one, or nil"
     (and (consp x) (symbolp (car x))
          (let ((m (find-if (lambda (m) (and (eq (second m) (car x)) (eq (first m) (getf *lf* :isa)))) (getf *lf* :maps))))
            (and m (integerp (third m)) (nth (third m) (cdr x))))))
+
+  (defun lf-flag (x)
+    "the field that (:FLAG FILE NAME [INDEX]) names: its file, its lowest bit (a form), its width; or nil"
+    (when (and (consp x) (eq (car x) :flag))
+      (let* ((f (find (symbol-name (second x)) (getf *lf* :files) :key (lambda (f) (symbol-name (getf f :name))) :test #'string=))
+             (d (and f (find (symbol-name (third x)) (getf f :fields) :key (lambda (d) (symbol-name (first d))) :test #'string=))))
+        (unless d (lf-no "flag" x))
+        (values f (core::field-pos d (fourth x)) (third d)))))
+
+  (defun lf-read-flag (x)
+    (multiple-value-bind (f pos n) (lf-flag x)
+      (unless (lf-static-p pos) (lf-no "flag by a value" x))
+      (cond ((/= (getf f :unit) 1) (lf-tr `(bit-field (:rf ,(getf f :name)) ,pos ,n) (lf-width (lf-full n))))
+            ((= n 1) `(dec-lf-get (+ ,(getf f :base) ,(lf-host pos))))
+            (t (reduce (lambda (a b) `(dec-mk (dop or) 8 ,a ,b))
+                       (loop for k below n collect `(dec-mk (dop shl) 8 (dec-mk-fit 8 (dec-lf-get (+ ,(getf f :base) ,(lf-host pos) ,k)) 0) (dec-k 8 ,k))))))))
+
+  (defun lf-write-flag (x value)
+    (multiple-value-bind (f pos n) (lf-flag x)
+      (unless (lf-static-p pos) (lf-no "flag by a value" x))
+      (cond ((/= (getf f :unit) 1) (lf-write f 0 `(dpb ,value (byte ,n ,pos) (:rf ,(getf f :name)))))
+            ((= n 1) `(dec-lf-put (+ ,(getf f :base) ,(lf-host pos)) ,(lf-tr value 1)))
+            (t (let ((v (gensym "V")))
+                 `(let ((,v ,(lf-tr value 8)))
+                    (declare (type (unsigned-byte 32) ,v))
+                    ,@(loop for k below n collect `(dec-lf-put (+ ,(getf f :base) ,(lf-host pos) ,k) (dec-mk-bits 1 ,v ,k)))))))))
+
+  (defun lf-case-if (x)
+    "a CASE as nested IFs on its key"
+    (destructuring-bind (key &rest clauses) (cdr x)
+      (labels ((nest (cs)
+                 (when cs
+                   (destructuring-bind (k . body) (car cs)
+                     (cond ((or (eq k t) (lf-in k '("T" "OTHERWISE"))) `(progn ,@body))
+                           (t `(if (or ,@(mapcar (lambda (v) `(= ,key ,v)) (if (listp k) k (list k)))) (progn ,@body) ,(nest (cdr cs)))))))))
+        (nest clauses))))
+
+  (defun lf-static-case (x fn)
+    "a CASE on a field: a CASE of the lifter, each clause's body what FN gives for it"
+    `(case ,(lf-host (second x))
+       ,@(mapcar (lambda (c) (list (if (lf-in (car c) '("T" "OTHERWISE")) 'otherwise (car c)) (funcall fn `(progn ,@(cdr c))))) (cddr x))))
+
+  (defun lf-case-nat (x)
+    (let ((rs (mapcar (lambda (c) (lf-nat `(progn ,@(cdr c)))) (cddr x))))
+      (cons (reduce #'min rs :key #'car) (reduce #'max rs :key #'cdr))))
 
   (defun lf-range-ash (r k)
     (let ((a (ash (car r) (car k))) (b (ash (car r) (cdr k))) (c (ash (cdr r) (car k))) (d (ash (cdr r) (cdr k))))
@@ -123,16 +171,24 @@
            (cond (v (cddr v)) (f (lf-full (cdr f))) (t (lf-no "variable" x)))))
         ((atom x) (lf-no "atom" x))
         ((lf-control x) (lf-full 64))
+        ((lf-flag x) (lf-full (nth-value 2 (lf-flag x))))
+        ((lf-in (car x) '("CARRY-OUT" "ADD-OVERFLOW" "SUB-OVERFLOW")) '(0 . 1))
+        ((lf-in (car x) '("CLZ" "CTZ")) (cons 0 (lf-const (second x))))
+        ((lf-in (car x) '("BSWAP" "ROTL" "ROTR")) (lf-full (or (lf-const (second x)) (lf-no "width" x))))
+        ((lf-is (car x) "INTEGER-LENGTH") (cons 0 (integer-length (cdr (lf-nat (second x))))))
+        ((lf-is (car x) "FQUIET") (lf-full (lf-fmt (second x))))
+        ((lf-is (car x) "CASE") (lf-case-nat x))
+        ((lf-in (car x) '("LOGANDC2")) (lf-nat (second x)))
         ((lf-file x) (lf-full (getf (lf-file x) :storage)))
         ((lf-address-map x) (lf-nat (lf-address-map x)))
         ((lf-in (car x) *lf-tests*) '(0 . 1))
         ((lf-in (car x) *lf-apart*) '(0 . 0))
-        ((lf-in (car x) '("B2I" "BIT-AT")) '(0 . 1))
+        ((lf-in (car x) '("B2I" "BIT-AT" "FSIGN" "FZERO-P")) '(0 . 1))
         ((assoc (symbol-name (car x)) *lf-float-cmp* :test #'string=) '(0 . 1))
         ((assoc (symbol-name (car x)) *lf-float-2* :test #'string=) (lf-full (lf-fmt (second x))))
-        ((lf-in (car x) '("FSQRT" "FCVT" "INT-TO-F" "FROUND-INT" "FMA" "FNEG" "FABS")) (lf-full (lf-fmt (second x))))
+        ((lf-in (car x) '("FSQRT" "FCVT" "INT-TO-F" "FROUND-INT" "FFMA" "FNEG" "FABS")) (lf-full (lf-fmt (second x))))
         ((lf-is (car x) "FCVT-TO-INT") (cons (lf-const (fifth x)) (lf-const (sixth x))))
-        ((lf-is (car x) "MEM-READ") (lf-full (or (lf-const (second x)) (lf-no "access size" x))))
+        ((lf-in (car x) '("MEM-READ" "WMEM-READ")) (lf-full (or (lf-const (second x)) (lf-no "access size" x))))
         ((lf-is (car x) "WRAP")
          (let ((n (or (lf-const (second x)) (lf-no "width" x))) (r (lf-nat (third x))))
            (if (and (>= (car r) 0) (< (cdr r) (ash 1 n))) r (lf-full n))))
@@ -173,6 +229,7 @@
          (let ((r (lf-nat (second x))) (k (lf-nat (third x))))
            (when (or (> (cdr k) 128) (< (car k) -128)) (lf-no "shift" x))
            (lf-range-ash r k)))
+        ((and (lf-in (car x) '("IF")) (lf-never-p (second x))) (lf-nat (fourth x)))
         ((lf-in (car x) '("IF"))
          (let ((a (lf-nat (third x))) (b (lf-nat (fourth x)))) (cons (min (car a) (car b)) (max (cdr a) (cdr b)))))
         ((lf-is (car x) "COND") (lf-nat (lf-cond-if (cdr x))))
@@ -213,6 +270,24 @@
           ((lf-is (car x) "COND") `(cond ,@(mapcar (lambda (c) (mapcar #'lf-host c)) (cdr x))))
           (t (cons (car x) (mapcar #'lf-host (cdr x))))))
 
+  (defun lf-never-p (x)
+    "is X a test that is false whatever the program does, by what the header takes for granted?"
+    (and (consp x) (not (lf-static-p x))
+         (or (lf-in (car x) *lf-apart*)
+             (and (lf-is (car x) "AND") (some #'lf-never-p (cdr x)))
+             (and (lf-is (car x) "OR") (cdr x) (every #'lf-never-p (cdr x)))
+             (lf-apart-p x))))
+
+  (defun lf-address (x)
+    "the address X as the program means it: without the cut to the bits that the description's memory has"
+    (let ((w (getf *lf* :addr-width)))
+      (flet ((cut (n rest) (if (and (integerp n) (>= n 32) (< n w)) (lf-address rest) x)))
+        (cond ((atom x) x)
+              ((lf-is (car x) "WRAP") (cut (lf-const (second x)) (third x)))
+              ((and (lf-is (car x) "LDB") (eql (third (second x)) 0)) (cut (lf-const (second (second x))) (third x)))
+              ((and (lf-is (car x) "BIT-FIELD") (eql (third x) 0)) (cut (lf-const (fourth x)) (second x)))
+              (t x)))))
+
   (defun lf-fit (code from to signed)
     (if (= from to) code `(dec-mk-fit ,to ,code ,(if signed 1 0))))
 
@@ -245,8 +320,8 @@
              (lf-fit (if known
                          `(dec-mk (dop or) ,n (dec-mk (dop and) ,n ,(lf-read f i) (dec-k ,n ,(logxor (third known) (1- (ash 1 n)))))
                                   (dec-k ,n ,(second known)))
-                         (lf-read f i))
-                     n w nil))))
+                         (lf-read f i w))
+                     (if (and (not known) (> n 64)) (max w (getf f :unit)) n) w nil))))
         ((lf-address-map x) (lf-tr (lf-address-map x) w))
         ((lf-in (car x) *lf-tests*) (lf-fit (lf-test x) 1 w nil))
         ((lf-in (car x) *lf-apart*) `(dec-k ,w 0))
@@ -261,6 +336,11 @@
            (lf-fit `(dec-mk (dop ,(cdr (assoc (symbol-name (car x)) *lf-float-2* :test #'string=))) ,n
                             ,(lf-tr (fourth x) n) ,(lf-tr (fifth x) n))
                    n w nil)))
+        ((lf-is (car x) "FFMA")
+         (let ((n (lf-fmt (second x))))
+           (lf-fit `(dec-vn-value (dop fma) ,n ,(lf-tr (fourth x) n) ,(lf-tr (fifth x) n) ,(lf-tr (sixth x) n) 0) n w nil)))
+        ((lf-in (car x) '("FNEG" "FABS"))
+         (let ((n (lf-fmt (second x)))) (lf-fit `(dec-mk-1 (dop ,(if (lf-is (car x) "FNEG") 'fneg 'fabs)) ,n ,(lf-tr (third x) n)) n w nil)))
         ((lf-is (car x) "FSQRT") (let ((n (lf-fmt (second x)))) (lf-fit `(dec-mk-1 (dop fsqrt) ,n ,(lf-tr (fourth x) n)) n w nil)))
         ((lf-is (car x) "FCVT")
          (let ((n (lf-fmt (second x)))) (lf-fit `(dec-mk-1 (dop ftof) ,n ,(lf-tr (fifth x) (lf-fmt (third x)))) n w nil)))
@@ -278,10 +358,37 @@
         ((lf-is (car x) "FCVT-TO-INT")
          (let ((n (lf-fmt (second x))) (to (if (<= w 32) 32 64)))
            (lf-fit `(dec-mk-1 ,(if (< (car (lf-nat x)) 0) '(dop ftoi) '(dop ftou)) ,to ,(lf-tr (fourth x) n)) to w t)))
-        ((lf-is (car x) "MEM-READ")
+        ((lf-flag x) (lf-fit (lf-read-flag x) (lf-width (lf-nat x)) w nil))
+        ((lf-is (car x) "CARRY-OUT")
+         (let ((n (lf-const (second x))))
+           (lf-fit `(dec-lf-carry ,n ,(lf-tr (third x) n) ,(lf-tr (fourth x) n) ,(lf-test `(= ,(or (fifth x) 0) 1))) 1 w nil)))
+        ((lf-is (car x) "ADD-OVERFLOW")
+         (let ((n (lf-const (second x))))
+           (lf-fit `(dec-lf-overflow ,n ,(lf-tr (third x) n) ,(lf-tr (fourth x) n) ,(lf-test `(= ,(or (fifth x) 0) 1))) 1 w nil)))
+        ((lf-is (car x) "SUB-OVERFLOW")
+         (let ((n (lf-const (second x))))
+           (lf-fit `(dec-lf-overflow ,n ,(lf-tr (third x) n) ,(lf-tr `(lognot ,(fourth x)) n) (dec-k 1 1)) 1 w nil)))
+        ((lf-in (car x) '("CLZ" "CTZ" "BSWAP"))
+         (let ((n (lf-const (second x))))
+           (lf-fit `(dec-mk-1 (dop ,(cdr (assoc (symbol-name (car x)) '(("CLZ" . clz) ("CTZ" . ctz) ("BSWAP" . bswap)) :test #'string=))) ,n
+                              ,(lf-tr (third x) n))
+                   n w nil)))
+        ((lf-in (car x) '("ROTL" "ROTR"))
+         (let* ((n (lf-const (second x))) (by (lf-tr (fourth x) n)))
+           (lf-fit `(dec-mk (dop rol) ,n ,(lf-tr (third x) n) ,(if (lf-is (car x) "ROTL") by `(dec-mk (dop and) ,n (dec-mk-1 (dop neg) ,n ,by) (dec-k ,n ,(1- n)))))
+                   n w nil)))
+        ((lf-is (car x) "INTEGER-LENGTH")
+         (let ((n (max 32 (lf-width (lf-nat (second x))))))
+           (lf-fit `(dec-mk (dop sub) ,n (dec-k ,n ,n) (dec-mk-1 (dop clz) ,n ,(lf-tr (second x) n))) n w nil)))
+        ;; a NaN made a quiet one: the numbers stay as they are
+        ((lf-is (car x) "FQUIET") (let ((n (lf-fmt (second x)))) (lf-fit (lf-tr (third x) n) n w nil)))
+        ((lf-is (car x) "LOGANDC2") (lf-tr `(logand ,(second x) (lognot ,(third x))) w))
+        ((lf-is (car x) "CASE")
+         (if (lf-static-p (second x)) (lf-static-case x (lambda (y) (lf-tr y w))) (lf-tr (lf-case-if x) w)))
+        ((lf-in (car x) '("MEM-READ" "WMEM-READ"))
          (let ((n (lf-const (second x))))
            (when (> n 64) (lf-no "access size" n))
-           (lf-fit `(dec-lf-load ,n ,(lf-tr (third x) (getf *lf* :addr-width))) n w nil)))
+           (lf-fit `(dec-lf-load ,n ,(lf-tr (lf-address (third x)) (getf *lf* :addr-width))) n w nil)))
         ((lf-is (car x) "WRAP") (let ((n (lf-const (second x)))) (if (<= w n) (lf-tr (third x) w) (lf-fit-odd (third x) n w nil))))
         ((lf-is (car x) "SEXT") (let ((n (lf-const (second x)))) (if (<= w n) (lf-tr (third x) w) (lf-fit-odd (third x) n w t))))
         ((lf-in (car x) '("+" "*" "LOGAND" "LOGIOR" "LOGXOR"))
@@ -302,6 +409,7 @@
                   (multiple-value-bind (code n signed) (lf-own (second x))
                     (lf-fit `(dec-mk ,(if signed '(dop sar) '(dop shr)) ,n ,code ,(lf-tr `(- ,(third x)) n)) n w signed)))
                  (t (lf-no "a shift either way" x)))))
+        ((lf-is (car x) "FSIGN") (lf-tr `(bit-field ,(third x) ,(1- (lf-fmt (second x))) 1) w))
         ((lf-is (car x) "BIT-AT") (lf-tr `(bit-field ,(second x) ,(third x) 1) w))
         ((lf-is (car x) "LDB") (lf-tr `(bit-field ,(third x) ,(third (second x)) ,(second (second x))) w))
         ((lf-is (car x) "BIT-FIELD")
@@ -326,6 +434,7 @@
                                  (if signed '(dop srem) '(dop urem)))
                             ,n ,(lf-tr (second x) n) ,(lf-tr (third x) n))
                    n w signed)))
+        ((and (lf-is (car x) "IF") (lf-never-p (second x))) (lf-tr (fourth x) w))
         ((lf-is (car x) "IF")
          (if (lf-static-p (second x))
              `(if ,(lf-host (second x)) ,(lf-tr (third x) w) ,(lf-tr (fourth x) w))
@@ -344,6 +453,8 @@
     "the width of the float that X makes, or nil"
     (cond ((and x (symbolp x)) (cdr (assoc x *lf-floats*)))
           ((atom x) nil)
+          ;; a float register that holds one double
+          ((lf-file x) (let ((f (lf-file x))) (and (eq (getf f :role) :fpr) (= 64 (getf f :unit) (getf f :storage)) 64)))
           ((lf-in (car x) '("FADD" "FSUB" "FMUL" "FDIV" "FSQRT" "FCVT" "INT-TO-F" "FROUND-INT" "FMA")) (lf-fmt (second x)))
           ((lf-is (car x) "IF") (or (lf-float-width (third x)) (lf-float-width (fourth x))))
           ((lf-in (car x) '("LET" "LET*" "PROGN")) (lf-float-width (car (last x))))))
@@ -357,6 +468,7 @@
           (dolist (y (cddr x)) (when (and y (symbolp y) (not (keywordp y)) (not (lf-const y)) (member n '(:f16 :f32 :f64)))
                                  (pushnew (cons y (lf-fmt n)) *lf-floats* :key #'car)))))
       (when (lf-in (car x) '("LET" "LET*"))
+        (dolist (b (second x)) (when (consp b) (pushnew (cons (first b) (second b)) *lf-defs* :key #'car)))
         (dolist (b (second x)) (when (and (consp b) (lf-float-width (second b)))
                                  (pushnew (cons (first b) (lf-float-width (second b))) *lf-floats* :key #'car))))
       (loop for y on x while (consp y) do (lf-note-floats (car y)))))
@@ -376,7 +488,7 @@
   (defun lf-apart-p (x)
     "does the test X on the bits of a float tell a NaN or a subnormal one from the numbers? It is false for 0, the least and
      the greatest normal number, 1, infinity and a few between, of either sign"
-    (let* ((names (and (consp x) (lf-in (car x) '("=" "/=" "<" ">" "<=" ">=")) (lf-bits-p x) (lf-names-in x)))
+    (let* ((x (lf-with-fields x)) (names (and (consp x) (lf-in (car x) *lf-tests*) (lf-bits-p x) (lf-names-in x)))
            (w (and names (null (cdr names)) (cdr (assoc (car names) *lf-floats*)))))
       (when w
         (let* ((frac (ecase w (16 10) (32 23) (64 52))) (one (ash (1- (ash 1 (- w frac 2))) frac)) (inf (ash (1- (ash 1 (- w frac 1))) frac))
@@ -384,6 +496,14 @@
                (test (lf-with-constants x)))
           (loop for s in samples
                 never (or (eval (subst s (car names) test)) (eval (subst (logior s (ash 1 (1- w))) (car names) test))))))))
+
+  (defun lf-with-fields (x)
+    "X with the names that are bound to some bits of a variable as those bits"
+    (cond ((and x (symbolp x) (assoc x *lf-env*))
+           (let ((d (cdr (assoc x *lf-defs*))))
+             (if (and (consp d) (lf-in (car d) '("BIT-FIELD" "LDB" "LOGAND" "BIT-AT")) (not (lf-file d)) (not (assoc x *lf-floats*))) (lf-with-fields d) x)))
+          ((consp x) (cons (car x) (mapcar #'lf-with-fields (cdr x))))
+          (t x)))
 
   (defun lf-with-constants (x)
     (cond ((consp x) (cons (car x) (mapcar #'lf-with-constants (cdr x)))) ((lf-const x)) (t x)))
@@ -411,10 +531,12 @@
       ((lf-static-p x) `(dec-k 1 (if ,(lf-host x) 1 0)))
       ((atom x) (let ((v (assoc x *lf-env*))) (if v (lf-tr x 1) (lf-no "test" x))))
       ((or (lf-in (car x) *lf-apart*) (lf-apart-p x)) '(dec-k 1 0))
+      ((lf-never-p x) '(dec-k 1 0))
       ((lf-in (car x) '("AND" "OR"))
        (if (cdr x)
            (reduce (lambda (a b) `(dec-mk (dop ,(if (lf-is (car x) "AND") 'and 'or)) 1 ,a ,b)) (mapcar #'lf-test (cdr x)))
            `(dec-k 1 ,(if (lf-is (car x) "AND") 1 0))))
+      ((lf-is (car x) "FZERO-P") (let ((n (lf-fmt (second x)))) `(dec-mk (dop feq) 1 ,(lf-tr (third x) n) (dec-k ,n 0))))
       ((lf-is (car x) "NOT") `(dec-not-value ,(lf-test (second x))))
       ((lf-is (car x) "ZEROP") (lf-test `(= ,(second x) 0)))
       ((lf-is (car x) "PLUSP") (lf-test `(> ,(second x) 0)))
@@ -465,12 +587,17 @@
     (unless (lf-static-p i) (lf-no "a register by a value" i))
     (let ((h (lf-host i))) (if (getf f :count) h 0)))
 
-  (defun lf-read (f i)
-    "register I of the file F, its slot's width"
+  (defun lf-read (f i &optional (want 0))
+    "register I of the file F, its slot's width; of one wider than 64 bits the low WANT"
     (let* ((unit (getf f :unit)) (n (getf f :storage)) (per (getf f :per)) (zero (getf f :zero))
            (at `(+ ,(getf f :base) (* ,per ,(lf-index f i))))
            (code (cond ((= per 1) (lf-fit `(dec-lf-get ,at) unit n (getf f :signed)))
+                       ((and (> n 64) (<= want unit)) (setq n unit) `(dec-lf-get ,at))
                        ((= per 2) `(dec-mk-concat (dec-lf-get (1+ ,at)) (dec-lf-get ,at)))
+                       ((<= n 64)
+                        (reduce (lambda (a b) `(dec-mk (dop or) ,n ,a ,b))
+                                (loop for k below per
+                                      collect `(dec-mk (dop shl) ,n (dec-mk-fit ,n (dec-lf-get (+ ,at ,k)) 0) (dec-k ,n ,(* k unit))))))
                        (t (lf-no "register width" (getf f :name))))))
       (if zero `(if (= ,(lf-index f i) ,zero) (dec-k ,n 0) ,code) code)))
 
@@ -478,7 +605,13 @@
     (let* ((unit (getf f :unit)) (n (getf f :storage)) (per (getf f :per)) (zero (getf f :zero))
            (at `(+ ,(getf f :base) (* ,per ,(lf-index f i))))
            (code (cond ((= per 1) `(dec-lf-put ,at ,(lf-tr x unit)))
-                       ((= per 2)
+                       ((and (= unit 64) (= n 128) (lf-below-64-p x)) `(progn (dec-lf-put ,at ,(lf-tr x 64)) (dec-lf-put (1+ ,at) (dec-k 64 0))))
+                       ((and (> per 2) (<= n 64))
+                        (let ((v (gensym "V")))
+                          `(let ((,v ,(lf-tr x n)))
+                             (declare (type (unsigned-byte 32) ,v))
+                             ,@(loop for k below per collect `(dec-lf-put (+ ,at ,k) (dec-mk-bits ,unit ,v ,(* k unit)))))))
+                       ((and (= per 2) (<= n 64))
                         (let ((v (gensym "V")))
                           `(let ((,v ,(lf-tr x n)))
                              (declare (type (unsigned-byte 32) ,v))
@@ -486,6 +619,8 @@
                              (dec-lf-put (1+ ,at) (dec-mk-bits ,unit ,v ,unit)))))
                        (t (lf-no "register width" (getf f :name))))))
       (if zero `(unless (= ,(lf-index f i) ,zero) ,code) code)))
+
+  (defun lf-below-64-p (x) (let ((r (lf-nat x))) (and (>= (car r) 0) (< (cdr r) (ash 1 64)))))
 
   ;; ---- statements
 
@@ -498,6 +633,13 @@
                ((lf-in (car x) '("WHEN" "UNLESS")) nil)
                ((lf-is (car x) "COND") (lf-raises-p (lf-cond-if (cdr x)))))))
 
+  (defun lf-do-or-opaque (x)
+    "LF-DO, or the instruction by its name when X has no meaning here and is the first thing that it does"
+    (let* ((no t) (code (catch 'lf-no (prog1 (lf-do x) (setq no nil)))))
+      (cond ((not no) code)
+            ((getf *lf* :insn) (push code (getf *lf* :parts)) (lf-opaque-code (getf *lf* :insn) nil))
+            (t (throw 'lf-no code)))))
+
   (defun lf-do (x)
     "code that lifts the statement X"
     (cond
@@ -506,11 +648,14 @@
       ((lf-is (car x) "PROGN") `(progn ,@(mapcar #'lf-do (cdr x))))
       ((lf-in (car x) '("LET" "LET*")) (lf-let x (lambda (body) (mapcar #'lf-do body))))
       ((lf-is (car x) "COND") (lf-do (lf-cond-if (cdr x))))
+      ((lf-is (car x) "CASE") (if (lf-static-p (second x)) (lf-static-case x #'lf-do) (lf-do (lf-case-if x))))
       ((lf-is (car x) "WHEN") (lf-do `(if ,(second x) (progn ,@(cddr x)) nil)))
       ((lf-is (car x) "UNLESS") (lf-do `(if ,(second x) nil (progn ,@(cddr x)))))
       ((lf-is (car x) "IF")
        (destructuring-bind (test then &optional else) (cdr x)
-         (cond ((lf-static-p test) `(if ,(lf-host test) ,(lf-do then) ,(lf-do else)))
+         (cond ((lf-never-p test) (lf-do else))
+               ;; a field's value chooses: what cannot be read is opaque for the values that lead there only
+               ((lf-static-p test) `(if ,(lf-host test) ,(lf-do-or-opaque then) ,(lf-do-or-opaque else)))
                ;; what does not trap
                ((and (lf-raises-p then) (not (lf-raises-p else))) (lf-do else))
                ((and (lf-raises-p else) (not (lf-raises-p then))) (lf-do then))
@@ -519,6 +664,11 @@
                        (declare (type (unsigned-byte 32) ,c))
                        (when (dec-lf-enter ,c) ,(lf-do then) (dec-lf-leave))
                        ,@(when else `((when (dec-lf-enter (dec-not-value ,c)) ,(lf-do else) (dec-lf-leave))))))))))
+      ((and (lf-is (car x) "DOTIMES") (lf-static-p (second (second x))))
+       (destructuring-bind (i n &rest more) (second x)
+         (declare (ignore more))
+         (let ((*lf-env* (cons (list* i :static (cons 0 (cdr (lf-nat n)))) *lf-env*)))
+           `(dotimes (,i ,(lf-host n)) ,@(mapcar #'lf-do (cddr x))))))
       ((lf-in (car x) '("SETF" "SETQ"))
        `(progn
           ,@(loop for (place value) on (cdr x) by #'cddr
@@ -531,33 +681,45 @@
                                            ((eq c (if (= (getf *lf* :delay) 1) :nnpc :npc))
                                             `(dec-lf-jump ,(lf-tr value (getf *lf* :addr-width))))
                                            (t (lf-no "control place" place)))))
+                                  ((lf-flag place)
+                                   (lf-write-flag place value))
                                   ((and (lf-assumed place) (null (third (lf-assumed place)))) nil)
                                   ((lf-file place) (multiple-value-bind (f i) (lf-file place) (lf-write f i value)))
                                   (t (lf-no "place" place)))))))
-      ((lf-is (car x) "MEM-WRITE")
+      ((lf-in (car x) '("MEM-WRITE" "WMEM-WRITE"))
        (let ((n (lf-const (second x))))
          (when (> n 64) (lf-no "access size" n))
-         `(dec-lf-store ,(lf-tr (third x) (getf *lf* :addr-width)) ,(lf-tr (fourth x) n))))
+         `(dec-lf-store ,(lf-tr (lf-address (third x)) (getf *lf* :addr-width)) ,(lf-tr (fourth x) n))))
       ((lf-is (car x) "NULLIFY") '(dec-lf-nullify))
       ((lf-is (car x) "RAISE") `(dec-lf-raise (dec-text ,(string-downcase (symbol-name (second x))))))
       ((or (lf-address-map x) (lf-file x) (member (car x) (getf *lf* :notes))) nil)
       (t (lf-no "statement" (car x)))))
 
+  (defun lf-insn-body (insn expanded)
+    "INSN's body as isel reads it, with the calls of functions that have their expansion on record written out if EXPANDED"
+    (let* ((way (lf-isel "*CANON-EXPAND-CALLS*")) (old (symbol-value way)))
+      (setf (symbol-value way) expanded)
+      (prog1 (funcall (lf-isel "INSN-CANON") insn) (setf (symbol-value way) old))))
+
   (defun lf-insn-code (insn)
     "the code that lifts INSN, or that of an opaque instruction; the second value: why it is one"
-    (let* ((*lf-fields* (mapcar (lambda (f) (cons (first f) (third f))) (insn-fields insn))) (*lf-env* nil) (*lf-floats* nil)
-           (code (catch 'lf-no
-                   (let ((body (funcall (lf-isel "INSN-CANON") insn)))
-                     ;; twice: a name bound to a float may be read before the binding that tells so is seen
-                     (lf-note-floats body) (lf-note-floats body)
-                     (list :ok (mapcar #'lf-do body)))))
-           (binds (loop for (f pos w) in (insn-fields insn) collect `(,f (ldb (byte ,w ,pos) word)))))
+    (let* ((*lf-fields* (mapcar (lambda (f) (cons (first f) (third f))) (insn-fields insn))) (*lf-env* nil)
+           (binds (loop for (f pos w) in (insn-fields insn) collect `(,f (ldb (byte ,w ,pos) word)))) (code nil))
+      (dolist (expanded '(nil t))
+        (unless (eq (car code) :ok)
+          (setq code (catch 'lf-no
+                       (let ((body (lf-insn-body insn expanded)) (*lf-floats* nil) (*lf-defs* nil))
+                         ;; twice: a name bound to a float may be read before the binding that tells so is seen
+                         (lf-note-floats body) (lf-note-floats body)
+                         (setf (getf *lf* :insn) (and expanded insn))
+                         (list :ok (mapcar #'lf-do body)))))))
       (if (eq (car code) :ok)
           (values `(let ,binds (declare (ignorable ,@(mapcar #'first binds))) ,@(second code) 1) nil)
           (values (lf-opaque-code insn binds) code))))
 
   (defun lf-opaque-code (insn binds)
-    "INSN as a call of its name: what it reads are the registers that its body names, what it writes those that it sets"
+    "INSN as a call of its name: what it reads are the registers that its body names, what it writes those that it sets.
+     BINDS binds its fields, nil where they are"
     (let ((reads nil) (writes nil) (gpr (find :gpr (getf *lf* :files) :key (lambda (f) (getf f :role)))))
       (labels ((walk (x)
                  (when (consp x)
@@ -601,7 +763,10 @@
                  (find :gpr files :key (lambda (f) (getf f :role)))
                  (find :fpr files :key (lambda (f) (getf f :role))))))
       (when f (loop for n in numbers
-                    for k = (if (and (eq class :float) (= (getf f :per) 2)) n (* n (getf f :per)))
+                    ;; where the convention's floats are half a register wide, numbers 2K and 2K + 1 are the halves of register 2K
+                    for k = (if (and (eq class :float) (= (* 2 (getf f :unit)) 64 (getf f :storage)))
+                                (+ (* 2 (- n (mod n 2))) (mod n 2))
+                                (* n (getf f :per)))
                     collect (+ (getf f :base) k)))))
 
   (defun lf-abi-numbers (regs)
@@ -610,19 +775,43 @@
                           (parse-integer s :start (if k (1+ k) 0))))
             regs))
 
+  (defun lf-float-file (isa regs)
+    "the register file that the instructions with a float operation read and write most, of REGS but the integers'; or nil"
+    (let ((n (mapcar (lambda (r) (cons r 0)) (remove-if (lambda (r) (or (eq (core::rf-role r) :gpr) (null (core::rf-count r)))) regs))))
+      (dolist (insn (isa-insn-list isa))
+        (let ((seen nil) (floats nil))
+          (labels ((walk (x)
+                     (when (and (consp x) (not (eq (car x) 'quote)))
+                       (cond ((and (eq (car x) :rf) (cddr x)) (pushnew (symbol-name (second x)) seen :test #'string=))
+                             ((lf-in (car x) '("FADD" "FSUB" "FMUL" "FDIV")) (setq floats t)))
+                       (loop for y on x while (consp y) do (walk (car y))))))
+            (dolist (expanded '(nil t))
+              (unless floats (walk (lf-insn-body insn expanded)))))
+          (when floats
+            (dolist (c n) (when (find (symbol-name (core::rf-name (car c))) seen :test #'string=) (incf (cdr c)))))))
+      (let ((best (reduce (lambda (a b) (if (> (cdr b) (cdr a)) b a)) n :initial-value '(nil . 0)))) (car best))))
+
   (defun lf-make-files (isa abi)
-    (let ((base 8) (word (abi abi :word-bits)) (fbits (or (abi abi :float-bits) 64)))
-      (loop for r in (core::find-regs isa)
+    "the register files of ISA whose registers are variables, each a plist: how wide a register is (:storage), the variables
+     it has (:per, each :unit wide, the first at :base), and what the description calls it"
+    (let* ((base 8) (word (abi abi :word-bits)) (fbits (or (abi abi :float-bits) 64)) (regs (core::find-regs isa))
+           (fpr (lf-float-file isa regs)))
+      (loop for r in regs
             for width = (core::rf-width r)
             for storage = (or (core::rf-storage r) (and (integerp width) width))
-            for fpr = (and (not (eq (core::rf-role r) :gpr)) (eql (core::rf-count r) 32) (eql storage 64)
-                           (not (find-if (lambda (o) (eq (core::rf-role o) :fpr)) (core::find-regs isa))) :fpr)
-            for role = (if (eq (core::rf-role r) :gpr) :gpr (or (core::rf-role r) fpr))
-            when (and (integerp storage) (<= storage 64) (find storage '(1 8 16 32 64)))
-              collect (let* ((unit (case role (:gpr (min word storage)) (:fpr (min fbits storage)) (t storage)))
+            ;; a register whose every bit has a name of its own is that many variables
+            for bits = (and (integerp storage) (<= storage 32) (null (core::rf-count r))
+                            (= (1- (ash 1 storage))
+                               (reduce #'logior (loop for (nil lsb n count stride) in (core::rf-fields r)
+                                                      when (eql n 1)
+                                                        append (loop for k below (or count 1) collect (ash 1 (+ lsb (* k (or stride 0))))))
+                                       :initial-value 0)))
+            for role = (cond ((eq r fpr) :fpr) (t (core::rf-role r)))
+            when (and (integerp storage) (or bits (find storage '(1 8 16 32 64)) (and (= storage 128) (eq role :fpr))))
+              collect (let* ((unit (case role (:gpr (min word storage)) (:fpr (min fbits storage)) (t (if bits 1 storage))))
                              (per (if (eq role :gpr) 1 (floor storage unit))) (n (or (core::rf-count r) 1)))
                         (prog1 (list :name (core::rf-name r) :count (core::rf-count r) :storage storage :unit unit :per per
-                                     :role role :base base
+                                     :role role :base base :fields (core::rf-fields r)
                                      :slot (or (core::rf-slot r) (core::rf-accessor isa r))
                                      :zero (or (core::rf-zero r) (core::rf-zero-reads r))
                                      :signed (and (eq role :gpr) (< unit storage) (lf-signed-file-p isa unit)))
@@ -915,6 +1104,34 @@
   (declare (type (unsigned-byte 8) w) (type (unsigned-byte 32) mode x))
   (dec-lf-round w (if (dec-const-p mode) (case (dv-imm mode) (0 1) (1 0) (2 2) (3 3) (otherwise 1)) 1) x))
 
+(defun dec-lf-plain-sum (w b cin)
+  "what a sum with B and the carry CIN subtracts, 0: nothing that is known: ~Y + 1, or a constant"
+  (declare (type (unsigned-byte 8) w) (type (unsigned-byte 32) b cin))
+  (cond ((and (dec-lf-true-p cin) (dec-const-p b)) (dec-k w (lognot (dv-imm b))))
+        ((and (dec-lf-true-p cin) (= (dv-op b) (dop not))) (dv-a b))
+        ((and (dec-lf-false-p cin) (dec-const-p b) (/= (dv-imm b) 0)) (dec-k w (wrap 64 (- (dv-imm b)))))
+        (t 0)))
+
+(defun dec-lf-carry (w a b cin)
+  "the carry out of A + B + CIN, W bits"
+  (declare (type (unsigned-byte 8) w) (type (unsigned-byte 32) a b cin))
+  (let ((y (dec-lf-plain-sum w b cin)) (sum (dec-mk (dop add) w a b)))
+    (declare (type (unsigned-byte 32) y sum))
+    (cond ((/= y 0) (dec-mk (dop ule) 1 y a))
+          ((dec-lf-false-p cin) (dec-mk (dop ult) 1 sum a))
+          (t (dec-mk (dop or) 1 (dec-mk (dop ult) 1 sum a)
+                     (dec-mk (dop and) 1 cin (dec-mk (dop eq) 1 sum (dec-k w (dec-mask w)))))))))
+
+(defun dec-lf-overflow (w a b cin)
+  "does A + B + CIN, W bits with a sign, overflow?"
+  (declare (type (unsigned-byte 8) w) (type (unsigned-byte 32) a b cin))
+  (let ((y (dec-lf-plain-sum w b cin)) (sum (dec-mk (dop add) w (dec-mk (dop add) w a b) (dec-mk-fit w cin 0))))
+    (declare (type (unsigned-byte 32) y sum))
+    (if (and (/= y 0) (not (and (dec-const-p y) (= (dv-imm y) (ash 1 (1- w))))))
+        ;; A - Y: its sign is that of the compare, but for an overflow
+        (dec-mk (dop xor) 1 (dec-mk (dop slt) 1 a y) (dec-mk-bits 1 (dec-mk (dop sub) w a y) (1- w)))
+        (dec-mk-bits 1 (dec-mk (dop and) w (dec-mk (dop xor) w a sum) (dec-mk (dop xor) w b sum)) (1- w)))))
+
 ;;; ---- memory and the frame
 
 (defun dec-lf-granule (off)
@@ -1084,8 +1301,7 @@
         (dec-lf-locate (aref *lf-sig-int* f) (aref *lf-sig-float* f) (aref *lf-sig-stack* f))
         ;; what it reads is not known: all registers that may be arguments, DEC-LF-TRIM leaves those that have been set
         (progn (setq *lf-locs* 0)
-               (when (not (dec-const-p target))
-                 (dotimes (k *lf-int-args*) (dec-lf-add-loc (aref *lf-int-arg* k))))))
+               (dotimes (k *lf-int-args*) (dec-lf-add-loc (aref *lf-int-arg* k)))))
     (setq n *lf-locs*)
     (let ((vals (dp-count)))
       (declare (type (unsigned-byte 32) vals))
@@ -1432,11 +1648,27 @@
       (return-from dec-lf-table-load t))
     nil))
 
+(defun dec-lf-aligned (v)
+  "the address V without an AND that only clears its lowest bits, and as wide as the register it is from"
+  (declare (type (unsigned-byte 32) v))
+  (let ((x (dec-value-of v)))
+    (declare (type (unsigned-byte 32) x))
+    (dotimes (n 4)
+      (let* ((op (dv-op x)) (k (if (= op (dop and)) (dec-value-of (dv-b x)) 0)))
+        (declare (type (unsigned-byte 8) op) (type (unsigned-byte 32) k))
+        (cond ((and (/= k 0) (dec-const-p k) (>= (logior (dv-imm k) 7) (dec-mask (min (dv-width x) *lf-addr-width*)))) (setq x (dec-value-of (dv-a x))))
+              ((or (= op (dop trunc)) (= op (dop zext)))
+               (let ((y (dec-value-of (dv-a x))))
+                 (declare (type (unsigned-byte 32) y))
+                 (if (or (= (dv-op y) (dop and)) (= (dv-op y) (dop entry)) (= (dv-op y) (dop phi))) (setq x y) (return))))
+              (t (return)))))
+    x))
+
 (defun dec-lf-jumps ()
   "the jumps to an address that only now is known: returns, tables, and calls in the place of a return"
   (loop for b of-type (unsigned-byte 32) from 1 to (db-count)
         do (when (= (db-end b) +lf-end-jump+)
-             (let ((x (dec-value-of (db-cond b))))
+             (let ((x (dec-lf-aligned (db-cond b))))
                (declare (type (unsigned-byte 32) x))
                (cond
                  ((and (= (dv-op x) (dop entry)) (= (dv-imm x) *lf-link*)) (dec-lf-start-block b) (dec-lf-return))
@@ -1568,7 +1800,8 @@
 (defun dec-lf-fresh-p (v depth)
   "does nothing read V but what asks here, nor any value that V is one of?"
   (declare (type (unsigned-byte 32) v depth))
-  (let* ((x (dec-value-of v)) (r (and (<= (dv-uses x) 1) (/= (dv-op x) (dop result)) (not (dec-const-p x)))))
+  ;; what a phi is made of may be read by another phi too, when it goes round a loop
+  (let* ((x (dec-value-of v)) (r (and (<= (dv-uses x) (if (= depth 0) 1 2)) (/= (dv-op x) (dop result)))))
     (declare (type (unsigned-byte 32) x))
     (cond ((dec-const-p x) (setq r t))
           ((and r (= (dv-op x) (dop phi)))
@@ -1803,7 +2036,10 @@
     (when (= *lf-why* 0) (setq *lf-why* +lf-why-full+))
     (return-from dec-lf-finish 2))
   (loop for c of-type (unsigned-byte 32) from 1 to (dv-count)
-        do (when (and (= (dv-op c) (dop call)) (/= (dv-block c) 0) (/= (dv-op (dec-value-of (dv-a c))) (dop addr))) (dec-lf-trim c)))
+        do (when (and (= (dv-op c) (dop call)) (/= (dv-block c) 0)
+                   (let ((to (dec-value-of (dv-a c)))) (declare (type (unsigned-byte 32) to))
+                     (or (/= (dv-op to) (dop addr)) (= (dec-func-at (dv-imm to)) 0))))
+             (dec-lf-trim c)))
   (dec-settle)
   (dec-lf-note-entries)
   (dec-lf-results)
@@ -1859,7 +2095,7 @@
       ;; an instruction that is all zeros is what fills the space before the next function
       (if (= word 0) (return-from dec-lf-sweep-step nil) (setq *lf-sweep-from* at *lf-sweep-far* at *lf-sweep-open* 0)))
     (when (and (/= *lf-jump* 0) (= *lf-linked* 0))
-      (let ((t0 *lf-jump*))
+      (let ((t0 (if (or (dec-const-p *lf-jump*) (= (dv-op *lf-jump*) (dop select))) *lf-jump* (dec-lf-aligned *lf-jump*))))
         (declare (type (unsigned-byte 32) t0))
         (cond ((and (dec-const-p t0) (or (< (dv-imm t0) *lf-sweep-from*) (>= (dv-imm t0) *lf-sweep-hi*)))
                (when (<= *lf-sweep-far* at) (setq *lf-sweep-open* (1+ *lf-slots*))))
@@ -1903,7 +2139,11 @@
                                                       append (let ((n (core::abi-reg-number abi r))) (and n (list n))))
                                       :int)
                         (list (+ (getf gpr :base) (core::abi-reg-number abi (abi abi :sp))))))
-         (link (and (abi abi :link) (+ (getf gpr :base) (core::abi-reg-number abi (abi abi :link)))))
+         (link (let ((l (abi abi :link)))
+                 (cond ((null l) nil)
+                       ;; a register of its own: the file of its name
+                       ((keywordp l) (getf (find (symbol-name l) files :key (lambda (f) (symbol-name (getf f :name))) :test #'string=) :base))
+                       (t (+ (getf gpr :base) (core::abi-reg-number abi l))))))
          (ints (lf-abi-units files abi (core::abi-arg-numbers abi :int) :int))
          (floats (lf-abi-units files abi (lf-abi-numbers (core::abi-args abi :float)) :float))
          (int-res (lf-abi-units files abi (core::abi-result-numbers abi :int) :int))

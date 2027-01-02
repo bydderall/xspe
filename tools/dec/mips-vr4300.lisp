@@ -8,3 +8,4 @@
 ;; __osInitialize set *(unverified: from memory)*
 (define-dec-lifter vr4300 :isa isa.mips:vr4300 :abi mips-o32 :notes (isa.mips::vr4300-gap)
   :assume (((:rf isa.mips::cop0 12) #x20000000 #x24000000) ((isa.mips:mips-fcr31 isa.mips::cpu) #x1000800 #x1000F83)))
+(define-dec-guest vr4300 :big-endian t)

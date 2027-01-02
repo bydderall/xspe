@@ -160,6 +160,18 @@
           ((and (= op (dop concat)) (<= (+ at w) (dv-width b))) (dec-mk-bits w b at))
           ((and (or (= op (dop zext)) (= op (dop sext))) (<= (+ at w) (dv-width a))) (dec-mk-bits w a at))
           ((and (= op (dop zext)) (>= at (dv-width a))) (dec-k w 0))
+          ;; of a shifted value, and of two values where one has nothing there
+          ((and (= op (dop shl)) (dec-const-p b) (< (dv-imm b) n))
+           (let ((k (wrap 8 (dv-imm b))))
+             (declare (type (unsigned-byte 8) k))
+             (cond ((<= (+ at w) k) (dec-k w 0)) ((>= at k) (dec-mk-bits w a (- at k))) (t (dec-vn-value (dop bits) w x (dec-k 8 at) 0 0)))))
+          ((and (or (= op (dop or)) (= op (dop xor))) (not (dec-const-p b)) (< *dec-bits-depth* 12))
+           (setq *dec-bits-depth* (+ *dec-bits-depth* 3))
+           (let ((y (dec-mk-bits w a at)) (z (dec-mk-bits w b at)))
+             (declare (type (unsigned-byte 32) y z))
+             (setq *dec-bits-depth* (- *dec-bits-depth* 3))
+             (cond ((and (dec-const-p y) (= (dv-imm y) 0)) z) ((and (dec-const-p z) (= (dv-imm z) 0)) y)
+                   (t (dec-vn-value (dop bits) w x (dec-k 8 at) 0 0)))))
           ;; through a bitwise operation with a constant, and through a choice, where the bits are then known
           ((and (or (= op (dop and)) (= op (dop or)) (= op (dop xor))) (dec-const-p b))
            (let ((k (logand (ash (dv-imm b) (- at)) (dec-mask w))))
@@ -203,11 +215,29 @@
          (dec-vn-value op w (dv-a x) 0 0 (dv-imm x)))
         (t (dec-vn-value op w x 0 0 0))))
 
+(defun dec-mk-order (op a b)
+  "the one compare that A and B, two compares of the same two values, are together; 0: none. X <= Y and X != Y is X < Y;
+   X < Y or X = Y is X <= Y"
+  (declare (type (unsigned-byte 8) op) (type (unsigned-byte 32) a b))
+  (let ((r 0))
+    (declare (type (unsigned-byte 32) r))
+    (dotimes (k 2)
+      (let* ((c (if (= k 0) a b)) (e (if (= k 0) b a)) (o (dv-op c)) (x (dv-a c)) (y (dv-b c)))
+        (declare (type (unsigned-byte 32) c e x y) (type (unsigned-byte 8) o))
+        (when (and (= r 0) (or (and (= (dv-a e) x) (= (dv-b e) y)) (and (= (dv-a e) y) (= (dv-b e) x))))
+          (cond ((and (= op (dop and)) (= (dv-op e) (dop ne)) (or (= o (dop sle)) (= o (dop ule))))
+                 (setq r (dec-vn-value (if (= o (dop sle)) (dop slt) (dop ult)) 1 x y 0 0)))
+                ((and (= op (dop or)) (= (dv-op e) (dop eq)) (or (= o (dop slt)) (= o (dop ult))))
+                 (setq r (dec-vn-value (if (= o (dop slt)) (dop sle) (dop ule)) 1 x y 0 0)))))))
+    r))
+
 (defun dec-mk (op w x y)
   "OP of two operands, folded. W the result's width, 1 for a compare"
   (declare (type (unsigned-byte 8) op w) (type (unsigned-byte 32) x y))
   (let ((a x) (b y))
     (declare (type (unsigned-byte 32) a b))
+    ;; of bits, a sum and a difference are what ^ is
+    (when (and (= w 1) (or (= op (dop sub)) (= op (dop add)))) (return-from dec-mk (dec-mk (dop xor) 1 a b)))
     ;; a constant second
     (when (dec-const-p a)
       (cond ((and (dec-op-comm-p op) (not (dec-const-p b))) (psetq a y b x))
@@ -229,6 +259,21 @@
         ((and bool (= oa (dv-op b)) (or (= oa (dop sext)) (= oa (dop zext))) (= (dv-width (dv-a a)) (dv-width (dv-a b))))
          (dec-mk (if (= oa (dop sext)) op (cond ((= op (dop slt)) (dop ult)) ((= op (dop sle)) (dop ule)) (t op)))
                  1 (dv-a a) (dv-a b)))
+        ;; a difference against 0, equal or not, is its two sides
+        ((and (= kb 1) (= ib 0) (or (= op (dop eq)) (= op (dop ne))) (= oa (dop sub))) (dec-mk op 1 (dv-a a) (dv-b a)))
+        ((and (= kb 1) (= ib 0) (or (= op (dop eq)) (= op (dop ne))) (= oa (dop add)) (dec-const-p (dv-b a)))
+         (dec-mk op 1 (dv-a a) (dec-k n (wrap 64 (- (dv-imm (dv-b a)))))))
+        ;; bits that are the same twice: x ^ (x ^ y) is y
+        ((and (= op (dop xor)) (= (dv-op b) (dop xor)) (or (= (dv-a b) a) (= (dv-b b) a))) (if (= (dv-a b) a) (dv-b b) (dv-a b)))
+        ((and (= op (dop xor)) (= oa (dop xor)) (or (= (dv-a a) b) (= (dv-b a) b))) (if (= (dv-a a) b) (dv-b a) (dv-a a)))
+        ((and (= n 1) (= kb 0) (= op (dop eq))) (dec-not-value (dec-mk (dop xor) 1 a b)))
+        ((and (= n 1) (= kb 0) (= op (dop ne))) (dec-mk (dop xor) 1 a b))
+        ((and (= w 1) (= kb 0) (or (= op (dop and)) (= op (dop or))) (/= (dec-mk-order op a b) 0)) (dec-mk-order op a b))
+        ;; A + ~B is A - B - 1: a carry of 1 then makes it the difference
+        ((and (= kb 0) (= op (dop add)) (or (= (dv-op b) (dop not)) (= oa (dop not))))
+         (let ((p (if (= (dv-op b) (dop not)) a b)) (q (if (= (dv-op b) (dop not)) (dv-a b) (dv-a a))))
+           (declare (type (unsigned-byte 32) p q))
+           (dec-mk (dop add) w (dec-mk (dop sub) w p q) (dec-k w (dec-mask w)))))
         ((= kb 0)
          (cond ((and (= op (dop sub)) (= (dv-op b) (dop neg))) (dec-mk (dop add) w a (dv-a b)))
                ((and (= op (dop sub)) (dec-const-p a) (= (dv-imm a) 0)) (dec-mk-1 (dop neg) w b))

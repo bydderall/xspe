@@ -2439,4 +2439,4 @@ endif()
 xspe_mips_files(dec_vr vr4300 OFF)
 xspe_eval_test(core_dec_lift_mips ${XSPE_CORE} ${xspe_tests}/isa/mips/vrhle.lisp ${dec_vr} ${XSPE_ISEL_CORE}
     ${PROJECT_SOURCE_DIR}/src/isel/guest-mips.lisp ${XSPE_CORE_DOD} ${XSPE_CORE_DEC}
-    ${PROJECT_SOURCE_DIR}/tools/dec/mips-vr4300.lisp ${xspe_tests}/core/dec/lift/dump.lisp ${xspe_tests}/core/dec/lift/mips.lisp)
+    ${PROJECT_SOURCE_DIR}/tools/dec/guest.lisp ${PROJECT_SOURCE_DIR}/tools/dec/mips-vr4300.lisp ${xspe_tests}/core/dec/lift/dump.lisp ${xspe_tests}/core/dec/lift/mips.lisp)
