@@ -1547,6 +1547,9 @@ if(TARGET "${xspe_cbcaot_host_target}" AND NOT CMAKE_CROSSCOMPILING AND NOT WIN3
         COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DCBCAOT=$<TARGET_FILE:${xspe_cbcaot_host_target}> -DCC=${CMAKE_C_COMPILER}
             -DSRC=${CMAKE_CURRENT_LIST_DIR}/datarel.c -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_datarel
             -P ${CMAKE_CURRENT_LIST_DIR}/datarel.cmake)
+    add_test(NAME xcc_addrroom
+        COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DCBCAOT=$<TARGET_FILE:${xspe_cbcaot_host_target}> -DCC=${CMAKE_C_COMPILER}
+            -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_addrroom -P ${CMAKE_CURRENT_LIST_DIR}/addrroom.cmake)
 endif()
 # .rs programs built by xcc -o and run (rust/toir.lisp): their output and status, and what is refused
 if(TARGET cbcaot AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
