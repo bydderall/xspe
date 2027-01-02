@@ -78,4 +78,10 @@ wmem unshare from 00000000
 wmem unshare aliases still shared 9ABCDEF0
 wmem shared again is fresh 00000000
 wmem shared again leaves the old alias 12345678
+wmem zero in part at from 00000000
+wmem zero in part at the alias 00000000
+wmem zero leaves the page's rest 22222222
+wmem zero from a page's last word 00000000
+wmem zero of a whole page that had an alias 00000000
+wmem zero to a page's third word 5555555500000000
 [exit 0]

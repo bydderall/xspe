@@ -4,8 +4,9 @@
 ;;;; Cross-4-KiB-page reads/writes/copies, partial unalias inside a 16 KiB
 ;;;; host page, multi-slab (>64 page) promotion and dirty reuse, unaliasing
 ;;;; FROM while TO stays alive, direct re-alias of TO, multi-page zero/hash,
-;;;; L1 wide-directory boundary crossing, and atomics across aliases in both
-;;;; the flat and wide spaces (core_aliasedge, lower_aliasedge, lower_softalias).
+;;;; zeros in a page that the software table has, L1 wide-directory boundary
+;;;; crossing, and atomics across aliases in both the flat and wide spaces
+;;;; (core_aliasedge, lower_aliasedge, lower_softalias).
 (in-package :core)
 
 (defvar *ae-buf* (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0))
@@ -239,6 +240,22 @@
   (host-wmem-share-zero #x3000000000 #x8000)
   (show32 "wmem shared again is fresh" (wmem-read 32 #x3000003004 :le))
   (show32 "wmem shared again leaves the old alias" (wmem-read 32 #x3100001004 :le))
-  (host-wmem-unshare #x3000000000 #x8000))
+  (host-wmem-unshare #x3000000000 #x8000)
+
+  ;; 9. zeros at pages that have an alias or had one: in a part of a page both places read them, and the bytes beside stay
+  (wmem-write 32 #x3200000010 #x11111111 :le)
+  (wmem-write 32 #x3200000FFC #x22222222 :le)
+  (wmem-write 32 #x3200001800 #x33333333 :le)
+  (wmem-write 64 #x3200002004 #x5555555544444444 :le)
+  (host-wmem-alias #x3300000000 #x3200000000 #x3000)
+  (host-wmem-zero #x3200000000 #x20)
+  (show32 "wmem zero in part at from" (wmem-read 32 #x3200000010 :le))
+  (show32 "wmem zero in part at the alias" (wmem-read 32 #x3300000010 :le))
+  (show32 "wmem zero leaves the page's rest" (wmem-read 32 #x3300000FFC :le))
+  (host-wmem-unalias #x3300000000 #x3000)
+  (host-wmem-zero #x3200000FFC #x100C)
+  (show32 "wmem zero from a page's last word" (wmem-read 32 #x3200000FFC :le))
+  (show32 "wmem zero of a whole page that had an alias" (wmem-read 32 #x3200001800 :le))
+  (show64 "wmem zero to a page's third word" (wmem-read 64 #x3200002004 :le)))
 
 #-ctil (main)

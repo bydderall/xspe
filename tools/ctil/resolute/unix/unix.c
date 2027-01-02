@@ -8481,6 +8481,36 @@ static void wmem_soft_unalias(uint64_t to, uint64_t size)
 	}
 	pthread_mutex_unlock(&alias_lock);
 }
+
+/* The SIZE bytes at TO, on any byte, are zeros in the pages that the table has, where they are read and not in the space.
+ * A whole page is the space's again, which the caller has made zeros; an alias that shows it keeps its bytes */
+static void wmem_soft_zero(uint64_t to, uint64_t size)
+{
+	uint64_t ea = to, end = to + size;
+	uint8_t ***l1;
+	pthread_mutex_lock(&alias_lock);
+	l1 = CTIL_N(wmem_soft);
+	while (l1 && ea < end && (ea >> 24) < CTIL_N(wmem_soft_n)) {
+		uint64_t room = 4096u - (ea & 4095u), n = end - ea < room ? end - ea : room;
+		uint8_t **l2 = l1[ea >> 24], **slot, *pg;
+		if (!l2) { /* 16 MiB with no page */
+			ea = ((ea >> 24) + 1) << 24;
+			continue;
+		}
+		slot = &l2[(ea >> 12) & 4095u];
+		pg = *slot;
+		if (pg && n == 4096u) {
+			__atomic_store_n(slot, NULL, __ATOMIC_RELEASE);
+			soft_page_release(&wmem_pool, pg);
+		} else if (pg) {
+			memset(pg + (ea & 4095u), 0, (size_t)n);
+		}
+		ea += n;
+	}
+	pthread_mutex_unlock(&alias_lock);
+}
+#else
+#define wmem_soft_zero(to, size) ((void)0)
 #endif
 
 /* a range that is from of an alias (unix.h): one memory with no file behind it, mapped at from */
@@ -8784,6 +8814,7 @@ void CTIL_N(host_wmem_zero)(uint64_t to, uint64_t size)
 	end = (to + size) & ~(host_page - 1);
 	if (first >= end) {
 		memset(wmem_ptr(to), 0, size);
+		wmem_soft_zero(to, size);
 		if (__atomic_load_n(&wmem_watch_active, __ATOMIC_ACQUIRE) != 0u)
 			wmem_watch_note_write(to, size);
 		return;
@@ -8806,6 +8837,7 @@ void CTIL_N(host_wmem_zero)(uint64_t to, uint64_t size)
 	wmem_watch_fault_end();
 	pthread_mutex_unlock(&wmem_watch_lock);
 	memset(wmem_ptr(end), 0, to + size - end);
+	wmem_soft_zero(to, size);
 	if (__atomic_load_n(&wmem_watch_active, __ATOMIC_ACQUIRE) != 0u)
 		wmem_watch_note_write(to, size);
 }
