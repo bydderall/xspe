@@ -111,9 +111,11 @@
   (if (>= ty 65536) 0 (dt-elem ty)))
 
 (defun dec-em-word (width)
-  "the plain type of a word of WIDTH bits of which nothing is known"
+  "the plain type of a word of WIDTH bits of which nothing is known. WIDTH 0: of what a call left beside no value"
   (declare (type (unsigned-byte 8) width))
-  (if (= width 1) (dec-em-plain +dec-ty-bool+ 1) (dec-em-plain +dec-ty-uint+ (ash (+ width 7) -3))))
+  (cond ((= width 1) (dec-em-plain +dec-ty-bool+ 1))
+        ((= width 0) (dec-em-plain +dec-ty-uint+ 4))
+        (t (dec-em-plain +dec-ty-uint+ (ash (+ width 7) -3)))))
 
 (defun dec-em-scalar-p (ty)
   (declare (type (unsigned-byte 32) ty))
