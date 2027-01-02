@@ -25,15 +25,21 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
             message(FATAL_ERROR "No Linux program machines found")
         endif()
         foreach(program IN LISTS programs)
+            # Charge cold plan generation to the build. Plain ctest can still build its own kit.
+            set(kit_args
+                -DCTIL=$<TARGET_FILE:ctil>
+                -DSRC=${PROJECT_SOURCE_DIR} -DROOT=${CMAKE_CURRENT_BINARY_DIR}/linux-programs
+                -Dname=${program} -DTRIPLE=${${program}_TARGET}
+                -DCC=${CMAKE_C_COMPILER} -DPROCESSOR=${CMAKE_HOST_SYSTEM_PROCESSOR}
+                -DCPM=${CPM_SOURCE_CACHE} -DCACHE_DIR=${xspe_ctil_cache} -DSEARCH_DIR=${xspe_search_cache}
+                -P ${PROJECT_SOURCE_DIR}/tests/os/linux/programs.cmake)
+            add_custom_target(linux_kit_${program}
+                COMMAND ${CMAKE_COMMAND} -DBUILD_ONLY=ON ${kit_args}
+                DEPENDS ctil cbcaot cbcaot_a64 cbcaot_mop VERBATIM)
             add_test(NAME linux_programs_${program}
-                COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DCTIL=$<TARGET_FILE:ctil>
-                    -DSRC=${PROJECT_SOURCE_DIR} -DROOT=${CMAKE_CURRENT_BINARY_DIR}/linux-programs
-                    -Dname=${program} -DTRIPLE=${${program}_TARGET}
-                    -DCC=${CMAKE_C_COMPILER} -DPROCESSOR=${CMAKE_HOST_SYSTEM_PROCESSOR}
-                    -DCPM=${CPM_SOURCE_CACHE} -DCACHE_DIR=${xspe_ctil_cache} -DSEARCH_DIR=${xspe_search_cache}
-                    -P ${PROJECT_SOURCE_DIR}/tests/os/linux/programs.cmake)
+                COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> ${kit_args})
             set_tests_properties(linux_programs_${program} PROPERTIES TIMEOUT 300
-                LABELS "build:cbcaot;build:cbcaot_a64;build:cbcaot_mop")
+                LABELS "build:linux_kit_${program}")
         endforeach()
     endif()
     function(xspe_cc_test name mode input)

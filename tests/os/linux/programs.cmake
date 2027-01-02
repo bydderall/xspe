@@ -11,6 +11,9 @@ execute_process(COMMAND "${CMAKE_COMMAND}" -S "${SRC}" -B "${dir}" -G Ninja
     "-DXSPE_CTIL_CACHE=${CACHE_DIR}" "-DXSPE_SEARCH_CACHE=${SEARCH_DIR}"
     COMMAND_ERROR_IS_FATAL ANY)
 execute_process(COMMAND "${CMAKE_COMMAND}" --build "${dir}" --target kit COMMAND_ERROR_IS_FATAL ANY)
+if(BUILD_ONLY)
+    return()
+endif()
 file(GLOB kits "${dir}/kit.*.hle")
 list(LENGTH kits count)
 if(NOT count EQUAL 1)
