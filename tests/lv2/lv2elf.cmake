@@ -7,7 +7,9 @@
 #   - Verifies --exec output with tools/lv2/lv2pack.py check (and runs it on KIT when given).
 #   - Verifies default image mode (0x20000 / 0x10020000) PHDRs & addresses for run.self.
 #   - Enforces a hard memory ceiling (RLIMIT_AS <= 192 MiB on Linux + peak RSS <= 64 MiB).
-#   - Verifies 7 refusal cases exit non-zero with one clear diagnostic line each.
+#   - Verifies that each refusal exits non-zero with one clear diagnostic line: bad inputs, undefined,
+#     orphan and duplicate (also absolute) symbols, a value that its 16 bits cannot hold, a symbol of a
+#     section that is left out, a relocation past its section's end or across two chunks of it.
 #
 # cmake -DCTIL=<ctil> [-DCTIL_OPTS=@<file>] -DCC=<clang> [-DLLD=<ld.lld>] -DLV2ELF=<lv2elf> -DSRC=<src> -DOUT=<dir>
 #       [-DKIT=<ps3 kit>] -P lv2elf.cmake
@@ -88,6 +90,13 @@ int helper_tls_check(void) {
 
 file(WRITE ${OUT}/dup.c "int helper_add(int x) { return x; }\n")
 file(WRITE ${OUT}/undef.c "extern int missing_symbol(void); int call_missing(void) { return missing_symbol(); }\n")
+file(WRITE ${OUT}/abs_dup.S ".globl helper_add\n.set helper_add, 64\n")
+file(WRITE ${OUT}/abs_a.S ".globl abs_twice\n.set abs_twice, 64\n")
+file(WRITE ${OUT}/abs_b.S ".globl abs_twice\n.set abs_twice, 65\n")
+# one relocation each, against HERE, the start of its section; the Python below gives it its kind, place and addend
+file(WRITE ${OUT}/rel.S ".data\n.balign 16\nhere:\n.reloc 0, R_PPC64_ADDR64, here\n.space 16\n")
+file(WRITE ${OUT}/rel_big.S ".data\n.balign 16\nhere:\n.reloc 0, R_PPC64_ADDR64, here\n.space 0x400010\n")
+file(WRITE ${OUT}/rel_gone.S ".section .comment\ngone:\n.long 0\n.data\n.reloc 0, R_PPC64_ADDR64, gone\n.space 16\n")
 file(WRITE ${OUT}/orphan.c "__attribute__((section(\".weird_orphan\"))) const int orphan_x = 1;\n")
 
 xspe_lv2_imports(imp_in ${SRC})
@@ -110,11 +119,12 @@ foreach(s ${rt}/lv2/start.c ${OUT}/a.c ${OUT}/b.c ${OUT}/lv2imp.S)
     list(APPEND objs ${o})
 endforeach()
 
-foreach(bad dup undef orphan)
-    execute_process(COMMAND ${CC} ${cflags} -c ${OUT}/${bad}.c -o ${OUT}/${bad}.o
+foreach(bad dup.c undef.c orphan.c abs_dup.S abs_a.S abs_b.S rel.S rel_big.S rel_gone.S)
+    get_filename_component(bn ${bad} NAME_WE)
+    execute_process(COMMAND ${CC} ${cflags} -c ${OUT}/${bad} -o ${OUT}/${bn}.o
         RESULT_VARIABLE rc ERROR_VARIABLE err)
     if(NOT rc EQUAL 0)
-        message(FATAL_ERROR "compiling ${bad}.c failed (${rc}): ${err}")
+        message(FATAL_ERROR "compiling ${bad} failed (${rc}): ${err}")
     endif()
 endforeach()
 
@@ -181,7 +191,7 @@ rss_kib = rss_raw // 1024 if sys.platform == 'darwin' else rss_raw
 if rss_kib > 64 * 1024:
     raise SystemExit(f"lv2elf peak RSS {rss_kib} KiB exceeded 64 MiB ceiling!")
 
-# 7 Refusal cases (each must fail with 1 clear diagnostic line)
+# Refusal cases (each must fail with 1 clear diagnostic line)
 open(f'{out_dir}/bad_magic.o', 'wb').write(b'NOT_AN_ELF' + b'\x00' * 64)
 bad_mach = bytearray(open(objs[0], 'rb').read())
 struct.pack_into('>H', bad_mach, 18, 62)  # EM_X86_64 instead of EM_PPC64
@@ -194,6 +204,41 @@ run_capped(['-o', f'{out_dir}/x.elf', f'{out_dir}/bad_mach.o'], expect_ok=False,
 run_capped(['-o', f'{out_dir}/x.elf'] + objs + [f'{out_dir}/orphan.o'], expect_ok=False, expect_sub='orphan section .weird_orphan')
 run_capped(['-o', f'{out_dir}/x.elf'] + objs + [f'{out_dir}/undef.o'], expect_ok=False, expect_sub='undefined symbol missing_symbol')
 run_capped(['-o', f'{out_dir}/x.elf'] + objs + [f'{out_dir}/dup.o'], expect_ok=False, expect_sub='duplicate symbol helper_add')
+run_capped(['-o', f'{out_dir}/x.elf'] + objs + [f'{out_dir}/abs_dup.o'], expect_ok=False, expect_sub='duplicate symbol helper_add')
+run_capped(['-o', f'{out_dir}/x.elf', f'{out_dir}/abs_dup.o'] + objs, expect_ok=False, expect_sub='duplicate symbol helper_add')
+run_capped(['-o', f'{out_dir}/x.elf'] + objs + [f'{out_dir}/abs_a.o', f'{out_dir}/abs_b.o'], expect_ok=False,
+           expect_sub='duplicate symbol abs_twice')
+run_capped(['-o', f'{out_dir}/x.elf'] + objs + [f'{out_dir}/abs_a.o', f'{out_dir}/abs_a.o'])
+run_capped(['-o', f'{out_dir}/x.elf'] + objs + [f'{out_dir}/rel_gone.o'], expect_ok=False, expect_sub='section that is left out')
+
+def rel(name, kind, off, add, refused=''):
+    """link with NAME.o's one relocation made into one of KIND at OFF with the addend ADD"""
+    o = bytearray(open(f'{out_dir}/{name}.o', 'rb').read())
+    shoff = struct.unpack_from('>Q', o, 40)[0]
+    shnum = struct.unpack_from('>H', o, 60)[0]
+    at = [struct.unpack_from('>Q', o, shoff + 64 * i + 24)[0] for i in range(shnum)
+          if struct.unpack_from('>I', o, shoff + 64 * i + 4)[0] == 4]
+    if len(at) != 1:
+        raise SystemExit(f'{name}.o has {len(at)} sections of relocations, not one')
+    sym = struct.unpack_from('>I', o, at[0] + 8)[0]
+    struct.pack_into('>QIIq', o, at[0], off, sym, kind, add)
+    open(f'{out_dir}/rel_case.o', 'wb').write(o)
+    run_capped(['-o', f'{out_dir}/x.elf'] + objs + [f'{out_dir}/rel_case.o'], expect_ok=refused == '', expect_sub=refused)
+
+ADDR64, REL16, TOC16, TOC16_LO, TOC16_DS, TPREL16, TPREL16_DS = 38, 249, 47, 48, 63, 69, 95
+rel('rel', REL16, 0, 0x7fff)
+rel('rel', REL16, 0, -0x8000)
+rel('rel', REL16, 0, 0x8000, 'R_PPC64_REL16 at')
+rel('rel', REL16, 0, -0x8001, 'R_PPC64_REL16 at')
+rel('rel', TOC16_LO, 0, 1 << 30)
+for kind, what in ((TOC16, 'TOC16'), (TOC16_DS, 'TOC16_DS'), (TPREL16, 'TPREL16'), (TPREL16_DS, 'TPREL16_DS')):
+    rel('rel', kind, 0, 1 << 30, f'R_PPC64_{what} at')
+rel('rel', ADDR64, 8, 0)
+for off in (9, 16, 1 << 40, (1 << 64) - 4):
+    rel('rel', ADDR64, off, 0, 'past the end')
+rel('rel_big', ADDR64, 0x3ffff8, 0)
+rel('rel_big', ADDR64, 0x400000, 0)
+rel('rel_big', ADDR64, 0x3ffffc, 0, 'across two chunks')
 
 print(f"lv2elf check_mem_and_elf: PASS (peak RSS {rss_kib} KiB <= 65536 KiB)")
 ]=])

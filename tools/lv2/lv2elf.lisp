@@ -252,6 +252,21 @@
   (setf (lk failed 0) 1)
   0)
 
+(defun say-duplicate (gid file-idx)
+  "global symbol GID has a strong definition already, and FILE-IDX has another"
+  (declare (type u32 gid file-idx))
+  (host-console-error 1)
+  (host-write-string "lv2elf: duplicate symbol ")
+  (write-str-pool (lk g-noff gid) (lk g-nlen gid))
+  (host-write-string " in ")
+  (write-arg-str (lk f-arg (lk g-file gid)))
+  (host-write-string " and ")
+  (write-arg-str (lk f-arg file-idx))
+  (host-newline)
+  (host-console-error 0)
+  (setf (lk failed 0) 1)
+  0)
+
 ;;; ---- big-endian guest memory helpers -------------------------------------------------------------
 
 (defun be-u16 (ea)
@@ -997,7 +1012,14 @@
                                         (= (mem-read 8 (+ nea 10)) 121) (= (mem-read 8 (+ nea 11)) 116)
                                         (= (mem-read 8 (+ nea 12)) 101) (= (mem-read 8 (+ nea 13)) 115))
                                (setf (lk code-bytes 0) st-val (lk has-code-bytes) 1))
-                             (when (or (= (lk g-state gid) 0) (= (lk g-bind gid) +stb-weak+))
+                             ;; two equal absolute values are one; against a place in a section there is no telling
+                             (when (and (= (lk g-bind gid) +stb-global+) (= bind +stb-global+)
+                                        (or (= (lk g-state gid) 1)
+                                            (and (= (lk g-state gid) 2) (/= (lk g-val gid) st-val))))
+                               (host-file-close uh)
+                               (return-from pass1-object (say-duplicate gid file-idx)))
+                             (when (or (= (lk g-state gid) 0) (= (lk g-state gid) 3)
+                                       (and (= (lk g-bind gid) +stb-weak+) (= bind +stb-global+)))
                                (setf (lk g-state gid) 2 (lk g-val gid) st-val (lk g-insec gid) 0
                                      (lk g-file gid) (wrap 16 file-idx) (lk g-bind gid) bind
                                      (lk g-locoff gid) 0 (lk g-tls gid) 0)))
@@ -1018,19 +1040,9 @@
                                  (let ((cur-st (lk g-state gid))
                                        (cur-bind (lk g-bind gid)))
                                    (declare (type u8 cur-st cur-bind))
-                                   (when (and (= cur-st 1) (= cur-bind +stb-global+) (= bind +stb-global+))
-                                     (host-console-error 1)
-                                     (host-write-string "lv2elf: duplicate symbol ")
-                                     (write-str-pool (lk g-noff gid) (lk g-nlen gid))
-                                     (host-write-string " in ")
-                                     (write-arg-str (lk f-arg (lk g-file gid)))
-                                     (host-write-string " and ")
-                                     (write-arg-str (lk f-arg file-idx))
-                                     (host-newline)
-                                     (host-console-error 0)
-                                     (setf (lk failed 0) 1)
+                                   (when (and (or (= cur-st 1) (= cur-st 2)) (= cur-bind +stb-global+) (= bind +stb-global+))
                                      (host-file-close uh)
-                                     (return-from pass1-object 0))
+                                     (return-from pass1-object (say-duplicate gid file-idx)))
                                    ;; Define if undef, common, linker-default, or overriding weak with strong
                                    (when (or (= cur-st 0) (= cur-st 3) (= cur-st 4)
                                              (and (= cur-bind +stb-weak+) (= bind +stb-global+)))
@@ -1382,6 +1394,38 @@
   (declare (type u64 v))
   (ldb (byte 16 16) (wrap 64 (+ v #x8000))))
 
+(defun fits-16-p (d)
+  "is D, of 64 bits with a sign, one of 16?"
+  (declare (type u64 d))
+  (or (< d #x8000) (>= d #xFFFFFFFFFFFF8000)))
+
+(defun say-wide (file-idx what place d)
+  "the relocation WHAT at PLACE has 16 bits for the distance D, which needs more"
+  (declare (type u32 file-idx) (type string what) (type u64 place d))
+  (host-console-error 1)
+  (host-write-string "lv2elf: ")
+  (write-arg-str (lk f-arg file-idx))
+  (host-write-string ": ")
+  (host-write-string what)
+  (host-write-string " at ")
+  (host-write-udec place)
+  (host-write-string " has 16 bits with a sign, and the value is ")
+  (when (logbitp 63 d) (host-write-string "-"))
+  (host-write-udec (if (logbitp 63 d) (wrap 64 (- 0 d)) d))
+  (host-newline)
+  (host-console-error 0)
+  (setf (lk failed 0) 1)
+  0)
+
+(defun reloc-bytes (r-type)
+  "how many bytes a relocation of R-TYPE writes"
+  (declare (type u32 r-type))
+  (case r-type
+    (#.+r-ppc64-none+ 0)
+    ((#.+r-ppc64-addr64+ #.+r-ppc64-rel64+ #.+r-ppc64-toc+) 8)
+    ((#.+r-ppc64-addr32+ #.+r-ppc64-rel24+ #.+r-ppc64-rel14+ #.+r-ppc64-rel32+) 4)
+    (t 2)))
+
 (defun apply-reloc (file-idx chunk-ea chunk-off chunk-len sec-vaddr r-off r-sym r-type r-add)
   "apply one PPC64 ELFv2 relocation if R-OFF lies inside [CHUNK-OFF, CHUNK-OFF+CHUNK-LEN) -> 1 or 0"
   (declare (type u32 file-idx chunk-ea chunk-len r-sym r-type)
@@ -1390,6 +1434,11 @@
     (return-from apply-reloc 1))
   (when (>= r-sym (lk cur-nsyms))
     (return-from apply-reloc (say-file-err file-idx "relocation symbol index out of range" r-sym)))
+  (when (and (/= r-sym 0) (= (lk ls-def r-sym) 0))
+    (return-from apply-reloc (say-file-err file-idx "relocation against a symbol of a section that is left out, symbol" r-sym)))
+  ;; a chunk ends at a multiple of 8, so only one that is not aligned goes over its end
+  (when (> (+ r-off (reloc-bytes r-type)) (+ chunk-off chunk-len))
+    (return-from apply-reloc (say-file-err file-idx "relocation not aligned across two chunks of a section, at" r-off)))
   (let* ((ea (+ chunk-ea (wrap 32 (- r-off chunk-off))))
          (place (+ sec-vaddr r-off))
          (s (lk ls-val r-sym))
@@ -1439,7 +1488,11 @@
       (#.+r-ppc64-rel64+
        (put-be-u64 ea (wrap 64 (- sa place))))
       ((#.+r-ppc64-rel16+ #.+r-ppc64-rel16-lo+)
-       (put-be-u16 ea (ldb (byte 16 0) (wrap 64 (- sa place)))))
+       (let ((d (wrap 64 (- sa place))))
+         (declare (type u64 d))
+         (when (and (= r-type +r-ppc64-rel16+) (not (fits-16-p d)))
+           (return-from apply-reloc (say-wide file-idx "R_PPC64_REL16" place d)))
+         (put-be-u16 ea (ldb (byte 16 0) d))))
       (#.+r-ppc64-rel16-hi+
        (put-be-u16 ea (ldb (byte 16 16) (wrap 64 (- sa place)))))
       (#.+r-ppc64-rel16-ha+
@@ -1447,7 +1500,11 @@
       (#.+r-ppc64-toc+
        (put-be-u64 ea toc))
       ((#.+r-ppc64-toc16+ #.+r-ppc64-toc16-lo+)
-       (put-be-u16 ea (ldb (byte 16 0) (wrap 64 (- sa toc)))))
+       (let ((d (wrap 64 (- sa toc))))
+         (declare (type u64 d))
+         (when (and (= r-type +r-ppc64-toc16+) (not (fits-16-p d)))
+           (return-from apply-reloc (say-wide file-idx "R_PPC64_TOC16" place d)))
+         (put-be-u16 ea (ldb (byte 16 0) d))))
       (#.+r-ppc64-toc16-hi+
        (put-be-u16 ea (ldb (byte 16 16) (wrap 64 (- sa toc)))))
       (#.+r-ppc64-toc16-ha+
@@ -1457,9 +1514,15 @@
          (declare (type u64 d))
          (when (/= (logand d 3) 0)
            (return-from apply-reloc (say-file-err file-idx "R_PPC64_TOC16_*_DS offset not 4-byte aligned" place)))
+         (when (and (= r-type +r-ppc64-toc16-ds+) (not (fits-16-p d)))
+           (return-from apply-reloc (say-wide file-idx "R_PPC64_TOC16_DS" place d)))
          (put-be-u16 ea (logior (logand (be-u16 ea) 3) (logand d #xFFFC)))))
       ((#.+r-ppc64-tprel16+ #.+r-ppc64-tprel16-lo+)
-       (put-be-u16 ea (ldb (byte 16 0) (wrap 64 (- sa +lv2-tls-bias+)))))
+       (let ((d (wrap 64 (- sa +lv2-tls-bias+))))
+         (declare (type u64 d))
+         (when (and (= r-type +r-ppc64-tprel16+) (not (fits-16-p d)))
+           (return-from apply-reloc (say-wide file-idx "R_PPC64_TPREL16" place d)))
+         (put-be-u16 ea (ldb (byte 16 0) d))))
       (#.+r-ppc64-tprel16-hi+
        (put-be-u16 ea (ldb (byte 16 16) (wrap 64 (- sa +lv2-tls-bias+)))))
       (#.+r-ppc64-tprel16-ha+
@@ -1469,6 +1532,8 @@
          (declare (type u64 d))
          (when (/= (logand d 3) 0)
            (return-from apply-reloc (say-file-err file-idx "R_PPC64_TPREL16_*_DS offset not 4-byte aligned" place)))
+         (when (and (= r-type +r-ppc64-tprel16-ds+) (not (fits-16-p d)))
+           (return-from apply-reloc (say-wide file-idx "R_PPC64_TPREL16_DS" place d)))
          (put-be-u16 ea (logior (logand (be-u16 ea) 3) (logand d #xFFFC)))))
       (t
        (return-from apply-reloc (say-file-err file-idx "unsupported PPC64 relocation type" r-type)))))
@@ -1509,6 +1574,9 @@
                          (r-sym (wrap 32 (ash r-info -32)))
                          (r-type (wrap 32 (logand r-info #xFFFFFFFF))))
                     (declare (type u32 at r-sym r-type) (type u64 r-off r-info r-add))
+                    (when (and (= chunk-off 0) (or (> r-off sz) (> (reloc-bytes r-type) (- sz r-off))))
+                      (return-from stream-relocate-section
+                        (say-file-err file-idx "relocation past the end of its section, at" r-off)))
                     (when (= (apply-reloc file-idx +ea-io+ chunk-off chunk-len sec-vaddr r-off r-sym r-type r-add) 0)
                       (return-from stream-relocate-section 0))))
                 (setq rdone (+ rdone rbatch)))))
