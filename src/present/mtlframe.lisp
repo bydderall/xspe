@@ -685,7 +685,8 @@
               (pr-fill-set p) 0
               (pr-stencil-ref-set p) 0
               (pr-blend-const-set p) 0
-              (pr-bias-set p) 0)
+              (pr-bias-set p) 0
+              (pr-dyn-recheck p) 0)
         (present-dyn-hint-reset)))
     1))
 
@@ -816,11 +817,12 @@
    Returns the 6-bit dirty-group bitmask (+PRESENT-DYN-*) and updates PR-DYN-* counters."
   (declare (type present p) (type mtl-arena a) (type u64 enc) (type gfx g))
   (let ((mask *present-dyn-hint*)
-        (first-raster (if (= (pr-raster-set p) 0) 1 0))
+        (first-raster (if (or (= (pr-raster-set p) 0) (= (pr-dyn-recheck p) 1)) 1 0))
         (dirty 0)
         (emitted 0))
     (declare (type u32 mask dirty emitted) (type u8 first-raster))
     (setq *present-dyn-hint* +present-dyn-all+)
+    (setf (pr-dyn-recheck p) 0)
     (when (and (> (gfx-ref g viewport count) 0)
                (or (= first-raster 1) (= (pr-viewport-set p) 0) (/= (logand mask +present-dyn-vp+) 0))
                (= (present-set-viewport p a enc
@@ -835,13 +837,13 @@
                   1))
       (setq dirty (logior dirty +present-dyn-vp+) emitted (1+ emitted)))
     (when (and (> (gfx-ref g scissor count) 0)
-               (or (= (pr-scissor-set p) 0) (/= (logand mask +present-dyn-sc+) 0))
+               (or (= first-raster 1) (= (pr-scissor-set p) 0) (/= (logand mask +present-dyn-sc+) 0))
                (= (present-set-scissor p a enc
                                        (gfx-ref g scissor 0 x) (gfx-ref g scissor 0 y)
                                        (gfx-ref g scissor 0 width) (gfx-ref g scissor 0 height))
                   1))
       (setq dirty (logior dirty +present-dyn-sc+) emitted (1+ emitted)))
-    (when (or (= (pr-raster-set p) 0) (= (pr-fill-set p) 0) (/= (logand mask +present-dyn-raster+) 0))
+    (when (or (= first-raster 1) (= (pr-raster-set p) 0) (= (pr-fill-set p) 0) (/= (logand mask +present-dyn-raster+) 0))
       (let ((r-em (present-set-raster p a enc (gfx-ref g raster cull-mode) (gfx-ref g raster front-face)))
             (f-em (present-set-fill-mode p a enc (gfx-ref g raster polygon-mode-front))))
         (declare (type u32 r-em f-em))
@@ -864,12 +866,12 @@
           (setq d-em 1))
         (when (= d-em 1)
           (setq dirty (logior dirty +present-dyn-depth+) emitted (1+ emitted)))))
-    (when (and (or (= (pr-stencil-ref-set p) 0) (/= (logand mask +present-dyn-stencil+) 0))
+    (when (and (or (= first-raster 1) (= (pr-stencil-ref-set p) 0) (/= (logand mask +present-dyn-stencil+) 0))
                (= (present-set-stencil-reference p a enc (gfx-ref g stencil-face 0 reference)
                                                  (gfx-ref g stencil-face 1 reference))
                   1))
       (setq dirty (logior dirty +present-dyn-stencil+) emitted (1+ emitted)))
-    (when (and (or (= (pr-blend-const-set p) 0) (/= (logand mask +present-dyn-blend+) 0))
+    (when (and (or (= first-raster 1) (= (pr-blend-const-set p) 0) (/= (logand mask +present-dyn-blend+) 0))
                (= (present-set-blend-constants p a enc (gfx-ref g blend-constant r) (gfx-ref g blend-constant g)
                                                (gfx-ref g blend-constant b) (gfx-ref g blend-constant a))
                   1))
@@ -1018,10 +1020,8 @@
       (isa.mtl::host-mtl-4-render-command-encoder-set-argument-table-at-stages
        enc (pr-arg-table p) (mtl-value MTLRenderStageFragment))
       (mtl-emit-draw a enc (gfx-code topology triangle-list) 0 6 1 0)
-      ;; Keep the pass viewport across clears. First-raster rechecks the guest viewport even without a hint.
-      (setf (pr-scissor-set p) 0 (pr-raster-set p) 0
-            (pr-fill-set p) 0 (pr-stencil-ref-set p) 0 (pr-blend-const-set p) 0
-            (pr-bias-set p) 0)
+      ;; Keep the state recorded by the clear draw; recheck every dynamic state on the next raster draw.
+      (setf (pr-dyn-recheck p) 1)
       (present-dyn-hint-reset)
       (mtla-reset a)
       (setf (pr-clears p) (+ (pr-clears p) 1))))

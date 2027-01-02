@@ -22,12 +22,6 @@ MTLDevice.newRenderPipelineStateWithDescriptor:error: @16={4026534061 4026534029
 MTLDevice.newDepthStencilStateWithDescriptor: @16={0 0 7 0 {0 0 0 0 255 255} {0 0 0 0 255 255}}
 MTL4RenderCommandEncoder.setRenderPipelineState: 2
 MTL4RenderCommandEncoder.setDepthStencilState: 2
-MTL4RenderCommandEncoder.setScissorRects:count: @16={0 0 64 64} 1
-MTL4RenderCommandEncoder.setCullMode: 0
-MTL4RenderCommandEncoder.setFrontFacingWinding: 1
-MTL4RenderCommandEncoder.setTriangleFillMode: 0
-MTL4RenderCommandEncoder.setStencilFrontReferenceValue:backReferenceValue: 0 0
-MTL4RenderCommandEncoder.setBlendColorRed:green:blue:alpha: 00000000 00000000 00000000 00000000
 MTL4ArgumentTable.setAddress:attributeStride:atIndex: 2147483648 32 0
 MTL4ArgumentTable.setAddress:attributeStride:atIndex: 2147483648 32 0
 MTL4RenderCommandEncoder.setArgumentTable:atStages: 721554505729 1

@@ -64,7 +64,9 @@
   (blend-const-set 0 :type u1)
   (bias-set 0 :type u1) (bias-enable 0 :type u8)
   (bias-constant 0.0 :type single-float) (bias-slope 0.0 :type single-float)
-  (bias-clamp 0.0 :type single-float))
+  (bias-clamp 0.0 :type single-float)
+  ;; set after a clear draw so the next raster draw rechecks all states even with hint=0
+  (dyn-recheck 0 :type u1))
 
 (declaim (type present *present*) (type mtl-arena *present-arena*) (type gfx *present-gfx*))
 (defvar *present* (make-present))
