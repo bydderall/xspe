@@ -89,7 +89,16 @@ are nodes, each declared as data:
 | `stack` | an emulated TCP/IP stack: the console's frames end here, and the stack opens host sockets or IPC links. Needed with `raw`, or for a MAC of its own |
 | `uplink` | the back end: the host's network |
 
-A node changes only what it declares. A VNet of `card` and `uplink` alone is the network of today.
+A node changes only what it declares.
+
+`card`, `allow`, `stack` and `uplink` are written for frames (`src/lib/vnet.lisp`, `defvnet`): a guest that has an
+Ethernet card of its own. There an `uplink` without an `allow` before it does not build. An `allow` with no rule
+lets the guest open nothing, and answers each try at once (a TCP RST, or ICMP type 3 code 13). Whatever the rules
+say, `uplink` reaches loopback and the private and link-local networks alone, and a rule for any other address does
+not build. Two of these ranges need care, and one named address and port is better than either:
+
+* `127.0.0.0/8` is every service of this host that trusts its own machine: databases, developer servers.
+* `169.254.0.0/16` has the address where rented machines give out their own credentials (`169.254.169.254`).
 
 ### Static and dynamic
 
