@@ -1688,6 +1688,11 @@ xspe_eval_test(isel_cbcx86_native ${XSPE_CORE} ${CMAKE_CURRENT_LIST_DIR}/cbcnati
 set_tests_properties(isel_cbcx86_native PROPERTIES
     PROCESSORS ${XSPE_CTIL_WORKERS})
 xspe_ctil_opts(TESTS isel_cbcx86_native OPTS --workers ${XSPE_CTIL_WORKERS})
+# the bitcode on the PowerPC and the AArch64 host (src/isel/guest-cbc.lisp): what has no plan, by name, and its floats proved
+xspe_eval_test(isel_cbchosts ${XSPE_CORE} ${XSPE_A64_EL0} ${isel_ppc_cell} ${XSPE_CBC} ${XSPE_ISEL_CORE} ${XSPE_ISEL_PPC}
+    ${XSPE_ISEL_A64} ${PROJECT_SOURCE_DIR}/src/isel/guest-cbc.lisp ${CMAKE_CURRENT_LIST_DIR}/cbchosts.lisp)
+set_tests_properties(isel_cbchosts PROPERTIES PROCESSORS ${XSPE_CTIL_WORKERS})
+xspe_ctil_opts(TESTS isel_cbchosts OPTS --workers ${XSPE_CTIL_WORKERS})
 # a tiles file and a plan file the same, byte for byte, from 1 worker and from 2; no search cache, which would give the
 # second search the first one's plans
 xspe_eval_test(isel_pllabels ${XSPE_CORE} ${XSPE_CBC} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_CBCX86}

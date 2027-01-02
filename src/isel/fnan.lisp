@@ -73,11 +73,12 @@
      (values body ind); nil without such a tile"
     (if (or (eq (second form) :f64) (member (car form) '(fcvt fcvt-to-int)))
         (if (eq (car form) 'fcvt) (host-exact-op form) (host-exact-fp-inst form (third form)))
-        (let ((e (gethash (list (car form) :f32 (third form)) (host-exact-single-table))))
+        (let ((e (or (gethash (list (car form) :f32 (third form)) (host-exact-single-table))
+                     (gethash (list (car form) :f32 (third form)) (host-exact-fp-table))))) ; its own NaN choice
           (if e
               ;; the tile's operands are its parameters' low 32 bits: the guest's operands there
               (values (simp (sublis (mapcar #'cons (getf e :params) (cdddr form)) (getf e :body)))
-                      (getf e :ind))
+                      (getf e :ind) (getf e :nan-order))
               ;; no tile in a directed mode: the value from the tiles to nearest (fpflags.lisp's
               ;; HOST-DIRECTED-INST), its indefinite NaN the tile's to nearest
               (let* ((near (gethash (list (car form) :f32 :rne) (host-exact-single-table)))

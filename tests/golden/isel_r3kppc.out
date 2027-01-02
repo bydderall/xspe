@@ -82,13 +82,14 @@ r3000a -> ppu branches:
   bgezal cost 4 proved (:OP (:CC ISA.PPC::CMPI 32 :GE) :I64 (:I64 (:FIELD 16)) (:LEAF (:REG ISA.MIPS::RS)) (:LEAF 0))
 r3000a -> ppu branches: 8 of 8 covered, 8 proved
 ppc64 encoder check: 43 distinct tile ops, 67 instruction words encoded and decoded
-ppc64 exact-fp table: 8 entries
+ppc64 exact-fp table: 9 entries
   (FADD :F64 :RNE) (:SAME)
   (FCVT :F32 :F64 :RNE) (:FCVT)
   (FCVT :F64 :F32 :RNE) (:FCVT)
   (FDIV :F64 :RNE) (:SAME)
   (FFMA :F64 :RNE) (:ACB)
   (FMUL :F64 :RNE) (:SAME)
+  (FSQRT :F32 :RNE) (:OWN)
   (FSQRT :F64 :RNE) (:SAME)
   (FSUB :F64 :RNE) (:SAME)
 ppc64 fp/sel encoder check: 7 ops, 12 words

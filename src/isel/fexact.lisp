@@ -723,7 +723,7 @@
       (append (loop for (op . rebuild) in (core::fnan-blind-reads expr (lambda (x fmt &optional need)
                                                                       (and (or (and (eq fmt :f64) (fexact-finite-p x)) (core::ffinite-operand-p x fmt #'uwidth #'const-range))
                                                                            (case need (:nonzero (fexact-nonzero-p x)) (:nonneg (fnonneg-finite-p x)) (t t)))))
-                    for tile = (and (fp-mode-operands op) (if (null w) (host-exact-fmt-inst op)
+                    for tile = (and (or (fp-mode-operands op) (and (null w) (eq (car op) 'fcvt))) (if (null w) (host-exact-fmt-inst op)
                                     (and (= w (if (eq (second op) :f32) 32 64)) (host-exact-lane-inst (car op) (second op) (third op) (cdddr op)))))
                     when tile collect (funcall rebuild tile))
               (and r (= w (float-width (second (if (eq (car expr) 'wrap) (third expr) expr)))) r))))
@@ -1261,91 +1261,33 @@
         (host-exact-fcvt-inst (second form) (third form) (fourth form) (fifth form))
         (values (host-exact-fp-inst form (third form)))))
 
-  (defun fp-nan-bits-p (x)
-    "the test, on X's bits, that the binary64 X is a NaN (its magnitude above an infinity's)"
-    `(> (logand ,x #x7FFFFFFFFFFFFFFF) #x7FF0000000000000))
-
   (defun fp-guest-nan-form (expr)
     "EXPR, a guest's float result with a NaN rule of its own, (if NAN-TEST NAN-ARM REST), REST its
      invalid cases giving one static value Q and then the operation: -> (NAN-TEST NAN-ARM Q TAIL);
      nil for another expression"
     (when (and (consp expr) (eq (car expr) 'if) (= (length expr) 4))
-      (destructuring-bind (test nan rest) (cdr expr)
+      (destructuring-bind (test nan rest) (cdr (fp-join-nan-arms expr))
         (let ((q nil) (tail rest))
           (loop while (and (consp tail) (eq (car tail) 'if) (= (length tail) 4) (static-p (third tail))
                            (or (null q) (equal q (third tail))))
                 do (setq q (third tail) tail (fourth tail)))
           (and q (list test nan q tail))))))
 
-  (defun fp-guest-operands (form)
-    "the operands of FORM, (OP :f64 MODE . ARGS) of fadd fsub fmul fdiv (two), fsqrt (one) or ffma
-     (three), in guest NaN priority order (for ffma A*C + Y, (A B C) where B is Y un-negated);
-     nil for another form"
-    (when (and (consp form) (eq (second form) :f64) (keywordp (third form)))
-      (let ((args (cdddr form)))
-        (case (car form)
-          ((fadd fsub fmul fdiv) (and (= (length args) 2) args))
-          (fsqrt (and (= (length args) 1) args))
-          (ffma (and (= (length args) 3)
-                     (destructuring-bind (a c y) args
-                       (list a
-                             (cond ((and (consp y) (eq (car y) 'fneg) (eq (second y) :f64)) (third y))
-                                   ((and (consp y) (eq (car y) 'logxor) (= (length y) 3) (eql (third y) (ash 1 63)))
-                                    (second y))
-                                   ((and (consp y) (eq (car y) 'logxor) (= (length y) 3) (eql (second y) (ash 1 63)))
-                                    (third y))
-                                   (t y))
-                             c))))
-          (t nil)))))
-
-  (defun fp-guest-nan-arm-p (test nan ops mask)
-    "are TEST and NAN the first-NaN-quieted rule of OPS in order, cut to MASK's bits when MASK is given?"
-    (let* ((last-op (car (last ops)))
-           (any (reduce (lambda (x rest) `(if (fnan-p :f64 ,x) (fnan-p :f64 ,x) ,rest)) (butlast ops)
-                        :from-end t :initial-value `(fnan-p :f64 ,last-op)))
-           (quiet `(fquiet :f64 ,(reduce (lambda (x rest) `(if (fnan-p :f64 ,x) ,x ,rest)) (butlast ops)
-                                         :from-end t :initial-value last-op))))
-      (and (equal (simp test) (simp any))
-           (member (simp nan)
-                   (if mask
-                       (list (simp `(logand ,quiet ,mask)))
-                       (list (simp quiet) (simp `(wrap 64 ,quiet))))
-                   :test #'equal)
-           t)))
-
-  (defun fp-nan-rule-value (op ops x ind nan-order q mask)
-    "the guest's value of OP on OPS (first NaN quieted, invalid giving Q) from a host's exact value X
-     whose invalid result is IND (and NaN order NAN-ORDER for ffma), cut to MASK's bits when MASK is set"
-    (flet ((is-nan (v) (if mask (fp-nan-bits-p v) `(= ,v ,ind)))
-           (quieted (v) (if mask `(logand (logior ,v ,(ash 1 51)) ,mask) `(logior ,v ,(ash 1 51)))))
-      (cond
-        ((and (eq op 'ffma) (eq nan-order :abc))
-         (destructuring-bind (a b c) ops
-           `(if ,(fp-nan-bits-p a) ,x
-                (if ,(fp-nan-bits-p b) ,(quieted b) (if (= ,x ,ind) (if ,(is-nan c) ,x ,q) ,x)))))
-        ;; the host's own choice: each NaN operand but the last read here, X the last's where it alone is one
-        ((eq nan-order :own)
-         (reduce (lambda (v rest) `(if ,(fp-nan-bits-p v) ,(quieted v) ,rest)) (butlast ops) :from-end t
-                 :initial-value (if (eql ind q) x `(if (= ,x ,ind) (if ,(is-nan (car (last ops))) ,x ,q) ,x))))
-        (t `(if (= ,x ,ind)
-                ,(reduce (lambda (v rest) `(if ,(is-nan v) ,x ,rest)) ops :from-end t :initial-value q)
-                ,x)))))
-
   (defun fp-nan-rule-alternatives (expr)
-    "a guest's binary64 sum, difference, product, quotient, root or fused multiply-add with a NaN
+    "a guest's binary64 or binary32 sum, difference, product, quotient, root or fused multiply-add with a NaN
      rule of its own as the host's exact tile value X, repaired where X is the host's indefinite NaN
      and no operand is one (and where ffma's NaN priority differs)"
     (let ((parts (fp-guest-nan-form expr)))
       (when parts
         (destructuring-bind (test nan q tail) parts
           (let ((ops (fp-guest-operands tail)))
-            (when (and ops (fp-guest-nan-arm-p test nan ops nil))
-              (multiple-value-bind (x ind nan-order) (host-exact-fp-inst tail (third tail))
+            (when (and ops (fp-guest-nan-arm-p #'simp test nan ops nil (second tail)))
+              (multiple-value-bind (x ind nan-order) (host-exact-fmt-inst tail)
                 (when x
                   (let* ((acb-same (and (eq nan-order :acb) (equal (cdddr tail) (list (first ops) (third ops) (second ops)))))
-                         (same (and (eql ind (fexact-constant q)) (or (eq nan-order :same) acb-same)))
+                         (same (and (eql ind (fexact-constant q)) (or (member nan-order '(:same nil)) acb-same)))
                          (eff-order (if (and (eq nan-order :acb) (not acb-same)) :abc nan-order))
-                         (value (if same x (fp-nan-rule-value (car tail) ops x ind eff-order q nil))))
+                         (value (if same x (fp-nan-rule-value (car tail) ops x ind eff-order q nil (second tail)))))
                     (unless (equal value expr)
                       (list (if (every (lambda (a) (or (atom a) (keywordp (car a)))) (cdddr tail)) (simp value) value))))))))))))
 
@@ -1363,7 +1305,7 @@
             (let* ((mode (fourth (fifth tail)))
                    (z (fp-odd-operation (fifth (fifth tail)) mode #'simp))
                    (ops (and z (or (null steps) (and (eq (car z) 'ffma) (eq mode :rne))) (fp-guest-operands z))))
-              (when (and ops (fp-guest-nan-arm-p test nan ops +single-in-double-mask+))
+              (when (and ops (fp-guest-nan-arm-p #'simp test nan ops +single-in-double-mask+))
                 (multiple-value-bind (zx ind nan-order) (host-exact-fp-inst z (if steps :rne :rtz))
                   (let ((eff-order (if (and (eq nan-order :acb)
                                             (not (equal (cdddr z) (list (first ops) (third ops) (second ops)))))
@@ -1403,7 +1345,7 @@
                    (consp (fifth tail)) (= (length (fifth tail)) 5)
                    (equal (subseq (fifth tail) 0 3) '(fcvt :f32 :f64)) (keywordp (fourth (fifth tail))))
           (let ((b (fifth (fifth tail))) (mode (fourth (fifth tail))))
-            (when (fp-guest-nan-arm-p test nan (list b) +single-in-double-mask+)
+            (when (fp-guest-nan-arm-p #'simp test nan (list b) +single-in-double-mask+)
               (let* ((narrow (host-exact-fcvt-inst :f32 :f64 mode b))
                      (wide (and narrow (host-exact-fcvt-inst :f64 :f32 :rne narrow))))
                 (when wide (list wide)))))))))

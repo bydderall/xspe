@@ -45,8 +45,8 @@ f64 rdn u32: the last 41EFFFFFFFFFFFFF and 8000000000000000; proved
 a64 conversions and 64-bit shifts -> x86-64 without AVX-512: 11 of 849 instructions with a proved plan (30 variants), 0 of them partial; 0 with only plans that write nothing (0 variants); 0 refused
 fcvtms-advsimd: 5206, 5514, 28809, 26690
 fcvtps-advsimd-bulk-simd: 3782, 2947, 16359, 45550, 83875, 54942
-fcvtmu-advsimd: 4853, 4853, 28809, 35218
-fcvtpu-advsimd-bulk-simd: 3451, 2616, 14455, 50561, 88720, 71621
+fcvtmu-advsimd: 4853, 4853, 28809, 28727
+fcvtpu-advsimd-bulk-simd: 3451, 2616, 14455, 50561, 88720, 59220
 fcvtas-float-64: 37327, 0
 fcvtzu-float-int-32: 4208, 26829, 0
 sshr-advsimd: 1010

@@ -652,9 +652,11 @@
                            (new-test (fp-bit-class-rewrite (second inner) nil nil))
                            (new-nan (fp-bit-class-rewrite nan-branch nil nil))
                            (res (if (equal tail found)
-                                    (if (fp-quiets-p nan-branch (if (eq to :f64) 51 22))
-                                        h
-                                        `(if ,new-test ,new-nan ,h))
+                                    (let ((q (if (eq to :f64) 51 22)))
+                                      ;; the host's own quiets it too (a single loaded and stored as a double does not)
+                                      (cond ((not (fp-quiets-p nan-branch q)) `(if ,new-test ,new-nan ,h))
+                                            ((fp-quiets-p (third h) q) h)
+                                            (t `(if ,new-test (logior ,h ,(ash 1 q)) ,h))))
                                     `(if ,new-test ,new-nan ,new-tail))))
                       (list (if wrapped `(wrap ,ow ,res) res))))))))))))
 
@@ -1545,6 +1547,81 @@
                   (merge-inv expr))))
           expr)))
 
+  (defun fp-join-nan-arms (expr)
+    "EXPR's nested first-NaN arms (IF (FNAN-P F a) (FQUIET F a) (IF (FNAN-P F b) (FQUIET F b) REST)) as one,
+     (IF (IF (FNAN-P F a) (FNAN-P F a) (FNAN-P F b)) (FQUIET F (IF (FNAN-P F a) a b)) REST): what FP-UNFOLD-FIRST-NAN undoes"
+    (let ((ops nil) (x expr) (fmt nil))
+      (loop while (and (consp x) (eq (car x) 'if) (= (length x) 4) (consp (second x)) (eq (car (second x)) 'fnan-p)
+                       (or (null fmt) (eq fmt (second (second x))))
+                       (equal (third x) `(fquiet ,@(cdr (second x)))))
+            do (setq fmt (second (second x))) (push (third (second x)) ops) (setq x (fourth x)))
+      (flet ((first-nan (last-form arm)
+               (reduce (lambda (v rest) `(if (fnan-p ,fmt ,v) ,(funcall arm v) ,rest)) (reverse (cdr ops))
+                       :from-end t :initial-value last-form)))
+        (if (cdr ops)
+            `(if ,(first-nan `(fnan-p ,fmt ,(car ops)) (lambda (v) `(fnan-p ,fmt ,v)))
+                 (fquiet ,fmt ,(first-nan (car ops) #'identity))
+                 ,x)
+            expr))))
+
+  (defun fp-nan-bits-p (x &optional (fmt :f64))
+    "the test, on X's bits, that X, of FMT, is a NaN (its magnitude above an infinity's)"
+    `(> (logand ,x ,(1- (ash 1 (float-sign-bit fmt)))) ,(if (eq fmt :f64) #x7FF0000000000000 #x7F800000)))
+
+  (defun fp-guest-operands (form)
+    "the operands of FORM, (OP :f64 or :f32 MODE . ARGS) of fadd fsub fmul fdiv (two), fsqrt (one) or ffma
+     (three), in guest NaN priority order (for ffma A*C + Y, (A B C) where B is Y un-negated);
+     nil for another form"
+    (when (and (consp form) (member (second form) '(:f64 :f32)) (keywordp (third form)))
+      (let ((args (cdddr form)) (sign (ash 1 (float-sign-bit (second form)))))
+        (case (car form)
+          ((fadd fsub fmul fdiv) (and (= (length args) 2) args))
+          (fsqrt (and (= (length args) 1) args))
+          (ffma (and (= (length args) 3)
+                     (destructuring-bind (a c y) args
+                       (list a
+                             (cond ((and (consp y) (eq (car y) 'fneg) (eq (second y) (second form))) (third y))
+                                   ((and (consp y) (eq (car y) 'logxor) (= (length y) 3) (eql (third y) sign))
+                                    (second y))
+                                   ((and (consp y) (eq (car y) 'logxor) (= (length y) 3) (eql (second y) sign))
+                                    (third y))
+                                   (t y))
+                             c))))
+          (t nil)))))
+
+  (defun fp-guest-nan-arm-p (simp-fn test nan ops mask &optional (fmt :f64))
+    "are TEST and NAN the first-NaN-quieted rule of OPS in order, cut to MASK's bits when MASK is given?"
+    (let* ((last-op (car (last ops)))
+           (any (reduce (lambda (x rest) `(if (fnan-p ,fmt ,x) (fnan-p ,fmt ,x) ,rest)) (butlast ops)
+                        :from-end t :initial-value `(fnan-p ,fmt ,last-op)))
+           (quiet `(fquiet ,fmt ,(reduce (lambda (x rest) `(if (fnan-p ,fmt ,x) ,x ,rest)) (butlast ops)
+                                         :from-end t :initial-value last-op))))
+      (and (equal (funcall simp-fn test) (funcall simp-fn any))
+           (member (funcall simp-fn nan)
+                   (if mask
+                       (list (funcall simp-fn `(logand ,quiet ,mask)))
+                       (list (funcall simp-fn quiet) (funcall simp-fn `(wrap ,(if (eq fmt :f64) 64 32) ,quiet))))
+                   :test #'equal)
+           t)))
+
+  (defun fp-nan-rule-value (op ops x ind nan-order q mask &optional (fmt :f64))
+    "the guest's value of OP on OPS (first NaN quieted, invalid giving Q) from a host's exact value X
+     whose invalid result is IND (and NaN order NAN-ORDER for ffma), cut to MASK's bits when MASK is set"
+    (flet ((is-nan (v) (if mask (fp-nan-bits-p v fmt) `(= ,v ,ind)))
+           (quieted (v) (if mask `(logand (logior ,v ,(ash 1 51)) ,mask) `(logior ,v ,(ash 1 (if (eq fmt :f64) 51 22))))))
+      (cond
+        ((and (eq op 'ffma) (eq nan-order :abc))
+         (destructuring-bind (a b c) ops
+           `(if ,(fp-nan-bits-p a fmt) ,x
+                (if ,(fp-nan-bits-p b fmt) ,(quieted b) (if (= ,x ,ind) (if ,(is-nan c) ,x ,q) ,x)))))
+        ;; the host's own choice: each NaN operand but the last read here, X the last's where it alone is one
+        ((eq nan-order :own)
+         (reduce (lambda (v rest) `(if ,(fp-nan-bits-p v fmt) ,(quieted v) ,rest)) (butlast ops) :from-end t
+                 :initial-value (if (eql ind q) x `(if (= ,x ,ind) (if ,(is-nan (car (last ops))) ,x ,q) ,x))))
+        (t `(if (= ,x ,ind)
+                ,(reduce (lambda (v rest) `(if ,(is-nan v) ,x ,rest)) ops :from-end t :initial-value q)
+                ,x)))))
+
   (defun fp-project-single-odd (expr)
     "Project a binary64 single-rounded-via-round-to-odd body (fcvt :f64 :f32 :rne (fcvt :f32 :f64 :rne
      <odd-op>)) and its :f64 NaN/invalid guards to canonical :f32 form (exact under single inputs/output)."
@@ -2133,7 +2210,10 @@
       (loop while (and (consp cur) (eq (car cur) 'if) (= (length cur) 4))
             do (setq ind (third cur) cur (fourth cur) n (1+ n)))
       (when (and (consp cur) (member (second cur) '(:f32 :f64)) (every (lambda (p) (free-mention-p (third b) (list p))) params))
-        (let* ((minmax (member (car cur) '(fmax fmin))) (args (if minmax (cddr cur) (cdddr cur))))
+        (let* ((minmax (member (car cur) '(fmax fmin)))
+               ;; a binary32 in a wider register: its parameter's low 32 bits
+               (args (mapcar (lambda (a) (if (and (consp a) (eq (car a) 'wrap) (eql (second a) 32)) (third a) a))
+                             (if minmax (cddr cur) (cdddr cur)))))
           (when (and (if minmax
                          (= n 1)
                          (and (= n 2) (integerp ind) (keywordp (third cur))
@@ -2158,6 +2238,32 @@
                    (<= (fifth c) (- half)) (>= (sixth c) (1- half)))
           ;; its parameter in the format's width already, as FP-ORDINARY-SPELL's operands are
           (list (list (first c) (second c) (third c) (1- half)) :params params :body (subst p (fourth c) body :test #'equal))))))
+
+  (defun fp-sentinel-cvt-parts (b param w)
+    "(FMT SIGNEDNESS PARAM ARG-WRAP B MODE W) of a host's B, PARAM, a FMT float, as an integer of W bits in a mode of its
+     own (toward zero: CVTTSD2SI; MXCSR's reset mode, to nearest: CVTSD2SI; an embedded rounding), a NaN's a sentinel: 2^(W-1)
+     for :signed and 2^W - 1 for :unsigned, out of range too; 2^(W-1) and, out of range, the bounds themselves for
+     :saturated (FCTIDZ; of a register, W 64). A lane's (CVTTPS2DQ's 32 bits) is as wide as its float. nil for another"
+    (when (and (consp b) (eq (car b) 'if) (= (length b) 4)
+               (consp (second b)) (eq (car (second b)) 'fnan-p) (= (length (second b)) 3)
+               (member (second (second b)) '(:f32 :f64)))
+      (let* ((fmt (second (second b))) (arg (third (second b))) (ind (third b)) (half (ash 1 (1- w)))
+             (arg-wrap (cond ((eq arg param) nil)
+                             ((and (consp arg) (eq (car arg) 'wrap) (integerp (second arg)) (eq (third arg) param)) (second arg))
+                             (t :bad))))
+        (labels ((find-cvt (x)
+                   (cond ((atom x) nil)
+                         ((and (eq (car x) 'fcvt-to-int) (= (length x) 6)) x)
+                         (t (some #'find-cvt (cdr x))))))
+          (let ((c (and (not (eq arg-wrap :bad)) (find-cvt b))))
+            (when (and c (eq (second c) fmt) (keywordp (third c)) (equal (fourth c) arg)
+                       (or (eql w 64) (eql w (if (eq fmt :f64) 64 32))))
+              (let ((signedness (cdr (assoc (list (fifth c) (sixth c) ind)
+                                            `(((,(- -1 half) ,half ,half) . :signed)
+                                              ((-1 ,(ash 1 w) ,(1- (ash 1 w))) . :unsigned)
+                                              ,@(and (eql w 64) `(((,(- half) ,(1- half) ,half) . :saturated))))
+                                            :test #'equal))))
+                (when signedness (list fmt signedness param arg-wrap b (third c) w)))))))))
 
   (defun fp-ordinary-writes (writes isa value-fn simp-fn &optional zero)
     "WRITES, an instruction's ((place . value) ...), as they are where its result is ordinary (above; ZERO: where
@@ -2720,7 +2826,8 @@
             byte-table-lookup-form byte-table-chunks vec-crypto-table-alternatives
             fp-lane-fma-rule-form fp-directed-fadd64-p fp-truncated-single-p
             fp-cmp-clean fp-strip-nan-guard fp-clean-wraps fp-invalid-guard fp-inject-invalid
-            fp-rm-keyword fp-canon-rm fp-unfold-first-nan fp-project-single-odd
+            fp-rm-keyword fp-canon-rm fp-unfold-first-nan fp-join-nan-arms fp-nan-bits-p fp-guest-operands fp-guest-nan-arm-p
+            fp-nan-rule-value fp-sentinel-cvt-parts fp-project-single-odd
             fp-fused-single-steps fp-fused-odd fp-odd-operation fp-fused-single fp-fused-odd-differences
             guest-split-trap-core fp-nan-fast-core fp-nan-fast-guard-writes fp-own-nan-entry fp-conversion-entry fp-ordinary-writes fp-ordinary-plans fp-flag-composed
             fp-vmap-lane-tiles fp-cheaper-variants fp-scalar-nan-fast-expr fp-prune-unused-seeds)

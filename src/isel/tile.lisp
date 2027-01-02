@@ -3668,7 +3668,7 @@
          (dolist (r (saturating-cvt-alternatives expr)) (push r out))
          (let* ((ic (if (and (consp expr) (eq (car expr) 'wrap) (= (length expr) 3)) (third expr) expr))
                 (iw (and (consp ic) (eq (car ic) 'int-to-f) (= (length ic) 4) (uwidth (fourth ic)))))
-           (dolist (r (ieee-cvt-alternatives expr iw)) (push (simp r) out)))
+           (dolist (r (ieee-cvt-alternatives expr iw #'host-cvt-in-range)) (push (simp r) out)))
          (dolist (r (division-alternatives expr #'uwidth)) (push r out))
          (when (and (eq (car expr) 'if) (= (length expr) 4)
                     (not (and (ieee-ordered-select-p expr) (tile-matches expr kind))))
@@ -3779,40 +3779,9 @@
   (defvar *trunc-cvt-tile-cache* nil "(tiles . entries): parsed sentinel-returning truncating FP->int tiles")
 
   (defun truncating-cvt-tile-info (tl)
-    "when TL is a 1-operand :i64 tile converting a FMT float to a 64-bit integer in a mode of its own
-     (toward zero: CVTTSD2SI; MXCSR's reset mode, to nearest: CVTSD2SI; an embedded rounding) with a
-     NaN/out-of-range sentinel (2^63 for :signed, 2^64-1 for :unsigned), return
-     (FMT SIGNEDNESS PARAM ARG-WRAP BODY MODE W); else nil. A lane tile of W bits (a lane kind: CVTTPS2DQ's
-     32-bit lanes) the same, its integer, sentinel and range of W bits, W the float's width"
-    (when (and (or (eq (getf tl :rkind) :i64) (lane-kind-width (getf tl :rkind))) (= (length (getf tl :params)) 1))
-      (let* ((b (getf tl :body)) (param (first (getf tl :params)))
-             (w (or (lane-kind-width (getf tl :rkind)) 64)))
-        (when (and (consp b) (eq (car b) 'if) (= (length b) 4)
-                   (consp (second b)) (eq (car (second b)) 'fnan-p) (= (length (second b)) 3)
-                   (member (second (second b)) '(:f32 :f64)))
-          (let* ((fmt (second (second b)))
-                 (arg (third (second b)))
-                 (ind (third b))
-                 (arg-wrap (cond ((eq arg param) nil)
-                                 ((and (consp arg) (eq (car arg) 'wrap) (integerp (second arg)) (eq (third arg) param))
-                                  (second arg))
-                                 (t :bad))))
-            (unless (eq arg-wrap :bad)
-              (labels ((find-cvt (x)
-                         (cond ((atom x) nil)
-                               ((and (eq (car x) 'fcvt-to-int) (= (length x) 6)) x)
-                               (t (some #'find-cvt (cdr x))))))
-                (let ((c (find-cvt b)))
-                  (when (and c (eq (second c) fmt) (keywordp (third c)) (equal (fourth c) arg)
-                             (or (eql w 64) (eql w (float-width fmt))))
-                    (let ((signedness
-                            (cond ((and (eql (fifth c) (- -1 (ash 1 (1- w)))) (eql (sixth c) (ash 1 (1- w)))
-                                        (eql ind (ash 1 (1- w))))
-                                   :signed)
-                                  ((and (eql (fifth c) -1) (eql (sixth c) (ash 1 w)) (eql ind (1- (ash 1 w))))
-                                   :unsigned))))
-                      (when signedness
-                        (list fmt signedness param arg-wrap b (third c) w))))))))))))
+    "core's FP-SENTINEL-CVT-PARTS of TL, a 1-operand :i64 tile (64 bits) or a lane one (its lane's), or nil"
+    (let ((w (or (lane-kind-width (getf tl :rkind)) (and (eq (getf tl :rkind) :i64) 64))))
+      (and w (= (length (getf tl :params)) 1) (fp-sentinel-cvt-parts (getf tl :body) (first (getf tl :params)) w))))
 
   (defun host-truncating-cvt-tiles ()
     "the parsed truncating float-to-int tiles of *TILE-SOURCE*, memoized per tile list"
@@ -3826,6 +3795,10 @@
     (loop for (tl-fmt sign param aw body mode w) in (host-truncating-cvt-tiles)
           when (and (eq tl-fmt fmt) (eq sign signedness) (eq mode rm) (eql w 64))
             collect (sublis `((,param . ,(simp (if (and aw (consp a) (eq (car a) 'wrap) (eql (second a) aw)) (third a) a)))) body)))
+
+  (defun host-cvt-in-range (fmt a)
+    "the host's conversion of A, a FMT value inside the signed 64-bit range, toward zero, or nil"
+    (first (append (host-cvt-values fmt :saturated :rtz a) (host-cvt-values fmt :signed :rtz a))))
 
   (defun saturating-cvt-alternatives (expr)
     "a FMT value converted to an integer in a mode RM, saturated to the signed or unsigned 64-bit range, 0
@@ -3843,14 +3816,17 @@
                  (nan `(> (logand ,bits ,(1- (ash 1 (1- w))))
                           ,(if (= w 64) #x7FF0000000000000 #x7F800000))))
             (when signedness
-              (loop for v in (host-cvt-values fmt signedness rm a)
+              (append
+               (and (eq signedness :signed)
+                    (loop for v in (host-cvt-values fmt :saturated rm a) collect `(if ,nan 0 ,v)))
+               (loop for v in (host-cvt-values fmt signedness rm a)
                     collect (if (eq signedness :signed)
                                 `(if (= ,v ,(ash 1 63))
                                      (if ,nan 0 (if (> ,bits ,(1- (ash 1 (1- w)))) ,(ash 1 63) ,(1- (ash 1 63))))
                                      ,v)
                                 `(if (= ,v ,(1- (ash 1 64)))
                                      (if (> ,bits ,(if (= w 64) #x7FF0000000000000 #x7F800000)) 0 ,(1- (ash 1 64)))
-                                     ,v)))))))))
+                                     ,v))))))))))
 
   (defun lane-saturating-cvt-alternatives (expr w)
     "a W-bit lane converted to an integer and saturated to W bits, scaled by a power of two or not (core's

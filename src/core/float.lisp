@@ -1185,11 +1185,14 @@
                                  (ieee-qnan-only-p (second e2) fmt b a))
                         (list (ieee-snan-flag-spell fmt a b tail)))))))))))))
 
-  (defun ieee-cvt-alternatives (expr &optional int-width)
-    "arch-neutral IEEE 754 integer<->float conversion decompositions for :f32 and :f64:
+  (defun ieee-cvt-alternatives (expr &optional int-width signed-fn)
+    "arch-neutral IEEE 754 integer<->float conversion decompositions for :f32 and :f64 (SIGNED-FN FMT A: the host's own
+     signed 64-bit :rtz conversion of an A inside its range, nil without one):
      1. Narrow signed-range saturating fcvt-to-int -> signed 64-bit fcvt-to-int clamped to [lo, hi].
      2. Unsigned 64-bit :rtz fcvt-to-int -> signed 64-bit fcvt-to-int via exponent-1 halving on [2^63, 2^64).
-     3. Unsigned <=64-bit int-to-f -> signed 64-bit int-to-f via sticky-bit halving and exponent+1 on [2^63, 2^64)."
+     3. Unsigned <=64-bit int-to-f -> signed 64-bit int-to-f via sticky-bit halving and exponent+1 on [2^63, 2^64).
+     4. Signed 64-bit int-to-f to :f32 -> to :f64, exact of I rounded to odd at bit 11 where |I| passes 2^53, then
+        narrowed once [BOLDO08]: the 24 bits kept and the two that round them lie above bit 11 there."
     (let* ((wrapped (and (consp expr) (eq (car expr) 'wrap) (= (length expr) 3) (integerp (second expr))))
            (w-out (and wrapped (second expr)))
            (c (if wrapped (third expr) expr))
@@ -1222,9 +1225,17 @@
                        (two64 (ash (+ bias 64) fb))
                        (bits `(wrap ,fw ,a))
                        (adj `(if (< ,bits ,two63) ,bits (wrap ,fw (- ,bits ,exp1))))
-                       (q `(wrap 64 (fcvt-to-int ,fmt :rtz ,adj ,min64 ,max64)))
+                       (q (or (and signed-fn (funcall signed-fn fmt adj)) `(wrap 64 (fcvt-to-int ,fmt :rtz ,adj ,min64 ,max64))))
                        (val `(if (< ,bits ,two63) ,q (wrap 64 (ash ,q 1)))))
                   (list `(if (> ,bits ,inf) 0 (if (>= ,bits ,two64) ,umax64 ,val)))))))))
+        ((and (consp c) (eq (car c) 'int-to-f) (= (length c) 4) (eq (second c) :f32) (keywordp (third c))
+              (or (null w-out) (eql w-out 32))
+              (consp (fourth c)) (eq (car (fourth c)) 'sext) (eql (second (fourth c)) 64))
+         (let* ((i (third (fourth c)))
+                (odd `(logand (logior ,i (+ (logand ,i 2047) 2047)) ,(- (ash 1 64) 2048)))
+                (src `(if (> (wrap 64 (+ (ash (sext 64 ,i) -53) 1)) 1) ,odd ,i))
+                (res `(fcvt :f32 :f64 ,(third c) (int-to-f :f64 :rne (sext 64 ,src)))))
+           (list (if wrapped `(wrap 32 ,res) res))))
         ((and (consp c) (eq (car c) 'int-to-f) (= (length c) 4) (member (second c) '(:f32 :f64))
               (member (third c) '(:rne :rtz :rdn :rup))
               (integerp int-width) (<= 1 int-width 64))
@@ -1477,6 +1488,7 @@
                            collect (let ((f f)) (cons op (lambda (y) (list 'wrap (second x) (funcall f y))))))))
           (fcvt-to-int (and (= (length x) 6) (at 3)))
           (fflags (and (eq (second x) 'fcvt-to-int) (= (length x) 7) (at 4)))
+          (fcvt (and (= (length x) 5) (funcall finite-p (fifth x) (third x)) (list (cons x #'identity))))
           ((fadd fsub fmul fdiv) (and (= (length x) 5) (funcall finite-p (fourth x) (second x))
                                       (funcall finite-p (fifth x) (second x) (and (eq (car x) 'fdiv) :nonzero))
                                       (list (cons x #'identity))))

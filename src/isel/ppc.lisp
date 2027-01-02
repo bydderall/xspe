@@ -412,7 +412,7 @@
             (when raw
               (let* ((p (first (ppc-fp-params insn raw)))
                      (r0 (sub-fpr raw (list p)))
-                     (b64 (simp (ppc-fold (if (= iw 32) `(wrap 32 ,r0) r0))))
+                     (b64 (ppc-fold (simp (if (= iw 32) `(wrap 32 ,r0) r0))))
                      (b32 (simp (subst :f32 :f64 b64))))
                 (dolist (pair (list (list name :f64 b64) (list (list :f32 name) :f32 b32)))
                   (push (list :op (first pair) :rkind :i64 :params (list p) :okinds (list (second pair))
