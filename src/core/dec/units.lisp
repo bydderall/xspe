@@ -2,68 +2,77 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; The linker lays the objects out in one order in every section, so a unit is a run of functions and a run of each
-;;;; section's data, and the runs of all the sections are in the same order. DEC-UNITS finds the most probable cut of the
-;;;; functions into runs. What tells one cut from another is a sum of log-likelihood ratios:
+;;;; section's data, and the runs of all the sections are in the same order. DEC-UNITS finds the most probable cut of
+;;;; the functions into runs. What tells one cut from another is a sum of log-likelihood ratios:
 ;;;;
-;;;;   * a NODE is a datum or a function that others use. Its PLACE is the function whose unit must own it: a function's is
-;;;;     itself, a datum's comes from the order of its section (DEC-UN-PLACES). Its users are in its unit, or anywhere
+;;;;   * a NODE is a datum or a function that others use. Its PLACE is the function whose unit must own it: a
+;;;;     function's is itself, a datum's comes from the order of its section (DEC-UN-PLACES). Its users are in its
+;;;;     unit, or anywhere
 ;;;;   * the padding before a function, when objects are aligned to more than functions are (DEC-UN-TEXT)
 ;;;;   * the alignment of a unit's first datum in each section (DEC-UN-ALIGN)
 ;;;;   * how many functions a unit has
 ;;;;
-;;;; Every term but the last is an ITEM: a weight that a unit has when it holds the functions LO to HI. So the sum for the
-;;;; units that end at one function grows by an addition a cell, and the dynamic programme (the best cut, [JACKSON05]) and
-;;;; the same with sums for maxima (each boundary's probability, [RABINER89]) take functions x longest unit steps. The
-;;;; probabilities are estimated from the program itself by expectation-maximisation [DEMPSTER77] in a few rounds, from
-;;;; the table *DEC-UN-PRIOR*, which DEC-UNITS-FIT makes from programs whose units are known.
+;;;; Every term but the last is an ITEM: a weight that a unit has when it holds the functions LO to HI. So the sum for
+;;;; the units that end at one function grows by an addition a cell, and the dynamic programme (the best cut,
+;;;; [JACKSON05]) and the same with sums for maxima (each boundary's probability, [RABINER89]) take functions x longest
+;;;; unit steps. The probabilities are estimated from the program itself by expectation-maximisation [DEMPSTER77]
+;;;; in a few rounds, from the table *DEC-UN-PRIOR*, which DEC-UNITS-FIT makes from programs whose units are known.
 ;;;;
-;;;; [JACKSON05] B. Jackson et al., "An Algorithm for Optimal Partitioning of Data on an Interval", IEEE Signal Processing
-;;;;   Letters 12(2), 2005, https://doi.org/10.1109/LSP.2001.838216
+;;;; [JACKSON05] B. Jackson et al., "An Algorithm for Optimal Partitioning of Data on an Interval", IEEE Signal
+;;;;   Processing Letters 12(2), 2005, https://doi.org/10.1109/LSP.2001.838216
 ;;;; [RABINER89] L. Rabiner, "A Tutorial on Hidden Markov Models and Selected Applications in Speech Recognition",
 ;;;;   Proceedings of the IEEE 77(2), 1989, https://doi.org/10.1109/5.18626
-;;;; [DEMPSTER77] A. Dempster, N. Laird, D. Rubin, "Maximum Likelihood from Incomplete Data via the EM Algorithm", Journal of
-;;;;   the Royal Statistical Society B 39(1), 1977, https://doi.org/10.1111/j.2517-6161.1977.tb01600.x
+;;;; [DEMPSTER77] A. Dempster, N. Laird, D. Rubin, "Maximum Likelihood from Incomplete Data via the EM Algorithm",
+;;;;   Journal of the Royal Statistical Society B 39(1), 1977, https://doi.org/10.1111/j.2517-6161.1977.tb01600.x
+;;;; [FREDMAN75] M. Fredman, "On Computing the Length of Longest Increasing Subsequences", Discrete Mathematics 11(1),
+;;;;   1975, https://doi.org/10.1016/0012-365X(75)90103-X
+;;;; [KARRER11] B. Karrer, M. Newman, "Stochastic Blockmodels and Community Structure in Networks", Physical Review E
+;;;;   83, 2011, https://doi.org/10.1103/PhysRevE.83.016107
 
 (in-package :core.dec)
 
 (defconstant +dec-un-longest+ 512)   ; the functions of the longest unit looked for: a longer one is cut
 (defconstant +dec-un-bins+ 10)       ; sizes 1, 2, 3-4, 5-8 ... 257-512
 (defconstant +dec-un-rounds+ 5)
+(defconstant +dec-un-block+ 16)      ; the functions of each unit of the cut that the rounds start from
 (defconstant +dec-un-orders+ 8)      ; runs of segments that each have the objects in order
-(defconstant +dec-un-near+ 32)       ; a user outside the unit is often in a unit beside it: this many functions away at most
+(defconstant +dec-un-near+ 32)       ; a user outside the unit is often in one beside it: so many functions away at most
 (defconstant +dec-un-weight+ 5040)   ; a datum's weight in its section's order, shared by its users
 
 ;;; ---- the probabilities -----------------------------------------------------------------------------------------
 
-;; what *DEC-UN-P* and its kin hold: six for each class of node (constant, written, zero, function), then four of the text
+;; what *DEC-UN-PRIOR* holds: six for each class of node (constant, written, zero, function), then four of the text. A
+;; program's own (*DEC-UN-P*) are six for each of its eight orders, six for its functions and the four
 (defconstant +dec-un-whole+ 0)       ; a node is private: every user is in its unit
 (defconstant +dec-un-inside+ 1)      ; one that is not: a user is in its unit all the same
 (defconstant +dec-un-close+ 2)       ; a user outside is near
 (defconstant +dec-un-next+ 3)        ; a datum's first user is the last datum's or comes soon after it
 (defconstant +dec-un-step+ 4)        ; ... and one function further on, again and again (geometric)
 (defconstant +dec-un-before+ 5)      ; a private function stands before its callers
-(defconstant +dec-un-loose+ 24)      ; an object that is not aligned as the objects are
-(defconstant +dec-un-lucky+ 25)      ; a function inside a unit that is, with padding no function needs
-(defconstant +dec-un-zero-out+ 26)   ; padding of zeros before a unit, and inside one
-(defconstant +dec-un-zero-in+ 27)
+(defconstant +dec-un-loose+ 54)      ; an object that is not aligned as the objects are
+(defconstant +dec-un-lucky+ 55)      ; a function inside a unit that is, with padding no function needs
+(defconstant +dec-un-zero-out+ 56)   ; padding of zeros before a unit, and inside one
+(defconstant +dec-un-zero-in+ 57)
 
-;; The means from which a program's own estimates start, and for how many observations each stands. They are fitted by
-;; DEC-UNITS-FIT: with the true units known each is a count over a count, and the two shares of *DEC-UN-TEMPER* are those
-;; that make the true cut most probable. These first ones are set by hand, from no program: they say what is likelier, and
-;; a program with a few hundred functions moves them to its own.
+;; The means from which a program's own estimates start, and for how many observations each stands. DEC-UNITS-FIT makes
+;; them from programs whose units are known: each is a count over a count, and the two shares of *DEC-UN-TEMPER* are
+;; those, of 1/8 1/4 1/2 1, that make the true cuts most probable. These are of nine x86-64 programs that Clang
+;; compiled, with the units of their debug data: six runs of 300 functions of the FreeBSD 15 kernel and three programs
+;; of 36 to 364 functions. Three things are set by hand, because those programs cannot tell: the padding (no object of
+;; theirs has more than a function), what stands before a private function (Clang writes it after its first caller,
+;; others in the source's order) and the units of more than 128 functions.
 (defmacro dec-un-rows (&rest rows)
   `'(,@(loop for r in rows append (mapcar (lambda (x) (float x 1d0)) r))))
-(declaim (type (simple-array double-float (28)) *dec-un-prior* *dec-un-strength* *dec-un-p* *dec-un-num* *dec-un-den*
-               *dec-un-fit-num* *dec-un-fit-den*)
+(declaim (type (simple-array double-float (28)) *dec-un-prior* *dec-un-strength* *dec-un-fit-num* *dec-un-fit-den*)
          (type (simple-array double-float (10)) *dec-un-size-prior* *dec-un-size-p* *dec-un-size-n* *dec-un-fit-size*)
          (type (simple-array double-float (2)) *dec-un-temper*))
 (defparameter *dec-un-prior*
   (make-array 28 :element-type 'double-float :initial-contents
-              (dec-un-rows (0.9 0.3 0.3 0.7 0.3 0.5)   ; constant: whole inside close next step before
-                           (0.6 0.4 0.3 0.4 0.4 0.5)   ; written
-                           (0.6 0.4 0.3 0.3 0.4 0.5)   ; zero
-                           (0.4 0.15 0.2 0.5 0.5 0.8)  ; function
-                           (0.02 0.01 0.5 0.5)))       ; text
+              (dec-un-rows (0.22 0.07 0.16 0.18 0.75 0.5)  ; constant: whole inside close next step before
+                           (0.36 0.51 0.11 0.43 0.53 0.5)  ; written
+                           (0.53 0.28 0.19 0.34 0.20 0.5)  ; zero
+                           (0.41 0.10 0.16 0.5 0.5 0.5)    ; function
+                           (0.02 0.01 0.5 0.5)))           ; text
   "the mean of each probability before the program is seen")
 (defparameter *dec-un-strength*
   (make-array 28 :element-type 'double-float :initial-contents
@@ -72,10 +81,10 @@
   "how many observations each stands for")
 (defparameter *dec-un-size-prior*
   (make-array 10 :element-type 'double-float :initial-contents
-              (dec-un-rows (0.1 0.1 0.16 0.21 0.2 0.13 0.06 0.025 0.01 0.005)))
+              (dec-un-rows (0.116 0.041 0.156 0.179 0.174 0.196 0.105 0.023 0.007 0.003)))
   "how often a unit has 1, 2, 3-4, 5-8 ... functions")
 (defparameter *dec-un-temper*
-  (make-array 2 :element-type 'double-float :initial-contents (dec-un-rows (1 1)))
+  (make-array 2 :element-type 'double-float :initial-contents (dec-un-rows (0.125 0.25)))
   "what share of the evidence of data and of calls counts: uses that come together are not independent")
 
 (defmacro dec-un-doubles (&rest name-length-doc)
@@ -91,24 +100,25 @@
                              ,doc))))
 
 (dec-un-doubles
- (*dec-un-p* 28 "the probabilities in use")
- (*dec-un-num* 28 "what the last cut counts for each, of ...")
- (*dec-un-den* 28 "... so many")
+ (*dec-un-p* 58 "the probabilities in use")
+ (*dec-un-num* 58 "what the last cut counts for each, of ...")
+ (*dec-un-den* 58 "... so many")
  (*dec-un-fit-num* 28 "the same over the programs of a fit")
  (*dec-un-fit-den* 28 "")
  (*dec-un-size-p* 10 "the sizes' probabilities in use")
  (*dec-un-size-n* 10 "how many units of each size the last round expects")
  (*dec-un-fit-size* 10 "")
- (*dec-un-fit-temper* 16 "the log-probability of the true cuts for each pair of shares")
+ (*dec-un-fit-temper* 16 "the log-probability of the true cuts for each pair of shares, 1/8 1/4 1/2 1 each")
  (*dec-un-size-w* 513 "log-probability of a unit of so many functions")
- (*dec-un-log* 513 "")
+ (*dec-un-log* 8192 "logarithms of whole numbers")
  (*dec-un-cut* 65536 "the padding's weight for a boundary after a function")
  (*dec-un-fwd* 65536 "log of the sum over the cuts of the functions up to this one")
  (*dec-un-bwd* 65536 "log of the sum over the cuts of those after it")
  (*dec-un-best* 65536 "the best cut's weight up to this one")
  (*dec-un-post* 65536 "the probability of a boundary after it")
  (*dec-un-cum* 65536 "items' weights by one of their ends")
- (*dec-un-cuml* 65536 "how often a logarithm of the size comes off, by the same end")
+ (*dec-un-cum-data* 65536 "how often the logarithm of the unit's uses of data comes off, by the same end")
+ (*dec-un-cum-call* 65536 "... and of its uses of functions")
  (*dec-un-own* 65536 "the weights that belong to a unit's start")
  (*dec-un-tmp* 513 "")
  (*dec-un-align-hit* 8 "an order's weight for a first datum that is aligned")
@@ -123,6 +133,9 @@
  (*dec-un-use-next* 1048576 "the next datum that the same function uses")
  (*dec-un-use-head* 65536 "a function's first")
  (*dec-un-hist* 65536 "")
+ (*dec-un-uses* 131072 "how many data the functions up to one use, then how many functions: an edge each")
+ (*dec-un-tail* 524289 "the least end of a rising run of each length")
+ (*dec-un-long* 1048578 "the longest rising run of the first so many data, and of the last from 524289 on")
  (*dec-un-in-order* 524289 "the data, each order's together and by address")
  (*dec-un-order-at* 9 "where each order starts in it")
  (*dec-un-order-q3* 8 "where three quarters of the uses of its last segment are over")
@@ -139,7 +152,8 @@
  (*dec-un-seen* 65536 "the padding after a function: 1 a boundary's, 2 none, 3 another segment's, 0 says nothing")
  (*dec-un-fill* 65536 "its bytes: 1 zeros, 2 others, 0 none"))
 (declaim (type (simple-array (signed-byte 64) (1048576)) *dec-un-sum* *dec-un-min*)
-         (type (unsigned-byte 32) *dec-un-orders* *dec-un-segment* *dec-un-precision* *dec-un-recall*) (type (unsigned-byte 8) *dec-un-use*)
+         (type (unsigned-byte 32) *dec-un-orders* *dec-un-segment* *dec-un-precision* *dec-un-recall*)
+         (type (unsigned-byte 8) *dec-un-use*)
          (type double-float *dec-un-true-weight*))
 (defparameter *dec-un-sum* (make-array 1048576 :element-type '(signed-byte 64) :initial-element 0))
 (defparameter *dec-un-min* (make-array 1048576 :element-type '(signed-byte 64) :initial-element 0))
@@ -154,7 +168,7 @@
 (define-soa (dec-un-node :conc-name dec-unn-) 589822
   (addr (unsigned-byte 64)) (at (unsigned-byte 32)) (n (unsigned-byte 32)) (place (unsigned-byte 32))
   (segment (unsigned-byte 32)) (rank (unsigned-byte 32)) (order (unsigned-byte 8)) (class (unsigned-byte 8)))
-;; LOG: the logarithm of the unit's size comes off, 1 with the share of data, 2 of calls. OWN: the unit starts at LO
+;; LOG: the logarithm of the unit's uses comes off, 1 of data, 2 of functions. OWN: the unit starts at LO
 (define-soa (dec-un-item :conc-name dec-uni-) 2097151
   (lo (unsigned-byte 32)) (hi (unsigned-byte 32)) (next-lo (unsigned-byte 32)) (next-hi (unsigned-byte 32))
   (log (unsigned-byte 8)) (own (unsigned-byte 8)) (w double-float))
@@ -164,13 +178,19 @@
   (unit (unsigned-byte 32)) (segment (unsigned-byte 32)) (next (unsigned-byte 32))
   (lo (unsigned-byte 64)) (hi (unsigned-byte 64)))
 
-(defmacro dec-un-prob (class which) `(aref *dec-un-p* (+ (* 6 ,class) ,which)))
-(defmacro dec-un-tally (class which hit of)
+;; ROW: a datum's order, 8 for a function
+(defmacro dec-un-row (v) `(if (= (dec-unn-class ,v) 3) 8 (dec-unn-order ,v)))
+(defmacro dec-un-prob (row which) `(aref *dec-un-p* (+ (* 6 ,row) ,which)))
+(defmacro dec-un-tally (row which hit of)
   "HIT more of OF more for a probability"
-  `(let ((k (+ (* 6 ,class) ,which)))
+  `(let ((k (+ (* 6 ,row) ,which)))
      (declare (type (unsigned-byte 32) k))
      (incf (aref *dec-un-num* k) ,hit)
      (incf (aref *dec-un-den* k) ,of)))
+;; KIND 0 data, 1 functions
+(defmacro dec-un-uses (kind first last)
+  "how many of them the functions FIRST to LAST use, each function's each once"
+  `(- (aref *dec-un-uses* (+ (* 65536 ,kind) ,last)) (aref *dec-un-uses* (+ (* 65536 ,kind) ,first -1))))
 (defmacro dec-un-split (order c) `(aref *dec-un-split* (+ (* 65536 ,order) ,c)))
 
 ;;; ---- nodes and their users ---------------------------------------------------------------------------------------
@@ -243,8 +263,8 @@
          (when (/= (aref *dec-un-user* (+ (dec-unn-at a) k)) (aref *dec-un-user* (+ (dec-unn-at b) k))) (return nil)))))
 
 (defun dec-un-nodes ()
-  "a node for each function and each datum that a function uses, its users each once. A datum with the very users of the one
-   before it is taken for a part of the same object: its uses say nothing new"
+  "a node for each function and each datum that a function uses, its users each once. A datum with the very users of
+   the one before it is taken for a part of the same object: its uses say nothing new"
   (dec-unn-reset)
   (let ((n (dec-un-edges)) (i 0) (top 0) (f 1) (segment 0) (before 0))
     (declare (type (unsigned-byte 32) n i top f segment before))
@@ -278,9 +298,63 @@
                     (setq before v)))))))))
   nil)
 
+(defun dec-un-rising (base n back)
+  "for the first K of the N data from BASE, the length of the longest run of them, others left out, whose first users
+   never go back, into *DEC-UN-LONG* at K; BACK 1: for the data from K on [FREDMAN75]"
+  (declare (type (unsigned-byte 32) base n) (type (unsigned-byte 8) back))
+  (let ((top 0) (at (if (= back 1) 524289 0)))
+    (declare (type (unsigned-byte 32) top at))
+    (setf (aref *dec-un-long* (+ at (if (= back 1) n 0))) 0)
+    (dotimes (k n)
+      (let* ((v (aref *dec-un-in-order* (+ base (if (= back 1) (- n 1 k) k)))) (u (aref *dec-un-user* (dec-unn-at v)))
+             (x (if (= back 1) (- 65536 u) u)) (lo 0) (hi top))
+        (declare (type (unsigned-byte 32) v u x lo hi))
+        ;; the first run's end that is greater than X
+        (loop
+          (when (>= lo hi) (return))
+          (let ((m (ash (+ lo hi) -1)))
+            (declare (type (unsigned-byte 32) m))
+            (if (<= (aref *dec-un-tail* m) x) (setq lo (1+ m)) (setq hi m))))
+        (setf (aref *dec-un-tail* lo) x)
+        (when (= lo top) (incf top))
+        (setf (aref *dec-un-long* (+ at (if (= back 1) (- n 1 k) (1+ k)))) top))))
+  nil)
+
+(defun dec-un-split-orders ()
+  "a linker puts the sections of one kind of every object after those of another in one segment (the merged strings, the
+   constants of 16 bytes): each kind has the objects in order once more. An order is cut in two where the two halves
+   have longer rising runs of users than the whole, by more than chance gives: a run of M in no order has one of 2
+   sqrt(M)"
+  (let ((o 0))
+    (declare (type (unsigned-byte 32) o))
+    (loop
+      (when (or (>= o *dec-un-orders*) (= *dec-un-orders* +dec-un-orders+)) (return))
+      (let* ((base (aref *dec-un-order-at* o)) (n (- (aref *dec-un-order-at* (1+ o)) base)) (most 0) (cut 0))
+        (declare (type (unsigned-byte 32) base n most cut))
+        (dec-un-rising base n 0)
+        (dec-un-rising base n 1)
+        (loop for k of-type (unsigned-byte 32) from 1 below n
+              do (let ((x (+ (aref *dec-un-long* k) (aref *dec-un-long* (+ 524289 k)))))
+                   (declare (type (unsigned-byte 32) x))
+                   (when (> x most) (setq most x cut k))))
+        (if (and (> cut 0)
+                 (> (float (- most (min most (aref *dec-un-long* n))) 1d0) (+ 8d0 (* 1.25d0 (sqrt (float n 1d0))))))
+            (progn
+              (loop for q of-type (unsigned-byte 32) from *dec-un-orders* above o
+                    do (setf (aref *dec-un-order-at* (1+ q)) (aref *dec-un-order-at* q)
+                             (aref *dec-un-order-class* q) (aref *dec-un-order-class* (1- q))))
+              (setf (aref *dec-un-order-at* (1+ o)) (+ base cut))
+              (incf *dec-un-orders*)) ; the first half may have another cut
+            (incf o))))
+    (dotimes (q *dec-un-orders*)
+      (loop for k of-type (unsigned-byte 32) from (aref *dec-un-order-at* q) below (aref *dec-un-order-at* (1+ q))
+            do (setf (dec-unn-order (aref *dec-un-in-order* k)) q))))
+  nil)
+
 (defun dec-un-order-segments ()
-  "the data in orders: a segment goes on with an order of its class if the functions that use it come after those that use
-   that order's last one, as an overlay's do; a second segment for the same functions (small data) is an order of its own"
+  "the data in orders: a segment goes on with an order of its class if the functions that use it come after those that
+   use that order's last one, as an overlay's do; a second segment for the same functions (small data) is an order of
+   its own"
   (let ((v 1) (n (df-count)) (many (dec-unn-count)))
     (declare (type (unsigned-byte 32) v n many))
     (setq *dec-un-orders* 0)
@@ -338,10 +412,11 @@
            (aref *dec-un-min* ,i) (min (aref *dec-un-min* l) (+ (aref *dec-un-sum* l) (aref *dec-un-min* (1+ l)))))))
 
 (defun dec-un-places ()
-  "*DEC-UN-SPLIT* and the data's places. If a boundary is after function C, the order splits at one datum: those before it are
-   for the functions up to C. The split is where the fewest uses are on the wrong side, each datum's users sharing one
-   weight, so that data used from everywhere move nothing. It never goes back as C grows, so a datum's place is the first
-   C whose split is after it. A tree of sums of prefixes has the least one after each change in log steps"
+  "*DEC-UN-SPLIT* and the data's places. If a boundary is after function C, the order splits at one datum: those before
+   it are for the functions up to C. The split is where the fewest uses are on the wrong side, each datum's users
+   sharing one weight, so that data used from everywhere move nothing. It never goes back as C grows, so a datum's
+   place is the first C whose split is after it. A tree of sums of prefixes has the least one after each change in log
+   steps"
   (let ((n (df-count)))
     (declare (type (unsigned-byte 32) n))
     (loop for f of-type (unsigned-byte 32) from 0 to n do (setf (aref *dec-un-use-head* f) 0))
@@ -402,8 +477,8 @@
     (logand (wrap 64 (+ x (1- a))) (logxor #xFFFFFFFFFFFFFFFF (1- a)))))
 
 (defun dec-un-junction (c inner outer)
-  "what the start of the function after C tells, if functions are aligned to 2^INNER and objects to 2^OUTER: 1 it has the
-   padding of an object, 2 only a function's, 0 they are the same or it has neither"
+  "what the start of the function after C tells, if functions are aligned to 2^INNER and objects to 2^OUTER: 1 it has
+   the padding of an object, 2 only a function's, 0 they are the same or it has neither"
   (declare (type (unsigned-byte 32) c) (type (unsigned-byte 8) inner outer))
   (let* ((end (wrap 64 (+ (df-addr c) (df-size c)))) (start (df-addr (1+ c))) (near (dec-un-round-up end inner)))
     (declare (type (unsigned-byte 64) end start near))
@@ -412,8 +487,9 @@
           (t 0))))
 
 (defun dec-un-text ()
-  "*DEC-UN-SEEN* and *DEC-UN-FILL* of each function. What functions are aligned to is what (almost) all of them are; what
-   objects are, the one that explains the most starts at the least cost: every start is then an object's or a function's"
+  "*DEC-UN-SEEN* and *DEC-UN-FILL* of each function. What functions are aligned to is what (almost) all of them are;
+   what objects are, the one that explains the most starts at the least cost: every start is then an object's or a
+   function's"
   (let ((n (df-count)) (inner 0) (outer 0) (cost 0d0))
     (declare (type (unsigned-byte 32) n) (type (unsigned-byte 8) inner outer) (type double-float cost))
     (loop for a of-type (unsigned-byte 8) from 1 to 8
@@ -486,7 +562,8 @@
   nil)
 
 (defun dec-un-step-of (v)
-  "how many functions after the first user of the datum before V its own first user comes, 65535: before it, or no datum is"
+  "how many functions after the first user of the datum before V its own first user comes, 65535: before it, or no
+   datum is"
   (declare (type (unsigned-byte 32) v))
   (if (or (= (dec-unn-class v) 3) (= (dec-unn-order v) 255)
           (= (dec-unn-rank v) (aref *dec-un-order-at* (dec-unn-order v))))
@@ -502,42 +579,69 @@
     (declare (type double-float r))
     (dotimes (k (min n 64) r) (setq r (* r x)))))
 
-(defun dec-un-far (class f place n)
-  "the probability that a user outside the unit of a node at PLACE is F, of N"
-  (declare (type (unsigned-byte 8) class) (type (unsigned-byte 32) f place n))
-  (let ((close (dec-un-prob class +dec-un-close+)) (d (if (> f place) (- f place) (- place f))))
-    (declare (type double-float close) (type (unsigned-byte 32) d))
-    (+ (/ (- 1d0 close) (float n 1d0)) (if (<= d +dec-un-near+) (/ close (float (* 2 +dec-un-near+) 1d0)) 0d0))))
+(defun dec-un-count-uses ()
+  "*DEC-UN-USES*"
+  (let ((n (df-count)))
+    (declare (type (unsigned-byte 32) n))
+    (dotimes (kind 2)
+      (loop for f of-type (unsigned-byte 32) from 0 to n do (setf (aref *dec-un-uses* (+ (* 65536 kind) f)) 0)))
+    (loop for v of-type (unsigned-byte 32) from 1 to (dec-unn-count)
+          do (when (/= (dec-unn-place v) 0)
+               (let ((at (if (= (dec-unn-class v) 3) 65536 0)))
+                 (declare (type (unsigned-byte 32) at))
+                 (dotimes (k (dec-unn-n v))
+                   (incf (aref *dec-un-uses* (+ at (aref *dec-un-user* (+ (dec-unn-at v) k)))))))))
+    (dotimes (kind 2)
+      (loop for f of-type (unsigned-byte 32) from 1 to n
+            do (incf (aref *dec-un-uses* (+ (* 65536 kind) f)) (aref *dec-un-uses* (+ (* 65536 kind) f -1))))))
+  nil)
+
+(defun dec-un-far (row f place)
+  "the probability that a user outside the unit of a node at PLACE is F, over how many nodes F uses: one that uses many
+   is any node's user the more often [KARRER11]"
+  (declare (type (unsigned-byte 8) row) (type (unsigned-byte 32) f place))
+  (let* ((close (dec-un-prob row +dec-un-close+)) (d (if (> f place) (- f place) (- place f))) (n (df-count))
+         (kind (if (= row 8) 1 0)) (all (float (dec-un-uses kind 1 n) 1d0)))
+    (declare (type double-float close all) (type (unsigned-byte 32) d n kind))
+    (+ (/ (- 1d0 close) all)
+       (if (<= d +dec-un-near+)
+           (/ close (float (dec-un-uses kind (if (> place +dec-un-near+) (- place +dec-un-near+) 1)
+                                        (min n (+ place +dec-un-near+)))
+                           1d0))
+           0d0))))
 
 (defun dec-un-node-items (v size)
-  "the items of node V: one for each user, which is in V's unit or not, and one for all of them in it. SIZE: a unit's mean"
+  "the items of node V: one for each user, which is in V's unit or not, and one for all of them in it. SIZE: how many
+   data the functions of a mean unit use"
   (declare (type (unsigned-byte 32) v) (type double-float size))
-  (let* ((class (dec-unn-class v)) (place (dec-unn-place v)) (n (df-count)) (many (dec-unn-n v)) (at (dec-unn-at v))
-         (share (aref *dec-un-temper* (if (= class 3) 1 0))) (log (if (= class 3) 2 1))
-         (whole (dec-un-prob class +dec-un-whole+)) (inside (dec-un-prob class +dec-un-inside+))
-         (odds (log (/ inside (- 1d0 inside)))) (next (dec-un-prob class +dec-un-next+))
+  (let* ((class (dec-unn-class v)) (row (dec-un-row v)) (place (dec-unn-place v)) (many (dec-unn-n v))
+         (at (dec-unn-at v)) (share (aref *dec-un-temper* (if (= class 3) 1 0))) (log (if (= class 3) 2 1))
+         (whole (dec-un-prob row +dec-un-whole+)) (inside (dec-un-prob row +dec-un-inside+))
+         (odds (log (/ inside (- 1d0 inside)))) (next (dec-un-prob row +dec-un-next+))
          (step (dec-un-step-of v)) (lo place) (hi place))
-    (declare (type (unsigned-byte 8) class log) (type (unsigned-byte 32) place n many at step lo hi)
+    (declare (type (unsigned-byte 8) class row log) (type (unsigned-byte 32) place many at step lo hi)
              (type double-float share whole inside odds next))
     (dotimes (k many)
-      (let* ((f (aref *dec-un-user* (+ at k))) (w (- odds (log (dec-un-far class f place n)))) (size-log log))
+      (let* ((f (aref *dec-un-user* (+ at k))) (w (- odds (log (dec-un-far row f place)))) (size-log log))
         (declare (type (unsigned-byte 32) f) (type double-float w) (type (unsigned-byte 8) size-log))
         (setq lo (min lo f) hi (max hi f))
         ;; a datum's first user: the one that the order of the data foretells, or any of the unit
         (when (and (= k 0) (/= class 3))
           (let ((told (if (= step 65535)
                           0d0
-                          (* next (- 1d0 (dec-un-prob class +dec-un-step+))
-                             (dec-un-power (dec-un-prob class +dec-un-step+) step))))
+                          (* next (- 1d0 (dec-un-prob row +dec-un-step+))
+                             (dec-un-power (dec-un-prob row +dec-un-step+) step))))
                 (any (/ (- 1d0 next) size)))
             (declare (type double-float told any))
+            (setq told (/ told (float (dec-un-uses 0 f f) 1d0))) ; as the others: over how many it uses
             (if (> told any)
                 (progn (incf w (log (+ told any))) (setq size-log 0))
                 (incf w (log (- 1d0 next))))))
         (dec-un-item (min f place) (max f place) (* share w) size-log 0)))
     (when (< (- hi lo) +dec-un-longest+)
-      (let* ((before (dec-un-prob class +dec-un-before+))
-             (x (- (log (/ (* whole (if (= class 3) (* 2d0 (if (= lo place) before (- 1d0 before))) 1d0)) (- 1d0 whole)))
+      (let* ((before (dec-un-prob row +dec-un-before+))
+             (x (- (log (/ (* whole (if (= class 3) (* 2d0 (if (= lo place) before (- 1d0 before))) 1d0))
+                           (- 1d0 whole)))
                    (* (float many 1d0) (log inside)))))
         (declare (type double-float before x))
         (dec-un-item lo hi (* share (if (> x 40d0) x (log (+ 1d0 (exp x))))) 0 0))))
@@ -551,6 +655,7 @@
     (loop for f of-type (unsigned-byte 32) from 0 to n do (setf (aref *dec-un-by-lo* f) 0 (aref *dec-un-by-hi* f) 0))
     (dotimes (b +dec-un-bins+)
       (incf size (* (aref *dec-un-size-p* b) (if (= b 0) 1d0 (* 0.75d0 (float (ash 1 b) 1d0))))))
+    (setq size (max 1d0 (/ (* size (float (dec-un-uses 0 1 n) 1d0)) (float n 1d0))))
     (loop for v of-type (unsigned-byte 32) from 1 to (dec-unn-count)
           do (when (if (= (dec-unn-class v) 3)
                        (logtest *dec-un-use* 2)
@@ -579,13 +684,27 @@
   (min (1- +dec-un-bins+) (integer-length (1- size))))
 
 (defun dec-un-size-logs ()
+  (loop for k of-type (unsigned-byte 32) from 1 below 8192 do (setf (aref *dec-un-log* k) (log (float k 1d0))))
   (loop for s of-type (unsigned-byte 32) from 1 to +dec-un-longest+
         do (let ((b (dec-un-bin s)))
              (declare (type (unsigned-byte 32) b))
-             (setf (aref *dec-un-log* s) (log (float s 1d0))
-                   (aref *dec-un-size-w* s)
+             (setf (aref *dec-un-size-w* s)
                    (log (/ (aref *dec-un-size-p* b) (if (= b 0) 1d0 (float (ash 1 (1- b)) 1d0)))))))
   nil)
+
+(defun dec-un-ln (x)
+  "the logarithm of X, to four digits; 0 for 0"
+  (declare (type (unsigned-byte 32) x))
+  (if (< x 8192)
+      (aref *dec-un-log* x)
+      (let ((k (- (integer-length x) 13)))
+        (declare (type (unsigned-byte 32) k))
+        (+ (aref *dec-un-log* (ash x (- k))) (* 0.6931471805599453d0 (float k 1d0))))))
+
+(defmacro dec-un-logs (i j)
+  "what comes off for the unit I to J: DATA and CALLS logarithms of its uses"
+  `(+ (if (= data 0d0) 0d0 (* data (dec-un-ln (dec-un-uses 0 ,i ,j))))
+      (if (= calls 0d0) 0d0 (* calls (dec-un-ln (dec-un-uses 1 ,i ,j))))))
 
 (defmacro dec-un-add-items (from next at n)
   "the items of a chain, each into the sums at its other end"
@@ -599,14 +718,16 @@
            (if (= (dec-uni-own x) 1)
                (incf (aref *dec-un-own* e) (dec-uni-w x))
                (incf (aref *dec-un-cum* e) (dec-uni-w x)))
-           (when (/= (dec-uni-log x) 0)
-             (incf (aref *dec-un-cuml* e) (aref *dec-un-temper* (1- (dec-uni-log x)))))))
+           (case (dec-uni-log x)
+             (1 (incf (aref *dec-un-cum-data* e) (aref *dec-un-temper* 0)))
+             (2 (incf (aref *dec-un-cum-call* e) (aref *dec-un-temper* 1))))))
        (setq x (,next x)))))
 
 (defun dec-un-clear (n)
   (declare (type (unsigned-byte 32) n))
   (loop for f of-type (unsigned-byte 32) from 0 to n
-        do (setf (aref *dec-un-cum* f) 0d0 (aref *dec-un-cuml* f) 0d0 (aref *dec-un-own* f) 0d0))
+        do (setf (aref *dec-un-cum* f) 0d0 (aref *dec-un-cum-data* f) 0d0 (aref *dec-un-cum-call* f) 0d0
+                 (aref *dec-un-own* f) 0d0))
   nil)
 
 (defun dec-un-log-sum (n most)
@@ -621,8 +742,8 @@
     (+ most (log sum))))
 
 (defun dec-un-forward (true)
-  "the best cut and the sum over all cuts, function by function -> log of the sum. TRUE 1: what the cut of *DEC-UN-FIRST*
-   and *DEC-UN-LAST* weighs, too"
+  "the best cut and the sum over all cuts, function by function -> log of the sum. TRUE 1: what the cut of
+   *DEC-UN-FIRST* and *DEC-UN-LAST* weighs, too"
   (declare (type (unsigned-byte 8) true))
   (let ((n (df-count)))
     (declare (type (unsigned-byte 32) n))
@@ -632,14 +753,15 @@
     (setf (aref *dec-un-fwd* 0) 0d0 (aref *dec-un-best* 0) 0d0)
     (loop for j of-type (unsigned-byte 32) from 1 to n
           do (dec-un-add-items (aref *dec-un-by-hi* j) dec-uni-next-hi (dec-uni-lo x) j)
-             (let ((w 0d0) (logs 0d0) (most -1d300) (best -1d300) (back j) (cells (min j +dec-un-longest+)))
-               (declare (type double-float w logs most best) (type (unsigned-byte 32) back cells))
+             (let ((w 0d0) (data 0d0) (calls 0d0) (most -1d300) (best -1d300) (back j) (cells (min j +dec-un-longest+)))
+               (declare (type double-float w data calls most best) (type (unsigned-byte 32) back cells))
                (dotimes (k cells)
                  (let* ((i (- j k)) (s 0d0))
                    (declare (type (unsigned-byte 32) i) (type double-float s))
                    (incf w (aref *dec-un-cum* i))
-                   (incf logs (aref *dec-un-cuml* i))
-                   (setq s (+ (- w (* logs (aref *dec-un-log* (1+ k)))) (aref *dec-un-size-w* (1+ k))
+                   (incf data (aref *dec-un-cum-data* i))
+                   (incf calls (aref *dec-un-cum-call* i))
+                   (setq s (+ (- w (dec-un-logs i j)) (aref *dec-un-size-w* (1+ k))
                               (aref *dec-un-cut* (1- i)) (aref *dec-un-own* i)))
                    (when (and (= true 1) (= (aref *dec-un-last* j) j) (= (aref *dec-un-first* j) i))
                      (incf *dec-un-true-weight* s))
@@ -654,7 +776,8 @@
     (aref *dec-un-fwd* n)))
 
 (defun dec-un-backward (all)
-  "after DEC-UN-FORWARD gave ALL: each boundary's probability (*DEC-UN-POST*), and how many units of each size to expect"
+  "after DEC-UN-FORWARD gave ALL: each boundary's probability (*DEC-UN-POST*), and how many units of each size to
+   expect"
   (declare (type double-float all))
   (let ((n (df-count)))
     (declare (type (unsigned-byte 32) n))
@@ -663,16 +786,17 @@
     (setf (aref *dec-un-bwd* n) 0d0)
     (loop for i of-type (unsigned-byte 32) from n above 0
           do (dec-un-add-items (aref *dec-un-by-lo* i) dec-uni-next-lo (dec-uni-hi x) n)
-             (let ((w 0d0) (logs 0d0) (most -1d300) (cells (min (1+ (- n i)) +dec-un-longest+))
+             (let ((w 0d0) (data 0d0) (calls 0d0) (most -1d300) (cells (min (1+ (- n i)) +dec-un-longest+))
                    (start (+ (aref *dec-un-fwd* (1- i)) (- all))))
-               (declare (type double-float w logs most start) (type (unsigned-byte 32) cells))
+               (declare (type double-float w data calls most start) (type (unsigned-byte 32) cells))
                (dotimes (k cells)
                  (let* ((j (+ i k)) (s 0d0))
                    (declare (type (unsigned-byte 32) j) (type double-float s))
                    (incf w (+ (aref *dec-un-cum* j) (aref *dec-un-own* j)))
                    (setf (aref *dec-un-own* j) 0d0)
-                   (incf logs (aref *dec-un-cuml* j))
-                   (setq s (+ (- w (* logs (aref *dec-un-log* (1+ k)))) (aref *dec-un-size-w* (1+ k))
+                   (incf data (aref *dec-un-cum-data* j))
+                   (incf calls (aref *dec-un-cum-call* j))
+                   (setq s (+ (- w (dec-un-logs i j)) (aref *dec-un-size-w* (1+ k))
                               (aref *dec-un-cut* (1- i)) (aref *dec-un-bwd* j)))
                    (setf (aref *dec-un-tmp* k) s)
                    (when (> s most) (setq most s))
@@ -699,10 +823,11 @@
 
 (defun dec-un-count-node (v)
   (declare (type (unsigned-byte 32) v))
-  (let* ((class (dec-unn-class v)) (place (dec-unn-place v)) (many (dec-unn-n v)) (at (dec-unn-at v)) (in 0) (near 0)
+  (let* ((class (dec-unn-class v)) (row (dec-un-row v)) (place (dec-unn-place v)) (many (dec-unn-n v))
+         (at (dec-unn-at v)) (in 0) (near 0)
          (first (aref *dec-un-first* place)) (last (aref *dec-un-last* place))
-         (whole (dec-un-prob class +dec-un-whole+)) (inside (dec-un-prob class +dec-un-inside+)) (private 0d0))
-    (declare (type (unsigned-byte 8) class) (type (unsigned-byte 32) place many at in near first last)
+         (whole (dec-un-prob row +dec-un-whole+)) (inside (dec-un-prob row +dec-un-inside+)) (private 0d0))
+    (declare (type (unsigned-byte 8) class row) (type (unsigned-byte 32) place many at in near first last)
              (type double-float whole inside private))
     (dotimes (k many)
       (let ((f (aref *dec-un-user* (+ at k))))
@@ -710,31 +835,32 @@
         (cond ((and (>= f first) (<= f last)) (incf in))
               ((<= (if (> f place) (- f place) (- place f)) +dec-un-near+) (incf near)))))
     (when (= in many)
-      (let ((before (= (min place (aref *dec-un-user* at)) place)) (p (dec-un-prob class +dec-un-before+)))
+      (let ((before (= (min place (aref *dec-un-user* at)) place)) (p (dec-un-prob row +dec-un-before+)))
         (declare (type double-float p))
         (when (= class 3) (setq whole (* whole 2d0 (if before p (- 1d0 p)))))
-        (setq private (/ whole (+ whole (* (- 1d0 (dec-un-prob class +dec-un-whole+)) (dec-un-power inside many)))))
-        (when (= class 3) (dec-un-tally class +dec-un-before+ (if before private 0d0) private))))
-    (dec-un-tally class +dec-un-whole+ private 1d0)
-    (dec-un-tally class +dec-un-inside+ (* (- 1d0 private) (float in 1d0)) (* (- 1d0 private) (float many 1d0)))
-    (when (< in many) (dec-un-tally class +dec-un-close+ (float near 1d0) (float (- many in) 1d0)))
+        (setq private (/ whole (+ whole (* (- 1d0 (dec-un-prob row +dec-un-whole+)) (dec-un-power inside many)))))
+        (when (= class 3) (dec-un-tally row +dec-un-before+ (if before private 0d0) private))))
+    (dec-un-tally row +dec-un-whole+ private 1d0)
+    (dec-un-tally row +dec-un-inside+ (* (- 1d0 private) (float in 1d0)) (* (- 1d0 private) (float many 1d0)))
+    (when (< in many) (dec-un-tally row +dec-un-close+ (float near 1d0) (float (- many in) 1d0)))
     (let ((f (aref *dec-un-user* at)) (step (dec-un-step-of v)))
       (declare (type (unsigned-byte 32) f step))
       (when (and (/= class 3) (>= f first) (<= f last) (> (dec-unn-rank v) (aref *dec-un-order-at* (dec-unn-order v))))
         (let ((a (aref *dec-un-user* (dec-unn-at (aref *dec-un-in-order* (1- (dec-unn-rank v)))))) (told 0d0)
-              (next (dec-un-prob class +dec-un-next+)) (on (dec-un-prob class +dec-un-step+)))
+              (next (dec-un-prob row +dec-un-next+)) (on (dec-un-prob row +dec-un-step+)))
           (declare (type (unsigned-byte 32) a) (type double-float told next on))
           (when (and (>= a first) (<= a last) (< first last)) ; in a unit of one function every user is the next one
             (when (/= step 65535)
               (setq told (* next (- 1d0 on) (dec-un-power on step))
-                    told (/ told (+ told (/ (- 1d0 next) (float (1+ (- last first)) 1d0)))))
-              (dec-un-tally class +dec-un-step+ (* told (float step 1d0)) (* told (float (1+ step) 1d0))))
-            (dec-un-tally class +dec-un-next+ told 1d0))))))
+                    told (/ told (+ told (/ (* (- 1d0 next) (float (dec-un-uses 0 f f) 1d0))
+                                           (float (dec-un-uses 0 first last) 1d0)))))
+              (dec-un-tally row +dec-un-step+ (* told (float step 1d0)) (* told (float (1+ step) 1d0))))
+            (dec-un-tally row +dec-un-next+ told 1d0))))))
   nil)
 
 (defun dec-un-count ()
   "*DEC-UN-NUM* and *DEC-UN-DEN*: the nodes' by the cut of *DEC-UN-FIRST*, the padding's by *DEC-UN-POST*"
-  (dotimes (k 28) (setf (aref *dec-un-num* k) 0d0 (aref *dec-un-den* k) 0d0))
+  (dotimes (k 58) (setf (aref *dec-un-num* k) 0d0 (aref *dec-un-den* k) 0d0))
   (loop for v of-type (unsigned-byte 32) from 1 to (dec-unn-count)
         do (when (/= (dec-unn-place v) 0) (dec-un-count-node v)))
   (loop for c of-type (unsigned-byte 32) from 1 below (df-count)
@@ -748,15 +874,22 @@
                (dec-un-tally 0 +dec-un-zero-in+ (if (= fill 1) (- 1d0 p) 0d0) (- 1d0 p)))))
   nil)
 
+(defun dec-un-mean-of (k)
+  "where *DEC-UN-PRIOR* has the mean of a program's probability K: its order's class's"
+  (declare (type (unsigned-byte 32) k))
+  (cond ((>= k 48) (- k 30))
+        ((< (floor k 6) *dec-un-orders*) (+ (* 6 (aref *dec-un-order-class* (floor k 6))) (mod k 6)))
+        (t (mod k 6))))
+
 (defun dec-un-estimate ()
   "the probabilities from the last counts and the table"
   (let ((all 20d0))
     (declare (type double-float all))
-    (dotimes (k 28)
-      (let ((s (aref *dec-un-strength* k)))
-        (declare (type double-float s))
+    (dotimes (k 58)
+      (let* ((m (dec-un-mean-of k)) (s (aref *dec-un-strength* m)))
+        (declare (type (unsigned-byte 32) m) (type double-float s))
         (setf (aref *dec-un-p* k)
-              (min 0.9999d0 (max 0.0001d0 (/ (+ (aref *dec-un-num* k) (* s (aref *dec-un-prior* k)))
+              (min 0.9999d0 (max 0.0001d0 (/ (+ (aref *dec-un-num* k) (* s (aref *dec-un-prior* m)))
                                              (+ (aref *dec-un-den* k) s)))))))
     (dotimes (b +dec-un-bins+) (incf all (aref *dec-un-size-n* b)))
     (dotimes (b +dec-un-bins+)
@@ -765,8 +898,8 @@
   nil)
 
 (defun dec-un-align ()
-  "what each order's objects are aligned to: the power of two that the first data of the cut's units have and the others have
-   not, and what having it weighs"
+  "what each order's objects are aligned to: the power of two that the first data of the cut's units have and the
+   others have not, and what having it weighs"
   (dotimes (o *dec-un-orders*)
     (let ((base (aref *dec-un-order-at* o)) (end (aref *dec-un-order-at* (1+ o))) (most 3d0))
       (declare (type (unsigned-byte 32) base end) (type double-float most))
@@ -801,23 +934,26 @@
   "what does not depend on a cut, and the probabilities of the table"
   (dec-un-nodes)
   (dec-un-order-segments)
+  (dec-un-split-orders)
   (dec-un-places)
+  (dec-un-count-uses)
   (dec-un-text)
-  (dotimes (k 28) (setf (aref *dec-un-num* k) 0d0 (aref *dec-un-den* k) 0d0))
+  (dotimes (k 58) (setf (aref *dec-un-num* k) 0d0 (aref *dec-un-den* k) 0d0))
   (dotimes (b +dec-un-bins+) (setf (aref *dec-un-size-n* b) 0d0))
   (dotimes (o +dec-un-orders+) (setf (aref *dec-un-order-align* o) 0))
   (dec-un-estimate)
   nil)
 
 (defun dec-un-unit-data (u)
-  "the ranges of data of unit U (*DEC-UN-DATA*, DUD-); DU-DATA-LO and -HI its written data, else its constants, else its zeros,
-   and DU-FLAGS the flags of that segment"
+  "the ranges of data of unit U (*DEC-UN-DATA*, DUD-); DU-DATA-LO and -HI its written data, else its constants, else
+   its zeros, and DU-FLAGS the flags of that segment"
   (declare (type (unsigned-byte 32) u))
   (let ((last 0) (rank 9))
     (declare (type (unsigned-byte 32) last rank))
     (setf (aref *dec-un-data* u) 0)
     (dotimes (o *dec-un-orders*)
-      (let ((k (dec-un-split o (1- (du-first u)))) (end (dec-un-split o (du-last u))) (top (aref *dec-un-order-at* (1+ o))))
+      (let ((k (dec-un-split o (1- (du-first u)))) (end (dec-un-split o (du-last u)))
+            (top (aref *dec-un-order-at* (1+ o))))
         (declare (type (unsigned-byte 32) k end top))
         (loop
           (when (>= k end) (return))
@@ -871,21 +1007,41 @@
                      (let ((g (dec-unn-place v)) (all t))
                        (declare (type (unsigned-byte 32) g))
                        (dotimes (k (dec-unn-n v))
-                         (when (/= (df-unit (aref *dec-un-user* (+ (dec-unn-at v) k))) (df-unit g)) (setq all nil) (return)))
+                         (when (/= (df-unit (aref *dec-un-user* (+ (dec-unn-at v) k))) (df-unit g))
+                           (setq all nil)
+                           (return)))
                        (when (and all (not (logtest (df-flags g) +dec-func-named+)))
                          (setf (df-flags g) (logior (df-flags g) +dec-func-static+))))))
           (du-count)))))
 
+(defun dec-un-blocks ()
+  "a first cut, into units of the same size: what it counts says how much of each class is shared, before any cut is
+   known"
+  (let ((n (df-count)))
+    (declare (type (unsigned-byte 32) n))
+    (loop for f of-type (unsigned-byte 32) from 1 to n
+          do (let ((i (1+ (* +dec-un-block+ (floor (1- f) +dec-un-block+)))))
+               (declare (type (unsigned-byte 32) i))
+               (setf (aref *dec-un-first* f) i (aref *dec-un-last* f) (min n (+ i +dec-un-block+ -1))
+                     (aref *dec-un-post* f) 0d0))))
+  nil)
+
 (defun dec-units ()
-  "the program's translation units (DU-, DF-UNIT, *DEC-UN-DATA*), from functions sorted by address, calls and uses of data ->
-   how many; 0: none, or too many for the table"
+  "the program's translation units (DU-, DF-UNIT, *DEC-UN-DATA*), from functions sorted by address, calls and uses of
+   data -> how many; 0: none, or too many for the table"
   (du-reset) (dud-reset)
   (if (= (df-count) 0)
       0
       (progn
         (dec-un-prepare)
+        (dec-un-blocks)
         (dotimes (round +dec-un-rounds+)
-          (when (> round 0) (dec-un-count) (dec-un-estimate) (dec-un-align))
+          (dec-un-count)
+          (when (= round 0) ; no boundary of that cut is a true one: the padding waits
+            (loop for k of-type (unsigned-byte 32) from +dec-un-loose+ to +dec-un-zero-in+
+                  do (setf (aref *dec-un-num* k) 0d0 (aref *dec-un-den* k) 0d0)))
+          (dec-un-estimate)
+          (when (> round 0) (dec-un-align))
           (dec-un-cuts)
           (dec-un-items)
           (dec-un-backward (dec-un-forward 0))
@@ -945,16 +1101,18 @@
       (dec-un-align)
       (dec-un-cuts)
       (dotimes (g 16)
-        (setf (aref *dec-un-temper* 0) (* 0.25d0 (float (1+ (logand g 3)) 1d0))
-              (aref *dec-un-temper* 1) (* 0.25d0 (float (1+ (ash g -2)) 1d0)))
+        (setf (aref *dec-un-temper* 0) (* 0.125d0 (float (ash 1 (logand g 3)) 1d0))
+              (aref *dec-un-temper* 1) (* 0.125d0 (float (ash 1 (ash g -2)) 1d0)))
         (dec-un-items)
         (let ((all (dec-un-forward 1)))
           (declare (type double-float all))
           (incf (aref *dec-un-fit-temper* g) (- *dec-un-true-weight* all))))
       (setf (aref *dec-un-temper* 0) data (aref *dec-un-temper* 1) calls)
-      (dotimes (k 28)
-        (incf (aref *dec-un-fit-num* k) (aref *dec-un-num* k))
-        (incf (aref *dec-un-fit-den* k) (aref *dec-un-den* k)))
+      (dotimes (k 58)
+        (let ((m (dec-un-mean-of k)))
+          (declare (type (unsigned-byte 32) m))
+          (incf (aref *dec-un-fit-num* m) (aref *dec-un-num* k))
+          (incf (aref *dec-un-fit-den* m) (aref *dec-un-den* k))))
       (dotimes (b +dec-un-bins+) (incf (aref *dec-un-fit-size* b) (aref *dec-un-size-n* b)))))
   (when (= last 1)
     (let ((units 0d0) (best 0))
@@ -968,6 +1126,6 @@
               (/ (+ (aref *dec-un-fit-size* b) (aref *dec-un-size-prior* b)) (+ units 1d0))))
       (loop for g of-type (unsigned-byte 32) from 1 below 16
             do (when (> (aref *dec-un-fit-temper* g) (aref *dec-un-fit-temper* best)) (setq best g)))
-      (setf (aref *dec-un-temper* 0) (* 0.25d0 (float (1+ (logand best 3)) 1d0))
-            (aref *dec-un-temper* 1) (* 0.25d0 (float (1+ (ash best -2)) 1d0)))))
+      (setf (aref *dec-un-temper* 0) (* 0.125d0 (float (ash 1 (logand best 3)) 1d0))
+            (aref *dec-un-temper* 1) (* 0.125d0 (float (ash 1 (ash best -2)) 1d0)))))
   nil)

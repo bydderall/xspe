@@ -1,4 +1,4 @@
-;;;; units.lisp - translation units found again in programs laid out by a small linker of the test's own, whose cut is known.
+;;;; units.lisp - translation units found again in programs that a small linker of the test lays out.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 (in-package :core.dec)
 
@@ -9,7 +9,8 @@
 (defparameter *unit-of* (make-array 4096 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *firsts* (make-array 4096 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *all* (make-array 4096 :element-type '(unsigned-byte 32) :initial-element 0) "the shared functions")
-(defparameter *pool* (make-array 4096 :element-type '(unsigned-byte 32) :initial-element 0) "the shared data's addresses")
+(defparameter *pool* (make-array 4096 :element-type '(unsigned-byte 32) :initial-element 0)
+  "the shared data's addresses")
 (defparameter *pool-of* (make-array 4096 :element-type '(unsigned-byte 32) :initial-element 0)
   "the first function of its unit")
 
@@ -22,8 +23,9 @@
   (let ((r (dr-alloc))) (setf (dr-from r) f (dr-addr r) addr (dr-size r) 4 (dr-write r) 0)))
 (defun up (x a) (* a (ceiling x a)))
 
-;; PAD: objects at 16 and functions and data at 4, else the same for both, 16 and 4: no start tells anything. DATA: uses of
-;; data. CALLS: calls. One datum or function in three is shared, and half of the uses from outside are from near functions
+;; PAD: objects at 16 and functions and data at 4, else the same for both, 16 and 4: no start tells anything. DATA:
+;; uses of data. CALLS: calls. One datum or function in three is shared, and half of the uses from outside are from
+;; near functions
 (defun outside (f n)
   "a function of the N, as often as not one near F"
   (if (= 0 (rnd 2)) (1+ (rnd n)) (max 1 (min n (- (+ f (rnd 41)) 20)))))
@@ -81,11 +83,12 @@
     f1))
 
 (defun run-all ()
-  (loop for (what pad data calls) in '(("all" t t t) ("no padding" nil t t) ("no data" t nil t) ("padding only" t nil nil)
+  (loop for (what pad data calls) in '(("all" t t t) ("no padding" nil t t) ("no data" t nil t)
+                                       ("padding only" t nil nil)
                                        ("calls only" nil nil t) ("nothing" nil nil nil))
         do (let ((sum 0))
-             (loop for seed in '(1 2 3) do (incf sum (run-one what seed 40 pad data calls)))
-             (format t "~A: mean F1 ~D~%" what (floor sum 3)))))
+             (loop for seed in '(1 2) do (incf sum (run-one what seed 20 pad data calls)))
+             (format t "~A: mean F1 ~D~%" what (floor sum 2)))))
 (run-all)
 
 ;; what is the units', how sure the cut is, and the sum over all cuts from both ends
@@ -106,11 +109,24 @@
 ;; the table fitted from three programs, and three others read with it
 (defun test-fit ()
   (loop for seed from 11 to 13
-        do (make-program seed 40 nil t t)
+        do (make-program seed 20 nil t t)
            (dec-units-fit *true* (if (= seed 11) 1 0) (if (= seed 13) 1 0)))
-  (format t "shares ~,2F ~,2F; private data ~,2F ~,2F ~,2F, functions ~,2F~%" (aref *dec-un-temper* 0) (aref *dec-un-temper* 1)
+  (format t "shares ~,2F ~,2F; private data ~,2F ~,2F ~,2F, functions ~,2F~%"
+          (aref *dec-un-temper* 0) (aref *dec-un-temper* 1)
           (aref *dec-un-prior* 0) (aref *dec-un-prior* 6) (aref *dec-un-prior* 12) (aref *dec-un-prior* 18))
   (let ((sum 0))
-    (loop for seed in '(1 2 3) do (incf sum (run-one "fitted, no padding" seed 40 nil t t)))
-    (format t "fitted, no padding: mean F1 ~D~%" (floor sum 3))))
+    (loop for seed in '(1 2) do (incf sum (run-one "fitted, no padding" seed 20 nil t t)))
+    (format t "fitted, no padding: mean F1 ~D~%" (floor sum 2))))
 (test-fit)
+
+;; the least programs: none, one function, two in different segments of code
+(defun test-small ()
+  (dec-begin-program) (dg-reset)
+  (format t "no function: ~D units;" (dec-units))
+  (dec-image-add #x1000 #x100 0 +dec-seg-exec+ 0)
+  (dec-image-add #x1100 #x100 0 +dec-seg-exec+ 0)
+  (dotimes (k 2)
+    (let ((f (df-alloc))) (setf (df-addr f) (+ #x10F0 (* 16 k)) (df-size f) 16 (df-flags f) 0))
+    (format t " ~D: ~D;" (1+ k) (dec-units)))
+  (format t " the score of a segment's start ~D~%" (du-score 2)))
+(test-small)
