@@ -1360,6 +1360,11 @@
     (setf (lw fname) 0)
     ndead))
 
+(defun reached (flags)
+  "the functions and, in a whole program, the objects that are reached: marked -> how many functions are not"
+  (declare (type (unsigned-byte 32) flags))
+  (if (/= (logand flags +lower-gc+) 0) (reach-whole) (reach-statics)))
+
 (defun count-calls-walk (n)
   "count direct call sites and mark address-taken (65535) for static functions in live AST subtree N"
   (declare (type (unsigned-byte 32) n))
@@ -1552,7 +1557,11 @@
       (setf (lw locs i) 0 (lw saves i) 0 (lw big i) 0))
     (ir-ra-program (sy n) nfn)
     (ctor-order)
-    (setq ndead (if (/= (logand flags +lower-gc+) 0) (reach-whole) (reach-statics)))
+    (setq ndead (reached flags))
+    (when (= (lw no-opt) 0)
+      (loop while (and (lw-ok) (known-objects))
+            do (dotimes (s (sy n)) (setf (lw live s) 0))
+               (setq ndead (reached flags))))
     (unless (lw-ok) (return-from cc-lower 0))
     (count-static-calls)
     (tls-layout)

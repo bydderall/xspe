@@ -80,6 +80,138 @@ static const struct cbc_dispatch_tier gc_disp_tiers[1] = {
 };
 CBC_DISPATCH_TIERS(gc_disp_unreferenced, gc_disp_target, gc_disp_tiers, 1, 0);
 
+/* ---- Objects that nobody writes have their initialisers' values, and what only the other arm reaches goes ---- */
+static unsigned char unw_dead_blob[8 << 20];
+static int unw_off, unw_opened, unw_chain;
+static const unsigned char unw_narrow = 0x1FF & 0xFE;	/* 254 */
+static int unw_late;
+static int unw_late = 7;
+static struct { int a; } unw_struct;
+static volatile int unw_volatile;
+static int unw_taken, unw_in_table, unw_stepped;
+static int unw_used __attribute__((used));	/* an asm may name it */
+static int *const unw_table[1] = { &unw_in_table };
+
+static int unw_dead_read(int x) { return unw_dead_blob[x & 0x7FFFFF]; }
+static int unw_dead_local(int x) { return x + unw_dead_blob[1]; }
+static int unw_dead_after(int x) { return x + unw_dead_blob[2]; }
+static int unw_dead_loop(int x) { return x + unw_dead_blob[3]; }
+static int unw_dead_chain(int x) { return x + unw_dead_blob[4]; }
+static int unw_dead_both(int x) { return x + unw_dead_blob[5]; }
+static int unw_dead_open(void) { unw_opened = 1; return unw_opened; }	/* the only writer, and nobody calls it */
+static int unw_live_volatile(int x) { return x + 1000; }
+static int unw_live_taken(int x) { return x + 2000; }
+static int unw_live_table(int x) { return x + 3000; }
+static int unw_live_stepped(int x) { return x + 4000; }
+static int unw_live_used(int x) { return x + 5000; }
+static int unw_live_label(int x) { return x + 6000; }
+static int unw_live_case(int x) { return x + 7000; }
+static int unw_live_kept(int x) { return x + 8000; }
+static int unw_live_twice(int x) { return x + 9000; }
+static int unw_live_through(int x) { return x + 10000; }
+
+__attribute__((noinline))
+static int
+unw_known(int x)
+{
+	unsigned char off = unw_off;	/* as ctil writes a flag's read */
+	int n = unw_off ? unw_dead_read(x) : x;
+	int both, later;	/* and as it writes an "and" of two conditions */
+
+	if (off == 1) {
+		both = x == 3;
+	} else {
+		both = 0;
+	}
+	if (both) {
+		later = unw_dead_both(x);
+	} else {
+		later = both;
+	}
+	if (later)
+		n += unw_dead_both(later);
+	if (off)
+		n += unw_dead_local(x);
+	if (!unw_opened && !unw_struct.a)
+		n += 1;
+	else if (unw_opened)
+		n += unw_dead_loop(n);
+	while (unw_opened && n < 100)
+		n = unw_dead_loop(n);
+	for (int i = 0; unw_off; i++)
+		n = unw_dead_loop(n + i);
+	if (unw_chain)
+		n = unw_dead_chain(n);
+	if (off)
+		unw_chain = 1;		/* goes with its arm, and then what it opens */
+	if (off || unw_opened)
+		goto dead;
+	return n + unw_narrow + unw_late;
+dead:
+	return unw_dead_after(n);
+}
+
+__attribute__((noinline))
+static int
+unw_entered(int x)
+{
+	int n = 0, turn = 0;
+
+	if (unw_off) {
+again:
+		n += unw_live_label(x);
+		turn = 2;
+	}
+	switch (x) {
+	case 1:
+		if (unw_off) {
+	case 2:
+			n += unw_live_case(x);
+		}
+	}
+	if (turn++ == 0)
+		goto again;
+	return n;
+}
+
+__attribute__((noinline))
+static int
+unw_may_change(int step)
+{
+	int n = 0;
+	int *at = &unw_taken;
+
+	*at = step;
+	*unw_table[0] = step;
+	unw_stepped += step;
+	n += unw_volatile ? 1 : unw_live_volatile(1);
+	n += unw_taken ? unw_live_taken(1) : 0;
+	n += unw_in_table ? unw_live_table(1) : 0;
+	n += unw_stepped ? unw_live_stepped(1) : 0;
+	n += unw_used ? unw_live_used(1) : 1;
+	return n;
+}
+
+/* objects with one assignment of a number that are another number somewhere all the same */
+__attribute__((noinline))
+static int
+unw_assigned(int x)
+{
+	static int kept;
+	int n = 0, twice, through, *at = &through;
+
+	n += kept ? unw_live_kept(x) : 0;
+	kept = 1;
+	through = 0;
+	*at = x;
+	n += through ? unw_live_through(x) : 0;
+	twice = 0;
+	while (twice == 0)
+		twice = x;
+	n += twice ? unw_live_twice(x) : 0;
+	return n;
+}
+
 /* ---- Word-wide & SWAR string.c verification ---- */
 static int
 check_memset(void)
@@ -304,6 +436,19 @@ main(void)
 	if (gc_disp_target(10) != 110) {
 		fprintf(stderr, "FAIL: gc_disp_target(10)=%d (expected 110)\n", gc_disp_target(10));
 		return 5;
+	}
+
+	if (unw_known(3) != 3 + 1 + 254 + 7 || unw_entered(1) != 6001 || unw_entered(2) != 2 * 7002 + 6002) {
+		fprintf(stderr, "FAIL: unw_known(3)=%d unw_entered(1)=%d unw_entered(2)=%d\n", unw_known(3), unw_entered(1), unw_entered(2));
+		return 6;
+	}
+	if (unw_may_change(1) != 1001 + 2001 + 3001 + 4001 + 1) {
+		fprintf(stderr, "FAIL: unw_may_change(1)=%d\n", unw_may_change(1));
+		return 7;
+	}
+	if (unw_assigned(1) != 10001 + 9001 || unw_assigned(1) != 8001 + 10001 + 9001) {
+		fprintf(stderr, "FAIL: unw_assigned(1)=%d\n", unw_assigned(1));
+		return 8;
 	}
 
 	if ((rc = check_memset()) != 0 ||

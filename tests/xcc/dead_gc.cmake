@@ -32,17 +32,23 @@ if(NOT rc EQUAL 0)
 endif()
 
 file(STRINGS ${OUT}/dead_gc.cbc dead_hits
-    REGEX "dead_extern_fn|dead_static_fn|dead_extern_blob|dead_static_blob|pthread_create|strtod|qsort")
+    REGEX "dead_extern_fn|dead_static_fn|dead_extern_blob|dead_static_blob|unw_dead|pthread_create|strtod|qsort")
 if(dead_hits)
     message(FATAL_ERROR "GC failed to prune dead symbols from image: ${dead_hits}")
 endif()
 
 file(STRINGS ${OUT}/dead_gc.cbc live_hits
-    REGEX "gc_used_sentinel|gc_disp_target|gc_weak_overridden|gc_ctor_init")
+    REGEX "gc_used_sentinel|gc_disp_target|gc_weak_overridden|gc_ctor_init|unw_live")
 if(NOT live_hits MATCHES "gc_used_sentinel" OR NOT live_hits MATCHES "gc_disp_target"
    OR NOT live_hits MATCHES "gc_weak_overridden" OR NOT live_hits MATCHES "gc_ctor_init")
     message(FATAL_ERROR "GC pruned a live root symbol: ${live_hits}")
 endif()
+# an object that may change after all keeps both arms, and so does one whose arm is entered by a label or a case
+foreach(name volatile taken table stepped used label case kept twice through)
+    if(NOT live_hits MATCHES "unw_live_${name}")
+        message(FATAL_ERROR "an arm that runs is gone: unw_live_${name}")
+    endif()
+endforeach()
 
 # 3. Minimal <stdio.h> standalone executable size check (Linux x86-64)
 if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux")

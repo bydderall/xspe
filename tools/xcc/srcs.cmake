@@ -37,6 +37,7 @@ foreach(f src/core/package.lisp src/core/types.lisp src/core/abi.lisp src/core/b
         tools/xcc/src/opttail.lisp tools/xcc/src/optsink.lisp tools/xcc/src/optinl.lisp
         tools/xcc/src/lobj.lisp tools/xcc/src/lreg.lisp
         tools/xcc/src/lbitf.lisp tools/xcc/src/lexpr.lisp tools/xcc/src/linl.lisp
+        tools/xcc/src/lknown.lisp
         tools/xcc/src/front.lisp
         src/lib/libcore/package.lisp src/lib/libcore/form.lisp src/lib/libcore/marker.lisp src/lib/libcore/cmp.lisp
         src/lib/libcore/option.lisp src/lib/libcore/ops.lisp src/lib/libcore/iter.lisp src/lib/libcore/prelude.lisp

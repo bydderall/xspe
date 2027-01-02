@@ -32,7 +32,7 @@ lines.
 | `src/ppdata.lisp`, `src/pp.lisp`, `src/ppexpr.lisp`, `src/ppdir.lisp` | The preprocessor and the lexer: macros, conditions, `#include` of the user's files, and built-in texts for the standard headers |
 | `src/ctype.lisp`, `src/ast.lisp`, `src/parse.lisp`, `src/pdecl.lisp`, `src/clex.lisp`, `src/cgram.lisp`, `src/pwarn.lisp` | The parser, type checker, and warnings: the C grammar in EBNF with its actions (`cgram.lisp`), the grammar's token kinds (`clex.lisp`), the tree, each expression with its C type, constants folded where C wants a constant |
 | `src/ir.lisp`, `src/irconv.lisp`, `src/irmem.lisp`, `src/irflow.lisp`, `src/irint.lisp`, `src/iratom.lisp`, `src/ircall.lisp`, `src/irreg.lisp`, `src/irdata.lisp`, `src/irunwind.lisp` | The shared IR of the front ends: each operation declared once, with its typing and its lowering ([ir.md](ir.md)) |
-| `src/lctype.lisp`, `src/lobj.lisp`, `src/lreg.lisp`, `src/lexpr.lisp`, `src/lbitf.lisp`, `src/linl.lisp`, `src/lstmt.lisp` | The C front end: the tree to the IR's operations, and the C data |
+| `src/lctype.lisp`, `src/lobj.lisp`, `src/lreg.lisp`, `src/lexpr.lisp`, `src/lbitf.lisp`, `src/linl.lisp`, `src/lknown.lisp`, `src/lstmt.lisp` | The C front end: the tree to the IR's operations, and the C data |
 | `src/lower.lisp`, `src/lout.lisp` | The words of `src/isa/cbc`, their listings and `--exe` images |
 | `src/text.lisp`, `src/str.lisp`, `src/target.lisp`, `src/cpu.lisp`, `src/ar.lisp` | Static stores, interned names, derived targets, CPU cost models and feature flags, and `ar(5)` archives |
 | `src/main.lisp` | The command line and link driver (`-E`, `-c`, `--tree`, `--bitcode`, `--lisp`, `--image`, `--exe`, and `-o` via `cbcaot --exec`) |
