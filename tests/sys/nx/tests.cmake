@@ -408,7 +408,7 @@ if(XSPE_A32 AND XSPE_DEV_GPU_NVGPU_GM20B)
             ${XSPE_ISEL_A32X86} ${PROJECT_SOURCE_DIR}/src/isel/liveness.lisp
             ${PROJECT_SOURCE_DIR}/src/rec/package.lisp ${PROJECT_SOURCE_DIR}/src/rec/regmap.lisp)
         xspe_rec_auto_regmap(nx_a32rec_lisp "${CMAKE_CURRENT_BINARY_DIR}/gen/rec" a32 x86)
-        foreach(f hosts emit emitcore ../isa/x86/shortwords emitx86 vec space known gen merge genx86 block lcode guest place
+        foreach(f hosts emit emitcore ../isa/x86/shortwords emitx86 vec space known gen merge genx86 block lcode guest
                 a32)
             list(APPEND nx_a32rec_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
         endforeach()
