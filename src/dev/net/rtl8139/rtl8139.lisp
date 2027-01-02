@@ -192,10 +192,12 @@
 ;;; ---- Receive path ([RTL8139] 6.3) -----------------------------------------------------------
 
 (defun rtl8139-receive (r buf len)
-  "Deliver Ethernet frame BUF[0..LEN) into RTL8139 RX ring -> 1 accepted, 0 dropped."
+  "Deliver Ethernet frame BUF[0..LEN) into RTL8139 RX ring -> 1 taken/dropped, 0 busy."
   (declare (type rtl8139 r) (type (simple-array u8 (4096)) buf) (type u32 len))
+  (when (or (< len 6) (> len (- +rtl-max-pkt+ 4)))
+    (return-from rtl8139-receive 1))
   ;; CR.RE is bit 3 of CR (bit 27 of erbcr-cr)
-  (when (or (not (logbitp 27 (rtl8139-erbcr-cr r))) (< len 6) (> len (- +rtl-max-pkt+ 4)))
+  (when (not (logbitp 27 (rtl8139-erbcr-cr r)))
     (return-from rtl8139-receive 0))
   (let ((rcr (rtl8139-rcr r)) (hdr-flags +rx-rok+) (accept 0))
     (declare (type u32 rcr hdr-flags accept))
@@ -224,7 +226,7 @@
          (when (or (logbitp 1 rcr) (logbitp 0 rcr)) (setq accept 1)))
         (t
          (when (logbitp 0 rcr) (setq accept 1)))))
-    (when (= accept 0) (return-from rtl8139-receive 0))
+    (when (= accept 0) (return-from rtl8139-receive 1))
     (let* ((rsize (rtl-ring-size rcr))
            (wrap-p (logbitp 7 rcr))
            (capr (logand (rtl8139-capr-cbr r) #xFFFF))

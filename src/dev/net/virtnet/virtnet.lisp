@@ -249,18 +249,21 @@
         1))))
 
 (defun virtnet-receive (d buf len)
-  "Inject an incoming Ethernet frame BUF[0..LEN) into virtio-net D -> 1 accepted/delivered, 0 busy/dropped."
+  "Inject an incoming Ethernet frame BUF[0..LEN) into virtio-net D -> 1 taken/dropped, 0 busy (no RX buffer)."
   (declare (type vio d) (type (simple-array u8 (4096)) buf) (type u32 len))
-  (when (or (= len 0) (> len +vn-max-pkt+)) (return-from virtnet-receive 0))
+  (when (or (< len 6) (> len +vn-max-pkt+)) (return-from virtnet-receive 1))
+  (when (or (not (vio-live-p d)) (not (vio-queue-ready-p d 0)))
+    (return-from virtnet-receive 0))
+  (unless (vn-rx-accept-p d buf len) (return-from virtnet-receive 1))
   (when (/= (vn-st d +st-rx-pend+) 0)
     (vn-deliver-rx-staged d 0)
     (when (/= (vn-st d +st-rx-pend+) 0)
       (return-from virtnet-receive 0)))
-  (unless (vn-rx-accept-p d buf len) (return-from virtnet-receive 0))
   (dotimes (i len) (vn-buf-wr8 d +st-rx-buf+ i (aref buf i)))
   (vn-set-st d +st-rx-pend+ len)
-  (vn-deliver-rx-staged d 0)
-  1)
+  (if (= (vn-deliver-rx-staged d 0) 1)
+      1
+      (progn (vn-set-st d +st-rx-pend+ 0) 0)))
 
 ;;; ---- TX & Control Virtqueues ([VIRTIO12] 5.1.6.2, 5.1.6.5) ----------------------------------
 

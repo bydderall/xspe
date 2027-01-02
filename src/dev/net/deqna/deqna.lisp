@@ -173,13 +173,14 @@
   0)
 
 (defun deqna-receive (d buf len)
-  "Deliver incoming Ethernet frame BUF[0..LEN) into DEQNA RBDL -> 1 accepted, 0 dropped."
+  "Deliver incoming Ethernet frame BUF[0..LEN) into DEQNA RBDL -> 1 taken/dropped, 0 busy."
   (declare (type deqna d) (type (simple-array u8 (2048)) buf) (type u32 len))
+  (when (or (< len 6) (> len +xq-max-pkt+))
+    (return-from deqna-receive 1))
   (when (or (not (logbitp 0 (deqna-csr d))) ; RE=0
-            (logbitp 5 (deqna-csr d))       ; RL=1 (invalid)
-            (< len 6) (> len +xq-max-pkt+))
+            (logbitp 5 (deqna-csr d)))      ; RL=1 (invalid)
     (return-from deqna-receive 0))
-  (when (= (xq-addr-match-p d buf) 0) (return-from deqna-receive 0))
+  (when (= (xq-addr-match-p d buf) 0) (return-from deqna-receive 1))
   (let ((bdl (deqna-rbdl-cur d))
         (steps 0))
     (declare (type u32 bdl steps))

@@ -146,12 +146,14 @@
   0)
 
 (defun ni-receive (n buf len)
-  "Deliver incoming Ethernet frame BUF[0..LEN) into SGEC RX descriptor ring -> 1 or 0."
+  "Deliver incoming Ethernet frame BUF[0..LEN) into SGEC RX descriptor ring -> 1 taken/dropped, 0 busy."
   (declare (type ni n) (type (simple-array u8 (2048)) buf) (type u32 len))
+  (when (or (< len 6) (> len +ni-max-pkt+))
+    (return-from ni-receive 1))
   (when (or (not (logbitp 10 (aref (ni-csr n) 6))) ; SR=0
-            (= (ni-rx-cur n) 0) (< len 6) (> len +ni-max-pkt+))
+            (= (ni-rx-cur n) 0))
     (return-from ni-receive 0))
-  (when (= (ni-match-p n buf) 0) (return-from ni-receive 0))
+  (when (= (ni-match-p n buf) 0) (return-from ni-receive 1))
   (let ((dpa (ni-rx-cur n)) (steps 0))
     (declare (type u32 dpa steps))
     (loop while (< steps 64) do
@@ -337,10 +339,11 @@
   (logand (debna-intr b) #x03FC))
 
 (defun debna-receive (b buf len)
-  "Deliver incoming Ethernet frame BUF[0..LEN) into DEBNA RX queue -> 1 or 0."
+  "Deliver incoming Ethernet frame BUF[0..LEN) into DEBNA RX queue -> 1 taken/dropped, 0 busy."
   (declare (type debna b) (type (simple-array u8 (2048)) buf) (type u32 len))
-  (when (or (= (logand (debna-psr b) +bi-psr-run+) 0) (= (debna-rxq b) 0)
-            (< len 6) (> len +ni-max-pkt+))
+  (when (or (< len 6) (> len +ni-max-pkt+))
+    (return-from debna-receive 1))
+  (when (or (= (logand (debna-psr b) +bi-psr-run+) 0) (= (debna-rxq b) 0))
     (return-from debna-receive 0))
   (let ((pa (debna-rxq b)))
     (declare (type u64 pa))

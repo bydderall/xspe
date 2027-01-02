@@ -9,7 +9,7 @@
 ;;;;
 ;;;;   (define-net-card rtl8139
 ;;;;     :tx (aref (rtl8139-tx-buf c) i)   ; byte I of the frame that card C sends
-;;;;     :rx (rtl8139-receive 4096)        ; receive function and the buffer size it declares
+;;;;     :rx (rtl8139-receive 4096)        ; receive fn (1 = taken or dropped by card, 0 = no buffer now)
 ;;;;     :mac rtl8139-set-mac              ; (fn card b0 b1 b2 b3 b4 b5)
 ;;;;     :link nil                         ; optional (fn card up), nil if link is fixed up
 ;;;;     :tx-queue 16)                     ; power-of-two hardware TX FIFO / ring batch depth

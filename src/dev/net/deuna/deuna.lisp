@@ -174,12 +174,13 @@
   0)
 
 (defun deuna-receive (u buf len)
-  "Deliver incoming Ethernet frame BUF[0..LEN) into DEUNA RX ring -> 1 accepted, 0 dropped."
+  "Deliver incoming Ethernet frame BUF[0..LEN) into DEUNA RX ring -> 1 taken/dropped, 0 busy."
   (declare (type deuna u) (type (simple-array u8 (2048)) buf) (type u32 len))
-  (when (or (/= (deuna-state u) +st-run+) (= (deuna-rdr-len u) 0)
-            (< len 6) (> len +xu-max-pkt+))
+  (when (or (< len 6) (> len +xu-max-pkt+))
+    (return-from deuna-receive 1))
+  (when (or (/= (deuna-state u) +st-run+) (= (deuna-rdr-len u) 0))
     (return-from deuna-receive 0))
-  (when (= (xu-match-p u buf) 0) (return-from deuna-receive 0))
+  (when (= (xu-match-p u buf) 0) (return-from deuna-receive 1))
   (let* ((idx (deuna-rdr-idx u))
          (stride (* (max (deuna-rdre-len u) 4) 2))
          (dpa (+ (deuna-rdrb u) (* idx stride)))

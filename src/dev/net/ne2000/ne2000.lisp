@@ -169,12 +169,14 @@
 ;;; ---- Receive & Transmit ([DP8390] Packet Reception / Transmission) --------------------------
 
 (defun ne2000-receive (n buf len)
-  "Deliver incoming Ethernet frame BUF[0..LEN) into DP8390 SRAM ring -> 1 accepted, 0 dropped."
+  "Deliver incoming Ethernet frame BUF[0..LEN) into DP8390 SRAM ring -> 1 taken/dropped, 0 busy."
   (declare (type ne2000 n) (type (simple-array u8 (2048)) buf) (type u32 len))
-  (when (or (logbitp 0 (ne2000-cr n)) (not (logbitp 1 (ne2000-cr n)))
-            (logbitp 5 (ne2000-rcr n))    ; RCR.MON monitor mode
-            (< len 6) (> len (- +ne-max-pkt+ 8)))
+  (when (or (< len 6) (> len (- +ne-max-pkt+ 8)))
+    (return-from ne2000-receive 1))
+  (when (or (logbitp 0 (ne2000-cr n)) (not (logbitp 1 (ne2000-cr n))))
     (return-from ne2000-receive 0))
+  (when (logbitp 5 (ne2000-rcr n))        ; RCR.MON monitor mode discards RX frames
+    (return-from ne2000-receive 1))
   (let ((rcr (ne2000-rcr n)) (rsr +rsr-prx+) (accept 0))
     (declare (type u32 rcr rsr accept))
     (let ((bcast (and (= (aref buf 0) #xFF) (= (aref buf 1) #xFF) (= (aref buf 2) #xFF)
@@ -200,7 +202,7 @@
                (setq accept 1)))))
         (pmatch (setq accept 1))
         (t (when (logbitp 4 rcr) (setq accept 1)))))
-    (when (= accept 0) (return-from ne2000-receive 0))
+    (when (= accept 0) (return-from ne2000-receive 1))
     (let* ((pstart (ne2000-pstart n))
            (pstop (ne2000-pstop n))
            (curr (ne2000-curr n))

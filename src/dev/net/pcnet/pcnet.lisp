@@ -234,13 +234,15 @@
            (= w2 (aref (pcnet-csr p) 14))))))
 
 (defun pcnet-receive (p buf len)
-  "Deliver Ethernet frame BUF[0..LEN) into PCnet RX descriptor ring -> 1 accepted, 0 dropped."
+  "Deliver Ethernet frame BUF[0..LEN) into PCnet RX descriptor ring -> 1 taken/dropped, 0 busy."
   (declare (type pcnet p) (type (simple-array u8 (4096)) buf) (type u32 len))
+  (when (or (< len 6) (> len (- +pcnet-max-pkt+ 4)))
+    (return-from pcnet-receive 1))
   (let ((c0 (aref (pcnet-csr p) 0)) (rlen (pcnet-rlen p)))
     (declare (type u32 c0 rlen))
-    (when (or (not (logbitp 5 c0)) (= rlen 0) (= len 0) (> len (- +pcnet-max-pkt+ 4)))
+    (when (or (not (logbitp 5 c0)) (= rlen 0))
       (return-from pcnet-receive 0))
-    (unless (pcnet-rx-accept-p p buf len) (return-from pcnet-receive 0))
+    (unless (pcnet-rx-accept-p p buf len) (return-from pcnet-receive 1))
     (let* ((s32 (pcnet-ssize32-p p))
            (sw3 (= (pcnet-swstyle p) 3))
            (dsize (if s32 16 8))

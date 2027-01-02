@@ -360,14 +360,16 @@
     nil))
 
 (defun e1000-receive (e buf len)
-  "Deliver an incoming Ethernet frame BUF[0..LEN) into the RX descriptor ring -> 1 accepted, 0 dropped."
+  "Deliver an incoming Ethernet frame BUF[0..LEN) into the RX descriptor ring -> 1 taken/dropped, 0 busy."
   (declare (type e1000 e) (type (simple-array u8 (16384)) buf) (type u32 len))
+  (when (or (< len 6) (> len (- +e1000-max-pkt+ 4)))
+    (return-from e1000-receive 1))
   (let ((rctl (e1000-rctl e)) (rdlen (logand (e1000-rdlen e) #x000FFF80)))
     (declare (type u32 rctl rdlen))
-    (when (or (not (logbitp 1 rctl)) (= rdlen 0) (= len 0) (> len (- +e1000-max-pkt+ 4)))
+    (when (or (not (logbitp 1 rctl)) (= rdlen 0))
       (return-from e1000-receive 0))
     (unless (e1000-rx-accept-p e buf len)
-      (return-from e1000-receive 0))
+      (return-from e1000-receive 1))
     ;; Append 4-byte FCS unless RCTL.SECRC (bit 26) is set
     (let* ((fcs-add (if (logbitp 26 rctl) 0 4))
            (total (+ len fcs-add))
