@@ -525,7 +525,8 @@ endif()
 # The Z80 recompiled onto x86-64 (zero-file z80x86 auto-pair, src/rec/cpuloop.lisp) against its interpreter:
 # all 131 single-byte 4 T-state opcodes, mixed native/fallback blocks, prefix-exit cuts, and cache invalidation
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
-    set(rec_z80_x86_lisp ${XSPE_CORE} ${XSPE_CORE_ACCESSCOST} ${XSPE_Z80} ${XSPE_X86_BUILD}
+    set(rec_z80_x86_lisp ${XSPE_CORE} ${XSPE_CORE_ACCESSCOST} ${PROJECT_SOURCE_DIR}/src/lib/package.lisp
+        ${PROJECT_SOURCE_DIR}/src/lib/timebuck.lisp ${XSPE_Z80} ${XSPE_X86_BUILD}
         ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_Z80X86})
     foreach(f package regmap)
         list(APPEND rec_z80_x86_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
