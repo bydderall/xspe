@@ -164,6 +164,9 @@
 ;;;;  87 clear-cache (begin end)   -> 0; the words stored in [begin, end) run as stored (__builtin___clear_cache);
 ;;;;                                   ahead of time only, the interpreter runs no stored host code
 ;;;;
+;;;;  91 rusage (who out)          -> 0; self (0) or children (-1), two timevals and 14 counters
+;;;;                                   as 18 signed 64-bit words, maxrss in KiB
+;;;;
 ;;;; A path is a string ending in a zero byte.
 
 (in-package :isa.cbc)
@@ -253,6 +256,7 @@
 (defconstant +sys-rdtsc+ 82)
 (defconstant +sys-setitimer+ 83)
 (defconstant +sys-rlimit+ 84)
+(defconstant +sys-rusage+ 91)
 (defconstant +sys-clear-cache+ 87)
 (defconstant +sys-enoent+ 2)
 (defconstant +sys-ebadf+ 9)
@@ -307,7 +311,7 @@
 (defmacro cbc-sys-records-guard (k &body call)
   (if (member :cbc-be (core::build-features))
       `(if (member ,k '(8 15 16 21 26 27 29 35 36 44 51 52 54 55 58 61 65 67 68 69 70 71 72 73 74 76 77 78 79
-                        80 83 84))
+                        80 83 84 91))
            (progn (host-write-string "cbc sys ")
                   (host-write-udec ,k)
                   (host-write-string ": not converted for a big-endian image, whose memory records it reads or writes: -ENOSYS")

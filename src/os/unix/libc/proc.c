@@ -141,6 +141,12 @@ prctl(int o, unsigned long a, unsigned long b, unsigned long c, unsigned long d)
 #ifdef __FreeBSD__
 #include <sys/procctl.h>
 
+int
+getrusage(int who, struct rusage *usage)
+{
+	return (int)proc_ret(__xcc_sys(XCC_SYS_RUSAGE, who, (long long)(uintptr_t)usage, 0, 0, 0, 0));
+}
+
 /* The bitcode parent-death operation acts on the calling process only. */
 int
 procctl(idtype_t type, id_t id, int cmd, void *data)

@@ -23,3 +23,15 @@ int procctl(idtype_t type, id_t id, int cmd, void *data);
 #define UMTX_OP_WAKE_PRIVATE 16
 struct _umtx_time { struct timespec _timeout; unsigned _flags, _clockid; };
 ")
+
+(defcc-header freebsd "sys/resource.h"
+  "#include <sys/time.h>
+#define RUSAGE_SELF 0
+#define RUSAGE_CHILDREN (-1)
+struct rusage {
+ struct timeval ru_utime, ru_stime;
+ long ru_maxrss, ru_ixrss, ru_idrss, ru_isrss, ru_minflt, ru_majflt, ru_nswap;
+ long ru_inblock, ru_oublock, ru_msgsnd, ru_msgrcv, ru_nsignals, ru_nvcsw, ru_nivcsw;
+};
+int getrusage(int who, struct rusage *usage);
+")

@@ -61,10 +61,14 @@
 #include <sys/sysctl.h>
 #endif
 #if defined(__FreeBSD__)
+#include <sys/procctl.h>
+#ifdef __xspe_cc__
+#include <sys/syscall.h>
+#else
 #include <sys/param.h>
 #include <sys/cpuset.h>
-#include <sys/procctl.h>
 #include <sys/thr.h>
+#endif
 #endif
 #if defined(__APPLE__) || (defined(__ANDROID__) && (!defined(__ANDROID_API__) || __ANDROID_API__ >= 21))
 #include <dlfcn.h>
@@ -1746,9 +1750,42 @@ static int64_t cbc_sys_ext(uint32_t k, uint64_t a0, uint64_t a1, uint64_t a2, ui
 			return setpgid((pid_t)a1, (pid_t)a2) < 0 ? cbc_err(errno) : 0;
 #if defined(__FreeBSD__)
 		if (a0 == 186) { /* gettid */
+#ifdef __xspe_cc__
+			long tid = syscall(SYS_gettid);
+			return tid < 0 ? cbc_err(errno) : tid;
+#else
 			long tid = 0;
 			return thr_self(&tid) < 0 ? cbc_err(errno) : (int64_t)tid;
+#endif
 		}
+#ifndef __xspe_cc__
+		if (a0 == 203 || a0 == 204) { /* sched_setaffinity / sched_getaffinity of the caller */
+			cpuset_t set;
+			unsigned char mask[sizeof set];
+			size_t n = a2 < sizeof mask ? (size_t)a2 : sizeof mask;
+			if (a1 || !n)
+				return cbc_err(EINVAL);
+			CPU_ZERO(&set);
+			if (a0 == 203) {
+				if (!cbc_get(a3, mask, n))
+					return cbc_err(EFAULT);
+				for (size_t i = 0; i < n * 8; i++)
+					if (mask[i / 8] & (1u << (i % 8)))
+						CPU_SET(i, &set);
+				return cpuset_setaffinity(CPU_LEVEL_WHICH, CPU_WHICH_TID, -1, sizeof set, &set) < 0 ? cbc_err(errno) : 0;
+			}
+			if (cpuset_getaffinity(CPU_LEVEL_WHICH, CPU_WHICH_TID, -1, sizeof set, &set) < 0)
+				return cbc_err(errno);
+			memset(mask, 0, sizeof mask);
+			for (size_t i = 0; i < sizeof mask * 8; i++)
+				if (CPU_ISSET(i, &set)) {
+					if (i >= n * 8)
+						return cbc_err(EINVAL);
+					mask[i / 8] |= 1u << (i % 8);
+				}
+			return CTIL_N(cbc_put)(a3, mask, n) ? (int64_t)n : cbc_err(EFAULT);
+		}
+#endif
 #elif defined(__APPLE__)
 		if (a0 == 186) { /* gettid */
 			uint64_t tid = 0;
@@ -3134,6 +3171,20 @@ int64_t CTIL_N(host_cbc_sys)(uint32_t k, uint64_t a0, uint64_t a1, uint64_t a2, 
 		return cbc_sys_ext(k, a0, a1, a2, a3, a4, a5);
 	if (k >= 57 && k <= 83)
 		return cbc_sys_mt_sock(k, a0, a1, a2, a3, a4, a5);
+	if (k == 91) { /* getrusage: two timevals followed by the resource counters */
+		struct rusage u;
+		if ((int64_t)a0 != 0 && (int64_t)a0 != -1)
+			return cbc_err(EINVAL);
+		if (getrusage(a0 ? RUSAGE_CHILDREN : RUSAGE_SELF, &u) < 0)
+			return cbc_err(errno);
+		int64_t w[] = { u.ru_utime.tv_sec, u.ru_utime.tv_usec, u.ru_stime.tv_sec, u.ru_stime.tv_usec,
+			u.ru_maxrss, u.ru_ixrss, u.ru_idrss, u.ru_isrss, u.ru_minflt, u.ru_majflt, u.ru_nswap,
+			u.ru_inblock, u.ru_oublock, u.ru_msgsnd, u.ru_msgrcv, u.ru_nsignals, u.ru_nvcsw, u.ru_nivcsw };
+#ifdef __APPLE__
+		w[4] /= 1024;
+#endif
+		return CTIL_N(cbc_put)(a1, w, sizeof w) ? 0 : cbc_err(EFAULT);
+	}
 	if (k == 84)
 		return cbc_sys_rlimit(a0, a1, a2);
 	fprintf(stderr, "cbc sys %" PRIu32 ": no such call (src/isa/cbc/sys.lisp: 1 to 84 reach the host, 0 ends "
@@ -10289,7 +10340,7 @@ int32_t CTIL_N(host_sched_start)(uint32_t slot)
    -1 where the system has no affinity or refuses the set */
 int32_t CTIL_N(host_sched_affinity)(uint64_t lo, uint64_t hi)
 {
-#if defined(__linux__)
+#if defined(__linux__) || (defined(__FreeBSD__) && defined(__xspe_cc__))
 	unsigned long m[128 / (8 * sizeof(unsigned long))];
 	size_t k;
 	for (k = 0; k < sizeof m / sizeof *m; k++) {
@@ -10331,7 +10382,7 @@ uint32_t CTIL_N(host_sched_threads)(void)
 #ifdef CTIL_ONE_THREAD
 	return 1u;
 #else
-#if defined(__linux__) && defined(SYS_sched_getaffinity)
+#if (defined(__linux__) || defined(__xspe_cc__)) && defined(SYS_sched_getaffinity)
 	unsigned long m[1024 / (8 * sizeof(unsigned long))];
 	long r;
 	memset(m, 0, sizeof m);
