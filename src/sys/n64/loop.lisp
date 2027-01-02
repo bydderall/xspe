@@ -52,7 +52,7 @@
   (n64-ai-stream-reset)
   (setq *rdp-sh-len* 0 *rdp-sh-need* 0 *rdp-sh-op* 0 *rdp-sh-cycle* 0
         *rdp-sh-w0* 0 *rdp-sh-w1* 0 *rdp-sh-w2* 0 *rdp-sh-w3* 0
-        *rdp-busy-until* 0 *dp-sync-pending* 0 *rdp-lle-pending* 0 *n64-ai-slot* 0)
+        *rdp-busy-until* 0 *rdp-lle-pending* 0 *n64-ai-slot* 0)
   nil)
 
 (defun run-event (slot)

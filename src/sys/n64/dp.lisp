@@ -117,7 +117,7 @@
   (dpc-registers-reset)
   (setq *dpc-clock-zero* 0 *rdp-sh-len* 0 *rdp-sh-need* 0 *rdp-sh-op* 0
         *rdp-sh-cycle* 0 *rdp-sh-w0* 0 *rdp-sh-w1* 0 *rdp-sh-w2* 0 *rdp-sh-w3* 0
-        *rdp-busy-until* 0 *dp-sync-pending* 0 *rdp-lle-pending* 0)
+        *rdp-busy-until* 0 *rdp-lle-pending* 0)
   nil)
 
 (defun n64-rdp-lle-finish ()
@@ -275,13 +275,12 @@
   "Schedule EV-DP-SYNC at the machine-described RDP completion PClock timestamp."
   (let ((target (max *rdp-busy-until* (+ *now* 1))))
     (declare (type u64 target))
-    (setq *dp-sync-pending* 1)
     (sched-at ev-dp-sync target))
   nil)
 
 (defun dp-sync-full-event ()
-  "EV-DP-SYNC handler: RDP pipeline finished at its scheduled completion time."
-  (setq *dp-sync-pending* 0)
+  "EV-DP-SYNC handler: drain the N64-RDP worker and complete SYNC_FULL at its scheduled time."
+  (n64-rdp-sync-all)
   (dp-apply-sync-full)
   nil)
 

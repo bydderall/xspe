@@ -76,9 +76,9 @@
 ;; not whether this run's RSP has a thread of its own (a state needs it in
 ;; step: rspunit.lisp). Version 1 has the machine's own memory at 05000000h, where the states before it, which had no
 ;; version, have it at 20000000h. Version 3: isa.mips:mips moves rec-spill ahead of ictag, changing the byte layout
-;; of *cpu* and *rsp*
+;; of *cpu* and *rsp*. Version 4: ev-dp-sync grows ev-count from 7 to 8 (:sys.n64::*ev-at* length 8).
 (define-state :packages (:sys.n64) :variables (*state-version*))
-(defconstant n64-state-version 3)
+(defconstant n64-state-version 4)
 
 (defun apply-options ()
   "the options that set the machine's globals (again after a state is loaded)"
