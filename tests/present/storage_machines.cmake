@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Audit the wiring in addition to the behavioral tests present_storage_input
 # and present_nx_pbuf_vb_ib. Follow shared files from each machine manifest.
+cmake_minimum_required(VERSION 3.28)
 file(GLOB manifests "${CMAKE_CURRENT_LIST_DIR}/../../src/sys/*/files.cmake")
 set(routes 0)
 foreach(manifest IN LISTS manifests)
