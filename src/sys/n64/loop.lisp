@@ -47,9 +47,12 @@
 (defun n64-units-reset ()
   "Drain and reset N64-RDP and N64-AI :STREAM rings and shadow framing."
   (n64-units-sync)
+  (sched-cancel ev-dp-sync)
   (n64-rdp-stream-reset)
   (n64-ai-stream-reset)
-  (setq *rdp-sh-len* 0 *rdp-sh-need* 0 *rdp-sh-op* 0 *rdp-lle-pending* 0 *n64-ai-slot* 0)
+  (setq *rdp-sh-len* 0 *rdp-sh-need* 0 *rdp-sh-op* 0 *rdp-sh-cycle* 0
+        *rdp-sh-w0* 0 *rdp-sh-w1* 0 *rdp-sh-w2* 0 *rdp-sh-w3* 0
+        *rdp-busy-until* 0 *dp-sync-pending* 0 *rdp-lle-pending* 0 *n64-ai-slot* 0)
   nil)
 
 (defun run-event (slot)
@@ -63,7 +66,9 @@
     ;; the HLE's task changes the SP's and MI's registers: the RSP's window first ends (rspunit.lisp)
     (5 (rsp-sync) (rsp-hle-finish))
     ;; LLE: an SP DMA finished while the RSP is halted
-    (t (rsp-sync) (sp-dma-event)))
+    (6 (rsp-sync) (sp-dma-event))
+    ;; N64-RDP: scheduled SYNC_FULL completion at machine-described RDP time
+    (t (dp-sync-full-event)))
   nil)
 
 (defun n64-limits ()

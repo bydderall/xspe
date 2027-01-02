@@ -26,9 +26,10 @@
 ;; Main-thread-only dirty flags, shadow RDP framing, LLE counter baseline, worker guard, and AI snapshot pool.
 ;; All runtime-only (excluded from save states via DEFINE-RUN-VARIABLES so state version 3 layout stays intact).
 (declaim (type u8 *n64-rdp-async-dirty* *n64-ai-async-dirty* *n64-rdp-in-worker* *rdp-lle-pending* *ai-out*
-               *ai-count-silent*)
+               *ai-count-silent* *rdp-sh-cycle* *dp-sync-pending*)
          (type u32 *rdp-sh-len* *rdp-sh-need* *rdp-sh-op* *n64-ai-slot*)
-         (type u64 *rdp-lle-cmds0* *rdp-lle-pix0* *rdp-lle-tmem0* *ai-samples*)
+         (type u64 *rdp-lle-cmds0* *rdp-lle-pix0* *rdp-lle-tmem0* *ai-samples*
+               *rdp-sh-w0* *rdp-sh-w1* *rdp-sh-w2* *rdp-sh-w3* *rdp-busy-until*)
          (type s32 *ai-last-l* *ai-last-r*)
          (type (simple-array u32 (131072)) *n64-ai-buf*))
 (defparameter *n64-rdp-async-dirty* 0)
@@ -38,9 +39,16 @@
 (defparameter *rdp-lle-pending* 0)
 (defparameter *ai-out* 0)
 (defparameter *ai-count-silent* 0)
+(defparameter *rdp-sh-cycle* 0)
+(defparameter *dp-sync-pending* 0)
 (defparameter *rdp-sh-len* 0)
 (defparameter *rdp-sh-need* 0)
 (defparameter *rdp-sh-op* 0)
+(defparameter *rdp-sh-w0* 0)
+(defparameter *rdp-sh-w1* 0)
+(defparameter *rdp-sh-w2* 0)
+(defparameter *rdp-sh-w3* 0)
+(defparameter *rdp-busy-until* 0)
 (defparameter *rdp-lle-cmds0* 0)
 (defparameter *rdp-lle-pix0* 0)
 (defparameter *rdp-lle-tmem0* 0)
@@ -50,8 +58,10 @@
 (defparameter *ai-last-r* 0)
 (defparameter *n64-ai-buf* (make-array 131072 :element-type '(unsigned-byte 32) :initial-element 0))
 (define-run-variables *n64-rdp-async-dirty* *n64-ai-async-dirty* *n64-rdp-in-worker* *rdp-lle-pending* *ai-out*
-                      *ai-count-silent* *rdp-sh-len* *rdp-sh-need* *rdp-sh-op* *rdp-lle-cmds0* *rdp-lle-pix0*
-                      *rdp-lle-tmem0* *n64-ai-slot* *ai-samples* *ai-last-l* *ai-last-r* *n64-ai-buf*)
+                      *ai-count-silent* *rdp-sh-cycle* *dp-sync-pending* *rdp-sh-len* *rdp-sh-need* *rdp-sh-op*
+                      *rdp-sh-w0* *rdp-sh-w1* *rdp-sh-w2* *rdp-sh-w3* *rdp-busy-until*
+                      *rdp-lle-cmds0* *rdp-lle-pix0* *rdp-lle-tmem0* *n64-ai-slot* *ai-samples* *ai-last-l* *ai-last-r*
+                      *n64-ai-buf*)
 
 (declaim (notinline n64-rdp-step n64-rdp-step-batch n64-ai-step n64-rdp-lle-finish
                     n64-units-start n64-units-sync n64-units-reset))

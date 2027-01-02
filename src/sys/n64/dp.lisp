@@ -113,8 +113,11 @@
 
 (defun dp-reset ()
   (n64-rdp-sync-all)
+  (sched-cancel ev-dp-sync)
   (dpc-registers-reset)
-  (setq *dpc-clock-zero* 0 *rdp-sh-len* 0 *rdp-sh-need* 0 *rdp-sh-op* 0 *rdp-lle-pending* 0)
+  (setq *dpc-clock-zero* 0 *rdp-sh-len* 0 *rdp-sh-need* 0 *rdp-sh-op* 0
+        *rdp-sh-cycle* 0 *rdp-sh-w0* 0 *rdp-sh-w1* 0 *rdp-sh-w2* 0 *rdp-sh-w3* 0
+        *rdp-busy-until* 0 *dp-sync-pending* 0 *rdp-lle-pending* 0)
   nil)
 
 (defun n64-rdp-lle-finish ()
@@ -180,21 +183,129 @@
   (setq *n64-rdp-in-worker* 0)
   nil)
 
+;; Machine-described RDP timing: the RCP runs at 62.5 MHz = 2/3 of VR4300 PClock (93.75 MHz),
+;; so 1 RCP cycle = 3/2 PClocks. Command fetch consumes 1 RCP cycle per 64-bit word; rasterization
+;; throughput is 1 px/cycle (1-cycle mode), 2 cycles/px (2-cycle mode), and 4 px/cycle (copy/fill),
+;; with 64-bit TMEM loads at 4 texels/cycle ([N64BREW], src/isa/rdp/exec.lisp).
+(defconstant +rdp-rcp-num+ 3)
+(defconstant +rdp-rcp-den+ 2)
+
+(defun dp-rcp-to-pclock (rcp)
+  "Convert RCP cycles (62.5 MHz) to VR4300 PClock cycles (93.75 MHz), minimum 1."
+  (declare (type u64 rcp))
+  (max 1 (floor (* rcp +rdp-rcp-num+) +rdp-rcp-den+)))
+
+(defun dp-pixels-to-rcp (pixels cycle)
+  "RCP cycles for PIXELS in SET_OTHER_MODES cycle mode CYCLE (0: 1-cyc, 1: 2-cyc, 2/3: copy/fill)."
+  (declare (type u64 pixels) (type u8 cycle))
+  (cond ((= cycle 0) pixels)
+        ((= cycle 1) (* pixels 2))
+        (t (ash (+ pixels 3) -2))))
+
+(defun dp-rect-pixels (w0)
+  "Pixel area of a Fill/Texture Rectangle command word W0 (10.2 fixed-point xl,yl,xh,yh)."
+  (declare (type u64 w0))
+  (let ((xl (ldb (byte 12 44) w0)) (yl (ldb (byte 12 32) w0))
+        (xh (ldb (byte 12 12) w0)) (yh (ldb (byte 12 0) w0)))
+    (declare (type u32 xl yl xh yh))
+    (if (and (>= xl xh) (>= yl yh))
+        (let ((w (+ 1 (- (ash xl -2) (ash xh -2))))
+              (h (+ 1 (- (ash yl -2) (ash yh -2)))))
+          (declare (type u32 w h))
+          (* (the u64 w) h))
+        0)))
+
+(defun dp-load-pixels (w0)
+  "Texel count of a Load Tile / Load TLUT command word W0 (10.2 fixed-point sl,tl,sh,th)."
+  (declare (type u64 w0))
+  (let ((sl (ash (ldb (byte 12 44) w0) -2)) (tl (ash (ldb (byte 12 32) w0) -2))
+        (sh (ash (ldb (byte 12 12) w0) -2)) (th (ash (ldb (byte 12 0) w0) -2)))
+    (declare (type u32 sl tl sh th))
+    (if (and (>= sh sl) (>= th tl))
+        (* (the u64 (+ 1 (- sh sl))) (+ 1 (- th tl)))
+        0)))
+
+(defun dp-tri-pixels (w0 w1 w2 w3)
+  "Approximate pixel area of a Triangle command from edge words W0..W3."
+  (declare (type u64 w0 w1 w2 w3))
+  (let* ((yl (sext 14 (ldb (byte 14 32) w0)))
+         (ym (sext 14 (ldb (byte 14 16) w0)))
+         (yh (sext 14 (ldb (byte 14 0) w0)))
+         (h (if (> yl yh) (min 1024 (ash (- yl yh) -2)) 0)))
+    (declare (type s64 yl ym yh h))
+    (if (= h 0)
+        0
+        (let* ((dy (if (> ym yh) (min 1024 (ash (- ym yh) -2)) 0))
+               (xl (ash (sext 28 (ldb (byte 32 32) w1)) -16))
+               (xh (ash (sext 28 (ldb (byte 32 32) w2)) -16))
+               (xm (ash (sext 28 (ldb (byte 32 32) w3)) -16))
+               (dxh (ash (sext 30 w2) -16))
+               (dxm (ash (sext 30 w3) -16))
+               (xhm (+ xh (* dxh dy)))
+               (xmm (+ xm (* dxm dy)))
+               (d1 (- xh xm)) (d2 (- xhm xmm)) (d3 (- xhm xl))
+               (w1a (if (>= d1 0) d1 (- d1)))
+               (w2a (if (>= d2 0) d2 (- d2)))
+               (w3a (if (>= d3 0) d3 (- d3)))
+               (w (min 1024 (max w1a (max w2a w3a)))))
+          (declare (type s64 dy xl xh xm dxh dxm xhm xmm d1 d2 d3 w1a w2a w3a w))
+          (ash (* (the u64 w) (the u64 h)) -1)))))
+
+(defun dp-cmd-rcp-cycles (op words w0 w1 w2 w3)
+  "Machine-described RCP cycle cost of RDP command OP (WORDS 64-bit words, first four W0..W3)."
+  (declare (type u32 op words) (type u64 w0 w1 w2 w3))
+  (cond ((= op #x2F)
+         (setq *rdp-sh-cycle* (wrap 8 (ldb (byte 2 52) w0)))
+         1)
+        ((= op #x36)
+         (+ 1 (dp-pixels-to-rcp (dp-rect-pixels w0) *rdp-sh-cycle*)))
+        ((or (= op #x24) (= op #x25))
+         (+ 2 (dp-pixels-to-rcp (dp-rect-pixels w0) *rdp-sh-cycle*)))
+        ((and (>= op #x08) (<= op #x0F))
+         (+ (the u64 words) (dp-pixels-to-rcp (dp-tri-pixels w0 w1 w2 w3) *rdp-sh-cycle*)))
+        ((or (= op #x30) (= op #x34))
+         (+ 1 (ash (+ (dp-load-pixels w0) 3) -2)))
+        ((= op #x33)
+         (let ((sl (ldb (byte 12 44) w0)) (sh (ldb (byte 12 12) w0)))
+           (declare (type u32 sl sh))
+           (+ 1 (if (>= sh sl) (ash (+ (the u64 (+ 1 (- sh sl))) 3) -2) 0))))
+        (t (the u64 words))))
+
+(defun dp-schedule-sync-full ()
+  "Schedule EV-DP-SYNC at the machine-described RDP completion PClock timestamp."
+  (let ((target (max *rdp-busy-until* (+ *now* 1))))
+    (declare (type u64 target))
+    (setq *dp-sync-pending* 1)
+    (sched-at ev-dp-sync target))
+  nil)
+
+(defun dp-sync-full-event ()
+  "EV-DP-SYNC handler: RDP pipeline finished at its scheduled completion time."
+  (setq *dp-sync-pending* 0)
+  (dp-apply-sync-full)
+  nil)
+
 (defun dp-sync-shadow ()
-  "Sync main-thread shadow command framing from *RDP*'s partial command buffer after an inline run."
+  "Sync main-thread shadow command framing and cycle mode from *RDP* after an inline run."
   (let ((n (isa.rdp::rdp-cmd-len *rdp*)))
     (declare (type u32 n))
+    (setq *rdp-sh-cycle* (wrap 8 (ldb (byte 2 52) (isa.rdp::rdp-other-modes *rdp*))))
     (if (= n 0)
-        (setq *rdp-sh-len* 0 *rdp-sh-need* 0 *rdp-sh-op* 0)
+        (setq *rdp-sh-len* 0 *rdp-sh-need* 0 *rdp-sh-op* 0
+              *rdp-sh-w0* 0 *rdp-sh-w1* 0 *rdp-sh-w2* 0 *rdp-sh-w3* 0)
         (let ((w0 (aref (isa.rdp::rdp-cmd *rdp*) 0)))
           (declare (type u64 w0))
           (setq *rdp-sh-len* n
                 *rdp-sh-need* (isa.rdp::rdp-words w0)
-                *rdp-sh-op* (wrap 32 (ldb (byte 6 56) w0))))))
+                *rdp-sh-op* (wrap 32 (ldb (byte 6 56) w0))
+                *rdp-sh-w0* w0
+                *rdp-sh-w1* (if (> n 1) (aref (isa.rdp::rdp-cmd *rdp*) 1) 0)
+                *rdp-sh-w2* (if (> n 2) (aref (isa.rdp::rdp-cmd *rdp*) 2) 0)
+                *rdp-sh-w3* (if (> n 3) (aref (isa.rdp::rdp-cmd *rdp*) 3) 0)))))
   nil)
 
 (defun dp-stage-list (start end xbus)
-  "Stage 64-bit RDP command words from START below END onto N64-RDP, applying SYNC_FULL deterministically."
+  "Stage 64-bit RDP command words from START below END onto N64-RDP and schedule SYNC_FULL at RDP completion time."
   (declare (type u32 start end xbus))
   (let ((cur start))
     (declare (type u32 cur))
@@ -206,15 +317,23 @@
         (if (= *rdp-sh-need* 0)
             (setq *rdp-sh-need* (isa.rdp::rdp-words w)
                   *rdp-sh-len* 1
-                  *rdp-sh-op* (wrap 32 (ldb (byte 6 56) w)))
-            (setq *rdp-sh-len* (+ *rdp-sh-len* 1)))
+                  *rdp-sh-op* (wrap 32 (ldb (byte 6 56) w))
+                  *rdp-sh-w0* w *rdp-sh-w1* 0 *rdp-sh-w2* 0 *rdp-sh-w3* 0)
+            (progn
+              (setq *rdp-sh-len* (+ *rdp-sh-len* 1))
+              (cond ((= *rdp-sh-len* 2) (setq *rdp-sh-w1* w))
+                    ((= *rdp-sh-len* 3) (setq *rdp-sh-w2* w))
+                    ((= *rdp-sh-len* 4) (setq *rdp-sh-w3* w)))))
         (n64-rdp-stage w)
         (setq cur (wrap 32 (+ cur 8)))
         (when (>= *rdp-sh-len* *rdp-sh-need*)
-          (let ((op *rdp-sh-op*))
-            (declare (type u32 op))
-            (setq *rdp-sh-len* 0 *rdp-sh-need* 0)
-            (when (= op #x29) (dp-apply-sync-full))))))
+          (let* ((op *rdp-sh-op*)
+                 (need *rdp-sh-need*)
+                 (rcp (dp-cmd-rcp-cycles op need *rdp-sh-w0* *rdp-sh-w1* *rdp-sh-w2* *rdp-sh-w3*)))
+            (declare (type u32 op need) (type u64 rcp))
+            (setq *rdp-busy-until* (+ (max *rdp-busy-until* *now*) (dp-rcp-to-pclock rcp))
+                  *rdp-sh-len* 0 *rdp-sh-need* 0)
+            (when (= op #x29) (dp-schedule-sync-full))))))
     (setq *dpc-current* cur)
     (build-case
       (:hle nil)

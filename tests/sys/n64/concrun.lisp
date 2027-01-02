@@ -147,9 +147,15 @@
   (dotimes (f 3)
     (n64cr-submit-rdp-frame (* f 12))
     (n64cr-queue-ai-buf (+ 1 (* f 73)))
-    ;; Exercise DP interrupt ack sync barrier + framebuffer pixel readback on frame 0
+    ;; Exercise DP interrupt scheduling/ack sync barrier + framebuffer pixel readback on frame 0
     (when (= f 0)
-      (n64cr-check (/= (logand *mi-intr* (ash 1 +mi-dp+)) 0) 900)
+      (if (n64-rdp-threaded-p)
+          (progn
+            ;; Async N64-RDP: SYNC_FULL schedules EV-DP-SYNC at machine-described RDP completion time
+            (n64cr-check (= (logand *mi-intr* (ash 1 +mi-dp+)) 0) 900)
+            (n64cr-check (and (> (aref *ev-at* ev-dp-sync) *now*)
+                              (< (aref *ev-at* ev-dp-sync) ev-never)) 902))
+          (n64cr-check (/= (logand *mi-intr* (ash 1 +mi-dp+)) 0) 900))
       ;; Writing MI_MODE bit 11 acknowledges DP and must drain N64-RDP so pixel (30, 30) is red (#xF801)
       (n64cr-w32 #x04300000 #x800)
       (let ((px (mem-read 16 (+ #x200000 (* 2 (+ (* 30 320) 30))))))
@@ -290,11 +296,15 @@
     (n64cr-check (= *sp-status* ref-sp) 528)
     (n64cr-check (= *dpc-status* ref-dpc) 529)
 
-    ;; 6. Regression: SYNC_FULL DP IRQ must never be lost when N64-RDP worker is busy
+    ;; 6. Regression: SYNC_FULL schedules EV-DP-SYNC at machine-described RDP completion time
+    ;;    and never loses or prematurely fires DP IRQ when N64-RDP worker is busy
     ;;    (a) 600-word list (> 256-word batch) with full-screen rects + SYNC_FULL at the end, 100x on 4 cores
     ;;    (b) two back-to-back lists without draining between them (list 1 keeps worker busy, list 2 SYNC_FULL), 100x
+    ;;    (c) short SYNC_FULL list schedules far earlier than a heavy multi-rect list
     (n64cr-config-host 4 0 0)
     (n64cr-setup-scene)
+    (sched-reset)
+    (setq *rdp-busy-until* *now*)
     ;; Pre-build 600-word list at RDRAM 0x40000: 4 setup words + 595 full-screen fills/sync-pipes + SYNC_FULL
     (let ((a #x40000))
       (declare (type u32 a))
@@ -311,13 +321,31 @@
       ;; Verify list is exactly 600 words (4800 bytes)
       (n64cr-check (= (- a #x40000) 4800) 600)
       (dotimes (iter 100)
-        (declare (ignore iter))
         (mi-clear +mi-dp+)
         (setq *dpc-status* (logior *dpc-status* dpc-pipe-busy))
         (n64cr-w32 #x04100000 #x40000)
         (n64cr-w32 #x04100004 a)
-        (n64cr-check (/= (logand *mi-intr* (ash 1 +mi-dp+)) 0) 601)
-        (n64cr-check (= (logand *dpc-status* dpc-pipe-busy) 0) 602)))
+        (if (n64-rdp-threaded-p)
+            (let ((due (aref *ev-at* ev-dp-sync)))
+              (declare (type u64 due))
+              ;; Must NOT fire synchronously at submission time; must schedule in the future
+              (n64cr-check (= (logand *mi-intr* (ash 1 +mi-dp+)) 0) 605)
+              (n64cr-check (/= (logand *dpc-status* dpc-pipe-busy) 0) 606)
+              (n64cr-check (and (> due *now*) (< due ev-never)) 607)
+              (when (= iter 0)
+                ;; 297 full-screen 320x240 fill rects -> ~8.5M PClocks at 62.5 MHz RCP (4 px/cyc)
+                (n64cr-check (> (- due *now*) 1000000) 608)
+                ;; One cycle before deadline: still pending
+                (setq *now* (- due 1))
+                (run-events)
+                (n64cr-check (= (logand *mi-intr* (ash 1 +mi-dp+)) 0) 609))
+              (setq *now* due)
+              (run-events)
+              (n64cr-check (/= (logand *mi-intr* (ash 1 +mi-dp+)) 0) 601)
+              (n64cr-check (= (logand *dpc-status* dpc-pipe-busy) 0) 602))
+            (progn
+              (n64cr-check (/= (logand *mi-intr* (ash 1 +mi-dp+)) 0) 601)
+              (n64cr-check (= (logand *dpc-status* dpc-pipe-busy) 0) 602)))))
     (n64-rdp-sync-all)
     ;; Pre-build list 1 (heavy work at 0x44000, no SYNC_FULL) and list 2 (short SYNC_FULL at 0x48000)
     (let ((a1 #x44000) (a2 #x48000))
@@ -333,15 +361,40 @@
       (n64cr-dp-cmd a2 #xE7000000 0) (setq a2 (+ a2 8))
       (n64cr-dp-cmd a2 #xE9000000 0) (setq a2 (+ a2 8))
       (dotimes (iter 100)
-        (declare (ignore iter))
         (n64cr-w32 #x04100000 #x44000)
         (n64cr-w32 #x04100004 a1)
         (mi-clear +mi-dp+)
         (setq *dpc-status* (logior *dpc-status* dpc-pipe-busy))
         (n64cr-w32 #x04100000 #x48000)
         (n64cr-w32 #x04100004 a2)
-        (n64cr-check (/= (logand *mi-intr* (ash 1 +mi-dp+)) 0) 603)
-        (n64cr-check (= (logand *dpc-status* dpc-pipe-busy) 0) 604)))
+        (if (n64-rdp-threaded-p)
+            (let ((due (aref *ev-at* ev-dp-sync)))
+              (declare (type u64 due))
+              (n64cr-check (= (logand *mi-intr* (ash 1 +mi-dp+)) 0) 610)
+              (n64cr-check (and (> due *now*) (< due ev-never)) 611)
+              ;; List 2's SYNC_FULL must inherit list 1's 120-rect completion timestamp
+              (when (= iter 0) (n64cr-check (> (- due *now*) 1000000) 612))
+              (setq *now* due)
+              (run-events)
+              (n64cr-check (/= (logand *mi-intr* (ash 1 +mi-dp+)) 0) 603)
+              (n64cr-check (= (logand *dpc-status* dpc-pipe-busy) 0) 604))
+            (progn
+              (n64cr-check (/= (logand *mi-intr* (ash 1 +mi-dp+)) 0) 603)
+              (n64cr-check (= (logand *dpc-status* dpc-pipe-busy) 0) 604))))
+      ;; Short list alone when idle must schedule in just a few PClocks and fire cleanly
+      (when (n64-rdp-threaded-p)
+        (mi-clear +mi-dp+)
+        (setq *dpc-status* (logior *dpc-status* dpc-pipe-busy))
+        (n64cr-w32 #x04100000 #x48000)
+        (n64cr-w32 #x04100004 a2)
+        (let* ((due (aref *ev-at* ev-dp-sync))
+               (delta (- due *now*)))
+          (declare (type u64 due delta))
+          (n64cr-check (and (>= delta 1) (< delta 100)) 613)
+          (setq *now* due)
+          (run-events)
+          (n64cr-check (/= (logand *mi-intr* (ash 1 +mi-dp+)) 0) 614)
+          (n64cr-check (= (logand *dpc-status* dpc-pipe-busy) 0) 615))))
     (n64-units-sync))
 
   (when (= *n64cr-fails* 0)
