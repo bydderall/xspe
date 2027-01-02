@@ -121,17 +121,9 @@
 (defconstant +xhci-command-visits+ +usb-hc-visits+)
 (defconstant +xhci-slots+ 32)
 
-;; the registers' byte offsets
-(defconstant +r-caps+ #x00)
-(defconstant +r-hcs1+ #x04)
-(defconstant +r-hcs2+ #x08)
-(defconstant +r-hcc1+ #x10)
-(defconstant +r-dboff+ #x14)
-(defconstant +r-rtsoff+ #x18)
-(defconstant +r-xcap+ #x20)
+;; canonical internal byte offsets in DEV-REGS for mutable operational/runtime registers
 (defconstant +r-cmd+ #x40)
 (defconstant +r-sts+ #x44)
-(defconstant +r-pagesize+ #x48)
 (defconstant +r-dnctrl+ #x54)
 (defconstant +r-crcr+ #x58)
 (defconstant +r-crcr-hi+ #x5C)
@@ -207,6 +199,11 @@
   "the controller's memory: bus address A below LIMIT is the flat address FLAT + (A & MASK)"
   (declare (type xhci o) (type u32 flat mask) (type u64 limit))
   (usb-hc-set-memory o flat mask limit))
+
+(defun xhci-set-wide-memory (o bus-base limit)
+  "the controller's memory in the wide space: bus address A in [BUS-BASE, BUS-BASE + LIMIT) -> A - BUS-BASE"
+  (declare (type xhci o) (type u64 bus-base limit))
+  (usb-hc-set-wide-memory o bus-base limit))
 
 (defmacro rd32 (o a) `(usb-hc-rd32 ,o ,a))
 (defmacro wr32 (o a v) `(usb-hc-wr32 ,o ,a ,v))
@@ -305,18 +302,11 @@
 ;;; ---- the reset ----------------------------------------------------------------------------------
 
 (defun xhci-reset (o)
-  "a hardware reset, and HCRST ([XHCI] 5.4.1): every register at its reset value, no slot, no event ring"
+  "a hardware reset, and HCRST ([XHCI] 5.4.1): every register at its reset value, no slot, no event ring.
+   Capability registers and PAGESIZE are answered directly by DEFINE-XHCI-LAYOUT."
   (declare (type xhci o))
   (dev-reset o)
-  (let ((n2 (xhci-usb2 o)) (n3 (xhci-usb3 o)))
-    (declare (type u32 n2 n3))
-    (setf (xhci-r o +r-caps+) #x01000040
-          (xhci-r o +r-hcs1+) (logior (ash (+ n2 n3) 24) (ash 1 8) +xhci-slots+)
-          (xhci-r o +r-hcs2+) #xF (xhci-r o +r-hcc1+) #x00080001
-          (xhci-r o +r-dboff+) +r-db+ (xhci-r o +r-rtsoff+) +r-mfindex+
-          (xhci-r o #x20) #x02000402 (xhci-r o #x24) #x20425355 (xhci-r o #x28) (logior (ash n2 8) (+ n3 1))
-          (xhci-r o #x30) #x03000002 (xhci-r o #x34) #x20425355 (xhci-r o #x38) (logior (ash n3 8) 1)))
-  (setf (xhci-r o +r-sts+) +s-hch+ (xhci-r o +r-pagesize+) 1 (xhci-r o +r-imod+) 4000
+  (setf (xhci-r o +r-sts+) +s-hch+ (xhci-r o +r-imod+) 4000
         (xhci-frame-left o) 0 (xhci-pending o) 0 (xhci-slots o) 0 (xhci-cmd-dq o) 0 (xhci-rcs o) 0
         (xhci-crr o) 0 (xhci-er-base o) 0 (xhci-er-size o) 0 (xhci-er-enq o) 0 (xhci-pcs o) 1 (xhci-fault o) 0)
   (dotimes (i (xhci-ports o)) (setf (xhci-r o (+ +r-port+ (* 16 i))) +p-reset+))
@@ -459,61 +449,136 @@
     (setf (xhci-r o +r-crcr+) 0 (xhci-r o +r-crcr-hi+) 0))
   nil)
 
-;;; The registers ([XHCI] 5.3-5.6). A write is by byte lanes; V is the word that the lanes make of the old one (OLD),
-;;; WRITTEN the bytes written. The capabilities, PAGESIZE and the reserved words are not writable.
-(defdevice xhci-regs :size #x4000 :lanes t :aligned t :state (xhci o :declared t) :rest (xhci-r o off))
-(defdevreg xhci-regs caps    #x00 :access :ro :place (xhci-r o +r-caps+))
-(defdevreg xhci-regs hcsparams1 #x04 :access :ro :place (xhci-r o +r-hcs1+))
-(defdevreg xhci-regs hcsparams2 #x08 :access :ro :place (xhci-r o +r-hcs2+))
-(defdevreg xhci-regs hccparams1 #x10 :access :ro :place (xhci-r o +r-hcc1+))
-(defdevreg xhci-regs dboff   #x14 :access :ro :place (xhci-r o +r-dboff+))
-(defdevreg xhci-regs rtsoff  #x18 :access :ro :place (xhci-r o +r-rtsoff+))
-(defdevreg xhci-regs usbcmd  #x40 :place (xhci-r o +r-cmd+) :write ((command-write o v old)))
-(defdevreg xhci-regs usbsts  #x44 :place (xhci-r o +r-sts+)
-  :fields ((halted 0 2 :ro) (hse 2 1 :w1c) (eint 3 1 :w1c) (pcd 4 1 :w1c) (state 5 5 :ro) (sre 10 1 :w1c) (other 11 21 :ro))
-  :write ((irq-update o)))
-(defdevreg xhci-regs pagesize #x48 :access :ro :place (xhci-r o +r-pagesize+))
-(defdevreg xhci-regs dnctrl  #x54 :place (xhci-r o +r-dnctrl+) :fields ((notify 0 16) (other 16 16 :ro)))
-;; CRCR is written and reads as CRR alone; its high word takes the pointer
-(defdevreg xhci-regs crcr-low  #x58 :place (xhci-r o +r-crcr+) :read (if (= (xhci-crr o) 1) 8 0))
-(defdevreg xhci-regs crcr-high #x5C :place (xhci-r o +r-crcr-hi+) :read 0 :write ((crcr-write-hi o)))
-(defdevreg xhci-regs dcbaap-low  #x70 :place (xhci-r o +r-dcbaap+) :fields ((low 0 6 :ro) (base 6 26)))
-(defdevreg xhci-regs dcbaap-high #x74 :place (xhci-r o +r-dcbaap-hi+))
-(defdevreg xhci-regs config  #x78 :place (xhci-r o +r-config+) :fields ((slots 0 8) (other 8 24 :ro)))
-;; PORTSC of the ports that there are: a 1 to a change bit does nothing, none is set; the wake enables are kept
-(defdevreg xhci-regs portsc (#x440 :count 15 :stride 16) :place (xhci-r o (+ +r-port+ (* i 16)))
-  :fields ((low 0 25 :ro) (wake 25 3) (high 28 4 :ro)) :when (< i (xhci-ports o)))
-;; interrupter 0
-(defdevreg xhci-regs iman    #x1020 :place (xhci-r o +r-iman+) :fields ((ip 0 1 :w1c) (ie 1 1) (other 2 30 :ro))
-  :write ((irq-update o)))
-(defdevreg xhci-regs imod    #x1024 :place (xhci-r o +r-imod+) :write ((interrupter-update o)))
-(defdevreg xhci-regs erstsz  #x1028 :place (xhci-r o +r-erstsz+) :fields ((size 0 16) (other 16 16 :ro)))
-(defdevreg xhci-regs erstba-low  #x1030 :place (xhci-r o +r-erstba+) :fields ((low 0 6 :ro) (base 6 26)))
-(defdevreg xhci-regs erstba-high #x1034 :place (xhci-r o +r-erstba-hi+) :write ((event-ring-start o)))
-(defdevreg xhci-regs erdp-low  #x1038 :place (xhci-r o +r-erdp+) :fields ((desi 0 3) (ehb 3 1 :w1c) (pointer 4 28))
-  :write ((erdp-moved o)))
-(defdevreg xhci-regs erdp-high #x103C :place (xhci-r o +r-erdp-hi+) :write ((erdp-moved o)))
-;; the doorbells: the host's (a 0 rings the command ring), the slots' (which read 0 and are written by nothing here)
-(defdevreg xhci-regs doorbell0 #x2000 :keep 0 :read 0
-  :write ((when (and (= (logand written #xFF) 0) (xhci-running-p o))
-            (setf (xhci-crr o) 1)
-            (ring-commands o))))
-(defdevreg xhci-regs doorbells (#x2004 :count 32) :keep 0 :read 0)
-;; above them the words keep what is written
-(defdevreg xhci-regs above (#x2084 :count 2015) :place (xhci-r o (+ #x2084 (* i 4))))
-(define-device-access xhci-regs :read xhci-regs-read :write xhci-regs-write)
+(defun doorbell0-write (o written)
+  "Host Controller Doorbell 0 written ([XHCI] 5.6): target 0 while running starts the command ring"
+  (declare (type xhci o) (type u32 written))
+  (when (and (= (logand written #xFF) 0) (xhci-running-p o))
+    (setf (xhci-crr o) 1)
+    (ring-commands o))
+  nil)
 
-(defun xhci-read (o off)
-  "the register word at byte offset OFF"
-  (declare (type xhci o) (type u32 off))
-  (xhci-regs-read o off))
+(defun slot-doorbell-write (o slot written)
+  "Slot doorbell SLOT (1..32) written ([XHCI] 5.6)"
+  (declare (type xhci o) (type u32 slot written) (ignore o slot written))
+  nil)
 
-(defun xhci-write (o off v mask)
-  "the lanes MASK selects of V to the register word at byte offset OFF"
-  (declare (type xhci o) (type u32 off v mask))
-  (xhci-regs-write o off v mask)
+(defun xhci-check-fault (o)
+  "signal a noted memory fault ([XHCI] 5.4.2)"
+  (declare (type xhci o))
   (when (= (xhci-fault o) 1) (system-error o))
   nil)
+
+;;; Build-time register layout declaration ([XHCI] 5.3-5.6, 7.2). Every MMIO offset is a constant in DEFDEVICE so
+;;; range checks fold at build time; the canonical register places in DEV-REGS stay fixed across layouts.
+;;; Default layout matches [QEMU] (CAPLENGTH 40h, RTSOFF 1000h, DBOFF 2000h, xcap 20h); Tegra XUSB uses
+;;; (20h, 800h, C00h, 610h) ([T210TRM] 22.16.11).
+(defmacro define-xhci-layout (name &key (caplength #x40) (rtsoff #x1000) (dboff #x2000) (xcap #x20) (size #x4000)
+                                        read write)
+  "Declare an xHCI register bank NAME with build-time CAPLENGTH, RTSOFF, DBOFF and extended-capability offset XCAP."
+  (unless (and (integerp caplength) (>= caplength #x20) (= (logand caplength 3) 0))
+    (error "DEFINE-XHCI-LAYOUT ~S: :caplength ~X must be a 4-byte-aligned integer >= #x20" name caplength))
+  (unless (and (integerp rtsoff) (>= rtsoff (+ caplength #x4F0)) (= (logand rtsoff 31) 0))
+    (error "DEFINE-XHCI-LAYOUT ~S: :rtsoff ~X must be 32-byte-aligned and past the port registers" name rtsoff))
+  (unless (and (integerp dboff) (>= dboff (+ rtsoff #x40)) (= (logand dboff 3) 0))
+    (error "DEFINE-XHCI-LAYOUT ~S: :dboff ~X must be 4-byte-aligned and past interrupter 0" name dboff))
+  (unless (and (integerp xcap) (>= xcap 0) (= (logand xcap 3) 0))
+    (error "DEFINE-XHCI-LAYOUT ~S: :xcap ~X must be 0 or 4-byte-aligned" name xcap))
+  (unless (and (integerp size) (> size 0) (<= size #x4000) (= (logcount size) 1) (<= (+ dboff #x84) size))
+    (error "DEFINE-XHCI-LAYOUT ~S: :size ~X must be a power of two <= #x4000 covering doorbells" name size))
+  (when (> xcap 0)
+    (let ((xend (+ xcap #x20)))
+      (when (or (< xcap #x20)
+                (and (< xcap (+ caplength #x4F0)) (> xend caplength))
+                (and (< xcap (+ rtsoff #x40)) (> xend rtsoff))
+                (and (< xcap (+ dboff #x84)) (> xend dboff))
+                (> xend size))
+        (error "DEFINE-XHCI-LAYOUT ~S: :xcap ~X..~X overlaps another register region" name xcap xend))))
+  (let* ((pkg (symbol-package name))
+         (o (intern "O" pkg))
+         (off (intern "OFF" pkg))
+         (v (intern "V" pkg))
+         (old (intern "OLD" pkg))
+         (written (intern "WRITTEN" pkg))
+         (i (intern "I" pkg))
+         (mask (intern "MASK" pkg))
+         (raw-r (intern (format nil "~A-RAW-READ" (symbol-name name)) pkg))
+         (raw-w (intern (format nil "~A-RAW-WRITE" (symbol-name name)) pkg))
+         (pub-r (or read (intern (format nil "~A-READ" (symbol-name name)) pkg)))
+         (pub-w (or write (intern (format nil "~A-WRITE" (symbol-name name)) pkg)))
+         (caps-word (logior #x01000000 caplength))
+         (hcc1-word (logior (ash (ash xcap -2) 16) 1))
+         (op caplength)
+         (rts rtsoff)
+         (db dboff))
+    `(progn
+       (defdevice ,name :size ,size :lanes t :aligned t :state (xhci ,o :declared t)
+         :rest (xhci-r ,o ,off))
+       ;; Capability registers ([XHCI] 5.3)
+       (defdevreg ,name caps       #x00 :access :ro :read ,caps-word)
+       (defdevreg ,name hcsparams1 #x04 :access :ro :read (logior (ash (xhci-ports ,o) 24) (ash 1 8) +xhci-slots+))
+       (defdevreg ,name hcsparams2 #x08 :access :ro :read #xF)
+       (defdevreg ,name hcsparams3 #x0C :access :ro :read 0)
+       (defdevreg ,name hccparams1 #x10 :access :ro :read ,hcc1-word)
+       (defdevreg ,name dboff      #x14 :access :ro :read ,db)
+       (defdevreg ,name rtsoff     #x18 :access :ro :read ,rts)
+       (defdevreg ,name hccparams2 #x1C :access :ro :read 0)
+       ;; Extended capabilities: Supported Protocol USB 2.0 and USB 3.0 ([XHCI] 7.2)
+       ,@(when (> xcap 0)
+           `((defdevreg ,name xcap-u2-hdr   ,(+ xcap #x00) :access :ro :read #x02000402)
+             (defdevreg ,name xcap-u2-sig   ,(+ xcap #x04) :access :ro :read #x20425355)
+             (defdevreg ,name xcap-u2-ports ,(+ xcap #x08) :access :ro
+               :read (logior (ash (xhci-usb2 ,o) 8) (+ (xhci-usb3 ,o) 1)))
+             (defdevreg ,name xcap-u2-slot  ,(+ xcap #x0C) :access :ro :read 0)
+             (defdevreg ,name xcap-u3-hdr   ,(+ xcap #x10) :access :ro :read #x03000002)
+             (defdevreg ,name xcap-u3-sig   ,(+ xcap #x14) :access :ro :read #x20425355)
+             (defdevreg ,name xcap-u3-ports ,(+ xcap #x18) :access :ro :read (logior (ash (xhci-usb3 ,o) 8) 1))
+             (defdevreg ,name xcap-u3-slot  ,(+ xcap #x1C) :access :ro :read 0)))
+       ;; Operational registers ([XHCI] 5.4)
+       (defdevreg ,name usbcmd      ,(+ op #x00) :place (xhci-r ,o +r-cmd+) :write ((command-write ,o ,v ,old)))
+       (defdevreg ,name usbsts      ,(+ op #x04) :place (xhci-r ,o +r-sts+)
+         :fields ((halted 0 2 :ro) (hse 2 1 :w1c) (eint 3 1 :w1c) (pcd 4 1 :w1c) (state 5 5 :ro) (sre 10 1 :w1c) (other 11 21 :ro))
+         :write ((irq-update ,o)))
+       (defdevreg ,name pagesize    ,(+ op #x08) :access :ro :read 1)
+       (defdevreg ,name dnctrl      ,(+ op #x14) :place (xhci-r ,o +r-dnctrl+) :fields ((notify 0 16) (other 16 16 :ro)))
+       (defdevreg ,name crcr-low    ,(+ op #x18) :place (xhci-r ,o +r-crcr+) :read (if (= (xhci-crr ,o) 1) 8 0))
+       (defdevreg ,name crcr-high   ,(+ op #x1C) :place (xhci-r ,o +r-crcr-hi+) :read 0 :write ((crcr-write-hi ,o)))
+       (defdevreg ,name dcbaap-low  ,(+ op #x30) :place (xhci-r ,o +r-dcbaap+) :fields ((low 0 6 :ro) (base 6 26)))
+       (defdevreg ,name dcbaap-high ,(+ op #x34) :place (xhci-r ,o +r-dcbaap-hi+))
+       (defdevreg ,name config      ,(+ op #x38) :place (xhci-r ,o +r-config+) :fields ((slots 0 8) (other 8 24 :ro)))
+       ;; Port register sets ([XHCI] 5.4.8)
+       (defdevreg ,name portsc (,(+ op #x400) :count 15 :stride 16) :place (xhci-r ,o (+ +r-port+ (* ,i 16)))
+         :fields ((low 0 25 :ro) (wake 25 3) (high 28 4 :ro)) :when (< ,i (xhci-ports ,o)))
+       (defdevreg ,name portpmsc  (,(+ op #x404) :count 15 :stride 16) :access :ro :read 0 :when (< ,i (xhci-ports ,o)))
+       (defdevreg ,name portli    (,(+ op #x408) :count 15 :stride 16) :access :ro :read 0 :when (< ,i (xhci-ports ,o)))
+       (defdevreg ,name porthlpmc (,(+ op #x40C) :count 15 :stride 16) :access :ro :read 0 :when (< ,i (xhci-ports ,o)))
+       ;; Runtime registers & interrupter 0 ([XHCI] 5.5)
+       (defdevreg ,name mfindex     ,(+ rts #x00) :access :ro :place (xhci-r ,o +r-mfindex+))
+       (defdevreg ,name iman        ,(+ rts #x20) :place (xhci-r ,o +r-iman+)
+         :fields ((ip 0 1 :w1c) (ie 1 1) (other 2 30 :ro)) :write ((irq-update ,o)))
+       (defdevreg ,name imod        ,(+ rts #x24) :place (xhci-r ,o +r-imod+) :write ((interrupter-update ,o)))
+       (defdevreg ,name erstsz      ,(+ rts #x28) :place (xhci-r ,o +r-erstsz+) :fields ((size 0 16) (other 16 16 :ro)))
+       (defdevreg ,name erstba-low  ,(+ rts #x30) :place (xhci-r ,o +r-erstba+) :fields ((low 0 6 :ro) (base 6 26)))
+       (defdevreg ,name erstba-high ,(+ rts #x34) :place (xhci-r ,o +r-erstba-hi+) :write ((event-ring-start ,o)))
+       (defdevreg ,name erdp-low    ,(+ rts #x38) :place (xhci-r ,o +r-erdp+)
+         :fields ((desi 0 3) (ehb 3 1 :w1c) (pointer 4 28)) :write ((erdp-moved ,o)))
+       (defdevreg ,name erdp-high   ,(+ rts #x3C) :place (xhci-r ,o +r-erdp-hi+) :write ((erdp-moved ,o)))
+       ;; Doorbells ([XHCI] 5.6)
+       (defdevreg ,name doorbell0 ,db :keep 0 :read 0 :write ((doorbell0-write ,o ,written)))
+       (defdevreg ,name doorbells (,(+ db 4) :count 32) :keep 0 :read 0 :write ((slot-doorbell-write ,o (1+ ,i) ,written)))
+       (define-device-access ,name :read ,raw-r :write ,raw-w)
+       (defun ,pub-r (,o ,off)
+         "the register word at byte offset OFF"
+         (declare (type xhci ,o) (type u32 ,off))
+         (,raw-r ,o ,off))
+       (defun ,pub-w (,o ,off ,v ,mask)
+         "the lanes MASK selects of V to the register word at byte offset OFF"
+         (declare (type xhci ,o) (type u32 ,off ,v ,mask))
+         (,raw-w ,o ,off ,v ,mask)
+         (xhci-check-fault ,o)
+         nil))))
+
+(define-xhci-layout xhci-regs :caplength #x40 :rtsoff #x1000 :dboff #x2000 :xcap #x20
+  :read xhci-read :write xhci-write)
 
 ;;; ---- time ----------------------------------------------------------------------------------------
 

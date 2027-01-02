@@ -5,5 +5,7 @@
   (:use :cl :core :lib :dev :dev.usb.core)
   (:export
     #:xhci #:make-xhci #:+xhci-never+ #:+xhci-uframe-ticks+
-    #:xhci-set-ports #:xhci-set-memory #:xhci-reset #:xhci-read #:xhci-write
+    #:define-xhci-layout
+    #:xhci-set-ports #:xhci-set-memory #:xhci-set-wide-memory
+    #:xhci-reset #:xhci-read #:xhci-write
     #:xhci-advance #:xhci-to-event #:xhci-line))
