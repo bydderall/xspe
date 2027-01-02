@@ -1653,6 +1653,33 @@
              (declare (type (unsigned-byte 32) x y))
              (or (= x y) (and (dec-const-p x) (dec-const-p y) (= (dv-imm x) (dv-imm y))))))))
 
+(defun dec-lf-bound-by (c yes index depth)
+  "how many values INDEX can have where the condition C is true, or false when not YES; 0: C does not bound it. One that is
+   made on each way to its block, as a delay slot's compare is, bounds it where each of them does"
+  (declare (type (unsigned-byte 32) c index depth))
+  (let* ((op (dv-op c)) (x (dec-value-of (dv-a c))) (y (dec-value-of (dv-b c))) (r 0))
+    (declare (type (unsigned-byte 8) op) (type (unsigned-byte 32) x y r))
+    (cond ((and (= op (dop phi)) (< depth 8))
+           (let ((all t) (each (and (= (dv-op index) (dop phi)) (= (dv-block index) (dv-block c)))))
+             (dotimes (k (dv-c c))
+               (let ((z (dec-value-of (dec-arg c k))))
+                 (declare (type (unsigned-byte 32) z))
+                 ;; the way on which it is the other answer does not lead here
+                 (unless (and (dec-const-p z) (eq (= (dv-imm z) 0) yes))
+                   (let ((n (if (= z c) 0 (dec-lf-bound-by z yes (if each (dec-value-of (dec-arg index k)) index) (1+ depth)))))
+                     (declare (type (unsigned-byte 32) n))
+                     (if (= n 0) (setq all nil) (setq r (max r n)))))))
+             (unless all (setq r 0))))
+          ;; the answer in a register, and a test of that
+          ((or (= op (dop zext)) (= op (dop sext))) (when (< depth 8) (setq r (dec-lf-bound-by x yes index (1+ depth)))))
+          ((and (or (= op (dop ne)) (= op (dop eq))) (dec-const-p y) (= (dv-imm y) 0))
+           (when (< depth 8) (setq r (dec-lf-bound-by x (eq yes (= op (dop ne))) index (1+ depth)))))
+          ((and (= op (dop ult)) yes (dec-const-p y) (dec-lf-same-index-p x index)) (setq r (wrap 32 (dv-imm y))))
+          ((and (= op (dop ule)) yes (dec-const-p y) (dec-lf-same-index-p x index)) (setq r (wrap 32 (1+ (dv-imm y)))))
+          ((and (= op (dop ult)) (not yes) (dec-const-p x) (dec-lf-same-index-p y index)) (setq r (wrap 32 (1+ (dv-imm x)))))
+          ((and (= op (dop ule)) (not yes) (dec-const-p x) (dec-lf-same-index-p y index)) (setq r (wrap 32 (dv-imm x)))))
+    r))
+
 (defun dec-lf-bound (b index)
   "how many values INDEX can have where block B runs, by the unsigned compare before it; 0: nothing bounds it"
   (declare (type (unsigned-byte 32) b index))
@@ -1662,13 +1689,7 @@
       (when (or (/= r 0) (/= (db-npreds at) 1)) (return))
       (let ((p (de-from (db-preds at))))
         (declare (type (unsigned-byte 32) p))
-        (when (= (db-end p) +dec-end-if+)
-          (let* ((c (dec-value-of (db-cond p))) (x (dec-value-of (dv-a c))) (y (dec-value-of (dv-b c))) (yes (= (db-s0 p) at)))
-            (declare (type (unsigned-byte 32) c x y))
-            (cond ((and (= (dv-op c) (dop ult)) yes (dec-const-p y) (dec-lf-same-index-p x index)) (setq r (wrap 32 (dv-imm y))))
-                  ((and (= (dv-op c) (dop ule)) yes (dec-const-p y) (dec-lf-same-index-p x index)) (setq r (wrap 32 (1+ (dv-imm y)))))
-                  ((and (= (dv-op c) (dop ult)) (not yes) (dec-const-p x) (dec-lf-same-index-p y index)) (setq r (wrap 32 (1+ (dv-imm x)))))
-                  ((and (= (dv-op c) (dop ule)) (not yes) (dec-const-p x) (dec-lf-same-index-p y index)) (setq r (wrap 32 (dv-imm x)))))))
+        (when (= (db-end p) +dec-end-if+) (setq r (dec-lf-bound-by (dec-value-of (db-cond p)) (= (db-s0 p) at) index 0)))
         (setq at p)))
     r))
 
