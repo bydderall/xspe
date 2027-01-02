@@ -253,6 +253,12 @@
               (/= (dec-single-of (dv-a x)) 0) (/= (dec-single-of (dv-b x)) 0))
          (dec-mk (dv-op x) 32 (dec-single-of (dv-a x)) (dec-single-of (dv-b x))))
         ((and (= op (dop ftof)) (= w 32) (= (dv-width x) 64) (/= (dec-single-of x) 0)) (dec-single-of x))
+        ;; a constant single as a double
+        ((and (= op (dop ftof)) (= w 64) (= (dv-width x) 32) (dec-const-p x)
+              (or (= (logand (dv-imm x) #x7FFFFFFF) 0) (and (/= (ldb (byte 8 23) (dv-imm x)) 0) (/= (ldb (byte 8 23) (dv-imm x)) 255))))
+         (let* ((s (dv-imm x)) (e (ldb (byte 8 23) s)))
+           (declare (type (unsigned-byte 64) s e))
+           (dec-k 64 (logior (ash (ldb (byte 1 31) s) 63) (if (= e 0) 0 (ash (+ e 896) 52)) (ash (ldb (byte 23 0) s) 29)))))
         ;; a float rounded to an integral one, in the way the DV-IMM of a FTOF of one width says, then made an integer
         ((and (or (= op (dop ftoi)) (= op (dop ftou))) (= (dv-op x) (dop ftof)) (= (dv-width x) (dv-width (dv-a x))))
          (dec-vn-value op w (dv-a x) 0 0 (dv-imm x)))
@@ -281,6 +287,15 @@
   (declare (type (unsigned-byte 8) op w) (type (unsigned-byte 32) x y))
   (let ((a x) (b y))
     (declare (type (unsigned-byte 32) a b))
+    ;; an integer set into the fraction of 2^52, less 2^52: the integer as a float; with its sign bit turned, and 2^31 more
+    ;; taken off, as one with a sign
+    (when (and (= op (dop fsub)) (= w 64) (= (dv-op a) (dop concat)) (= (dv-width (dv-a a)) 32) (dec-const-p (dv-a a))
+               (= (dv-imm (dv-a a)) #x43300000) (dec-const-p b))
+      (let ((x (dv-b a)))
+        (declare (type (unsigned-byte 32) x))
+        (when (= (dv-imm b) #x4330000000000000) (return-from dec-mk (dec-vn-value (dop utof) 64 x 0 0 0)))
+        (when (and (= (dv-imm b) #x4330000080000000) (= (dv-op x) (dop xor)) (dec-const-p (dv-b x)) (= (dv-imm (dv-b x)) #x80000000))
+          (return-from dec-mk (dec-vn-value (dop itof) 64 (dv-a x) 0 0 0)))))
     ;; of bits, a sum and a difference are what ^ is
     (when (and (= w 1) (or (= op (dop sub)) (= op (dop add)))) (return-from dec-mk (dec-mk (dop xor) 1 a b)))
     ;; a constant second
