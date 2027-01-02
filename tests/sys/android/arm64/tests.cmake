@@ -7,6 +7,7 @@
 # - android_dex: what the DEX loader and executor run, and each thing they refuse, by its words;
 # - android_low / lower_android_low: AArch64 EL0 program reads TPIDR_EL0 TLS, invokes Linux
 #   AArch64 SVCs and bionic HLE thunks, presents a 64x48 RGBA8888 surface and exits cleanly;
+# - android_statever: the second the run began at is in the states, and a state without it is refused;
 # - android_kit_dyn / android_kit_exec: runs a synthetic ET_DYN shared library (with DT_RELA
 #   R_AARCH64_RELATIVE/GLOB_DAT/JUMP_SLOT bionic relocations) and an ET_EXEC static ELF64
 #   through the compiled kit.arm64.el0.hle binary.
@@ -23,6 +24,8 @@ if(XSPE_MACHINE_PATH STREQUAL "android/arm64")
     xspe_eval_test(android_gles ${android_lisp} ${android_t}/gles.lisp)
     xspe_eval_test(android_java_load ${os_android_lisp} ${xspe_android_java_all} ${android_t}/java_load.lisp)
     xspe_eval_test(android_low ${android_lisp} ${android_t}/low.lisp ${android_t}/run.lisp)
+    xspe_eval_test(android_statever ${android_lisp} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${XSPE_RUN}
+        ${XSPE_MACHINE_MAIN} ${android_t}/statever.lisp)
     xspe_eval_test(android_vfs ${os_android_lisp} ${android_t}/vfs.lisp)
     xspe_eval_test(android_vk ${android_lisp} ${android_t}/vulkan.lisp)
     xspe_lower_test(android_low ${android_lisp} ${android_t}/low.lisp)

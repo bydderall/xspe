@@ -5,6 +5,7 @@
 #            Mach-O 64-bit & LC_DYLD_CHAINED_FIXUPS loader + Fat/32-bit/encrypted refusals;
 # - ios_low / lower_ios_low: real AArch64 EL0 code reads TPIDRRO_EL0, calls Darwin BSD/Mach svc #0x80
 #            and bound libSystem stubs, verifies x18 preservation, prints console text, and exits cleanly;
+# - ios_statever: the second the run began at is in the states, and a state without it is refused;
 # - ios_mkbin / ios_kit: runs a generated ARM64 Mach-O 64-bit executable (LC_SEGMENT_64, LC_MAIN,
 #            LC_SYMTAB, LC_DYLD_CHAINED_FIXUPS) through kit.ios.el0.hle.
 if(XSPE_MACHINE STREQUAL "ios")
@@ -15,6 +16,8 @@ if(XSPE_MACHINE STREQUAL "ios")
     xspe_eval_test(ios_dev ${ios_lisp} ${ios_t}/dev.lisp)
     xspe_eval_test(ios_low ${ios_lisp} ${ios_t}/low.lisp ${ios_t}/run.lisp)
     xspe_lower_test(ios_low ${ios_lisp} ${ios_t}/low.lisp)
+    xspe_eval_test(ios_statever ${ios_lisp} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${XSPE_RUN}
+        ${PROJECT_SOURCE_DIR}/src/present/nopixelpicture.lisp ${XSPE_MACHINE_MAIN} ${ios_t}/statever.lisp)
 endif()
 if(XSPE_MACHINE STREQUAL "ios" AND TARGET ${XSPE_PREFIX} AND XSPE_KIT_RUNS)
     find_package(Python3 COMPONENTS Interpreter QUIET)

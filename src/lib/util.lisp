@@ -527,7 +527,9 @@
   "optional fixed UNIX epoch seconds for deterministic HLE runs; 0 latches (HOST-UNIX-TIME) once per run")
 (defparameter *hle-unix-boot-sec* 0
   "host UNIX epoch seconds latched once per run when *HLE-UNIX-EPOCH* is 0")
-(define-run-variables *hle-unix-epoch* *hle-unix-boot-sec*)
+;; *HLE-UNIX-BOOT-SEC* is the machine's: the guest's time is it plus the time elapsed, which the state holds. A machine
+;; that reads HLE-UNIX-SEC names it in its DEFINE-STATE, or a loaded state's clock jumps to the hour of the loading
+(define-run-variables *hle-unix-epoch*)
 
 (defun universal-to-unix-time (ut)
   "CL universal time UT (seconds since 1900-01-01 UTC) -> unsigned UNIX epoch seconds since 1970-01-01 UTC"

@@ -18,7 +18,7 @@
     #:local-offset-seconds #:local-offset-dst-p #:local-seconds
     #:+universal-unix-epoch+ #:+filetime-unix-epoch-sec+ #:+filetime-unix-epoch+
     #:+rtc-unix-epoch-sec+ #:+rtc-unix-epoch-usec+ #:+unix-deterministic-epoch+
-    #:*hle-unix-epoch* #:universal-to-unix-time #:unix-to-universal-time #:host-unix-time
+    #:*hle-unix-epoch* #:*hle-unix-boot-sec* #:universal-to-unix-time #:unix-to-universal-time #:host-unix-time
     #:hle-unix-epoch-sec #:hle-unix-sec #:hle-unix-usec
     #:unix-to-filetime #:filetime-to-unix-sec #:filetime-to-unix-nsec
     #:unix-to-rtc-tick #:rtc-tick-to-unix-sec

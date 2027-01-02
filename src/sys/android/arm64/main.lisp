@@ -17,7 +17,9 @@
   (:path "--vfs-root" *opt-vfs-root* "DIR" "host directory backing the guest filesystem (default: none)")
   (:path "--apk" *opt-apk* "FILE" "mount an APK/ZIP archive for guest VFS assets and DT_NEEDED libraries"))
 
-(define-state :packages (:os.android :sys.android))
+;; Version 1 has the second the run began at (HLE-UNIX-SEC), which the states before it lack
+(define-state :packages (:os.android :sys.android) :variables (*hle-unix-boot-sec* *state-version*))
+(define-state-version 1)
 
 (defun apply-options ()
   (host-wmem-reserve +aspace-bits+)

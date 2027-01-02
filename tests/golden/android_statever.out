@@ -1,0 +1,8 @@
+ok the version is in the state
+ok the second the run began at is in the state
+ok a given epoch is the run's own
+ok a state saved now is accepted
+run: the state was saved by another version of this machine's kit and is not loaded; the save files of the game are not touched (it is of version 0, this kit loads version 1)
+ok a state without the run's first second is refused
+ok a host load error stays
+[exit 0]

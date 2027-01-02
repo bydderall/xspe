@@ -12,7 +12,9 @@
 (define-machine-options "IMAGE: an ARM64 Mach-O 64-bit executable or raw AArch64 binary"
   (:number "--frame-hash" *opt-hash* "N" "print a hash of the 320x240 display every N frames (default 0: never)"))
 
-(define-state :packages (:os.darwin :sys.ios))
+;; Version 1 has the second the run began at (HLE-UNIX-SEC), which the states before it lack
+(define-state :packages (:os.darwin :sys.ios) :variables (*hle-unix-boot-sec* *state-version*))
+(define-state-version 1)
 
 (defun apply-options ()
   (setq *fmt-verbose* (min *opt-log* 3)
