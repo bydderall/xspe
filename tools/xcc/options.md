@@ -265,6 +265,7 @@ tools/xcc/README.md, "The options of GCC and Clang", says what the classes mean.
 | `--no-syslib` | done | the C standard's library alone, which is the default |
 | `--own-libc` | done | xcc's library beside the shared ones |
 | `--tu-obj` | done | with -c, a native object |
+| `--tu-image` | done | with -c, the bitcode that cbcaot --tu-obj makes the native object of, for any target |
 | `--cbcaot ARG` | done | the path of cbcaot |
 | `--cbcaot-a64 ARG` | done | the path of cbcaot_a64 |
 | `--cbcaot-mop ARG` | done | the path of cbcaot_mop |

@@ -397,6 +397,8 @@
     ("--no-syslib" nil :do nil :do ((setf (mn syslib) 0)) :doc "the C standard's library alone, which is the default")
     ("--own-libc" nil :do nil :do ((setf (mn own-libc) 1)) :doc "xcc's library beside the shared ones")
     ("--tu-obj" nil :do nil :do ((setf (mn tu-obj) 1)) :doc "with -c, a native object")
+    ("--tu-image" nil :do nil :do ((setf (mn tu-obj) 1 (mn tu-image) 1))
+     :doc "with -c, the bitcode that cbcaot --tu-obj makes the native object of, for any target")
     ("--cbcaot" :sep :do nil :do ((setf (mn cbcaot) v)) :doc "the path of cbcaot")
     ("--cbcaot-a64" :sep :do nil :do ((setf (mn cbcaot-a64) v)) :doc "the path of cbcaot_a64")
     ("--cbcaot-mop" :sep :do nil :do ((setf (mn cbcaot-mop) v)) :doc "the path of cbcaot_mop")

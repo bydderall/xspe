@@ -308,6 +308,14 @@ if(XSPE_MACHINE STREQUAL "ps3" AND NOT XSPE_MODE STREQUAL "lle" AND TARGET ${XSP
                 $<$<BOOL:${XSPE_PYTHON3}>:-DPYTHON=${XSPE_PYTHON3}> -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lv2_image
                 -P ${xspe_tests}/lv2/image.cmake)
         set_tests_properties(lv2_image PROPERTIES TIMEOUT 200)
+        # lv2_object: an object of xcc's bitcode prints in this kit what clang's of the same source does (object.cmake)
+        if(TARGET cbcaot_ppc64v2 AND TARGET xcc)
+            add_test(NAME lv2_object
+                COMMAND ${CMAKE_COMMAND} ${lv2_core_args} -DCTIL_OPTS=@${xspe_ctil_optdir}/lv2_object.rsp
+                    -DXCC=$<TARGET_FILE:xcc> -DCBCAOT=$<TARGET_FILE:cbcaot_ppc64v2>
+                    -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lv2_object -P ${xspe_tests}/lv2/object.cmake)
+            set_tests_properties(lv2_object PROPERTIES TIMEOUT 200)
+        endif()
         # lv2_tool: a tool of the build as a program of the console, and what it makes there is the PC's
         if(TARGET lv2elf)
             get_directory_property(lv2elf_lisp DIRECTORY ${PROJECT_SOURCE_DIR}/tools/lv2 DEFINITION lv2elf_lisp)

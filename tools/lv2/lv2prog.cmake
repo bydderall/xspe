@@ -20,7 +20,8 @@
 #                               files declare (LV2_PRX), those files its setting callers (tools/lv2/lv2imp.lisp)
 #   xspe_lv2_program(OUT CTIL CTIL_OPTS CC LLD SRC [IMAGE|LOADER] CFLAGS... -- SOURCES... [-- CALLERS...])   in a script:
 #                               OUT from SOURCES and start.c, lv2nums.h and lv2imp.S made beside it, the latter with what
-#                               the files CALLERS declare too, which are not compiled
+#                               the files CALLERS declare too, which are not compiled; a source that is an object is linked
+#                               as it is
 # There is no C library, which __STDC_HOSTED__ 0 says to the files that ask, but not by -ffreestanding: that takes from
 # the compiler what it knows of memcpy, trunc and the others too, and each word of guest memory is a memcpy of 4 bytes,
 # which was then a call that copied byte by byte.
@@ -94,6 +95,7 @@ function(xspe_lv2_program out ctil ctil_opts cc lld src)
     set(kind)
     set(srcs ${src}/tools/ctil/resolute/lv2/start.c)
     set(callers ${srcs})
+    set(objs)
     set(in_src FALSE)
     set(in_callers FALSE)
     foreach(a ${ARGN})
@@ -102,6 +104,8 @@ function(xspe_lv2_program out ctil ctil_opts cc lld src)
             set(in_src TRUE)
         elseif(in_callers)
             list(APPEND callers ${a})
+        elseif(in_src AND a MATCHES "\\.o$")
+            list(APPEND objs ${a})
         elseif(in_src)
             list(APPEND srcs ${a})
             list(APPEND callers ${a})
@@ -116,7 +120,6 @@ function(xspe_lv2_program out ctil ctil_opts cc lld src)
     xspe_lv2_generate(${dir}/lv2nums.h "${ctil}" "${ctil_opts}" ${src} "" "" "${input}")
     xspe_lv2_imports(input ${src})
     xspe_lv2_generate(${dir}/lv2imp.S "${ctil}" "${ctil_opts}" ${src} callers "${callers}" "${input}")
-    set(objs)
     foreach(s ${srcs} ${dir}/lv2imp.S)
         get_filename_component(b ${s} NAME_WE)
         set(o ${out}.${b}.o)

@@ -430,6 +430,11 @@
   "compile-time predicate: true when the host ABI advances an integer argument slot for each FP arg"
   (getf (abi-bridge-facts 'core::xcc (aot-host-abi)) :dst-fp-consumes-int))
 
+(defmacro aot-stack-slot-of (slot n max)
+  "where a float takes an integer's place, every argument has one: SLOT = that of argument N past the MAX in registers"
+  (when (getf (abi-bridge-facts 'core::xcc (aot-host-abi)) :dst-fp-consumes-int)
+    `(setq ,slot (- ,n ,max))))
+
 (defmacro aot-win64-max-int-args ()
   "number of positional register argument slots in DEFABI win64"
   (length (getf (abi-bridge-facts 'core::xcc 'core::win64) :dst-int-regs)))
@@ -2278,10 +2283,8 @@
 (defun aot-callr-pointer (ra sig-imm ret-pc)
   "in an object of one frame: call the host's function at guest GPR RA by the host signature SIG-IMM, and on at RET-PC"
   (declare (type u8 ra) (type u32 sig-imm) (type u64 ret-pc))
-  (let* ((e (aot-image-at (+ *aot-hosts* (* 24 (- sig-imm 1)))))
-         (sig (aot-image-at (aot-word (+ e 8))))
-         (nsig (aot-strlen sig)))
-    (declare (type u64 e sig) (type u32 nsig))
+  (let* ((sig (aot-host-sig (- sig-imm 1))) (nsig (aot-strlen sig)))
+    (declare (type u64 sig) (type u32 nsig))
     (when (or (> nsig 34) (= (aot-hcall-over sig nsig) 1))
       (aot-refuse-start) (host-write-string "the call before ") (host-write-hex ret-pc 8)
       (host-write-string " through a pointer, of the signature ")
@@ -2529,6 +2532,10 @@
   "compile-time predicate: true when the host emitter supports stack-passed host call arguments"
   (and (fboundp 'rec-aot-drop-args) t))
 
+(defmacro aot-plain-stack-args-p ()
+  "compile-time predicate: true when what this host puts on the stack is plain words alone, each of its own 8 bytes"
+  (and (fboundp 'rec-aot-drop-args) (member (aot-host-key) '(:a64 :ppc)) t))
+
 (defmacro aot-varargs-on-stack-p ()
   "Apple's AArch64: a host function's variable arguments are all on the stack, 8 bytes each [APPLE-ARM64-ABI]"
   `(and (aot-host-is :a64) (= *aot-format* 2)))
@@ -2718,6 +2725,8 @@
               (when (>= a nsig) (return))
               (let ((c (mem-read 8 (+ sig a))))
                 (declare (type u8 c))
+                ;; where a float takes an integer's place, one of the arguments that vary is in that place alone
+                (when (and (aot-host-fp-consumes-int-p) (> a dot) (= c (aot-ch #\d))) (setq c (aot-ch #\i)))
                 (unless (= c (aot-ch #\.))
                   (let* ((db (aot-sig-deref-bytes c)) (ak (aot-sig-agg c)) (mw (aot-sig-mem-words c))
                          (from-va (if (>= g va-start) 1 0))
@@ -2778,15 +2787,23 @@
                                (rec-aot-hcall-va-fp 1 nf va-g)
                                (rec-aot-hcall-fp-arg 1 nf g))
                            (setq nf (1+ nf))
-                           (when (aot-host-fp-consumes-int-p) (setq ni (1+ ni))))
+                           (when (aot-host-fp-consumes-int-p)
+                             (when (and (aot-has-stack-args-p) (>= ni (aot-max-int-args)))
+                               (setq mask (logior mask (ash 1 g)) count (1+ count)))
+                             (setq ni (1+ ni))))
                           ((= c (aot-ch #\f))
                            (if (= from-va 1)
                                (rec-aot-hcall-va-fp 0 nf va-g)
                                (rec-aot-hcall-fp-arg 0 nf g))
                            (setq nf (1+ nf))
-                           (when (aot-host-fp-consumes-int-p) (setq ni (1+ ni))))))
+                           (when (aot-host-fp-consumes-int-p)
+                             (when (and (aot-has-stack-args-p) (>= ni (aot-max-int-args)))
+                               (setq mask (logior mask (ash 1 g)) count (1+ count)))
+                             (setq ni (1+ ni))))))
                   (setq g (1+ g))))
               (setq a (1+ a)))
+            (when (and (aot-host-fp-consumes-int-p) (or (> count 0) (< dot nsig)))
+              (setq count (+ count (aot-max-int-args))))
             (when (aot-has-stack-args-p)
               (aot-emit-host-stack-args sig nsig mask count va-start))
             ;; SysV x86-64 ABI 3.5.7: AL carries the count of XMM argument registers for variadic callees
@@ -2925,7 +2942,7 @@
               (host-write-string ": floating-point host calls are not supported on 32-bit hosts")
               (host-newline)
               (return-from rec-aot-hcall nil)))))
-      (when (and (not (aot-host-is :x86-64)) (not (aot-host-is :a64)) (> (- nsig 2) (aot-hcall-va-start sig nsig 0)))
+      (when (and (not (aot-host-is :x86-64)) (not (aot-plain-stack-args-p)) (> (- nsig 2) (aot-hcall-va-start sig nsig 0)))
         (let* ((name (aot-host-name k)) (nlen (aot-strlen name)))
           (declare (type u64 name) (type u32 nlen))
           (aot-refuse-start) (host-write-string "hcall ")
@@ -2936,8 +2953,8 @@
           (host-write-string ": VA-slot host call arguments (g >= 8) are not supported on this host")
           (host-newline)
           (return-from rec-aot-hcall nil)))
-      (when (or (not (aot-has-stack-args-p)) (aot-host-is :a64))
-        ;; A64 pushes plain words alone, one 8-byte slot each as AAPCS64 lays them outside Apple's Mach-O (format 2,
+      (when (or (not (aot-has-stack-args-p)) (aot-plain-stack-args-p))
+        ;; plain words alone are pushed, one 8-byte slot each as AAPCS64 lays them outside Apple's Mach-O (format 2,
         ;; which packs them by size): an aggregate or a float past the registers is still refused
         (when (= (aot-hcall-over sig nsig) 1)
           (let* ((name (aot-host-name k)) (nlen (aot-strlen name)))
@@ -3280,7 +3297,7 @@
   (let ((data-base (+ *aot-base* (* 8 *aot-ncode*))) (bss-base (+ *aot-base* (* 8 *aot-words*))))
     (declare (type u64 data-base bss-base))
     (dotimes (i *aot-drel-n*)
-      (let* ((p (aot-u32 (+ *aot-drel-ea* (* 4 i)))) (v (aot-word (+ *aot-load-ea* (* 8 *aot-ncode*) p)))
+      (let* ((p (aot-u32 (+ *aot-drel-ea* (* 4 i)))) (v (aot-data-word-at (+ *aot-load-ea* (* 8 *aot-ncode*) p)))
              (place (+ image p)))
         (declare (type u32 p place) (type u64 v))
         ;; Mach-O and COFF add what stands at the place, the image's own number until here
@@ -3651,6 +3668,7 @@
                                         (rec-store-gpr g (aot-int-reg ci))
                                         (rec-aot-direct-store-ctx-off dst-off (aot-int-reg ci)))
                                     (progn
+                                      (aot-stack-slot-of sidx ci max-i)
                                       (rec-aot-direct-load-stack-to-ctx dst-off sidx sp-off)
                                       (setq sidx (1+ sidx))))
                                 (setq ci (1+ ci)))
@@ -3665,8 +3683,10 @@
                                         (rec-aot-thunk-fp-arg 1 cf g)
                                         (rec-aot-thunk-fp-arg-off 1 cf dst-off))
                                     (progn
+                                      (aot-stack-slot-of sidx ci max-i)
                                       (rec-aot-direct-load-stack-to-ctx dst-off sidx sp-off)
                                       (setq sidx (1+ sidx))))
+                                (when (aot-host-fp-consumes-int-p) (setq ci (1+ ci)))
                                 (setq cf (1+ cf)))
                                ((= c (aot-ch #\f))
                                 (if (< cf max-f)
@@ -3674,8 +3694,10 @@
                                         (rec-aot-thunk-fp-arg 0 cf g)
                                         (rec-aot-thunk-fp-arg-off 0 cf dst-off))
                                     (progn
+                                      (aot-stack-slot-of sidx ci max-i)
                                       (rec-aot-direct-load-stack-to-ctx dst-off sidx sp-off)
                                       (setq sidx (1+ sidx))))
+                                (when (aot-host-fp-consumes-int-p) (setq ci (1+ ci)))
                                 (setq cf (1+ cf)))
                                ((> ak 0)
                                 (let ((off (+ 2128 (* 16 ca)))
