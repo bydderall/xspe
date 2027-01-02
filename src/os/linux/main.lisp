@@ -101,7 +101,8 @@
                         (return-from linux-step +run-fault+)))))
          +run-go+)
        ,@(when rec
-           `((,(find-symbol "DEFINE-REC-MACHINE" :rec) :os.linux.main ,state
+           `((,(find-symbol "DEFINE-REC-MACHINE" :rec) :os.linux.main
+              ,(or (caar (core::control-sets state)) state)
               :entries :guest :steps linux-blocks
               ,@(when exception `(:run ,(find-symbol "REC-RUN" :rec))))))
        (defun machine-run (until)

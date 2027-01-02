@@ -3914,7 +3914,7 @@
     "the host's function that runs a chain of blocks of a guest of STATE (hosts.lisp)"
     (if (rec-guest-wide-p state) 'host-code-run-chain-wide 'host-code-run-chain)))
 
-(core:defmacro-cached define-rec-sets-guest "rec-sets-guest:v1"
+(core:defmacro-cached define-rec-sets-guest "rec-sets-guest:v2"
     (guest &key (prefix 'rec) read begin refuse-p done outside-p ends-p before after counted most (chain nil))
   "derive from GUEST's DEFCONTROL :sets, DEFPREDICATE and bodies the emitters, block.lisp's hooks and the run of one
    block (above)"
@@ -4347,8 +4347,12 @@
                          (when (or (>= total max) (= ,(pc) stop) (/= ,(exc) 0)) (return total))
                          (let ((rem (- max total)))
                            (declare (type u64 rem))
-                           (if (= stop #xFFFFFFFFFFFFFFFF)
-                               (setq total (+ total (rec-run-chain cpu rem)))
+                           (cond
+                             ((= *rec-enabled* 0)
+                              (rec-link-forget) (,step cpu) (setq total (+ total 1)))
+                             ((= stop #xFFFFFFFFFFFFFFFF)
+                              (setq total (+ total (rec-run-chain cpu rem))))
+                             (t
                                (let ((pc ,(pc)) (m ,(cpu-mode)))
                                  (declare (type u32 m))
                                  (if (/= (logand pc ,(pick 'm (mapcar (lambda (v) (list v (1- (unit v)))) (modes)))) 0)
@@ -4362,7 +4366,7 @@
                                                                   (with-rec-entries (,state cpu)
                                                                     (,(rec-guest-run-chain-fn state)
                                                                      (aref *rec-entry* slot) cpu len)))))
-                                           (progn (,step cpu) (setq total (+ total 1))))))))))))))
+                                           (progn (,step cpu) (setq total (+ total 1)))))))))))))))
              (defun rec-run-one (cpu max)
                "run the block at the pc when it fits in MAX (> 0) instructions, else one instruction -> the instructions
                 run"
