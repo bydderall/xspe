@@ -133,7 +133,7 @@
     (let ((cs (+ addr +sync-mtx-cs-off+)))
       (declare (type (unsigned-byte 64) cs))
       (loop
-        (when (word-cas cs (word cs) 0) (return)))))
+        (when (word-cas cs (host-wmem-load32 (ldb (byte +aspace-bits+ 0) cs)) 0) (return)))))
   nil)
 
 (defun sync-mtx-clear-stale (idx)
@@ -338,7 +338,7 @@
     (let ((cs (+ m +sync-mtx-cs-off+)))
       (declare (type (unsigned-byte 64) cs))
       (loop
-        (when (word-cas cs (word cs) 0) (return)))))
+        (when (word-cas cs (host-wmem-load32 (ldb (byte +aspace-bits+ 0) cs)) 0) (return)))))
   nil)
 
 (defun sync-mtx-block (cpu idx)
