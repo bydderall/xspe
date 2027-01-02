@@ -35,6 +35,9 @@
     (2 +t-u8+)
     (otherwise +t-u32+)))
 
+;; of the word's fields alone: VTST's and VTSTMSK's choice is made when the word is translated (isel's STATIC-P)
+(core:declare-pure usse-test-op usse-test-type usse-test-ones usse-test-cross-p)
+
 (defun ops-test (o insn type)
   "the sources of a test: 64-bit registers for the vector ALU, src2 one component for all with vscomp"
   (declare (type usse-ops o) (type (unsigned-byte 64) insn) (type (unsigned-byte 8) type))
