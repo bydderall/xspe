@@ -19,6 +19,7 @@ endif()
 if(xspe_rec_pairs)
     list(APPEND XSPE_LISP
         ${XSPE_CORE_ACCESSCOST}
+        ${XSPE_CORE_BUSMAP}
         ${XSPE_CORE_FLAGCC}
         ${CMAKE_CURRENT_LIST_DIR}/package.lisp
         ${CMAKE_CURRENT_LIST_DIR}/regmap.lisp)
