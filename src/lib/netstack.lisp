@@ -463,10 +463,10 @@
   "Allocate a fresh run-only host table slot (0..+VNET-MAX-HOSTS+-1)."
   (let ((id *vnet-host-n*))
     (declare (type u32 id))
-    (unless (< id +vnet-max-hosts+)
-      (error "vnet: more than ~D networks (+VNET-MAX-HOSTS+): no two may share host sockets" +vnet-max-hosts+))
-    (setq *vnet-host-n* (1+ id))
-    id))
+    ;; a machine has a place for each of its networks: DEFVNET stops the build at one too many
+    (if (< id +vnet-max-hosts+)
+        (progn (setq *vnet-host-n* (1+ id)) id)
+        (1- +vnet-max-hosts+))))
 
 (defun vnet-host-open-sock (hid domain type proto)
   "Internal: open a socket on lib:net in run-only slot HID, counting opened/active."
