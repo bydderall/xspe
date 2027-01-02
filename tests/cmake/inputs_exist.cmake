@@ -1,0 +1,28 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# cmake -DSRC=<source> -DOUT=<dir> -P inputs_exist.cmake: xspe_inputs_exist (tests/inputs.cmake) names the test and every
+# file of its list that the source tree has not, and takes the files that are there, those that the build will make
+# (the build's folder inside the source's among them) and what is no path of the tree
+cmake_minimum_required(VERSION 3.28)
+file(MAKE_DIRECTORY ${OUT})
+file(WRITE ${OUT}/run.cmake "set(PROJECT_SOURCE_DIR ${SRC})
+set(PROJECT_BINARY_DIR ${SRC}/build-of-this-test)
+include(${SRC}/tests/inputs.cmake)
+xspe_inputs_exist(good ${SRC}/tests/inputs.cmake ${SRC}/build-of-this-test/gen/made.lisp /other/tree/a.lisp --package-alias rec)
+if(BAD)
+    xspe_inputs_exist(bad ${SRC}/tests/inputs.cmake ${SRC}/tests/gone1.lisp ${SRC}/tests/gone2.lisp)
+endif()
+")
+foreach(bad OFF ON)
+    execute_process(COMMAND ${CMAKE_COMMAND} -DBAD=${bad} -P ${OUT}/run.cmake RESULT_VARIABLE rc ERROR_VARIABLE err)
+    string(REGEX REPLACE "[ \n]+" " " err "${err}")
+    if(bad)
+        foreach(n 1 2)
+            string(FIND "${err}" "test bad: its list of files has ${SRC}/tests/gone${n}.lisp, which does not exist" at)
+            if(rc EQUAL 0 OR at EQUAL -1)
+                message(FATAL_ERROR "gone${n}.lisp passed: rc ${rc}: ${err}")
+            endif()
+        endforeach()
+    elseif(NOT rc EQUAL 0 OR NOT err STREQUAL "")
+        message(FATAL_ERROR "a good list was refused: rc ${rc}: ${err}")
+    endif()
+endforeach()

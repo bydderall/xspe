@@ -20,6 +20,7 @@ xspe_vk_pinned(XSPE_VK_PINNED ${xspe_vk_test_limits})
 # vklimits.h; the GPU tests that run it are the *_dyn ones (tests/present/tests.cmake)
 xspe_vk_pinned(XSPE_VK_PINNED_DYN dynamic)
 file(MAKE_DIRECTORY ${PROJECT_BINARY_DIR}/tests/golden)
+include(${CMAKE_CURRENT_SOURCE_DIR}/inputs.cmake)
 include(${PROJECT_SOURCE_DIR}/cmake/rsp.cmake)
 
 # ctil's options for each test, which ctil reads from no environment variable (docs/ctil.md, "Usage"): a test
@@ -1721,6 +1722,9 @@ add_test(NAME cmake_planset_reads COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURC
 # build.lisp's bytes or its mtime (cmake/switch.cmake)
 add_test(NAME cmake_build_switches COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURCE_DIR}
          -DOUT=${CMAKE_CURRENT_BINARY_DIR}/build_switches -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/build_switches.cmake)
+# a test's list of files that names one that is not there stops the configure (tests/inputs.cmake)
+add_test(NAME cmake_inputs_exist COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURCE_DIR}
+         -DOUT=${CMAKE_CURRENT_BINARY_DIR}/inputs_exist -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/inputs_exist.cmake)
 # XSPE_CORE_PLAN / XSPE_CORE_EXT split: non-CPU core files and GPU-only handles.lisp stay out of CPU plan searches (#3969 item 4)
 add_test(NAME cmake_core_plan_split COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches}
          "-DPLAN=${XSPE_CORE_PLAN}" "-DEXT=${XSPE_CORE_EXT}" "-DCORE=${XSPE_CORE}"
@@ -3544,6 +3548,12 @@ foreach(made texdec_grvspv_plans texdec_spv hosthw_plans kit_plans vdgfx_keys)
             PROCESSORS ${XSPE_CTIL_WORKERS})
         set_property(TEST ${readers} APPEND PROPERTY FIXTURES_REQUIRED ${made}_fix)
     endif()
+endforeach()
+
+# and each file that a test loads is there
+foreach(t IN LISTS xspe_all_tests)
+    get_property(in GLOBAL PROPERTY xspe_input_${t})
+    xspe_inputs_exist(${t} ${in})
 endforeach()
 
 # each test's ctil options (xspe_ctil_opts, above): the build's, then STOKE's chains pinned (8, whatever the build's
