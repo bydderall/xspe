@@ -36,11 +36,11 @@
   (defparameter *rsxfp-one* (f32-bits 1.0))
 
   (defun rsxfp-lane (name &rest choices)
-    "the body of lane function NAME (*RSXGRV-LANES*) on X, the choices given ((parameter . value) ...) made, others 0"
-    (let ((e (assoc name *rsxgrv-lanes*)))
-      (static-fold (sublis (cons (cons (first (second e)) 'x)
-                                 (mapcar (lambda (c) (cons c (or (cdr (assoc c choices :test #'string=)) 0))) (rest (second e))))
-                           (fifth e)))))
+    "the body of lane function NAME (*RSXGRV-LANES*) on X, the choices given ((parameter . value) ...) made, others 0;
+     COND and CASE are written as IF first, the one form that STATIC-FOLD makes a choice of"
+    (let* ((e (assoc name *rsxgrv-lanes*))
+           (made (mapcar (lambda (c) (cons c (or (cdr (assoc c choices :test #'string=)) 0))) (rest (second e)))))
+      (static-fold (if-forms (sublis (acons (first (second e)) 'x made) (fifth e))))))
 
   (defun rsxfp-negated (prog x)
     "the source X as PROG's operands read it with their negation alone"
