@@ -160,8 +160,10 @@ static int end(uint32_t again)
 	tell();
 	if (!again || state("go ", again))
 		LV2_SC(sys_fs_unlink, lv2_ptr(file("make.state")));
-	start(file(menu));
-	return 1; /* only an error comes back: the system's menu */
+	/* (what LV2 does for a program that is not there is not measured: it may not come back, so the menu is looked for first) */
+	if (get(file(menu), tail, 0, 0) >= 0)
+		start(file(menu));
+	return 1; /* no menu, or LV2 came back: the system's menu */
 }
 
 /* the number at S, before END -> how many digits it has */
