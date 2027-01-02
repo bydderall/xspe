@@ -596,8 +596,8 @@
           (let ((n (rec-a64-disc-pretranslate base end 64))
                 (nb-warm (rec-a64-disc-nblocks)))
             (declare (type u32 n nb-warm))
-            ;; a block that writes a host address, probes the table, interprets an instruction or runs on past a jump is
-            ;; not stored, and a warm start leaves it to be compiled when it is reached: how many are, is the golden's
+            ;; traces, table-probe exits, relocatable entry-table places, and fallback blocks are stored
+            ;; (and any uncacheable block's PC is compiled eagerly at warm start), leaving 0 compiled when reached
             (host-write-string "aot-cache warm: ") (host-write-udec n) (host-write-string " blocks stored, ")
             (host-write-udec *rec-cells*) (host-write-string " of ") (host-write-udec cells-cold)
             (host-write-string " cells") (host-newline)
@@ -723,7 +723,85 @@
             (rec-a64-disc-pretranslate base2 end2 64)
             (when (> *rec-aot-cache-loaded* lcid1)
               (host-write-string "FAIL aot-cid diff-seed hit") (host-newline))
-            (setq *rec-aot-cache-kit-override* 0))))
+            (setq *rec-aot-cache-kit-override* 0))
+          ;; 1b-ii. Restored trace-span invalidation: warm-load base2, mutate trace target #x1C,
+          ;;        call rec-code-range-gone -> must drop traced superblocks with 0 full resets & exact parity!
+          (rec-reset)
+          (rec-a64-disc-begin)
+          (rec-a64-disc-seed base2 base2 end2)
+          (rec-a64-disc-set-content-id cid0 cid1 cid2 cid3)
+          (rec-a64-disc-pretranslate base2 end2 64)
+          (let ((g0 *rec-gen*))
+            (declare (type u32 g0))
+            (when (= *rec-traces-held* 0)
+              (host-write-string "FAIL aot-cid warm no traces-held") (host-newline))
+            (host-wmem-write32 (+ base2 #x1C) #x91002400) ; ADD X0, X0, #9 (was #3)
+            (rec-code-range-gone (+ base2 #x1C) 4)
+            (hot-zero-cpu *ha* base2)
+            (setf (aref (isa.a64::a64-x *ha*) 0) 10
+                  (aref (isa.a64::a64-x *ha*) 1) 1
+                  (aref (isa.a64::a64-x *ha*) 30) stop2
+                  (aref (isa.a64::a64-x *ha*) 31) (+ +hot-data+ #x4000))
+            (let ((na (a64-run *ha* stop2 200)))
+              (declare (type u32 na))
+              (hot-zero-cpu *hb* base2)
+              (setf (aref (isa.a64::a64-x *hb*) 0) 10
+                    (aref (isa.a64::a64-x *hb*) 1) 1
+                    (aref (isa.a64::a64-x *hb*) 30) stop2
+                    (aref (isa.a64::a64-x *hb*) 31) (+ +hot-data+ #x4000))
+              (let ((nb (rec-run *hb* stop2 200)))
+                (declare (type u32 nb))
+                (unless (and (= na nb) (hot-same-p *ha* *hb*) (= *rec-gen* g0))
+                  (host-write-string "FAIL aot-cid trace-span smc") (host-newline)))))
+          (host-wmem-write32 (+ base2 #x1C) #x91000C00)))
+      ;; 1b-iii. Deferred-PC warm compile: forward-skip diamond region (*rec-blk-region*=1) is not stored
+      ;;         natively, so its PC is recorded with +rec-aot-fl-defer+ and compiled eagerly at warm start
+      ;;         without CFG discovery (nb-warm = 1) -> 0 compiled when reached + bit-exact parity!
+      (let* ((base3 (+ +pt-org+ #x1C0))
+             (end3 (+ base3 #x24))
+             (stop3 (+ base3 #x30)))
+        (declare (type u64 base3 end3 stop3))
+        (dotimes (i 9) (host-wmem-write32 (+ base3 (* 4 i)) 0))
+        (host-wmem-write32 (+ base3 #x00) #x92400022) ; AND X2, X1, #1
+        (host-wmem-write32 (+ base3 #x04) #xB5000082) ; CBNZ X2, +16 (#x14)
+        (host-wmem-write32 (+ base3 #x08) #x91002800) ; ADD X0, X0, #10
+        (host-wmem-write32 (+ base3 #x0C) #x91000463) ; ADD X3, X3, #1
+        (host-wmem-write32 (+ base3 #x10) #xCA030000) ; EOR X0, X0, X3
+        (host-wmem-write32 (+ base3 #x14) #x91000400) ; ADD X0, X0, #1
+        (host-wmem-write32 (+ base3 #x18) #xD65F03C0) ; RET
+        (rec-reset)
+        (rec-a64-disc-begin)
+        (rec-a64-disc-seed base3 base3 end3)
+        (let ((nc3 (rec-a64-disc-pretranslate base3 end3 64)))
+          (declare (type u32 nc3))
+          (rec-reset)
+          (rec-a64-disc-begin)
+          (rec-a64-disc-seed base3 base3 end3)
+          (let ((nw3 (rec-a64-disc-pretranslate base3 end3 64))
+                (nb3 (rec-a64-disc-nblocks)))
+            (declare (type u32 nw3 nb3))
+            (when (or (= nw3 0) (/= nw3 nc3) (/= nb3 1))
+              (host-write-string "FAIL aot-defer warm nw=") (host-write-udec nw3)
+              (host-write-string " nc=") (host-write-udec nc3)
+              (host-write-string " nb=") (host-write-udec nb3) (host-newline)))
+          (dotimes (path 2)
+            (let ((b0 *rec-blocks*) (na 0) (nb 0))
+              (declare (type u64 b0) (type u32 na nb))
+              (hot-zero-cpu *ha* base3)
+              (setf (aref (isa.a64::a64-x *ha*) 0) 10
+                    (aref (isa.a64::a64-x *ha*) 1) path
+                    (aref (isa.a64::a64-x *ha*) 30) stop3
+                    (aref (isa.a64::a64-x *ha*) 31) (+ +hot-data+ #x4000))
+              (setq na (a64-run *ha* stop3 200))
+              (hot-zero-cpu *hb* base3)
+              (setf (aref (isa.a64::a64-x *hb*) 0) 10
+                    (aref (isa.a64::a64-x *hb*) 1) path
+                    (aref (isa.a64::a64-x *hb*) 30) stop3
+                    (aref (isa.a64::a64-x *hb*) 31) (+ +hot-data+ #x4000))
+              (setq nb (rec-run *hb* stop3 200))
+              (unless (and (= na nb) (hot-same-p *ha* *hb*) (= *rec-blocks* b0))
+                (host-write-string "FAIL aot-defer exec path=") (host-write-udec path)
+                (host-write-string " comp=") (host-write-udec (- *rec-blocks* b0)) (host-newline))))))
       ;; 1c. Different kit digest with identical .text MUST miss (never load stale machine code across kit rebuilds)
       (let ((lkit *rec-aot-cache-loaded*))
         (declare (type u64 lkit))

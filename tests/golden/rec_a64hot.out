@@ -8,12 +8,12 @@ full resets on range-gone: 0
 ldp/stp/q cold: 21 run same
 ldp/stp/q warm: 21 run same
 ldp/stp/q budget 3: 21 run same
-aot-cache warm: 3 blocks stored, 5 of 10 cells
-aot-cache warm path 0: 1 compiled when reached
-aot-cache warm path 1: 2 compiled when reached
-aot-cid warm: 1 blocks stored
-aot-cid warm path 0: 1 compiled when reached
-aot-cid warm path 1: 1 compiled when reached
+aot-cache warm: 7 blocks stored, 10 of 10 cells
+aot-cache warm path 0: 0 compiled when reached
+aot-cache warm path 1: 0 compiled when reached
+aot-cid warm: 4 blocks stored
+aot-cid warm path 0: 0 compiled when reached
+aot-cid warm path 1: 0 compiled when reached
 dlink cold: 403 run, x10 240, entered 3 same
 dlink warm: 403 run, x10 240, entered 1 same
 dlink budget 3: 403 run, x10 240, entered 135 same

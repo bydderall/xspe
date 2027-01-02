@@ -1974,10 +1974,9 @@
                             (host-code-link-probe-set reg-cell *rec-exit-probes*)))))
                   ,@(when (and chain (not local) (not emit-mem) (not heat) (null *rec-gen-store-watch*))
                       '((when (and (= *rec-aot-cache-rec* 1) (= *rec-aot* 0) (= *rec-blk-region* 0)
-                                   (= *rec-blk-trace* 0) (= *rec-blk-tr-span* 0) (rec-aot-cfg-deps-ok-p)
-                                   (= *rec-blk-host-addr* 0) (= *rec-blk-place-n* 0) (= *rec-blk-guard* 0)
-                                   (= *rec-comp-fallback* 0) (= *rec-tcold-n* 0)
-                                   (= *rec-exit-probes* 0) (= *rec-space-cold-on* 0)
+                                   (rec-aot-tr-span-ok-p pc) (rec-aot-cfg-deps-ok-p)
+                                   (= *rec-blk-host-addr* 0) (rec-aot-places-ok-p) (= *rec-blk-guard* 0)
+                                   (= *rec-tcold-n* 0) (= *rec-space-cold-on* 0)
                                    (= *rec-blk-devirt* 0) (= *rec-blk-image* 0) (= *rec-blk-idiom* 0)
                                    (= *rec-blk-dual-direct* 0)
                                    (= *rec-call-hook-on* 0) (= *rec-mode-check* 0) (= *rec-blk-key-hi* 0)
@@ -1986,7 +1985,8 @@
                                                 *rec-blk-hook* *rec-blk-need-cell* *rec-blk-known*
                                                 *rec-blk-exit-n* *rec-blk-exit-t0* *rec-blk-exit-t1*
                                                 *rec-cell-imm* *rec-blk-direct-jmp*
-                                                *rec-blk-direct-miss* *rec-blk-direct-cmp*))))
+                                                *rec-blk-direct-miss* *rec-blk-direct-cmp*
+                                                *rec-exit-probes* *rec-blk-tr-span*))))
                   (let ((slot ,(if local
                                    '(lcode-commit inst mem pc *rec-blk-n* *rec-blk-entry* *rec-blk-mask* cell *rec-blk-hook*)
                                    '(rec-commit-block pc *rec-blk-n* *rec-blk-entry* *rec-blk-mask* cell *rec-blk-hook*))))
