@@ -130,7 +130,10 @@
    uncontended lock/unlock pairs resume the lock-free weak fast path."
   (declare (type (unsigned-byte 64) addr))
   (when (sync-mtx-rw-p addr)
-    (ww32 (+ addr +sync-mtx-cs-off+) 0))
+    (let ((cs (+ addr +sync-mtx-cs-off+)))
+      (declare (type (unsigned-byte 64) cs))
+      (loop
+        (when (word-cas cs (word cs) 0) (return)))))
   nil)
 
 (defun sync-mtx-clear-stale (idx)
@@ -332,7 +335,10 @@
       (setq *sync-mtx-reclaimable* 1)))
   (when (sync-mtx-rw-p m)
     (vm-record-mapped *thr-current* m)
-    (ww32 (+ m +sync-mtx-cs-off+) 0))
+    (let ((cs (+ m +sync-mtx-cs-off+)))
+      (declare (type (unsigned-byte 64) cs))
+      (loop
+        (when (word-cas cs (word cs) 0) (return)))))
   nil)
 
 (defun sync-mtx-block (cpu idx)
