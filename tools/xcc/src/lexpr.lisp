@@ -1148,8 +1148,8 @@
 
 ;;; ---- calls ----------------------------------------------------------------------------------------------
 
-;; An integer or a pointer goes to a variable argument as to a named one in every ABI here but Apple's AArch64, which has
-;; the variable ones on its stack [APPLE-ARM64-ABI]: there the signature says where they start (variadic 3, COUNT named)
+;; An integer or a pointer goes to a variable argument as to a named one in every ABI here but those that have the variable
+;; ones in the caller's frame (tg-varying-in-memory-p): there the signature says where they start (variadic 3, COUNT named)
 (defun host-vararg-type (n ft)
   "the type FT of the host function that the call N calls, which takes variable arguments, with this call's as named ones.
    FT itself, which the host table refuses, when one of them is a struct"
@@ -1166,7 +1166,7 @@
     (dotimes (i na)
       (ct-field 0 (if (< i nf) (ct fty (+ (ct fst ft) i)) (argpromote (ca ty (ca lst (+ (ca b n) i))))) 0))
     (setf (ct nf ty) na)
-    (when (and (= (lw tg) +tg-aarch64-darwin+) (> na nf)) (setf (ct variadic ty) 3 (ct count ty) nf))
+    (when (tg-varying-in-memory-p (lw tg)) (setf (ct variadic ty) 3 (ct count ty) nf))
     ty))
 
 (defun call (n d)

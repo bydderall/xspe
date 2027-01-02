@@ -405,8 +405,8 @@
       (setf (lw sigs (+ at 2 sret-arg i)) c))
     (let ((end (+ at 2 sret-arg (ct nf ft))))
       (declare (type (unsigned-byte 32) end))
-      (when (= (ct variadic ft) 1)
-        (setf (lw sigs end) 46) ; '.' marks exported variadic C function
+      (when (or (= (ct variadic ft) 1) (and (= (ct variadic ft) 3) (= (ct count ft) (ct nf ft))))
+        (setf (lw sigs end) 46) ; '.' marks exported variadic C function, or a call of one with no argument that varies
         (setq end (+ end 1)))
       (setf (lw sigs end) 0))
     0))

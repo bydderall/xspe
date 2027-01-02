@@ -9,13 +9,21 @@ file(MAKE_DIRECTORY "${OUT}")
 file(WRITE "${OUT}/kit.c"
     "extern int host_put(int c);\n"
     "extern void host_call(int (*f)(int));\n"
+    "extern int host_say(const char *, ...);\n"
     "static int taken(int x) { return host_put(x) + 1; }\n"
-    "int kit_main(int argc, char **argv) { host_call(taken); return host_put(argc) + argv[0][0]; }\n")
+    "int kit_main(int argc, char **argv) { host_call(taken); host_say(\"a\"); host_say(\"b\", 1, 2.0); return host_put(argc) + argv[0][0]; }\n")
 execute_process(COMMAND "${XCC}" -t ppc64-elfv2 --native --exe "${OUT}/kit.img" "${OUT}/kit.c"
     ERROR_VARIABLE e RESULT_VARIABLE rc TIMEOUT 120)
 if(NOT rc EQUAL 0)
     message(FATAL_ERROR "xcc -t ppc64-elfv2 --native --exe failed (${rc}):\n${e}")
 endif()
+# where the arguments that vary start, if none does too: the callee looks for them in its caller's frame
+foreach(sig "w:i." "w:i.id")
+    file(STRINGS "${OUT}/kit.img" found REGEX "^${sig}$")
+    if(NOT found STREQUAL sig)
+        message(FATAL_ERROR "no call in the image has the signature ${sig}")
+    endif()
+endforeach()
 execute_process(COMMAND "${CBCAOT}" --obj "${OUT}/kit.o" "${OUT}/kit.img"
     ERROR_VARIABLE e RESULT_VARIABLE rc TIMEOUT 120)
 if(NOT rc EQUAL 0)

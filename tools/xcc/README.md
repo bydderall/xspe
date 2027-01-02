@@ -370,11 +370,12 @@ the caller extends it: `b` and `B` a signed and unsigned byte, `h` and `H`
 two bytes, `w` and `W` four (`int host_put(const char *, int)` is `w:ii`). An ahead-of-time object calls the function by the SysV
 convention from it. A function called with two signatures is refused by name,
 with both; one with variable arguments has an entry a signature, all of them
-the one host symbol. A call of a host function that takes a `va_list`
+the one host symbol, and where the host looks for those in the caller's frame
+(Apple's AArch64, 64-bit PowerPC) a `.` stands before the first of them. A call of a host function that takes a `va_list`
 (`vprintf`, `vsnprintf` and the others) is refused by name: xcc's `va_list`
 is not the host's. A caller has up to 12 scalar arguments of a host call in
 registers on x86-64, and 8 on other targets; the others are in the area that
-`r9` points to. Ahead of time, x86-64 and AArch64 read that area; the other
+`r9` points to. Ahead of time, x86-64, AArch64 and 64-bit PowerPC read that area; the other
 hosts refuse such a call by name. AArch64 puts the words past the host's
 registers (integers and pointers) on the stack; floats and aggregates there,
 and a named argument there in Mach-O, are refused. The x86-64 SysV caller uses CBC registers r0
@@ -508,6 +509,10 @@ code calls the host's functions directly, and its data and its thread-local
 objects are in the sections where the system's linker looks for them. So the
 system chooses the program's place, and xcc writes no address of it.
 Each address in code or static data is a relocation (`xcc_datarel`).
+`xcc -c --tu-image` stops before cbcaot and writes the bitcode that
+`cbcaot --tu-obj OUT.o IN.img` makes the same object of. A machine whose
+programs start no other, as the PS3, runs the two one after the other;
+`lv2_object` runs such an object in the PS3 kit against clang's.
 On Windows the kit is still an image by `xcc --native --exe` and `cbcaot`,
 linked with `cbcaot_lib`: an object there has no thread-local objects yet.
 `xcc_kitc` checks that a tree's kit.c lowers both ways, the plain one and

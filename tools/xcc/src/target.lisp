@@ -44,6 +44,14 @@
   #.(cons 'or (loop for e in *targets* for i from 0
                     when (member "_WIN32" (nth 11 e) :test #'equal) collect (list '= 'tg i))))
 
+(defun tg-varying-in-memory-p (tg)
+  "T where a host function looks for its variable arguments in the caller's frame, so that a call says where they start:
+   Apple's AArch64 [APPLE-ARM64-ABI], and 64-bit PowerPC, whose caller leaves them (and the named ones) a place there"
+  (declare (type (unsigned-byte 32) tg))
+  (or (= tg +tg-aarch64-darwin+)
+      #.(cons 'or (loop for e in *targets* for i from 0
+                        when (member "__powerpc64__" (nth 11 e) :test #'equal) collect (list '= 'tg i)))))
+
 (defun tg-aapcs-p (tg)
   "T when TG uses ARM AAPCS/AAPCS64 bit-field alignment (aarch64-aapcs, arm-aapcs)"
   (declare (type (unsigned-byte 32) tg))
