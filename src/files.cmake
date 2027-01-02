@@ -327,7 +327,7 @@ set(XSPE_CORE_DEVREG ${CMAKE_CURRENT_LIST_DIR}/core/devreg.lisp)
 set(XSPE_CORE_DOD ${CMAKE_CURRENT_LIST_DIR}/core/dod.lisp)
 # the decompiler (core/dec/README.md), in the order of its passes
 set(XSPE_CORE_DEC)
-foreach(f package table image idiom flow types cxx units names struct emit lift)
+foreach(f package table image fold idiom flow types cxx units names namefit struct emit lift)
     if(EXISTS ${CMAKE_CURRENT_LIST_DIR}/core/dec/${f}.lisp)
         list(APPEND XSPE_CORE_DEC ${CMAKE_CURRENT_LIST_DIR}/core/dec/${f}.lisp)
     endif()
