@@ -153,6 +153,9 @@ if(XSPE_MACHINE STREQUAL "ps3" AND NOT XSPE_MODE STREQUAL "lle" AND TARGET ${XSP
         # atwork: the screen of a tool that computes, a picture each second; atwork_quit: the system ends such a program
         set(lv2_core_args ${lv2_ctil} -DCC=${CMAKE_C_COMPILER} -DLLD=${XSPE_LLD}
             -DSRC=${PROJECT_SOURCE_DIR} -DKIT=$<TARGET_FILE:${XSPE_PREFIX}> -DFLASH=${XSPE_TEST_PS3_FLASH})
+        # what files.c's cache of blocks says: three damaged files, then a folder in the way of its file, which stops the writing
+        string(REPEAT "kit: [^\n]+\\.bin is cut short, damaged [^\n]+\n" 3 lv2_files_blobs)
+        string(APPEND lv2_files_blobs "kit: sys_fs_open \\(801\\) answered 80010012: [^\n]+\\.bin\\.tmp\nkit: [^\n]+\\.bin was not written [^\n]+\n")
         foreach(t memory clock math round threads sched_pingpong files args args_kept trap pads port sound blocks ahead rename rename_cut fault fault_turns
                 newcode code code_mt rsxio rsxexit rsxexit_fatal rsxexit_refused spuexit spuexit_fatal watchdog watchdog_fire
                 lazy lazy_full lazy_twice atwork atwork_quit image_code_mt image_sound image_threads)
@@ -190,7 +193,7 @@ if(XSPE_MACHINE STREQUAL "ps3" AND NOT XSPE_MODE STREQUAL "lle" AND TARGET ${XSP
                 set(want "sched_pingpong: 10000 handoffs in [0-9]+ usec \\([0-9]+ handoffs/s\\), timed_wait=[0-9]+ usec\nPASS: 10000 ping-pong handoffs\nsched_pingpong: PASS")
             elseif(t STREQUAL "files")
                 set(defs -UCTIL_ONE_THREAD) # the blob cache writes beside the run
-                set(want "kit: sys_fs_open \\(801\\) answered 80010012: [^\n]+/fs/t\nfiles: PASS")
+                set(want "kit: sys_fs_open \\(801\\) answered 80010012: [^\n]+/fs/t\n${lv2_files_blobs}files: PASS")
             elseif(t STREQUAL "trap")
                 set(want "kit: trap:\nkit: the index is out of range at a test\nkit: called from( [0-9A-F]+)+\nkit: after [0-9]+ ms")
                 set(status 70)
@@ -396,7 +399,7 @@ if(XSPE_MACHINE STREQUAL "ps3" AND NOT XSPE_MODE STREQUAL "lle" AND TARGET ${XSP
         # lv2_files_lisp: the same program with the host files in Lisp over LV2's calls (XSPE_LV2_LISP_HOST's)
         add_test(NAME lv2_files_lisp
             COMMAND ${CMAKE_COMMAND} ${lv2_core_args} -DCTIL_OPTS=@${xspe_ctil_optdir}/lv2_files_lisp.rsp -DNAME=files
-                "-DWANT=kit: sys_fs_open \\(801\\) answered 80010012: [^\n]+/fs/t\nkit: sys_fs_open \\(801\\) answered 80010006: [^\n]+/made/new.txt\nkit: sys_fs_opendir \\(805\\) answered 8001002E: [^\n]+/fs/u/z\nfiles: PASS" -DSTATUS=0
+                "-DWANT=kit: sys_fs_open \\(801\\) answered 80010012: [^\n]+/fs/t\nkit: sys_fs_open \\(801\\) answered 80010006: [^\n]+/made/new.txt\nkit: sys_fs_opendir \\(805\\) answered 8001002E: [^\n]+/fs/u/z\n${lv2_files_blobs}files: PASS" -DSTATUS=0
                 "-DLISP=${XSPE_CORE};${XSPE_LIB};${xspe_lv2_lisp_host};${CMAKE_CURRENT_LIST_DIR}/fileshost.lisp"
                 -DHOSTDEF=-DCTIL_LV2_LISP_HOST -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lv2_files_lisp
                 -P ${xspe_tests}/lv2/core.cmake)
