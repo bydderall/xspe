@@ -153,7 +153,7 @@
                           ((> m w) (dec-mk-fit w a 0))
                           (t (dec-vn-value op w a 0 0 0)))))
                  ((= op (dop trunc)) (dec-mk-fit w a 0))
-                 ((= op (dop concat)) (dec-mk-fit w (dv-b x) 0))
+                 ((and (= op (dop concat)) (<= w (dv-width (dv-b x)))) (dec-mk-fit w (dv-b x) 0))
                  ;; the low bits of what carries only upwards are that of the low bits
                  ((and (or (= op (dop add)) (= op (dop sub)) (= op (dop and)) (= op (dop or)) (= op (dop xor)))
                        (>= w 8))
@@ -303,7 +303,7 @@
       (cond ((and (dec-op-comm-p op) (not (dec-const-p b))) (psetq a y b x))
             ((= op (dop ult)) nil)))
     (let* ((n (dv-width a)) (kb (if (dec-const-p b) 1 0)) (ib (dv-imm b)) (oa (dv-op a)) (m (dec-mask n))
-           (bool (and (dec-op-bool-p op) (not (dec-op-float-p op)))))
+           (bool (and (dec-op-bool-p op) (not (dec-op-float-p op)) (/= op (dop land)) (/= op (dop lor)))))
       (declare (type (unsigned-byte 8) n kb oa) (type (unsigned-byte 64) ib m))
       (when (and (= kb 1) (dec-const-p a) (not (dec-op-float-p op)))
         (multiple-value-bind (r ok) (dec-fold-2 op n (dv-imm a) ib)
@@ -313,6 +313,7 @@
         ((dec-op-float-p op) (dec-vn-value op w a b 0 0))
         ;; the same value on both sides
         ((and (= a b) (or (= op (dop and)) (= op (dop or)))) a)
+        ((and (= a b) (or (= op (dop land)) (= op (dop lor)))) (if (= n 1) a (dec-mk (dop ne) 1 a (dec-k n 0))))
         ((and (= a b) (or (= op (dop sub)) (= op (dop xor)))) (dec-k w 0))
         ((and (= a b) bool) (dec-k 1 (if (or (= op (dop eq)) (= op (dop sle)) (= op (dop ule))) 1 0)))
         ;; two extended values: as the values themselves are. Extending by the sign keeps the unsigned order too
@@ -349,6 +350,7 @@
         ((and (= ib m) (= op (dop and))) a)
         ;; shifted out
         ((and (>= ib n) (or (= op (dop shl)) (= op (dop shr)))) (dec-k w 0))
+        ((and (>= ib n) (= op (dop sar))) (if (= n 1) a (dec-mk (dop sar) w a (dec-k (dv-width b) (1- n)))))
         ;; turned and masked: a shift, where the mask keeps none of the bits that came round
         ((and (= op (dop and)) (= oa (dop rol)) (dec-const-p (dv-b a)) (/= (dec-rol-shift w (dv-imm (dv-b a)) ib) 0))
          (let ((k (dv-imm (dv-b a))))
@@ -403,6 +405,42 @@
   (declare (type (unsigned-byte 8) w) (type (unsigned-byte 64) v))
   (if (= w 64) (> (logand v #x7FFFFFFFFFFFFFFF) #x7FF0000000000000) (> (logand v #x7FFFFFFF) #x7F800000)))
 
+(defun dec-float-same-p (u v)
+  "is U the same float value as V, or its conversion between single and double?"
+  (declare (type (unsigned-byte 32) u v))
+  (or (= u v)
+      (and (= (dv-op u) (dop ftof)) (= (dv-a u) v))
+      (and (= (dv-op v) (dop ftof)) (= (dv-a v) u))))
+
+(defun dec-fzero-test-p (cmp target)
+  "is CMP a floating-point equality test of TARGET against +-0.0?"
+  (declare (type (unsigned-byte 32) cmp target))
+  (and (= (dv-op cmp) (dop feq))
+       (or (and (dec-const-p (dv-b cmp)) (= (logand (dv-imm (dv-b cmp)) (dec-mask (1- (dv-width (dv-b cmp))))) 0)
+                (dec-float-same-p (dv-a cmp) target))
+           (and (dec-const-p (dv-a cmp)) (= (logand (dv-imm (dv-a cmp)) (dec-mask (1- (dv-width (dv-a cmp))))) 0)
+                (dec-float-same-p (dv-b cmp) target)))))
+
+(defun dec-nan-guard-p (c y)
+  "does C only catch inputs for which the float operation Y already yields NaN?"
+  (declare (type (unsigned-byte 32) c y))
+  (let ((u y))
+    (declare (type (unsigned-byte 32) u))
+    (dotimes (k 4)
+      (if (and (= (dv-op u) (dop ftof))
+               (or (= (dv-op (dv-a u)) (dop fdiv)) (= (dv-op (dv-a u)) (dop fmul)) (= (dv-op (dv-a u)) (dop ftof))))
+          (setq u (dv-a u))
+          (return)))
+    (cond ((= (dv-op c) (dop funord))
+           (if (= (dv-op u) (dop ftof))
+               (and (dec-float-same-p (dv-a c) (dv-a u)) (dec-float-same-p (dv-b c) (dv-a u)))
+               (and (or (dec-float-same-p (dv-a c) (dv-a u)) (dec-float-same-p (dv-a c) (dv-b u)))
+                    (or (dec-float-same-p (dv-b c) (dv-a u)) (dec-float-same-p (dv-b c) (dv-b u))))))
+          ((and (= (dv-op u) (dop fdiv)) (= (dv-op c) (dop and)))
+           (or (and (dec-fzero-test-p (dv-a c) (dv-a u)) (dec-fzero-test-p (dv-b c) (dv-b u)))
+               (and (dec-fzero-test-p (dv-a c) (dv-b u)) (dec-fzero-test-p (dv-b c) (dv-a u)))))
+          (t nil))))
+
 (defun dec-rol-shift (w k mask)
   "what turning W bits left by K and then masking is: 1 a shift left by K, 2 a shift right by W - K, 0 neither"
   (declare (type (unsigned-byte 8) w) (type (unsigned-byte 64) k mask))
@@ -422,5 +460,8 @@
         ;; a compare is false for a NaN: no test for one is needed, and an operation on floats makes its own
         ((and (= (dv-op c) (dop funord)) (dec-const-p x) (= (dv-imm x) 0) (/= (dec-ordered-p y (dv-a c) (dv-b c)) 0)) y)
         ((and (= (dv-op c) (dop feq)) (dec-const-p x) (= (dv-imm x) 0) (= (dv-op y) (dop flt)) (/= (dec-ordered-p y (dv-a c) (dv-b c)) 0)) y)
-        ((and (>= w 32) (dec-const-p x) (dec-nan-p w (dv-imm x)) (or (= (dv-op y) (dop fdiv)) (= (dv-op y) (dop fmul)) (= (dv-op y) (dop ftof)))) y)
+        ((and (>= w 32) (dec-const-p x) (dec-nan-p w (dv-imm x))
+              (or (= (dv-op y) (dop fdiv)) (= (dv-op y) (dop fmul)) (= (dv-op y) (dop ftof)))
+              (dec-nan-guard-p c y))
+         y)
         (t (dec-vn-value (dop select) w c x y 0))))

@@ -1,0 +1,26 @@
+concat-fit32: trunc 32
+concat-fit16-same: 1
+sel-div0-kept: select
+sel-mul-kept: select
+sel-ftof-kept: select
+sel-unord-folded: 1
+sel-0div0-folded: 1
+sel-ftof-unord-folded: 1
+shl1-by-2: const 0
+shr1-by-2: const 0
+sar1-by-2-same: 1
+land-b1-same: 1
+lor-b1-same: 1
+land-a32: ne 1
+lor-a32: ne 1
+logandc2-nat: 0..8
+bf-sext-has-fit32: 1
+ash1-shl-k8: 1
+ash1-shr-k8: 1
+ash1-sar-k8: 1
+setq-sext-signed64: 1
+setq-widen64: 1
+opaque-undef-gpr: 1
+opaque-undef-fpr: 1
+opaque-undef-flag: 1
+[exit 0]

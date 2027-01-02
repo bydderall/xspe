@@ -25,8 +25,19 @@
             #x4082004C #x7C832378 #x4800FF31 #x48000040 #x41820028 #x28050004 #x41820030 #x28050005 #x4082002C #x38640001
             #x4800FF11 #x48000020 #x38640003 #x48000018 #x3864FFF7 #x48000010 #x1C640005 #x48000008 #x6883004D #x80010014
             #x38210010 #x7C0803A6 #x4E800020 #xA8830000 #x2C040004 #x41800020 #x88830002 #x28040000 #x41820014 #x38800007
-            #x90830004 #x38600001 #x4E800020 #x80630004 #x4E800020))
-(gekko-sweep #x10000 #x10154)
+            #x90830004 #x38600001 #x4E800020 #x80630004 #x4E800020
+            ;; jump table via CTR (bcctr masks low 2 bits): cmplwi r3,3; bgt +56; lis r4,3; slwi r3,r3,2; lwzx r4,r4,r3; mtctr r4; bctr
+            #x28030003 #x41810038 #x3C800003 #x5463103A #x7C84182E #x7C8903A6 #x4E800420
+            #x3860000A #x4E800020 #x38600014 #x4E800020 #x3860001E #x4E800020 #x38600028 #x4E800020 #x38600000 #x4E800020
+            ;; unaligned frame word spanning two granules: stw r3,-14(r1); stw r4,-12(r1); lwz r3,-14(r1); blr
+            #x9061FFF2 #x9081FFF4 #x8061FFF2 #x4E800020))
+(let ((at *dec-bytes-end*))
+  (dolist (w '(#x10170 #x10178 #x10180 #x10188))
+    (dotimes (k 4)
+      (setf (aref *dec-bytes* *dec-bytes-end*) (ldb (byte 8 (- 24 (* 8 k))) w))
+      (incf *dec-bytes-end*)))
+  (dec-image-add #x30000 16 at 0 0))
+(gekko-sweep #x10000 #x101A8)
 (dec-sort-funcs)
 (show-functions #'gekko-lift 4)
 (format t "instructions that are a call of their name: ~D~%" gekko-*opaque*)

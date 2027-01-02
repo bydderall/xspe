@@ -47,13 +47,13 @@ B4 @8 preds 1 RETURN v97
    v97:32 add v95 $1
 == 10084 size 14 lifted, arguments 0 11 0, gives 100
 B1 @0 preds 0 GOTO B2
-   v256:64 arg
-   v257:64 arg #1
-B2 @0 preds 1 RETURN v260
+   v255:64 arg
+   v256:64 arg #1
+B2 @0 preds 1 RETURN v259
    v7:32 load $20154
-   v258:64 fmul v256 v257
-   v259:32 ftof v258
-   v260:32 fadd v259 v7
+   v257:64 fmul v255 v256
+   v258:32 ftof v257
+   v259:32 fadd v258 v7
 == 10098 size 8C lifted, arguments 11 0 0, gives 1
 B1 @0 preds 0 GOTO B2
    v565:32 arg
@@ -109,5 +109,26 @@ B4 @C preds 1 IF v69 B5 B3
 B5 @18 preds 1 RETURN $1
    v141:32 add v138 $4
    v89:0 store v141 $7
+== 10154 size 44 lifted, arguments 1 0 0, gives 1
+B1 @0 preds 0 GOTO B2
+   v183:32 arg
+B2 @0 preds 1 IF v184 B3 B4
+   v184:1 ult $3 v183
+B3 @3C preds 1 RETURN $0
+B4 @8 preds 1 SWITCH v183 B5 B6 B7 B8
+B5 @1C preds 1 RETURN $A
+B6 @24 preds 1 RETURN $14
+B7 @2C preds 1 RETURN $1E
+B8 @34 preds 1 RETURN $28
+== 10198 size 10 lifted, arguments 11 0 0, gives 1
+B1 @0 preds 0 GOTO B2
+   v45:32 arg
+   v46:32 arg #1
+B2 @0 preds 1 RETURN v14
+   v5:32 stack #FFFFFFFFFFFFFFF2
+   v8:0 store v5 v45
+   v10:32 stack #FFFFFFFFFFFFFFF4
+   v13:0 store v10 v46
+   v14:32 load v5
 instructions that are a call of their name: 31
 [exit 0]
