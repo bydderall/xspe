@@ -257,21 +257,40 @@
 ;; The pages of memory that a proof or a kept translation read (the ADSP's: sys/nx/adsp): who keeps such a thing marks
 ;; the pages (SOC-WATCH) and keeps *SOC-WATCH-GEN*; a CPU's store to a marked page changes it, and all marks go. A
 ;; device writes memory only when a register of it is written, or where SOC-ADVANCE moves a channel: *SOC-TOUCH-GEN*,
-;; which who keeps such a thing keeps too. A mark stands for each page with the same 12 low bits of its number: a
-;; store to another such page only makes the proof be made again. The first mark of a page is told to the CPUs that
-;; keep pages which they store to (SOC-WATCH-ADDED); from then on they keep it no more, so the next marks tell nobody:
+;; which who keeps such a thing keeps too. Each page of a memory as large as DRAM has a byte of its own (+SOC-WATCH-BITS+):
+;; where pages shared one, a long run had marked them all, and no store was native any more. The first mark of a page is
+;; told to the CPUs that keep pages which they store to (SOC-WATCH-ADDED); from then on they keep it no more, so the next
+;; marks tell nobody:
 ;; bit 0 of its byte is the mark, bit 1 that it had one. Bit 2 is of code that another CPU than the main cores runs
 ;; recompiled (SOC-WATCH-CODE): it stays when the marks go, and each store to such a page is told
 ;; (SOC-MARKED-CODE-WRITTEN). Bit 3 is of a page that such a CPU stores to without the bus while it has no mark
 ;; (SOC-STORE-KEPT): it is told of the page's next mark, whichever that is (SOC-KEPT-PAGE-MARKED).
-(declaim (type (simple-array (unsigned-byte 8) (4096)) *soc-watch*) (type u64 *soc-watch-gen*))
-(defparameter *soc-watch* (make-array 4096 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *dram-size* #x100000000)    ; 4 GiB, the original Switch's
+(defmacro soc-dram-page-bits () (integer-length (ash (1- *dram-size*) -12)))
+(defconstant +soc-watch-bits+ (soc-dram-page-bits))
+(defconstant +soc-watch-pages+ (ash 1 +soc-watch-bits+))
+(defconstant +soc-watch-list+ 1024)
+(defmacro soc-watch-at (pa)
+  "the byte of the page of physical PA"
+  `(aref *soc-watch* (ldb (byte ,+soc-watch-bits+ 12) ,pa)))
+(declaim (type (simple-array (unsigned-byte 8) (#.+soc-watch-pages+)) *soc-watch*) (type u64 *soc-watch-gen*)
+         (type (simple-array (unsigned-byte 32) (#.+soc-watch-list+)) *soc-watch-list*) (type u32 *soc-watch-n*))
+(defparameter *soc-watch* (make-array +soc-watch-pages+ :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *soc-watch-gen* 0)
-(define-run-variables *soc-watch* *soc-watch-gen*)
+(defparameter *soc-watch-list* (make-array +soc-watch-list+ :element-type '(unsigned-byte 32) :initial-element 0)
+  "the places of the marks of bit 0, the first *SOC-WATCH-N* of them")
+(defparameter *soc-watch-n* 0)            ; over +SOC-WATCH-LIST+: some are not in the list
+(define-run-variables *soc-watch* *soc-watch-gen* *soc-watch-list* *soc-watch-n*)
 
 (defun soc-watch-drop ()
   "a page watched may have changed: every mark goes, and what was kept with it"
-  (dotimes (i 4096) (setf (aref *soc-watch* i) (logand (aref *soc-watch* i) 14)))
+  (if (> *soc-watch-n* +soc-watch-list+)
+      (dotimes (i +soc-watch-pages+) (setf (aref *soc-watch* i) (logand (aref *soc-watch* i) 14)))
+      (dotimes (k *soc-watch-n*)
+        (let ((i (aref *soc-watch-list* k)))
+          (declare (type u32 i))
+          (setf (aref *soc-watch* i) (logand (aref *soc-watch* i) 14)))))
+  (setq *soc-watch-n* 0)
   (setq *soc-watch-gen* (wrap 64 (+ *soc-watch-gen* 1)))
   (soc-halt-bump)
   nil)
@@ -304,39 +323,42 @@
 (defun soc-watched-p (pa)
   "1 when the page of physical PA has or had a mark: a store to it goes through the bus"
   (declare (type u64 pa))
-  (if (/= (logand (aref *soc-watch* (ldb (byte 12 12) pa)) 7) 0) 1 0))
+  (if (/= (logand (soc-watch-at pa) 7) 0) 1 0))
 (defun soc-marked-p (pa)
   "1 when the page of physical PA has a mark now, of either kind: no CPU stores to it without the bus"
   (declare (type u64 pa))
-  (if (/= (logand (aref *soc-watch* (ldb (byte 12 12) pa)) 5) 0) 1 0))
+  (if (/= (logand (soc-watch-at pa) 5) 0) 1 0))
 (defun soc-store-kept (pa)
   "the ADSP stores to the page of physical PA, which has no mark (SOC-MARKED-P), without the bus from now on"
   (declare (type u64 pa))
-  (let ((i (ldb (byte 12 12) pa)))
-    (setf (aref *soc-watch* i) (logior (aref *soc-watch* i) 8)))
+  (setf (soc-watch-at pa) (logior (soc-watch-at pa) 8))
   nil)
 (defun soc-watch (pa)
   "the page of physical PA is read by something that is kept"
   (declare (type u64 pa))
-  (let ((was (aref *soc-watch* (ldb (byte 12 12) pa))))
+  (let ((was (soc-watch-at pa)))
     (declare (type u8 was))
-    (setf (aref *soc-watch* (ldb (byte 12 12) pa)) (logior (logand was 7) 3))
+    (setf (soc-watch-at pa) (logior (logand was 7) 3))
+    (unless (logbitp 0 was)
+      (when (< *soc-watch-n* +soc-watch-list+)
+        (setf (aref *soc-watch-list* *soc-watch-n*) (wrap 32 (ldb (byte +soc-watch-bits+ 12) pa))))
+      (when (<= *soc-watch-n* +soc-watch-list+) (setq *soc-watch-n* (+ *soc-watch-n* 1))))
     (when (logbitp 3 was) (soc-kept-page-marked pa))
     (when (= (logand was 7) 0) (soc-watch-added)))
   nil)
 (defun soc-watch-code (pa)
   "a recompiled block is made of the page of physical PA"
   (declare (type u64 pa))
-  (let ((was (aref *soc-watch* (ldb (byte 12 12) pa))))
+  (let ((was (soc-watch-at pa)))
     (declare (type u8 was))
-    (setf (aref *soc-watch* (ldb (byte 12 12) pa)) (logior (logand was 7) 4))
+    (setf (soc-watch-at pa) (logior (logand was 7) 4))
     (when (logbitp 3 was) (soc-kept-page-marked pa))
     (when (= (logand was 7) 0) (soc-watch-added)))
   nil)
 (defun soc-watch-store (pa bytes)
   "a store of BYTES to memory at physical PA"
   (declare (type u64 pa) (type u32 bytes))
-  (let ((m (aref *soc-watch* (ldb (byte 12 12) pa))))
+  (let ((m (soc-watch-at pa)))
     (declare (type u8 m))
     (when (logbitp 0 m) (soc-watch-drop))
     (when (logbitp 2 m) (soc-marked-code-written pa bytes)))
@@ -350,7 +372,6 @@
 (defparameter *soc-us* 0)                 ; the machine's time in microseconds
 (defparameter *soc-next-frame* +frame-us+)
 (defparameter *soc-unmapped* 0)           ; accesses that reached no device
-(defparameter *dram-size* #x100000000)    ; 4 GiB, the original Switch's
 
 ;; T210 TMR0..TMR9 (PTV/PCR) + SHARED_INTR_STATUS (1A0h), UNVERIFIED beyond TIMERUS_CNTR_1US (10h)
 (def-soc-arrays (unsigned-byte 32) 10 *tmr-ptv* *tmr-cnt*)

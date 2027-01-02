@@ -6,6 +6,7 @@ ok non-secure reads: TZRAM, before TZDRAM, its first and last 8 bytes, after it
 ok non-secure writes: the refused ones dropped
 ok the refusals counted: TZRAM, DRAM
 ok a store to a watched page drops the marks: DRAM, IRAM, TZRAM; one beside it does not
+ok no page of 4 GiB shares its mark with another, and a drop takes more marks than its list has
 ok the first mark of a page is told, the next ones are not, and a store without a mark drops nothing
 ok a proof that a loop only waits: any store ends it, a read of memory does not
 ok a read that is refused ends it: DRAM, TZRAM

@@ -23,7 +23,7 @@
     #:*soc-pmc-reset-req* #:*soc-pmc-reset-src* #:soc-pmc-reboot #:*tsec-keys*
     #:lic-cop-irq-pending-p #:lic-cop-fiq-pending-p #:*lic-cpu-irq-line* #:*lic-cpu-fiq-line*
     #:soc-cpu-reset-vector #:soc-cpu-running #:soc-cpu-powered #:soc-counter #:soc-counter-ahead #:ctr-ticks-of #:soc-counter-gen #:*soc-touch-gen*
-    #:*soc-watch-gen* #:soc-watch #:soc-watched-p #:soc-marked-p #:soc-watch-added #:soc-watch-store #:soc-watch-drop
+    #:*soc-watch-gen* #:+soc-watch-pages+ #:soc-watch #:soc-watched-p #:soc-marked-p #:soc-watch-added #:soc-watch-store #:soc-watch-drop
     #:soc-code-written #:soc-watch-code #:soc-marked-code-written #:soc-marked-code-replaced
     #:soc-store-kept #:soc-kept-page-marked
     #:+bpmp-insns-per-us+ #:*soc-halt-gen* #:soc-halt-bump #:soc-next-event-us #:*soc-next-frame*

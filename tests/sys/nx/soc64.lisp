@@ -87,9 +87,17 @@
                collect (progn (soc-watch-drop) (soc-watch page)
                               (let ((gen *soc-watch-gen*))
                                 (soc-write64 pa 1)
-                                (list (- *soc-watch-gen* gen) (aref *soc-watch* (ldb (byte 12 12) page))))))
+                                (list (- *soc-watch-gen* gen) (soc-watch-at page)))))
          '((1 2) (1 2) (1 2) (0 3)))
   (soc-watch-drop)
+  (check "no page of 4 GiB shares its mark with another, and a drop takes more marks than its list has"
+         (progn
+           (soc-watch #x80005000)
+           (let ((shared (loop for k from 12 to 31 count (= (soc-marked-p (logxor #x80005000 (ash 1 k))) 1))))
+             (dotimes (i 1030) (soc-watch (+ #x90000000 (* i 4096))))
+             (soc-watch-drop)
+             (list shared (loop for i below 1030 count (= (soc-marked-p (+ #x90000000 (* i 4096))) 1)))))
+         '(0 0))
   (check "the first mark of a page is told, the next ones are not, and a store without a mark drops nothing"
          (progn
            (setq *told* 0)

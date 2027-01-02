@@ -387,9 +387,9 @@
 
 (defun soc-kept-page-marked (pa)
   "something is kept by the page of physical PA from now on (a wait's proof, a block): the ADSP's blocks store to it by
-   the bus again. A mark is of every page with the same 12 low bits of its number"
+   the bus again"
   (declare (type u64 pa) (ignorable pa))
-  (adsp-with-pages (unless (= *adsp-pages-gen* 0) (arm-store-page-forget pa #xFFF000)))
+  (adsp-with-pages (unless (= *adsp-pages-gen* 0) (arm-store-page-forget pa (ash (1- +soc-watch-pages+) 12))))
   nil)
 
 (defun adsp-pages-gone ()
