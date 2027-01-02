@@ -57,10 +57,22 @@ foreach(f ${FILES})
         message(FATAL_ERROR "ctil_lower: ${lisp_exe} exited ${rc}:\n${le}")
     endif()
 
-    # Reference: optional golden .expected (for features beyond btil, e.g. runtime stack structs) or ctil --emit
+    # Reference: optional .eval marker (live ctil --eval differential check), optional golden .expected
+    # (for multi-byte UTF-8 / boundary codecs beyond btil's byte-string evaluator), or ctil --emit
     get_filename_component(fdir "${f}" DIRECTORY)
+    set(eval_file "${fdir}/${stem}.eval")
     set(exp_file "${fdir}/${stem}.expected")
-    if(EXISTS "${exp_file}")
+    if(EXISTS "${eval_file}")
+        set(eval_run "${OUT}/${stem}.eval-run.lisp")
+        file(WRITE "${eval_run}" "(in-package :core)\n(main)\n")
+        execute_process(COMMAND ${CTIL} ${opts} --eval ${ctil_cache_args} ${CORE} "${f}" "${eval_run}"
+            OUTPUT_VARIABLE btil_out ERROR_VARIABLE bre RESULT_VARIABLE rc)
+        if(NOT rc EQUAL 0)
+            message(FATAL_ERROR "ctil_lower: reference ctil --eval failed (${rc}) for ${f}:\n${btil_out}\n${bre}")
+        endif()
+        string(REPLACE "\r\n" "\n" btil_out "${btil_out}")
+        string(REPLACE "\r\n" "\n" lisp_out "${lisp_out}")
+    elseif(EXISTS "${exp_file}")
         file(READ "${exp_file}" btil_out)
         string(REPLACE "\r\n" "\n" btil_out "${btil_out}")
         string(REPLACE "\r\n" "\n" lisp_out "${lisp_out}")
@@ -90,8 +102,8 @@ foreach(f ${FILES})
     endif()
 
     # Multi-charset execution check: when host CC supports -fexec-charset=IBM1047 (EBCDIC), verify
-    # lw17_strings compiles cleanly and produces identical canonical behaviour under EBCDIC execution charset.
-    if(stem STREQUAL "lw17_strings" AND NOT MSVC)
+    # string suites compile cleanly and produce bit-identical output across every line under EBCDIC.
+    if((stem STREQUAL "lw17_strings" OR stem STREQUAL "lw18_str_sem") AND NOT MSVC)
         set(eb_probe_c "${OUT}/eb_probe.c")
         set(eb_probe_o "${OUT}/eb_probe.o")
         file(WRITE "${eb_probe_c}" "int x = 'A';\n")
@@ -113,10 +125,9 @@ foreach(f ${FILES})
                     OUTPUT_VARIABLE eb_utf8 ERROR_QUIET RESULT_VARIABLE ic_rc)
                 if(ic_rc EQUAL 0)
                     string(REPLACE "\r\n" "\n" eb_utf8 "${eb_utf8}")
-                    # Compare ASCII-printable lines (lines without non-ASCII UTF-8 glyphs) bit-for-bit
-                    string(REGEX MATCHALL "111108\n8113" eb_tail "${eb_utf8}")
-                    if(NOT eb_tail STREQUAL "111108\n8113")
-                        message(FATAL_ERROR "ctil_lower: EBCDIC IBM1047 boundary output mismatch:\n${eb_utf8}")
+                    string(REPLACE "\r\n" "\n" lisp_norm "${lisp_out}")
+                    if(NOT eb_utf8 STREQUAL lisp_norm)
+                        message(FATAL_ERROR "ctil_lower: EBCDIC IBM1047 output mismatch on ${stem}:\n  got:\n${eb_utf8}\n  want:\n${lisp_norm}")
                     endif()
                 endif()
             endif()

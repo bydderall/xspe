@@ -46,7 +46,7 @@
       (setq acc (concatenate '(base-string 32) (string (code-char (+ 65 i))) acc)))))
 
 (defun utf8-mutate-test ()
-  (let ((s "aβc"))
+  (let ((s (copy-seq "aβc")))
     (declare (type (string 16) s))
     ;; Splice 1-byte 'a' -> 3-byte '€' (U+20AC), then 2-byte 'β' -> 1-byte 'Z'
     (setf (char s 0) (code-char #x20AC))

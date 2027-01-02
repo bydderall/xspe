@@ -136,4 +136,51 @@
                   (defun main () (utf8-byte-length (f \"a\")))")
 (lwt-expect-fail "str-mixed-branch"
                  "(defun main () (length (if (= 1 1) \"abc\" 42)))")
+(lwt-expect-fail "str-setf-char-param"
+                 "(defun poke (s) (declare (type (base-string 8) s)) (setf (char s 0) #\\Z) 0)
+                  (defun main () (poke \"aaa\"))")
+(lwt-expect-fail "str-setf-char-alias-let"
+                 "(defun main ()
+                    (let ((a (make-string 3 :initial-element #\\a)))
+                      (declare (type (base-string 8) a))
+                      (let ((b a))
+                        (declare (type (base-string 8) b))
+                        (setf (char b 1) #\\Y))
+                      (char-code (char a 1))))")
+(lwt-expect-fail "str-setf-char-after-alias"
+                 "(defun main ()
+                    (let ((a (make-string 3 :initial-element #\\a)))
+                      (declare (type (base-string 8) a))
+                      (let ((b a))
+                        (declare (type (base-string 8) b))
+                        (setf (char a 1) #\\Y)
+                        (char-code (char b 1)))))")
+(lwt-expect-fail "str-setf-char-loop-alias"
+                 "(defun main ()
+                    (let ((a (make-string 3 :initial-element #\\a)) (b \"xxx\"))
+                      (declare (type (base-string 8) a b))
+                      (dotimes (i 3)
+                        (setf (char a 0) (code-char (+ 65 i)))
+                        (setq b a))
+                      (char-code (char b 0))))")
+(lwt-expect-fail "str-setf-char-literal"
+                 "(defun main ()
+                    (let ((a \"abc\"))
+                      (declare (type (base-string 8) a))
+                      (setf (char a 0) #\\Z)
+                      (char-code (char a 0))))")
+(lwt-expect-fail "str-setf-char-global"
+                 "(declaim (type (base-string 8) *g*))
+                  (defvar *g* \"aaa\")
+                  (defun main () (setf (char *g* 0) #\\Z) 0)")
+(lwt-expect-fail "str-eq-refused"
+                 "(defun main ()
+                    (let ((s \"abc\"))
+                      (declare (type (base-string 8) s))
+                      (if (eq s s) 1 0)))")
+(lwt-expect-fail "str-eql-refused"
+                 "(defun main ()
+                    (let ((s \"abc\"))
+                      (declare (type (base-string 8) s))
+                      (if (eql s \"abc\") 1 0)))")
 (format t "EMITTED ~D~%" (length *lw-files*))

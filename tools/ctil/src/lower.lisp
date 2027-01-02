@@ -16,6 +16,13 @@
 ;;;;   - Control flow: PROGN, IF, WHEN, UNLESS, COND, DOTIMES (with zero/neg guard & result)
 ;;;;   - Type assertion: THE
 ;;;;   - Output primitives: HOST-WRITE-UDEC, HOST-WRITE-DEC, HOST-NEWLINE
+;;;;   - Strings (<= 4096 UTF-8 bytes): value semantics in hoisted stack/static buffers with zero
+;;;;     runtime GC; reading a string into a temporary, binding, parameter, global, or struct slot
+;;;;     copies its bytes, while (SETF (CHAR/SCHAR ...)) is restricted to freshly allocated local
+;;;;     lexical bindings that never escape anywhere in their binding's body (refused on string
+;;;;     literals, parameters, globals, struct slots, and bindings aliased before or after in loops
+;;;;     or straight-line code) and (EQ/EQL str1 str2) is refused so accepted programs match
+;;;;     evaluator semantics.
 
 (in-package :ctil)
 
@@ -51,7 +58,7 @@
   ;; MV-HERE: 1 when the form being lowered may give multiple values (its tail forms may); MV-WANT: the next LW-EXPR's
   (mv-here) (mv-want)
   ;; lexical variable table (searched backwards for shadowing)
-  (nvar) (vsym +lw-vars+) (vtid +lw-vars+) (vcid +lw-vars+) (vbuf +lw-vars+)
+  (nvar) (vsym +lw-vars+) (vtid +lw-vars+) (vcid +lw-vars+) (vbuf +lw-vars+) (vown +lw-vars+)
   ;; DECLARE type stack for nested binding forms
   (ndecl) (dsym +lw-decls+) (dtid +lw-decls+)
   ;; reachable function table
@@ -66,6 +73,7 @@
   (neng) (efn +lw-fns+) (ecname +lw-fns+)
   ;; lexical BLOCK stack
   (nblk) (bname +lw-blks+) (blbl +lw-blks+) (bres +lw-blks+) (bwant +lw-blks+) (bused +lw-blks+) (bmv +lw-blks+) (bjt +lw-blks+)
+  (sbused +lw-blks+) (sbjt +lw-blks+)
   ;; lexical TAGBODY tag stack
   (ntag) (tsym +lw-tags+) (tlbl +lw-tags+) (tused +lw-tags+)
   ;; re-entrant parameter/binding scratch stack
@@ -607,8 +615,75 @@
   (let ((i (lws nvar)) (cid (lw-new-tmp)))
     (declare (type u32 i cid))
     (cond ((>= i +lw-vars+) (setf (lws full) 1) 0)
-          (t (setf (lws vsym i) sym (lws vtid i) tid (lws vcid i) cid (lws vbuf i) 0 (lws nvar) (+ i 1))
+          (t (setf (lws vsym i) sym (lws vtid i) tid (lws vcid i) cid
+                   (lws vbuf i) 0 (lws vown i) 0 (lws nvar) (+ i 1))
              cid))))
+
+(defun lw-str-unaliased-p (form)
+  "1 when FORM produces a freshly allocated mutable string value (not a literal, variable, global, or slot)"
+  (declare (type u32 form))
+  (let ((f (if (h-consp form) (lw-mexpand form) form)))
+    (declare (type u32 f))
+    (cond
+      ((and (h-consp f) (h-symbolp (hp-car f)))
+       (let ((nm (sym-name (hp-car f))) (args (hp-cdr f)))
+         (declare (type u32 nm args))
+         (cond
+           ((or (= nm (nm-literal "MAKE-STRING")) (= nm (nm-literal "%MAKE-STRING"))
+                (= nm (nm-literal "CONCATENATE")) (= nm (nm-literal "%STRING-CONCAT"))
+                (= nm (nm-literal "SUBSEQ")) (= nm (nm-literal "COPY-SEQ"))
+                (= nm (nm-literal "FORMAT"))
+                (= nm (nm-literal "STRING-UPCASE")) (= nm (nm-literal "STRING-DOWNCASE"))
+                (= nm (nm-literal "STRING-TRIM")) (= nm (nm-literal "STRING-LEFT-TRIM"))
+                (= nm (nm-literal "STRING-RIGHT-TRIM"))
+                (= nm (nm-literal "ASCII-TO-EBCDIC-1047")) (= nm (nm-literal "EBCDIC-1047-TO-ASCII"))
+                (= nm (nm-literal "UTF8-TO-UTF16LE-BYTES")) (= nm (nm-literal "UTF16LE-BYTES-TO-UTF8")))
+            1)
+           ((= nm (nm-literal "STRING"))
+            (let ((a (if (h-consp args) (hp-car args) +nil+)))
+              (declare (type u32 a))
+              (cond
+                ((and (not (h-imm-p a)) (= (h-kind a) +k-chr+)) 1)
+                (t (lw-str-unaliased-p a)))))
+           ((and (= nm (nm-literal "THE")) (h-consp args) (h-consp (hp-cdr args)))
+            (lw-str-unaliased-p (hp-car (hp-cdr args))))
+           ((= nm (nm-literal "PROGN"))
+            (let ((p args) (last +nil+))
+              (declare (type u32 p last))
+              (loop while (h-consp p) do (setq last (hp-car p) p (hp-cdr p)))
+              (lw-str-unaliased-p last)))
+           ((and (= nm (nm-literal "IF")) (h-consp args) (h-consp (hp-cdr args)) (h-consp (hp-cdr (hp-cdr args))))
+            (if (and (= (lw-str-unaliased-p (hp-car (hp-cdr args))) 1)
+                     (= (lw-str-unaliased-p (hp-car (hp-cdr (hp-cdr args)))) 1))
+                1 0))
+           (t 0))))
+      (t 0))))
+
+(defun lw-drop-str-own (form)
+  "mark any lexical +lt-str+ variable referenced in FORM as aliased (VOWN = 0)"
+  (declare (type u32 form))
+  (cond
+    ((h-symbolp form)
+     (let ((vi (lw-find-var form)))
+       (declare (type u32 vi))
+       (when (and (< vi +lw-vars+) (= (lts kind (lws vtid vi)) +lt-str+))
+         (setf (lws vown vi) 0)))
+     0)
+    ((h-consp form)
+     (let* ((f (lw-mexpand form))
+            (hd (if (h-consp f) (hp-car f) +nil+)))
+       (declare (type u32 f hd))
+       (cond
+         ((not (h-consp f)) (lw-drop-str-own f))
+         ((and (h-symbolp hd) (= (sym-name hd) (nm-literal "QUOTE"))) 0)
+         (t
+          (let ((p f))
+            (declare (type u32 p))
+            (loop while (h-consp p)
+                  do (lw-drop-str-own (hp-car p))
+                     (setq p (hp-cdr p)))
+            0)))))
+    (t 0)))
 
 (defun lw-parse-decls (forms)
   "strip leading docstring / DECLARE forms from FORMS, pushing type decls onto *LWS*; return body"
@@ -1424,8 +1499,20 @@
                (tmp (lw-new-tmp))
                (res 0))
           (declare (type u32 nneg ct tmp res))
-          (lw-indent) (lw-ctype ct) (lw-lit " t_") (lw-u64 tmp) (lw-lit " = ")
-          (lw-emit-expr (lw-conv-expr eid ct)) (lw-lit ";") (lw-nl)
+          (cond
+            ((= (lts kind ct) +lt-str+)
+             (let ((sbid (lw-new-sbuf (lts bits ct) 0))
+                   (ce (lw-conv-expr eid ct)))
+               (declare (type u32 sbid ce))
+               (setf (lws str-used) 1)
+               (lw-indent) (lw-lit "lw_str_t t_") (lw-u64 tmp)
+               (lw-lit " = lw_str_copy(sb_") (lw-u64 sbid) (lw-lit ", ")
+               (lw-u64 (lts bits ct)) (lw-lit "u, ")
+               (if (/= ce 0) (lw-emit-expr ce) (lw-lit "lw_mkstr(sb_0, 0u)"))
+               (lw-lit ");") (lw-nl)))
+            (t
+             (lw-indent) (lw-ctype ct) (lw-lit " t_") (lw-u64 tmp) (lw-lit " = ")
+             (lw-emit-expr (lw-conv-expr eid ct)) (lw-lit ";") (lw-nl)))
           (setq res (eb-tmp tmp ct))
           (when (> res 0) (setf (lws enneg res) nneg))
           res))))
@@ -1809,6 +1896,67 @@ one says so, so that LW_MV_N is right after every arm and a MULTIPLE-VALUE-BIND 
     (lw-indent) (lw-lit "(void)v_") (lw-u64 cid) (lw-lit ";") (lw-nl)
     0))
 
+(defun lw-prescan-str-let (lo hi body)
+  "when any newly bound lexical string in [LO, HI) starts owned (VOWN = 1), dry-run BODY once so any escape anywhere in BODY (including after a loop body's mutation) drops VOWN before lowering BODY"
+  (declare (type u32 lo hi body))
+  (when (= (lws dry) 0)
+    (let ((has-own 0) (vi lo))
+      (declare (type u32 has-own vi))
+      (loop while (and (< vi hi) (= has-own 0))
+            do (when (= (lws vown vi) 1) (setq has-own 1))
+               (setq vi (+ vi 1)))
+      (when (= has-own 1)
+        (let ((s-full (lws full))
+              (s-failed (lws failed))
+              (s-fline (lws fail-line))
+              (s-str (lws str-used))
+              (s-ebc (lws ebcdic-used))
+              (s-hstr (lws has-str-fn))
+              (s-ind (lws ind))
+              (s-enext (lws enext))
+              (s-nexpr (lws nexpr))
+              (s-ntmp (lws ntmp))
+              (s-nlbl (lws nlbl))
+              (s-mvok (lws mv-ok))
+              (s-mvhere (lws mv-here))
+              (s-mvwant (lws mv-want))
+              (s-nvar (lws nvar))
+              (s-ndecl (lws ndecl))
+              (s-nblk (lws nblk))
+              (s-ntag (lws ntag))
+              (s-psp (lws psp)))
+          (declare (type u32 s-full s-failed s-fline s-str s-ebc s-hstr s-ind s-enext s-nexpr
+                         s-ntmp s-nlbl s-mvok s-mvhere s-mvwant s-nvar s-ndecl s-nblk s-ntag s-psp))
+          (dotimes (b s-nblk)
+            (setf (lws sbused b) (lws bused b)
+                  (lws sbjt b) (lws bjt b)))
+          (setf (lws dry) 1)
+          (lw-progn body 0)
+          (dotimes (b s-nblk)
+            (setf (lws bused b) (lws sbused b)
+                  (lws bjt b) (lws sbjt b)))
+          (setf (lws dry) 0
+                (lws full) s-full
+                (lws failed) s-failed
+                (lws fail-line) s-fline
+                (lws str-used) s-str
+                (lws ebcdic-used) s-ebc
+                (lws has-str-fn) s-hstr
+                (lws ind) s-ind
+                (lws enext) s-enext
+                (lws nexpr) s-nexpr
+                (lws ntmp) s-ntmp
+                (lws nlbl) s-nlbl
+                (lws mv-ok) s-mvok
+                (lws mv-here) s-mvhere
+                (lws mv-want) s-mvwant
+                (lws nvar) s-nvar
+                (lws ndecl) s-ndecl
+                (lws nblk) s-nblk
+                (lws ntag) s-ntag
+                (lws psp) s-psp)))))
+  0)
+
 (defun lw-let (form seq want)
   "lower LET (SEQ=0, parallel) or LET* (SEQ=1, sequential)"
   (declare (type u32 form seq want))
@@ -1863,8 +2011,21 @@ one says so, so that LW_MV_N is right after every arm and a MULTIPLE-VALUE-BIND 
                              (tmp (lw-new-tmp)))
                         (declare (type u32 ve vt dt tuse tmp))
                         (setf (lws ptids (+ pbase i)) tuse)
-                        (lw-indent) (lw-ctype tuse) (lw-lit " t_") (lw-u64 tmp) (lw-lit " = ")
-                        (lw-emit-expr (lw-conv-expr ve tuse)) (lw-lit ";") (lw-nl)
+                        (cond
+                          ((= (lts kind tuse) +lt-str+)
+                           (lw-drop-str-own init)
+                           (let ((sbid (lw-new-sbuf (lts bits tuse) b))
+                                 (ce (lw-conv-expr ve tuse)))
+                             (declare (type u32 sbid ce))
+                             (setf (lws str-used) 1)
+                             (lw-indent) (lw-lit "lw_str_t t_") (lw-u64 tmp)
+                             (lw-lit " = lw_str_copy(sb_") (lw-u64 sbid) (lw-lit ", ")
+                             (lw-u64 (lts bits tuse)) (lw-lit "u, ")
+                             (if (/= ce 0) (lw-emit-expr ce) (lw-lit "lw_mkstr(sb_0, 0u)"))
+                             (lw-lit ");") (lw-nl)))
+                          (t
+                           (lw-indent) (lw-ctype tuse) (lw-lit " t_") (lw-u64 tmp) (lw-lit " = ")
+                           (lw-emit-expr (lw-conv-expr ve tuse)) (lw-lit ";") (lw-nl)))
                         (setf (lws pvals (+ pbase i)) (eb-tmp tmp tuse))))))
                  (setq i (+ i 1) bs (hp-cdr bs)))))
     ;; Result temp if value wanted
@@ -1893,7 +2054,8 @@ one says so, so that LW_MV_N is right after every arm and a MULTIPLE-VALUE-BIND 
                        (let* ((cid (lw-bind-var sym tuse))
                               (vbid (lw-new-sbuf (lts bits tuse) b)))
                          (declare (type u32 cid vbid))
-                         (setf (lws vbuf (- (lws nvar) 1)) vbid)
+                         (setf (lws vbuf (- (lws nvar) 1)) vbid
+                               (lws vown (- (lws nvar) 1)) (lw-str-unaliased-p init))
                          (lw-indent) (lw-lit "lw_str_t v_") (lw-u64 cid)
                          (lw-lit " = lw_str_copy(sb_") (lw-u64 vbid) (lw-lit ", ")
                          (lw-u64 (lts bits tuse)) (lw-lit "u, ") (lw-emit-expr ve) (lw-lit ");") (lw-nl)
@@ -1929,14 +2091,18 @@ one says so, so that LW_MV_N is right after every arm and a MULTIPLE-VALUE-BIND 
                        (let* ((ve (lw-expr init 1))
                               (vt (lws etid ve))
                               (tuse (if (/= dt +lt-id-none+) dt (lt-clamp (if (= (lts kind vt) +lt-nil+) +lt-id-bool+ vt))))
+                              (fresh-p (if (= (lts kind tuse) +lt-str+)
+                                           (progn (lw-drop-str-own init) (lw-str-unaliased-p init))
+                                           0))
                               (cid (lw-bind-var sym tuse)))
-                         (declare (type u32 ve vt tuse cid))
+                         (declare (type u32 ve vt tuse fresh-p cid))
                          (cond
                            ((= (lts kind tuse) +lt-str+)
                             (let ((vbid (lw-new-sbuf (lts bits tuse) b))
                                   (ce (lw-conv-expr ve tuse)))
                               (declare (type u32 vbid ce))
-                              (setf (lws vbuf (- (lws nvar) 1)) vbid)
+                              (setf (lws vbuf (- (lws nvar) 1)) vbid
+                                    (lws vown (- (lws nvar) 1)) fresh-p)
                               (lw-indent) (lw-lit "lw_str_t v_") (lw-u64 cid)
                               (lw-lit " = lw_str_copy(sb_") (lw-u64 vbid) (lw-lit ", ")
                               (lw-u64 (lts bits tuse)) (lw-lit "u, ")
@@ -1949,6 +2115,7 @@ one says so, so that LW_MV_N is right after every arm and a MULTIPLE-VALUE-BIND 
                             (lw-indent) (lw-lit "(void)v_") (lw-u64 cid) (lw-lit ";") (lw-nl)))))))
                   (setq i (+ i 1) bs (hp-cdr bs))))))
     (setf (lws psp) pbase)
+    (lw-prescan-str-let saved-nvar (lws nvar) body)
     (setq res-eid (lw-progn body want))
     (when (= want 1)
       (setq res-tid (lw-assign-arm res-tmp res-eid)))
@@ -2014,6 +2181,7 @@ one says so, so that LW_MV_N is right after every arm and a MULTIPLE-VALUE-BIND 
            (lw-lit ")lw_mv[") (lw-u64 i) (lw-lit "] : (") (lw-ctype tuse) (lw-lit ")0;") (lw-nl)))
         (lw-indent) (lw-lit "(void)v_") (lw-u64 cid) (lw-lit ";") (lw-nl)))
     (setf (lws psp) pbase)
+    (lw-prescan-str-let saved-nvar (lws nvar) body)
     (setq res-eid (lw-progn body want))
     (when (= want 1)
       (setq res-tid (lw-assign-arm res-tmp res-eid)))
@@ -2545,6 +2713,8 @@ one says so, so that LW_MV_N is right after every arm and a MULTIPLE-VALUE-BIND 
                          (let ((si (lw-struct-find-slot-idx ssym (sym-name kw))))
                            (declare (type u32 si))
                            (when (and (< si ns) (= (lws pvals (+ pbase si)) 0))
+                             (when (= (lts kind (lw-struct-slot-type ssym si)) +lt-str+)
+                               (lw-drop-str-own vf))
                              (setf (lws pvals (+ pbase si)) ve)))))
                      (setq a (hp-cdr (hp-cdr a))))))
          (t
@@ -2559,6 +2729,8 @@ one says so, so that LW_MV_N is right after every arm and a MULTIPLE-VALUE-BIND 
                                     +lw-pstack+)))
                        (declare (type u32 psym ve si))
                        (when (< si ns)
+                         (when (= (lts kind (lw-struct-slot-type ssym si)) +lt-str+)
+                           (lw-drop-str-own (hp-car a)))
                          (setf (lws pvals (+ pbase si)) ve)))
                      (setq pp (hp-cdr pp) a (hp-cdr a))))))
        ;; Fill unspecified slots with their default expressions
@@ -2653,6 +2825,7 @@ one says so, so that LW_MV_N is right after every arm and a MULTIPLE-VALUE-BIND 
          (cond
            ((= (lts kind ft) +lt-array+) (lw-fail form) 0)
            ((= (lts kind ft) +lt-str+)
+            (lw-drop-str-own valf)
             (let* ((ve (lw-expr valf 1))
                    (ce (lw-conv-expr ve ft))
                    (vtmp (lw-new-tmp)))
@@ -3828,6 +4001,9 @@ one says so, so that LW_MV_N is right after every arm and a MULTIPLE-VALUE-BIND 
                               (cond
                                 ((= (lts kind vt) +lt-array+) (lw-fail form))
                                 ((= (lts kind vt) +lt-str+)
+                                 (lw-drop-str-own valf)
+                                 (setf (lws vown vi)
+                                       (if (and (= (lws vown vi) 1) (= (lw-str-unaliased-p valf) 1)) 1 0))
                                  (let ((ce (lw-conv-expr ve vt)))
                                    (declare (type u32 ce))
                                    (lw-indent) (lw-lit "v_") (lw-u64 cid)
@@ -3848,6 +4024,7 @@ one says so, so that LW_MV_N is right after every arm and a MULTIPLE-VALUE-BIND 
                                      (= (lts kind (lws gtid gi)) +lt-struct+))
                                  (lw-fail form))
                                 ((= (lts kind (lws gtid gi)) +lt-str+)
+                                 (lw-drop-str-own valf)
                                  (let* ((gt (lws gtid gi))
                                         (ce (lw-conv-expr ve gt)))
                                    (declare (type u32 gt ce))
@@ -3867,11 +4044,12 @@ one says so, so that LW_MV_N is right after every arm and a MULTIPLE-VALUE-BIND 
                                 (= (sym-name (hp-car place)) (nm-literal "SCHAR"))))
                        (let* ((pa (hp-cdr place))
                               (tsym (hp-car pa))
-                              (vi (if (h-symbolp tsym) (lw-find-var tsym) +lw-vars+))
-                              (gi (if (and (h-symbolp tsym) (>= vi +lw-vars+)) (lw-find-glob tsym) +lw-globs+)))
-                         (declare (type u32 pa tsym vi gi))
+                              (vi (if (h-symbolp tsym) (lw-find-var tsym) +lw-vars+)))
+                         (declare (type u32 pa tsym vi))
                          (cond
-                           ((and (< vi +lw-vars+) (= (lts kind (lws vtid vi)) +lt-str+))
+                           ((and (< vi +lw-vars+)
+                                 (= (lts kind (lws vtid vi)) +lt-str+)
+                                 (= (lws vown vi) 1))
                             (let* ((cid (lws vcid vi))
                                    (vt (lws vtid vi))
                                    (vbid (lws vbuf vi))
@@ -3897,24 +4075,6 @@ one says so, so that LW_MV_N is right after every arm and a MULTIPLE-VALUE-BIND 
                                  (lw-lit ", (int64_t)(") (lw-emit-expr ie) (lw-lit "), (uint32_t)(")
                                  (lw-emit-expr ce) (lw-lit "));") (lw-nl)
                                  (setq last-e ce)))))
-                           ((and (< gi +lw-globs+) (= (lts kind (lws gtid gi)) +lt-str+))
-                            (let* ((gt (lws gtid gi))
-                                   (ie (lw-mat (lw-expr (hp-car (hp-cdr pa)) 1)))
-                                   (ce (lw-mat (lw-expr valf 1))))
-                              (declare (type u32 gt ie ce))
-                              (if (/= (lts kind (lws etid ce)) +lt-chr+)
-                                  (lw-fail form)
-                                  (progn
-                                    (lw-indent) (lw-lit "g_") (lw-cname tsym)
-                                    (lw-lit " = ")
-                                    (if (= (lts sgn gt) 1)
-                                        (lw-lit "lw_str_set_ascii(gb_")
-                                        (lw-lit "lw_utf8_set(gb_"))
-                                    (lw-cname tsym) (lw-lit ", ") (lw-u64 (lts bits gt))
-                                    (lw-lit "u, g_") (lw-cname tsym) (lw-lit ", (int64_t)(")
-                                    (lw-emit-expr ie) (lw-lit "), (uint32_t)(") (lw-emit-expr ce)
-                                    (lw-lit "));") (lw-nl)
-                                    (setq last-e ce)))))
                            (t (lw-fail form)))))
                       ((and (h-consp place) (h-symbolp (hp-car place))
                             (or (= (sym-name (hp-car place)) (nm-literal "AREF"))
@@ -4025,6 +4185,9 @@ one says so, so that LW_MV_N is right after every arm and a MULTIPLE-VALUE-BIND 
                              (cond
                                ((= (lts kind vt) +lt-array+) (lw-fail form))
                                ((= (lts kind vt) +lt-str+)
+                                (lw-drop-str-own valf)
+                                (setf (lws vown vi)
+                                      (if (and (= (lws vown vi) 1) (= (lw-str-unaliased-p valf) 1)) 1 0))
                                 (let ((ce (lw-conv-expr ve vt)))
                                   (declare (type u32 ce))
                                   (lw-indent) (lw-lit "v_") (lw-u64 cid)
@@ -4044,6 +4207,7 @@ one says so, so that LW_MV_N is right after every arm and a MULTIPLE-VALUE-BIND 
                                         (= (lts kind (lws gtid gi)) +lt-struct+))
                                     (lw-fail form))
                                    ((= (lts kind (lws gtid gi)) +lt-str+)
+                                    (lw-drop-str-own valf)
                                     (let* ((gt (lws gtid gi))
                                            (ce (lw-conv-expr ve gt)))
                                       (declare (type u32 gt ce))
@@ -4094,6 +4258,8 @@ one says so, so that LW_MV_N is right after every arm and a MULTIPLE-VALUE-BIND 
             (setf (lws str-used) 1)
             (eb-lit "(lw_str_cmp(") (eb-copy-expr lhs) (eb-lit ", ") (eb-copy-expr rhs) (eb-lit ") == 0)")
             (eb-finish st +lt-id-bool+))
+           ((and (= ka +lt-str+) (= kb +lt-str+))
+            (lw-fail form) 0)
            ((and (= ka +lt-kw+) (= kb +lt-kw+))
             (eb-lit "((uint32_t)(") (eb-copy-expr lhs) (eb-lit ") == (uint32_t)(") (eb-copy-expr rhs) (eb-lit "))")
             (eb-finish st +lt-id-bool+))
@@ -4586,11 +4752,24 @@ one says so, so that LW_MV_N is right after every arm and a MULTIPLE-VALUE-BIND 
                                            (ae (lw-expr (hp-car p) 1))
                                            (tmp (lw-new-tmp)))
                                       (declare (type u32 dt pt ae tmp))
-                                      (lw-indent) (lw-ctype pt) (lw-lit " t_") (lw-u64 tmp) (lw-lit " = ")
-                                      (let ((ce (lw-conv-expr ae pt)))
-                                        (declare (type u32 ce))
-                                        (if (/= ce 0) (lw-emit-expr ce) (lw-lit "0")))
-                                      (lw-lit ";") (lw-nl)
+                                      (cond
+                                        ((= (lts kind pt) +lt-str+)
+                                         (lw-drop-str-own (hp-car p))
+                                         (let ((sbid (lw-new-sbuf (lts bits pt) form))
+                                               (ce (lw-conv-expr ae pt)))
+                                           (declare (type u32 sbid ce))
+                                           (setf (lws str-used) 1)
+                                           (lw-indent) (lw-lit "lw_str_t t_") (lw-u64 tmp)
+                                           (lw-lit " = lw_str_copy(sb_") (lw-u64 sbid) (lw-lit ", ")
+                                           (lw-u64 (lts bits pt)) (lw-lit "u, ")
+                                           (if (/= ce 0) (lw-emit-expr ce) (lw-lit "lw_mkstr(sb_0, 0u)"))
+                                           (lw-lit ");") (lw-nl)))
+                                        (t
+                                         (lw-indent) (lw-ctype pt) (lw-lit " t_") (lw-u64 tmp) (lw-lit " = ")
+                                         (let ((ce (lw-conv-expr ae pt)))
+                                           (declare (type u32 ce))
+                                           (if (/= ce 0) (lw-emit-expr ce) (lw-lit "0")))
+                                         (lw-lit ";") (lw-nl)))
                                       (setf (lws pvals (+ pbase k)) tmp))
                                     (setq k (+ k 1) p (hp-cdr p))
                                     (when (h-consp fp) (setq fp (hp-cdr fp)))))
@@ -5095,7 +5274,7 @@ asked for them"
   (lw-lit "}") (lw-nl)
   (lw-lit "static inline uint32_t lw_code_char(int64_t c)") (lw-nl)
   (lw-lit "{") (lw-nl)
-  (lw-lit "	if (c < 0 || c > 0x10FFFFLL) lw_trap(\"ctil: code-char out of range\", \"lw_code_char\");") (lw-nl)
+  (lw-lit "	if (c < 0 || c > 0x10FFFFLL || (c >= 0xD800LL && c <= 0xDFFFLL)) lw_trap(\"ctil: code-char out of range\", \"lw_code_char\");") (lw-nl)
   (lw-lit "	return (uint32_t)c;") (lw-nl)
   (lw-lit "}") (lw-nl)
   (lw-lit "static inline uint32_t lw_char_upcase(uint32_t c) { return (c >= 97u && c <= 122u) ? (c - 32u) : c; }") (lw-nl)
