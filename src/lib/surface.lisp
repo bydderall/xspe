@@ -26,8 +26,8 @@
   (:export #:std-tile-offset #:dxgi-element-bytes #:dxgi-compressed-p #:surface-block-bytes
            #:surface-block-dims #:surface-elements #:surface-size
            #:surface-staging-stride #:surface-staging-size
-           #:std-tile-deswizzle-2d #:gob-x-off #:gob-y-off #:gob-offset-2d
-           #:gob-deswizzle-2d #:gob-swizzle-2d))
+           #:std-tile-deswizzle-2d #:gob-x-off #:gob-y-off #:gob-row-base #:gob-col-off
+           #:gob-offset-2d #:gob-deswizzle-2d #:gob-swizzle-2d))
 
 (in-package :lib.surface)
 
@@ -271,7 +271,7 @@
           (logior (ash (logand x 32) 3) (ash (logand x 16) 1))
           (logior (ash (logand x 32) 3) (ash (logand x 16) 2))))))
 
-(declaim (inline gob-x-off gob-y-off gob-offset-2d))
+(declaim (inline gob-x-off gob-y-off gob-row-base gob-col-off gob-offset-2d))
 
 (defun gob-x-off (x swap56)
   "byte offset bits from byte column X (bits 5:0) inside a 64B x 8-row GOB (SWAP56: 0 GM20B/T210, 1 GA10F/T239)"
@@ -287,28 +287,32 @@
       (logior (ash (ash (logand y 7) -1) 6) (ash (logand y 1) 4))
       (logior (ash (logand y 4) 5) (ash (logand y 3) 4))))
 
+(defun gob-row-base (y wb bh swap56)
+  "byte base of row Y in a block-linear surface WB bytes wide, 2^BH GOBs high: the row of blocks, the GOB row in its
+   block and the row's place in the GOB. The row and column parts stay apart so a caller's inner loop takes this once
+   a row. BH is not clamped here: gob-offset-2d clamps its own BH to 0..5, and a caller whose register field is wider
+   keeps the range it has already validated."
+  (declare (type u32 y wb bh) (type u8 swap56))
+  (let* ((gy (ash y -3))
+         (gobs-x (ash (+ (the u64 wb) 63) -6))
+         (block-bytes (ash 512 bh))
+         (in-block (ash (logand gy (- (ash 1 bh) 1)) 9)))
+    (declare (type u32 gy gobs-x block-bytes) (type u64 in-block))
+    (+ (* (the u64 (ash gy (- bh))) gobs-x block-bytes) in-block (gob-y-off y swap56))))
+
+(defun gob-col-off (x bh swap56)
+  "byte offset of byte column X in a block-linear surface 2^BH GOBs high: the block column and the column's place in
+   the GOB row; the column part of gob-offset-2d, beside gob-row-base."
+  (declare (type u32 x bh) (type u8 swap56))
+  (+ (ash (the u64 (ash x -6)) (+ 9 bh)) (gob-x-off x swap56)))
+
 (defun gob-offset-2d (x y wb bh swap56)
   "byte offset of byte column X, row Y in a 2D block-linear GOB surface WB bytes wide, 2^BH GOBs per block
-   (SWAP56: 0 GM20B/T210, 1 GA10F/T239; BH clamped to 0..5)"
+   (SWAP56: 0 GM20B/T210, 1 GA10F/T239; BH clamped to 0..5); gob-row-base plus gob-col-off at that BH"
   (declare (type u32 x y wb bh) (type u8 swap56))
-  (let* ((gobs-x (ash (+ (the u64 wb) 63) -6))
-         (gy (ash y -3))
-         (bx (ash x -6))
-         ;; Constant shift per valid BH (0..5 = 1..32 GOBs/block) keeps lowered C on native shifts.
-         (blk-off (case (min bh 5)
-                    (0 (ash (+ (* (the u64 gy) gobs-x) bx) 9))
-                    (1 (logior (ash (+ (* (the u64 (ash gy -1)) gobs-x) bx) 10)
-                               (ash (the u64 (logand gy 1)) 9)))
-                    (2 (logior (ash (+ (* (the u64 (ash gy -2)) gobs-x) bx) 11)
-                               (ash (the u64 (logand gy 3)) 9)))
-                    (3 (logior (ash (+ (* (the u64 (ash gy -3)) gobs-x) bx) 12)
-                               (ash (the u64 (logand gy 7)) 9)))
-                    (4 (logior (ash (+ (* (the u64 (ash gy -4)) gobs-x) bx) 13)
-                               (ash (the u64 (logand gy 15)) 9)))
-                    (otherwise (logior (ash (+ (* (the u64 (ash gy -5)) gobs-x) bx) 14)
-                                       (ash (the u64 (logand gy 31)) 9))))))
-    (declare (type u32 gobs-x gy bx) (type u64 blk-off))
-    (wrap 64 (logior blk-off (gob-y-off y swap56) (gob-x-off x swap56)))))
+  (let ((bhc (min bh 5)))
+    (declare (type u32 bhc))
+    (wrap 64 (+ (gob-row-base y wb bhc swap56) (gob-col-off x bhc swap56)))))
 
 (defmacro gob-copy-full-block (gob-ea lin-ea stride swap56 deswizzle-p)
   "Unrolled 512-byte transfer of one full 64B x 8-row GOB via 64-bit loads/stores (zero per-pixel offset math)."
@@ -387,31 +391,31 @@
     (dotimes (gy gobs-y)
       (let* ((by (ash gy (- bh)))
              (gl (logand gy bh-mask))
-             (gob-row-base (wrap 64 (+ src (* (the u64 by) row-blk-bytes) (ash (the u64 gl) 9))))
+             (gob-row-ea (wrap 64 (+ src (* (the u64 by) row-blk-bytes) (ash (the u64 gl) 9))))
              (lin-row-base (wrap 64 (+ dst (* (the u64 (ash gy 3)) wb))))
              (full-row-p (< gy full-gy))
              (rows (if full-row-p 8 (- h (ash gy 3)))))
-        (declare (type u32 by gl rows) (type u64 gob-row-base lin-row-base))
+        (declare (type u32 by gl rows) (type u64 gob-row-ea lin-row-base))
         (if full-row-p
             (progn
               (if (= swap56 0)
                   (dotimes (bx full-gx)
-                    (let ((gea (wrap 64 (+ gob-row-base (* (the u64 bx) blk-bytes))))
+                    (let ((gea (wrap 64 (+ gob-row-ea (* (the u64 bx) blk-bytes))))
                           (lea (wrap 64 (+ lin-row-base (ash (the u64 bx) 6)))))
                       (declare (type u64 gea lea))
                       (gob-copy-full-block gea lea wb 0 t)))
                   (dotimes (bx full-gx)
-                    (let ((gea (wrap 64 (+ gob-row-base (* (the u64 bx) blk-bytes))))
+                    (let ((gea (wrap 64 (+ gob-row-ea (* (the u64 bx) blk-bytes))))
                           (lea (wrap 64 (+ lin-row-base (ash (the u64 bx) 6)))))
                       (declare (type u64 gea lea))
                       (gob-copy-full-block gea lea wb 1 t))))
               (when (< full-gx gobs-x)
-                (let ((gea (wrap 64 (+ gob-row-base (* (the u64 full-gx) blk-bytes))))
+                (let ((gea (wrap 64 (+ gob-row-ea (* (the u64 full-gx) blk-bytes))))
                       (lea (wrap 64 (+ lin-row-base (ash (the u64 full-gx) 6)))))
                   (declare (type u64 gea lea))
                   (gob-copy-partial gea lea wb (- wb (ash full-gx 6)) 8 swap56 1))))
             (dotimes (bx gobs-x)
-              (let ((gea (wrap 64 (+ gob-row-base (* (the u64 bx) blk-bytes))))
+              (let ((gea (wrap 64 (+ gob-row-ea (* (the u64 bx) blk-bytes))))
                     (lea (wrap 64 (+ lin-row-base (ash (the u64 bx) 6))))
                     (cols (min 64 (- wb (ash bx 6)))))
                 (declare (type u64 gea lea) (type u32 cols))
@@ -436,31 +440,31 @@
     (dotimes (gy gobs-y)
       (let* ((by (ash gy (- bh)))
              (gl (logand gy bh-mask))
-             (gob-row-base (wrap 64 (+ dst (* (the u64 by) row-blk-bytes) (ash (the u64 gl) 9))))
+             (gob-row-ea (wrap 64 (+ dst (* (the u64 by) row-blk-bytes) (ash (the u64 gl) 9))))
              (lin-row-base (wrap 64 (+ src (* (the u64 (ash gy 3)) wb))))
              (full-row-p (< gy full-gy))
              (rows (if full-row-p 8 (- h (ash gy 3)))))
-        (declare (type u32 by gl rows) (type u64 gob-row-base lin-row-base))
+        (declare (type u32 by gl rows) (type u64 gob-row-ea lin-row-base))
         (if full-row-p
             (progn
               (if (= swap56 0)
                   (dotimes (bx full-gx)
-                    (let ((gea (wrap 64 (+ gob-row-base (* (the u64 bx) blk-bytes))))
+                    (let ((gea (wrap 64 (+ gob-row-ea (* (the u64 bx) blk-bytes))))
                           (lea (wrap 64 (+ lin-row-base (ash (the u64 bx) 6)))))
                       (declare (type u64 gea lea))
                       (gob-copy-full-block gea lea wb 0 nil)))
                   (dotimes (bx full-gx)
-                    (let ((gea (wrap 64 (+ gob-row-base (* (the u64 bx) blk-bytes))))
+                    (let ((gea (wrap 64 (+ gob-row-ea (* (the u64 bx) blk-bytes))))
                           (lea (wrap 64 (+ lin-row-base (ash (the u64 bx) 6)))))
                       (declare (type u64 gea lea))
                       (gob-copy-full-block gea lea wb 1 nil))))
               (when (< full-gx gobs-x)
-                (let ((gea (wrap 64 (+ gob-row-base (* (the u64 full-gx) blk-bytes))))
+                (let ((gea (wrap 64 (+ gob-row-ea (* (the u64 full-gx) blk-bytes))))
                       (lea (wrap 64 (+ lin-row-base (ash (the u64 full-gx) 6)))))
                   (declare (type u64 gea lea))
                   (gob-copy-partial gea lea wb (- wb (ash full-gx 6)) 8 swap56 0))))
             (dotimes (bx gobs-x)
-              (let ((gea (wrap 64 (+ gob-row-base (* (the u64 bx) blk-bytes))))
+              (let ((gea (wrap 64 (+ gob-row-ea (* (the u64 bx) blk-bytes))))
                     (lea (wrap 64 (+ lin-row-base (ash (the u64 bx) 6))))
                     (cols (min 64 (- wb (ash bx 6)))))
                 (declare (type u64 gea lea) (type u32 cols))

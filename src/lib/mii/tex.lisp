@@ -326,13 +326,8 @@
 
 ;;; ---- the block-linear layout of a texture's levels ----------------------------------------------
 
-;; a GOB is 64 bytes by 8 rows; inside it byte x of row y is at MM-GOB-X (x) + MM-GOB-Y (y)
-(defun mm-gob-x (x)
-  (declare (type (unsigned-byte 32) x))
-  (logior (ash (logand x 32) 3) (ash (logand x 16) 1) (logand x 15)))
-(defun mm-gob-y (y)
-  (declare (type (unsigned-byte 32) y))
-  (logior (ash (ash (logand y 7) -1) 6) (ash (logand y 1) 4)))
+;; a GOB is 64 bytes by 8 rows; lib.surface:gob-x-off and gob-y-off place byte x of row y, at SWAP56 0
+;; (the GM20B/T210 form this writer uses; the Mii layout is not model-switched)
 (defun mm-gobs-x (width-bytes)
   (declare (type (unsigned-byte 32) width-bytes))
   (floor (+ width-bytes 63) 64))
@@ -396,7 +391,8 @@
             (let* ((xb (* i bpb))
                    (at (+ (ash (+ (* (ash j (- (+ 3 bh))) gobs-x) (ash xb -6)) (+ 9 bh))
                           (ash (logand (ash j -3) (- (ash 1 bh) 1)) 9)
-                          (mm-gob-x (logand xb 63)) (mm-gob-y (logand j 7)))))
+                          (lib.surface:gob-x-off (logand xb 63) 0)
+                          (lib.surface:gob-y-off (logand j 7) 0))))
               (declare (type (unsigned-byte 32) xb at))
               (dotimes (k bpb) (mem-write 8 (+ at0 at k) (aref *mm-blk* k))))))
         (setq at0 (+ at0 (mm-level-size l))))))
