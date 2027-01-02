@@ -4,6 +4,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include "dx12.h"
 #include "setting.h"
@@ -122,6 +123,77 @@ void CTIL_N(main)(void)
 		CTIL_N(host_dx12p_image_free)(tex3d);
 		CTIL_N(host_dx12p_image_free)(tex2da);
 		CTIL_N(host_dx12p_image_free)(tex2d);
+	}
+
+	/* 6) 1D texture creation (DX12P_FLAG_1D=32), 1D SRV, and 1D UAV binding with 0 debug errors. */
+	{
+		uint32_t tex1d = CTIL_N(host_dx12p_texture)(16u, 1u, 1u, 1u, 2u, DX12_FORMAT_R8G8B8A8_UNORM, 32u);
+		uint32_t tex1d_bad = CTIL_N(host_dx12p_texture)(16u, 4u, 1u, 1u, 1u, DX12_FORMAT_R8G8B8A8_UNORM, 32u);
+		uint32_t tex2d_u = CTIL_N(host_dx12p_texture)(16u, 1u, 1u, 1u, 1u, DX12_FORMAT_R8G8B8A8_UNORM, 0u);
+		uint32_t srv1d;
+		uint32_t uav_imgs[8] = { 0 };
+		uint32_t uav_dims[8] = { 0 };
+		Dx12DescriptorRangeDesc rng;
+		Dx12RootParamDesc rp[11];
+		Dx12RootSignatureDesc rsd;
+		uint64_t rs;
+		uint32_t i;
+		CHECK(tex1d != 0u && tex1d_bad == 0u && tex2d_u != 0u);
+		CHECK(CTIL_N(host_dx12p_image_geom)(tex1d, geom) == 1u);
+		CHECK(geom[0] == 16u && geom[1] == 1u && geom[2] == 1u && geom[3] == 1u && geom[4] == 2u &&
+		      (geom[6] & 32u) != 0u);
+		srv1d = CTIL_N(host_dx12p_srv_make)(tex1d, DX12_FORMAT_R8G8B8A8_UNORM, 3u, 0u, (0u << 8) | 2u);
+		CHECK(srv1d != 0u);
+		memset(&rng, 0, sizeof rng);
+		rng.range_type = 1u; /* UAV */
+		rng.num_descriptors = 16u;
+		rng.base_shader_register = 0u;
+		memset(rp, 0, sizeof rp);
+		for (i = 0; i < 10u; i++) {
+			rp[i].parameter_type = 2u; /* CBV */
+			rp[i].shader_register = i;
+		}
+		rp[10].parameter_type = 0u; /* DESCRIPTOR_TABLE */
+		rp[10].ranges = &rng;
+		rp[10].num_ranges = 1u;
+		memset(&rsd, 0, sizeof rsd);
+		rsd.parameters = rp;
+		rsd.num_parameters = 11u;
+		rs = CTIL_N(host_dx12_create_root_signature)(CTIL_N(host_dx12p_device)(), (uint64_t)(uintptr_t)&rsd);
+		CHECK(rs != 0u);
+		cl = CTIL_N(host_dx12p_frame_begin)();
+		CHECK(cl != 0u);
+		CTIL_N(host_dx12_cmd_set_compute_root_signature)(cl, rs);
+		/* 1D UAV on 1D texture succeeds; mismatched dims (2D on 1D, 1D on 2D) are rejected. */
+		uav_imgs[0] = tex1d;
+		uav_dims[0] = 1u;
+		CHECK(CTIL_N(host_dx12p_cs_bind_uavs)(1u, uav_imgs, uav_dims) == 1);
+		uav_dims[0] = 3u;
+		CHECK(CTIL_N(host_dx12p_cs_bind_uavs)(1u, uav_imgs, uav_dims) == 0);
+		uav_imgs[0] = tex2d_u;
+		uav_dims[0] = 1u;
+		CHECK(CTIL_N(host_dx12p_cs_bind_uavs)(1u, uav_imgs, uav_dims) == 0);
+		uav_dims[0] = 3u;
+		CHECK(CTIL_N(host_dx12p_cs_bind_uavs)(1u, uav_imgs, uav_dims) == 1);
+		/* 7) detile_dispatch_to_tex bounds validation rejects out-of-range level/layer/z/depth. */
+		CHECK(CTIL_N(host_dx12p_detile_dispatch_to_tex)(1u, 0u, 64u, 0u, 512u, 1u, 1u,
+			src_m, 9u, 0u, 0u, 0u, 0u, 16u, 16u, 1u) == 0u);
+		CHECK(CTIL_N(host_dx12p_detile_dispatch_to_tex)(1u, 0u, 64u, 0u, 512u, 1u, 1u,
+			src_m, 0u, 2u, 0u, 0u, 0u, 16u, 16u, 1u) == 0u);
+		CHECK(CTIL_N(host_dx12p_detile_dispatch_to_tex)(1u, 0u, 64u, 0u, 512u, 1u, 1u,
+			src_m, 0u, 0u, 0u, 0u, 0u, 16u, 16u, 2u) == 0u);
+		CHECK(CTIL_N(host_dx12p_detile_dispatch_to_tex)(1u, 0u, 64u, 0u, 512u, 1u, 1u,
+			src_3d, 0u, 1u, 0u, 0u, 0u, 8u, 8u, 1u) == 0u);
+		CHECK(CTIL_N(host_dx12p_detile_dispatch_to_tex)(1u, 0u, 64u, 0u, 512u, 1u, 1u,
+			src_3d, 0u, 0u, 0u, 0u, 3u, 8u, 8u, 2u) == 0u);
+		/* texdec_init_pool cleanly ends any active render pass before copying LUT pool. */
+		CHECK(CTIL_N(host_dx12p_texdec_init_pool)(0u, 256u) == 256u);
+		CTIL_N(host_dx12p_frame_end)(0u);
+		CTIL_N(host_dx12p_wait)();
+		CTIL_N(host_dx12_release)(rs);
+		CTIL_N(host_dx12p_srv_free)(srv1d);
+		CTIL_N(host_dx12p_image_free)(tex2d_u);
+		CTIL_N(host_dx12p_image_free)(tex1d);
 	}
 
 	CTIL_N(host_dx12p_frame_end)(0u);

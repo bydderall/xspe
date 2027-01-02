@@ -111,6 +111,7 @@
 #define DX12P_UPLOAD_MIN (1u * 1024u * 1024u)
 #define DX12P_TEX_STAGE_SLOT_SIZE (P.limits.tex_stage / DX12P_IN_FLIGHT)
 #define DX12P_FLAG_NO_POOL       16u
+#define DX12P_FLAG_1D            32u
 #define DX12P_QUERY_CAP          8192u /* occlusion queries per frame-in-flight slot */
 #define DX12P_QUERY_MARK_CAP     256u  /* batched occlusion query marks */
 
@@ -3967,10 +3968,13 @@ uint32_t CTIL_N(host_dx12p_texture)(uint32_t width, uint32_t height, uint32_t de
 	uint32_t idx;
 	int is_3d = (flags & 2u) != 0 || depth > 1u;
 	int is_cube = !is_3d && (flags & 4u) != 0 && (layers == 6u);
+	int is_1d = !is_3d && !is_cube && ((flags & DX12P_FLAG_1D) != 0u) && height == 1u;
 	int is_uma_direct = 0;
 	HRESULT hr = E_FAIL;
 
 	if (!P.open || !P.dev)
+		return 0;
+	if ((flags & DX12P_FLAG_1D) != 0u && (!is_1d || is_depth))
 		return 0;
 	if (!dx12p_texture_desc_valid(width, height, depth, layers, levels, is_3d, is_cube, is_depth, res_fmt))
 		return 0;
@@ -3979,7 +3983,8 @@ uint32_t CTIL_N(host_dx12p_texture)(uint32_t width, uint32_t height, uint32_t de
 		return 0;
 
 	memset(&rd, 0, sizeof rd);
-	rd.Dimension = is_3d ? D3D12_RESOURCE_DIMENSION_TEXTURE3D : D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+	rd.Dimension = is_3d ? D3D12_RESOURCE_DIMENSION_TEXTURE3D
+			     : (is_1d ? D3D12_RESOURCE_DIMENSION_TEXTURE1D : D3D12_RESOURCE_DIMENSION_TEXTURE2D);
 	rd.Width = width;
 	rd.Height = height;
 	rd.DepthOrArraySize = (UINT16)(is_3d ? (depth ? depth : 1u) : (layers ? layers : 1u));
@@ -4053,7 +4058,7 @@ uint32_t CTIL_N(host_dx12p_texture)(uint32_t width, uint32_t height, uint32_t de
 	}
 	/* On UMA adapters, try a direct CPU-accessible CUSTOM L0 heap so eligible
 	   2D sampled textures can use WriteToSubresource without a staging copy. */
-	if (DX12P_IS_UMA() && !is_depth && !(flags & 1u) && !is_3d && !is_cube) {
+	if (DX12P_IS_UMA() && !is_depth && !(flags & 1u) && !is_3d && !is_cube && !is_1d) {
 		memset(&hp, 0, sizeof hp);
 		hp.Type = D3D12_HEAP_TYPE_CUSTOM;
 		hp.CPUPageProperty = DX12P_IS_CC_UMA()
@@ -4113,6 +4118,15 @@ make_tex_srv:
 	} else if (is_cube) {
 		srv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURECUBE;
 		srv.TextureCube.MipLevels = t->levels;
+	} else if (is_1d) {
+		if (t->layers > 1u) {
+			srv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE1DARRAY;
+			srv.Texture1DArray.MipLevels = t->levels;
+			srv.Texture1DArray.ArraySize = t->layers;
+		} else {
+			srv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE1D;
+			srv.Texture1D.MipLevels = t->levels;
+		}
 	} else if (t->layers > 1u) {
 		srv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2DARRAY;
 		srv.Texture2DArray.MipLevels = t->levels;
@@ -4157,6 +4171,13 @@ make_tex_srv:
 			if (is_3d) {
 				rtv.ViewDimension = D3D12_RTV_DIMENSION_TEXTURE3D;
 				rtv.Texture3D.WSize = t->d ? t->d : 1u;
+			} else if (is_1d) {
+				if (t->layers > 1u) {
+					rtv.ViewDimension = D3D12_RTV_DIMENSION_TEXTURE1DARRAY;
+					rtv.Texture1DArray.ArraySize = t->layers;
+				} else {
+					rtv.ViewDimension = D3D12_RTV_DIMENSION_TEXTURE1D;
+				}
 			} else if (t->layers > 1u) {
 				rtv.ViewDimension = D3D12_RTV_DIMENSION_TEXTURE2DARRAY;
 				rtv.Texture2DArray.ArraySize = t->layers;
@@ -4986,58 +5007,87 @@ uint32_t CTIL_N(host_dx12p_detile_dispatch_to_tex)(uint64_t pso, uint32_t upload
 	t = &P.img[image - 1u];
 	if (t->is_depth)
 		return 0;
-	d = depth ? depth : 1u;
-	format_block_info(t->fmt, &bw, &bh, &bbytes);
-	row_blocks = (width + bw - 1u) / bw;
-	row_count = (height + bh - 1u) / bh;
-	src_row_bytes = row_blocks * bbytes;
-	dst_row_pitch = (src_row_bytes + 255u) & ~255u;
-	total_bytes = dst_row_pitch * row_count * d;
-	if ((uint64_t)dst_byte_off + total_bytes > DX12P_DETILE_BYTES)
-		return 0;
-	fp_w = (bw > 1u) ? (row_blocks * bw) : width;
-	fp_h = (bh > 1u) ? (row_count * bh) : height;
+	{
+		int is_3d = (t->flags & 2u) != 0 || t->d > 1u;
+		uint32_t t_levels = t->levels ? t->levels : 1u;
+		uint32_t t_layers = t->layers ? t->layers : 1u;
+		uint32_t mip_w, mip_h, mip_d, dst_layer, dst_z;
+		d = depth ? depth : 1u;
+		if (level >= t_levels)
+			return 0;
+		mip_w = (t->w >> level) ? (t->w >> level) : 1u;
+		mip_h = (t->h >> level) ? (t->h >> level) : 1u;
+		mip_d = is_3d ? ((t->d >> level) ? (t->d >> level) : 1u) : 1u;
+		if (x > mip_w || width > mip_w - x || y > mip_h || height > mip_h - y)
+			return 0;
+		if (is_3d) {
+			if (layer != 0u || z > mip_d || d > mip_d - z)
+				return 0;
+			dst_layer = 0u;
+			dst_z = z;
+		} else {
+			if ((uint64_t)layer + (uint64_t)z >= (uint64_t)t_layers || d != 1u)
+				return 0;
+			dst_layer = layer + z;
+			dst_z = 0u;
+		}
+		format_block_info(t->fmt, &bw, &bh, &bbytes);
+		row_blocks = (width + bw - 1u) / bw;
+		row_count = (height + bh - 1u) / bh;
+		src_row_bytes = row_blocks * bbytes;
+		dst_row_pitch = (src_row_bytes + 255u) & ~255u;
+		total_bytes = dst_row_pitch * row_count * d;
+		if ((uint64_t)dst_byte_off + total_bytes > DX12P_DETILE_BYTES)
+			return 0;
+		fp_w = (bw > 1u) ? (row_blocks * bw) : width;
+		fp_h = (bh > 1u) ? (row_count * bh) : height;
 
-	CTIL_N(dx12_cmd_lock)();
-	if (!P.recording && CTIL_N(host_dx12p_frame_begin)() == 0) {
+		CTIL_N(dx12_cmd_lock)();
+		if (!P.recording && CTIL_N(host_dx12p_frame_begin)() == 0) {
+			CTIL_N(dx12_cmd_unlock)();
+			return 0;
+		}
+		if (!P.cl) {
+			CTIL_N(dx12_cmd_unlock)();
+			return 0;
+		}
+		CTIL_N(dx12_cmd_end_render_pass_if_active)(P.cl);
+		/* Copy 64-byte header + raw tiled source bytes from upload ring into persistent UAV scratch */
+		transition_detile_buf(D3D12_RESOURCE_STATE_COPY_DEST);
+		dx12r_copy_buffer_region(P.cl, P.detile_buf, 0, P.upload_buf, upload_off, src_total_bytes);
+		/* Transition scratch COPY_DEST -> UNORDERED_ACCESS, dispatch grvdxil detile CS, then UAV barrier */
+		transition_detile_buf(D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+		dx12r_set_cmp_rs(P.cl, P.detile_rs);
+		CTIL_N(dx12_cmd_set_pso_locked)(P.cl, pso);
+		dx12r_set_cmp_root_cbv(P.cl, 0, P.upload_gpu_va + cbv_off);
+		dx12r_set_cmp_root_uav(P.cl, 1, P.detile_gpu_va);
+		dx12r_dispatch(P.cl, gx, gy, 1);
+		memset(&uav_b, 0, sizeof uav_b);
+		uav_b.Type = D3D12_RESOURCE_BARRIER_TYPE_UAV;
+		uav_b.UAV.pResource = P.detile_buf;
+		dx12r_resource_barrier(P.cl, 1, &uav_b);
+		/* Transition scratch UAV -> COPY_SOURCE, destination texture -> COPY_DEST, CopyTextureRegion */
+		transition_detile_buf(D3D12_RESOURCE_STATE_COPY_SOURCE);
+		CTIL_N(host_dx12p_image_use)(image, 3);
+		flush_pending_barriers();
+		memset(&dst, 0, sizeof dst);
+		dst.pResource = t->res;
+		dst.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+		dst.SubresourceIndex = is_3d ? level : (level + dst_layer * t_levels);
+		memset(&src, 0, sizeof src);
+		src.pResource = P.detile_buf;
+		src.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+		src.PlacedFootprint.Offset = dst_byte_off;
+		src.PlacedFootprint.Footprint.Format = t->fmt;
+		src.PlacedFootprint.Footprint.Width = fp_w;
+		src.PlacedFootprint.Footprint.Height = fp_h;
+		src.PlacedFootprint.Footprint.Depth = d;
+		src.PlacedFootprint.Footprint.RowPitch = dst_row_pitch;
+		dx12r_copy_texture_region(P.cl, &dst, x, y, dst_z, &src, NULL);
+		/* Return scratch COPY_SOURCE -> UNORDERED_ACCESS for next detile */
+		transition_detile_buf(D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
 		CTIL_N(dx12_cmd_unlock)();
-		return 0;
 	}
-	/* Copy 64-byte header + raw tiled source bytes from upload ring into persistent UAV scratch */
-	transition_detile_buf(D3D12_RESOURCE_STATE_COPY_DEST);
-	dx12r_copy_buffer_region(P.cl, P.detile_buf, 0, P.upload_buf, upload_off, src_total_bytes);
-	/* Transition scratch COPY_DEST -> UNORDERED_ACCESS, dispatch grvdxil detile CS, then UAV barrier */
-	transition_detile_buf(D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
-	dx12r_set_cmp_rs(P.cl, P.detile_rs);
-	CTIL_N(dx12_cmd_set_pso_locked)(P.cl, pso);
-	dx12r_set_cmp_root_cbv(P.cl, 0, P.upload_gpu_va + cbv_off);
-	dx12r_set_cmp_root_uav(P.cl, 1, P.detile_gpu_va);
-	dx12r_dispatch(P.cl, gx, gy, 1);
-	memset(&uav_b, 0, sizeof uav_b);
-	uav_b.Type = D3D12_RESOURCE_BARRIER_TYPE_UAV;
-	uav_b.UAV.pResource = P.detile_buf;
-	dx12r_resource_barrier(P.cl, 1, &uav_b);
-	/* Transition scratch UAV -> COPY_SOURCE, destination texture -> COPY_DEST, CopyTextureRegion */
-	transition_detile_buf(D3D12_RESOURCE_STATE_COPY_SOURCE);
-	CTIL_N(host_dx12p_image_use)(image, 3);
-	flush_pending_barriers();
-	memset(&dst, 0, sizeof dst);
-	dst.pResource = t->res;
-	dst.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
-	dst.SubresourceIndex = level + layer * t->levels;
-	memset(&src, 0, sizeof src);
-	src.pResource = P.detile_buf;
-	src.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
-	src.PlacedFootprint.Offset = dst_byte_off;
-	src.PlacedFootprint.Footprint.Format = t->fmt;
-	src.PlacedFootprint.Footprint.Width = fp_w;
-	src.PlacedFootprint.Footprint.Height = fp_h;
-	src.PlacedFootprint.Footprint.Depth = d;
-	src.PlacedFootprint.Footprint.RowPitch = dst_row_pitch;
-	dx12r_copy_texture_region(P.cl, &dst, x, y, z, &src, NULL);
-	/* Return scratch COPY_SOURCE -> UNORDERED_ACCESS for next detile */
-	transition_detile_buf(D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
-	CTIL_N(dx12_cmd_unlock)();
 	return 1;
 }
 
@@ -5202,6 +5252,7 @@ uint32_t CTIL_N(host_dx12p_detile_dispatch_ssbo)(uint64_t pso, uint32_t hdr_up_o
 		CTIL_N(dx12_cmd_unlock)();
 		return 0;
 	}
+	CTIL_N(dx12_cmd_end_render_pass_if_active)(P.cl);
 	/* Stage 64B header from upload ring and source (plus optional preserved dst) from persistent SSBO into detile scratch */
 	transition_detile_buf(D3D12_RESOURCE_STATE_COPY_DEST);
 	if (P.ssbo_state != D3D12_RESOURCE_STATE_COPY_SOURCE) {
@@ -6060,6 +6111,11 @@ uint32_t CTIL_N(host_dx12p_texdec_init_pool)(uint32_t upload_off, uint32_t pool_
 		CTIL_N(dx12_cmd_unlock)();
 		return 0;
 	}
+	if (!P.cl) {
+		CTIL_N(dx12_cmd_unlock)();
+		return 0;
+	}
+	CTIL_N(dx12_cmd_end_render_pass_if_active)(P.cl);
 	/* Transition P.texdec_buf COMMON -> COPY_DEST, copy LUT pool, then COPY_DEST -> UNORDERED_ACCESS */
 	if (P.texdec_state != D3D12_RESOURCE_STATE_COPY_DEST) {
 		memset(&b, 0, sizeof b);
@@ -6145,6 +6201,11 @@ uint32_t CTIL_N(host_dx12p_texdec_dispatch_to_tex)(uint64_t detile_pso, uint64_t
 			CTIL_N(dx12_cmd_unlock)();
 			return 0;
 		}
+		if (!P.cl) {
+			CTIL_N(dx12_cmd_unlock)();
+			return 0;
+		}
+		CTIL_N(dx12_cmd_end_render_pass_if_active)(P.cl);
 		transition_detile_buf(D3D12_RESOURCE_STATE_COPY_DEST);
 		dx12r_copy_buffer_region(P.cl, P.detile_buf, 0, P.upload_buf, upload_off, src_total_bytes);
 		if (detile_pso != 0)
@@ -6245,6 +6306,11 @@ uint32_t CTIL_N(host_dx12p_texdec_dispatch_mips_to_tex)(uint64_t dec_pso, uint32
 		CTIL_N(dx12_cmd_unlock)();
 		return 0;
 	}
+	if (!P.cl) {
+		CTIL_N(dx12_cmd_unlock)();
+		return 0;
+	}
+	CTIL_N(dx12_cmd_end_render_pass_if_active)(P.cl);
 	transition_detile_buf(D3D12_RESOURCE_STATE_COPY_DEST);
 	dx12r_copy_buffer_region(P.cl, P.detile_buf, 0, P.upload_buf, upload_off, src_total_bytes);
 	transition_detile_buf(D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
@@ -6624,7 +6690,7 @@ uint32_t CTIL_N(host_dx12p_image_geom)(uint32_t image, uint32_t *out)
 	out[3] = t->layers ? t->layers : 1u;
 	out[4] = t->levels ? t->levels : 1u;
 	out[5] = (uint32_t)t->fmt;
-	out[6] = t->flags & 6u;
+	out[6] = t->flags & (6u | DX12P_FLAG_1D);
 	return 1u;
 }
 
@@ -6647,7 +6713,8 @@ uint32_t CTIL_N(host_dx12p_copy_image_all)(uint32_t dst_image, uint32_t src_imag
 	slevels = src->levels ? src->levels : 1u;
 	dlevels = dst->levels ? dst->levels : 1u;
 	if (dst->w != src->w || dst->h != src->h || dd != sd || dlayers != slayers || dlevels != slevels ||
-	    dst->fmt != src->fmt || dst->is_depth != src->is_depth || (dst->flags & 6u) != (src->flags & 6u))
+	    dst->fmt != src->fmt || dst->is_depth != src->is_depth ||
+	    (dst->flags & (6u | DX12P_FLAG_1D)) != (src->flags & (6u | DX12P_FLAG_1D)))
 		return 0u;
 	CTIL_N(dx12_cmd_lock)();
 	if (!P.recording && CTIL_N(host_dx12p_frame_begin)() == 0) {
@@ -6919,10 +6986,17 @@ uint32_t CTIL_N(host_dx12p_srv_make)(uint32_t image, uint32_t format, uint32_t v
 		srv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURECUBE;
 		srv.TextureCube.MostDetailedMip = base_lv;
 		srv.TextureCube.MipLevels = lv;
-	} else if (view_type == 3u) {
-		srv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE1D;
-		srv.Texture1D.MostDetailedMip = base_lv;
-		srv.Texture1D.MipLevels = lv;
+	} else if (view_type == 3u || (view_type == 0u && (t->flags & DX12P_FLAG_1D) != 0u)) {
+		if ((t->flags & DX12P_FLAG_1D) != 0u) {
+			srv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE1D;
+			srv.Texture1D.MostDetailedMip = base_lv;
+			srv.Texture1D.MipLevels = lv;
+		} else {
+			srv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
+			srv.Texture2D.MostDetailedMip = base_lv;
+			srv.Texture2D.MipLevels = lv;
+			srv.Texture2D.PlaneSlice = is_stencil ? 1u : 0u;
+		}
 	} else if (view_type == 4u) {
 		srv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2DARRAY;
 		srv.Texture2DArray.MostDetailedMip = base_lv;
@@ -7456,7 +7530,7 @@ static int32_t dx12p_bind_uavs(uint32_t mask, const uint32_t *img_ids, const uin
 	if (!mask)
 		return 1;
 	CTIL_N(dx12_cmd_lock)();
-	if (!P.open || !P.dev || !P.cl || !P.recording || !P.heaps_bound || !P.srv_cpu_heap) {
+	if (!P.open || !P.dev || !P.cl || !P.recording || !P.srv_heap || !P.sampler_heap || !P.srv_cpu_heap) {
 		CTIL_N(dx12_cmd_unlock)();
 		return 0;
 	}
@@ -7467,6 +7541,14 @@ static int32_t dx12p_bind_uavs(uint32_t mask, const uint32_t *img_ids, const uin
 	}
 	if (compute)
 		CTIL_N(dx12_cmd_end_render_pass_if_active)(P.cl);
+	if (!P.heaps_bound) {
+		ID3D12DescriptorHeap *heaps[2];
+		heaps[0] = P.srv_heap;
+		heaps[1] = P.sampler_heap;
+		dx12r_set_desc_heaps(P.cl, 2, heaps);
+		P.heaps_bound = 1;
+		dx12p_reset_bound_root_tables();
+	}
 	slot = P.slot;
 	/* Validate every active slot and build the table cache key before allocating or transitioning. */
 	memset(eff_keys, 0, sizeof eff_keys);
@@ -7474,18 +7556,20 @@ static int32_t dx12p_bind_uavs(uint32_t mask, const uint32_t *img_ids, const uin
 		if (mask & (1u << s)) {
 			uint32_t id = img_ids[s];
 			struct dx12p_target *t;
-			int res_3d;
+			int res_3d, res_1d;
 			if (id == 0u || id > P.limits.images) {
 				CTIL_N(dx12_cmd_unlock)();
 				return 0;
 			}
 			t = &P.img[id - 1u];
 			res_3d = (t->flags & 2u) != 0 || t->d > 1u;
+			res_1d = (t->flags & DX12P_FLAG_1D) != 0u;
 			if (!t->res || !t->has_uav || t->is_depth || !dx12p_uav_ok(t->fmt) ||
 			    (t->flags & 4u) != 0 ||
-			    (dims[s] != 3u && dims[s] != 4u && dims[s] != 5u) ||
+			    (dims[s] != 1u && dims[s] != 3u && dims[s] != 4u && dims[s] != 5u) ||
 			    ((dims[s] == 5u) != res_3d) ||
-			    (dims[s] == 3u && t->layers > 1u)) {
+			    ((dims[s] == 1u) != res_1d) ||
+			    ((dims[s] == 1u || dims[s] == 3u) && t->layers > 1u)) {
 				CTIL_N(dx12_cmd_unlock)();
 				return 0;
 			}
@@ -7561,6 +7645,8 @@ static int32_t dx12p_bind_uavs(uint32_t mask, const uint32_t *img_ids, const uin
 					} else if (dims[s] == 4u) {
 						uav.ViewDimension = D3D12_UAV_DIMENSION_TEXTURE2DARRAY;
 						uav.Texture2DArray.ArraySize = t->layers ? t->layers : 1u;
+					} else if (dims[s] == 1u) {
+						uav.ViewDimension = D3D12_UAV_DIMENSION_TEXTURE1D;
 					} else {
 						uav.ViewDimension = D3D12_UAV_DIMENSION_TEXTURE2D;
 					}

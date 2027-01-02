@@ -4,5 +4,5 @@ MTLDevice.newLibraryWithData:error: @2240={@16 2221} null
 MTLDevice.newLibraryWithData:error: @2208={@16 2189} null
 MTLDevice.newLibraryWithData:error: @3600={@16 3581} null
 MTLDevice.newLibraryWithData:error: @2976={@16 2957} null
-present_gxtev_mtl: all checks passed (35 checks)
+present_gxtev_mtl: all checks passed (42 checks)
 [exit 0]

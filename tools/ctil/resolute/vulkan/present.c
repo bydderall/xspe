@@ -10001,6 +10001,15 @@ static int32_t vkp_compute_dispatch_impl(uint64_t pipeline, uint32_t offset, uin
 			| VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT
 			| VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT
 			| VK_PIPELINE_STAGE_HOST_BIT;
+		if (P.tess_shader)
+			dst_stage |= VK_PIPELINE_STAGE_TESSELLATION_CONTROL_SHADER_BIT
+				| VK_PIPELINE_STAGE_TESSELLATION_EVALUATION_SHADER_BIT;
+		if (P.geom_shader)
+			dst_stage |= VK_PIPELINE_STAGE_GEOMETRY_SHADER_BIT;
+#ifdef VK_EXT_mesh_shader
+		if (P.mesh_shader)
+			dst_stage |= VK_PIPELINE_STAGE_TASK_SHADER_BIT_EXT | VK_PIPELINE_STAGE_MESH_SHADER_BIT_EXT;
+#endif
 #if defined(VK_EXT_conditional_rendering)
 		if (P.cond_render) {
 			mb.dstAccessMask |= VK_ACCESS_CONDITIONAL_RENDERING_READ_BIT_EXT;

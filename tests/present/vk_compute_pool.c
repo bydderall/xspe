@@ -196,6 +196,8 @@ void CTIL_N(main)(void)
 		/* Negative gates: out-of-range Z slice and mismatched bpp (8B -> 4B). */
 		CHECK(CTIL_N(host_vkp_copy_image_mip)(dst_3d, (4u << 8) | 0u, src_rt, 16u, 16u) == 0u);
 		CHECK(CTIL_N(host_vkp_copy_image_mip)(dst_3d, (0u << 8) | 0u, src_8b, 16u, 16u) == 0u);
+		/* Post-compute barrier respects enabled tess/geom/mesh stages without validation errors. */
+		CHECK(CTIL_N(host_vkp_compute_dispatch)(cpipe, 0, 0, 0, 1, 1, 1) == 1);
 		CHECK(CTIL_N(host_vkp_frame_end)(0) >= 0);
 		CTIL_N(host_vkp_image_free)(dst_3d_srgb);
 		CTIL_N(host_vkp_image_free)(dst_3d);

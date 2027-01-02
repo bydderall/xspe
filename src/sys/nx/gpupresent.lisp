@@ -457,21 +457,23 @@
                 (dotimes (s 8)
                   (when (logbitp s surf-used)
                     (let* ((w (present::progs-unit idx s))
+                           (sdim (case (logand (ash sdims (- (* 2 s))) 3) (1 1) (2 4) (3 5) (t 3)))
                            (th (if (= w #xFFFFFFFF) 0 (mxgfx-unit-handle gfx ch stage (present::progs-unit-bindless idx s) w)))
-                           (img (if (= w #xFFFFFFFF) 0 (mx-dx12-texture-at p ch s th)))
+                           (img (if (= w #xFFFFFFFF) 0 (mx-dx12-texture-at p ch s th 0 (if (= sdim 1) (gfx-code shade-dim dim-1d) 255))))
                            (rt (if (= img 0) 0 (present:rtcache-at (gs texture s address)))))
-                      (declare (type (unsigned-byte 32) w th img rt))
+                      (declare (type (unsigned-byte 32) w sdim th img rt))
                       (if (or (= img 0) (and (/= rt 0) (/= img rt)))
                           (progn (setq tex-ok 0) (return))
                           (let* ((code-f (gs texture s format)) (comps (mxgfx-tex-comps code-f))
                                  (dxf (mx-dx12-tex-dxf code-f comps (if (/= (gs texture s srgb) 0) 1 0)))
                                  (kind (gs texture s kind))
-                                 (sdim (case (logand (ash sdims (- (* 2 s))) 3) (1 1) (2 4) (3 5) (t 3)))
-                                 (dim (cond ((or (= kind (gfx-code texture-kind d2)) (= kind (gfx-code texture-kind d2-shadow))) 3)
+                                 (dim (cond ((and (= sdim 1) (= kind (gfx-code texture-kind d2))
+                                                  (= (gs texture s height) 1) (= (gs texture s layers) 1)) 1)
+                                            ((or (= kind (gfx-code texture-kind d2)) (= kind (gfx-code texture-kind d2-shadow))) 3)
                                             ((or (= kind (gfx-code texture-kind d2-array)) (= kind (gfx-code texture-kind d2-array-shadow))) 4)
                                             ((= kind (gfx-code texture-kind d3)) 5)
                                             (t 0))))
-                            (declare (type (unsigned-byte 32) code-f comps dxf sdim dim) (type (unsigned-byte 8) kind))
+                            (declare (type (unsigned-byte 32) code-f comps dxf dim) (type (unsigned-byte 8) kind))
                             (present:texcache-pin-image img)
                             (if (or (= dim 0) (/= dim sdim) (= (present:present-dx12-storage-format dxf) 0))
                                 (progn (setq tex-ok 0) (return))
@@ -1664,7 +1666,8 @@
                                   (present:present-dx12-tex-cwb-copy
                                    p gva code host-dxf fmt-bpb w h tex-layout
                                    (mxgfx-tex-cache-key tile layers srgb-bit is-cube)
-                                   pitch (mxgfx-tex-dim-kind d3 is-cube) size cwb-gen
+                                   pitch (if (and (= dim (gfx-code shade-dim dim-1d)) (not d3) (not is-cube) (= h 1))
+                                             32 (mxgfx-tex-dim-kind d3 is-cube)) size cwb-gen
                                    d (if bl 1 0) bh (if d3 bd 0)
                                    (if bl (mx-dx12-bl-detile-pso) 0)
                                    layers levels layer-stride fmt-bw fmt-bh)
@@ -1682,7 +1685,9 @@
           (multiple-value-bind (img made)
               (present:present-dx12gfx-tex-cache-upload
                p gva code w h d layers levels tex-layout (mxgfx-tex-cache-key tile layers srgb-bit is-cube)
-               pitch size (if is-cube 1 d) host-dxf (mxgfx-tex-dim-kind d3 is-cube) has-st
+               pitch size (if is-cube 1 d) host-dxf
+               (if (and (= dim (gfx-code shade-dim dim-1d)) (not d3) (not is-cube) (= h 1))
+                   32 (mxgfx-tex-dim-kind d3 is-cube)) has-st
                (dev.gpu.nvgpu::mx-bytes-hash gva (wrap 32 size))
                (let ((x *mx-dx12-tex*))
                  (setf (mxt-gva x) gva (mxt-layer-stride x) layer-stride (mxt-code x) code (mxt-comps x) comps
@@ -1827,7 +1832,9 @@
                                                           (if (/= raw-p 0) 1 (mx-dx12-unit-numeric-kind ch stage entry u word)))))
                     (let ((rc (mxgfx-with-clamped-sampler gfx u fc int-p
                                 (present:present-dx12gfx-bind-sampled-unit
-                                 p gfx u image (if reads-st st-dxf base-dxf) (mxgfx-tex-view-type d3 is-cube is-array)
+                                 p gfx u image (if reads-st st-dxf base-dxf)
+                                 (if (and (= dim (gfx-code shade-dim dim-1d)) (not is-array) (not d3) (not is-cube) (= (gs texture u height) 1))
+                                     3 (mxgfx-tex-view-type d3 is-cube is-array))
                                  mapping packed-lv fc int-p (mxgfx-tsc-sampler-key fc int-p *mx-tsc*)))))
                       (declare (type (unsigned-byte 32) rc))
                       (when (= rc 0)
@@ -2000,14 +2007,16 @@
                 (if (= w #xFFFFFFFF)
                     (progn (setq why 7) (return))
                     (let* ((h (isel:mxgfx-unit-handle gfx ch stage (present::progs-unit-bindless ps-idx s) w))
-                           (img (mx-dx12-texture-at p ch s h))
+                           (sdim (case (logand (ash sdims (- (* 2 s))) 3) (1 1) (2 4) (3 5) (t 3)))
+                           (img (mx-dx12-texture-at p ch s h 0 (if (= sdim 1) (gfx-code shade-dim dim-1d) 255)))
                            (rt (if (= img 0) 0 (present:rtcache-at (gs texture s address))))
                            (code-f (if (= img 0) 0 (gs texture s format)))
                            (comps (if (= img 0) 0 (mxgfx-tex-comps code-f)))
                            (dxf (if (= img 0) 0 (mx-dx12-tex-dxf code-f comps (if (/= (gs texture s srgb) 0) 1 0))))
                            (kind (gs texture s kind))
-                           (sdim (case (logand (ash sdims (- (* 2 s))) 3) (1 1) (2 4) (3 5) (t 3)))
-                           (dim (cond ((or (= kind (gfx-code texture-kind d2)) (= kind (gfx-code texture-kind d2-shadow))) 3)
+                           (dim (cond ((and (= sdim 1) (= kind (gfx-code texture-kind d2))
+                                            (= (gs texture s height) 1) (= (gs texture s layers) 1)) 1)
+                                      ((or (= kind (gfx-code texture-kind d2)) (= kind (gfx-code texture-kind d2-shadow))) 3)
                                       ((or (= kind (gfx-code texture-kind d2-array)) (= kind (gfx-code texture-kind d2-array-shadow))) 4)
                                       ((= kind (gfx-code texture-kind d3)) 5)
                                       (t 0))))
