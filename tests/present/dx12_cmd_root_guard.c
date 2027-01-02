@@ -30,15 +30,25 @@ static DWORD WINAPI cmd_worker(LPVOID arg)
 {
 	struct worker_ctx *ctx = (struct worker_ctx *)arg;
 	uint64_t va = CTIL_N(host_dx12p_upload_gpu_va)(0u);
+	uint64_t cl = ctx->cl;
 	uint32_t i = 0;
 
 	while (!InterlockedCompareExchange(&ctx->stop, 0, 0)) {
-		if ((i & 7u) == 0u)
-			CTIL_N(host_dx12_cmd_set_graphics_root_signature)(ctx->cl, ctx->rs);
-		CTIL_N(host_dx12_cmd_set_graphics_root_constant_buffer_view)(ctx->cl, 0u, va);
-		CTIL_N(host_dx12_cmd_set_graphics_root_shader_resource_view)(ctx->cl, 0u, va);
-		CTIL_N(host_dx12_cmd_draw_instanced)(ctx->cl, 3u, 1u, 0u, 0u);
-		CTIL_N(host_dx12_cmd_draw_indexed_instanced)(ctx->cl, 3u, 1u, 0u, 0, 0u);
+		if ((i & 7u) == 0u) {
+			/* Frame slots rotate. Bind only on the active list, then race the guarded calls below. */
+			uint64_t active;
+			CTIL_N(host_dx12_cmd_lock)();
+			active = CTIL_N(host_dx12p_cmd)();
+			if (active) {
+				cl = active;
+				CTIL_N(host_dx12_cmd_set_graphics_root_signature)(cl, ctx->rs);
+			}
+			CTIL_N(host_dx12_cmd_unlock)();
+		}
+		CTIL_N(host_dx12_cmd_set_graphics_root_constant_buffer_view)(cl, 0u, va);
+		CTIL_N(host_dx12_cmd_set_graphics_root_shader_resource_view)(cl, 1u, va);
+		CTIL_N(host_dx12_cmd_draw_instanced)(cl, 3u, 1u, 0u, 0u);
+		CTIL_N(host_dx12_cmd_draw_indexed_instanced)(cl, 3u, 1u, 0u, 0, 0u);
 		i++;
 	}
 	return 0;
@@ -148,7 +158,7 @@ static DWORD WINAPI locked_draw_worker(LPVOID arg)
 
 const struct ctil_state_var CTIL_N(state)[] = { { NULL, NULL, 0 } };
 
-int64_t CTIL_N(main)(void)
+static int run_guard(void)
 {
 #ifndef _WIN32
 	printf("SKIP dx12_cmd_root_guard (windows only)\n");
@@ -161,8 +171,18 @@ int64_t CTIL_N(main)(void)
 	int32_t errs;
 	uint32_t f, img, drops_before, drops_after;
 
+	/* This C test has no Lisp option parser. Request the debug layer before opening the device. */
+	if (CTIL_N(setting_put)("DX12_DEBUG", NULL, "1") != 0) {
+		fprintf(stderr, "FAIL: could not request the D3D12 debug layer\n");
+		return 1;
+	}
 	if (CTIL_N(host_dx12p_open)(64u, 64u, 2u | 16u) < 0) {
 		fprintf(stderr, "FAIL: host_dx12p_open\n");
+		return 1;
+	}
+	if (!CTIL_N(host_dx12_debug_active)()) {
+		fprintf(stderr, "FAIL: D3D12 debug layer inactive\n");
+		CTIL_N(host_dx12p_close)();
 		return 1;
 	}
 	dev = CTIL_N(host_dx12p_device)();
@@ -193,11 +213,25 @@ int64_t CTIL_N(main)(void)
 
 	/* 3) Concurrent frame_begin/frame_end vs unlocked graphics root CBV/draw calls. */
 	ctx.cl = cl;
-	ctx.rs = rs;
+	/* The presenter's signature has no root SRV. Exercise both descriptor types in their own slots. */
+	{
+		const Dx12RootParamDesc params[] = {
+			{ .parameter_type = DX12_ROOT_PARAMETER_TYPE_CBV },
+			{ .parameter_type = DX12_ROOT_PARAMETER_TYPE_SRV },
+		};
+		const Dx12RootSignatureDesc desc = { .parameters = params, .num_parameters = 2u };
+		ctx.rs = CTIL_N(host_dx12_create_root_signature)(dev, (uint64_t)(uintptr_t)&desc);
+	}
+	if (!ctx.rs) {
+		fprintf(stderr, "FAIL: phase 3 root signature\n");
+		CTIL_N(host_dx12p_close)();
+		return 1;
+	}
 	ctx.stop = 0;
 	th = CreateThread(NULL, 0, cmd_worker, &ctx, 0, NULL);
 	if (!th) {
 		fprintf(stderr, "FAIL: CreateThread\n");
+		CTIL_N(host_dx12_release)(ctx.rs);
 		CTIL_N(host_dx12p_close)();
 		return 1;
 	}
@@ -207,6 +241,7 @@ int64_t CTIL_N(main)(void)
 			InterlockedExchange(&ctx.stop, 1);
 			WaitForSingleObject(th, INFINITE);
 			CloseHandle(th);
+			CTIL_N(host_dx12_release)(ctx.rs);
 			CTIL_N(host_dx12p_close)();
 			return 1;
 		}
@@ -216,6 +251,7 @@ int64_t CTIL_N(main)(void)
 			InterlockedExchange(&ctx.stop, 1);
 			WaitForSingleObject(th, INFINITE);
 			CloseHandle(th);
+			CTIL_N(host_dx12_release)(ctx.rs);
 			CTIL_N(host_dx12p_close)();
 			return 1;
 		}
@@ -223,6 +259,8 @@ int64_t CTIL_N(main)(void)
 	InterlockedExchange(&ctx.stop, 1);
 	WaitForSingleObject(th, INFINITE);
 	CloseHandle(th);
+	CTIL_N(host_dx12p_wait)();
+	CTIL_N(host_dx12_release)(ctx.rs);
 
 	/* 4) Locked draw/submit/present loop respecting pr-cmd semantics: ZERO draws may be dropped. */
 	img = CTIL_N(host_dx12p_image)(64u, 64u, DX12_FORMAT_R8G8B8A8_UNORM);
@@ -413,6 +451,13 @@ int64_t CTIL_N(main)(void)
 		vas_a[1] = CTIL_N(host_dx12p_upload_gpu_va)(256u);
 		vas_b[0] = CTIL_N(host_dx12p_upload_gpu_va)(512u);
 		vas_b[1] = CTIL_N(host_dx12p_upload_gpu_va)(768u);
+		/* Populate table C's storage buffer before its transition to a read-only view. */
+		CTIL_N(host_dx12p_zero)(0u, szs[1]);
+		if (!CTIL_N(host_dx12p_copy_up_to_ssbo)(0u, 0u, szs[1])) {
+			fprintf(stderr, "FAIL: phase 7 storage buffer upload\n");
+			CTIL_N(host_dx12p_close)();
+			return 1;
+		}
 		vas_c[0] = CTIL_N(host_dx12p_cb_gpu_va)(0u);
 		vas_c[1] = CTIL_N(host_dx12p_ssbo_gpu_va)(0u);
 		if (!vas_c[0])
@@ -528,7 +573,10 @@ int64_t CTIL_N(main)(void)
 		uint64_t rs9, cl9;
 		uint32_t img, img2, smp, smp2, infl, i;
 		uint32_t srvs[32], smps[32];
-		uint32_t offs_p9[2] = { 1024u, 1280u };
+		uint64_t vas_p9[2] = {
+			CTIL_N(host_dx12p_upload_gpu_va)(1024u),
+			CTIL_N(host_dx12p_upload_gpu_va)(1280u),
+		};
 		uint32_t szs_p9[2] = { 256u, 256u };
 		uint32_t srv_b, srv_a, smp_b, smp_a, cbv_b, cbv_a;
 
@@ -595,7 +643,7 @@ int64_t CTIL_N(main)(void)
 			}
 			CTIL_N(host_dx12_cmd_set_graphics_root_signature)(cl9, rs9);
 			CTIL_N(host_dx12p_bind_textures)(0x5u, srvs, smps);
-			CTIL_N(host_dx12p_bind_cbv_table)(0u, 0u, 2u, offs_p9, szs_p9);
+			CTIL_N(host_dx12p_bind_cbv_table)(0u, 0u, 2u, vas_p9, szs_p9);
 			CTIL_N(host_dx12p_flush)();
 		}
 
@@ -614,7 +662,7 @@ int64_t CTIL_N(main)(void)
 		CTIL_N(host_dx12_cmd_set_graphics_root_signature)(cl9, rs9);
 		CTIL_N(host_dx12p_bind_textures)(0x5u, srvs, smps);
 		CTIL_N(host_dx12p_bind_textures)(0u, srvs, smps);
-		CTIL_N(host_dx12p_bind_cbv_table)(0u, 0u, 2u, offs_p9, szs_p9);
+		CTIL_N(host_dx12p_bind_cbv_table)(0u, 0u, 2u, vas_p9, szs_p9);
 		srv_a = CTIL_N(dx12p_srv_tbl_used_for_test)();
 		smp_a = CTIL_N(dx12p_smp_tbl_count_for_test)();
 		cbv_a = CTIL_N(dx12p_cbv_desc_used_for_test)();
@@ -732,4 +780,10 @@ int64_t CTIL_N(main)(void)
 	       (long)lctx.draws, (int)errs);
 	return 0;
 #endif
+}
+
+void CTIL_N(main)(void)
+{
+	if (run_guard() != 0)
+		exit(EXIT_FAILURE);
 }
