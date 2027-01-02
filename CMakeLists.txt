@@ -181,6 +181,11 @@ option(XSPE_BUILD_FDT "build tools/fdt, the devicetree tools lowered from src/li
 if(XSPE_BUILD_FDT)
     add_subdirectory(tools/fdt)
 endif()
+# the decompiler (tools/dec/README.md): a program's machine code as C, not built by default
+option(XSPE_BUILD_DEC "build tools/dec, the decompiler lowered from src/core/dec" OFF)
+if(XSPE_BUILD_DEC)
+    add_subdirectory(tools/dec)
+endif()
 # the price of Vulkan commands on this machine's GPU (tools/vkcost/README.md): not built by default
 option(XSPE_BUILD_VKCOST "build tools/vkcost, the Vulkan command cost harness" OFF)
 if(XSPE_BUILD_VKCOST)

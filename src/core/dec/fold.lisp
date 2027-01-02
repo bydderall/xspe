@@ -145,6 +145,9 @@
           ((and (= op (dop sext)) (= signed 1)) (dec-vn-value (dop sext) w a 0 0 0))
           (t (dec-vn-value (if (= signed 1) (dop sext) (dop zext)) w x 0 0 0)))))
 
+(declaim (type (unsigned-byte 8) *dec-bits-depth*))
+(defparameter *dec-bits-depth* 0 "the choices that DEC-MK-BITS is in")
+
 (defun dec-mk-bits (w x at)
   "the W bits of X from bit AT up"
   (declare (type (unsigned-byte 8) w at) (type (unsigned-byte 32) x))
@@ -165,9 +168,12 @@
                    ((and (= op (dop or)) (= k (dec-mask w))) (dec-k w k))
                    ((= k (if (= op (dop and)) (dec-mask w) 0)) (dec-mk-bits w a at))
                    (t (dec-vn-value (dop bits) w x (dec-k 8 at) 0 0)))))
-          ((= op (dop select))
+          ;; four choices deep at most: each one is two ways
+          ((and (= op (dop select)) (< *dec-bits-depth* 4))
+           (setq *dec-bits-depth* (1+ *dec-bits-depth*))
            (let ((y (dec-mk-bits w b at)) (z (dec-mk-bits w (dv-c x) at)))
              (declare (type (unsigned-byte 32) y z))
+             (setq *dec-bits-depth* (1- *dec-bits-depth*))
              (cond ((= y z) y)
                    ((and (= w 1) (dec-const-p y) (dec-const-p z)) (if (= (dv-imm y) 1) a (dec-not-value a)))
                    (t (dec-vn-value (dop select) w a y z 0)))))

@@ -29,7 +29,7 @@
   (defvar *lf* nil "the lifter being made: a plist")
   (defvar *lf-fields* nil "((field . width) ...) of the instruction")
   (defvar *lf-env* nil "((name kind . nat) ...): the body's variables; kind :static (a host value) or :value")
-  (defvar *lf-guarded* nil "is the code under a test on values?")
+  (defvar *lf-floats* nil "((name . width) ...): the body's variables that hold a float's bits")
 
   (defun lf-is (x name) (and (symbolp x) x (string= (symbol-name x) name)))
   (defun lf-in (x names) (and (symbolp x) x (member (symbol-name x) names :test #'string=) t))
@@ -297,7 +297,7 @@
         ((lf-is (car x) "LOGNOT") `(dec-mk-1 (dop not) ,w ,(lf-tr (second x) w)))
         ((lf-is (car x) "ASH")
          (let ((k (lf-nat (third x))))
-           (cond ((>= (car k) 0) `(dec-mk (dop shl) ,w ,(lf-tr (second x) w) (dec-k ,w 0) ,(lf-tr (third x) w)))
+           (cond ((>= (car k) 0) `(dec-mk (dop shl) ,w ,(lf-tr (second x) w) ,(lf-tr (third x) w)))
                  ((<= (cdr k) 0)
                   (multiple-value-bind (code n signed) (lf-own (second x))
                     (lf-fit `(dec-mk ,(if signed '(dop sar) '(dop shr)) ,n ,code ,(lf-tr `(- ,(third x)) n)) n w signed)))
@@ -340,6 +340,54 @@
         ((lf-in (car x) '("LET" "LET*")) (lf-let x (lambda (body) `(,@(mapcar #'lf-do (butlast body)) ,(lf-tr (car (last body)) w)))))
         (t (lf-no "operation" (car x))))))
 
+  (defun lf-float-width (x)
+    "the width of the float that X makes, or nil"
+    (cond ((and x (symbolp x)) (cdr (assoc x *lf-floats*)))
+          ((atom x) nil)
+          ((lf-in (car x) '("FADD" "FSUB" "FMUL" "FDIV" "FSQRT" "FCVT" "INT-TO-F" "FROUND-INT" "FMA")) (lf-fmt (second x)))
+          ((lf-is (car x) "IF") (or (lf-float-width (third x)) (lf-float-width (fourth x))))
+          ((lf-in (car x) '("LET" "LET*" "PROGN")) (lf-float-width (car (last x))))))
+
+  (defun lf-note-floats (x)
+    "the variables in X that float operations read, or that are bound to what one makes"
+    (when (and (consp x) (not (eq (car x) 'quote)))
+      (when (or (assoc (symbol-name* (car x)) *lf-float-2* :test #'string=) (assoc (symbol-name* (car x)) *lf-float-cmp* :test #'string=)
+                (lf-in (car x) '("FSQRT" "FCVT" "FROUND-INT" "FCVT-TO-INT" "FNAN-P" "FSNAN-P" "FINF-P" "FSUBNORMAL-P")))
+        (let ((n (if (lf-is (car x) "FCVT") (third x) (second x))))
+          (dolist (y (cddr x)) (when (and y (symbolp y) (not (keywordp y)) (not (lf-const y)) (member n '(:f16 :f32 :f64)))
+                                 (pushnew (cons y (lf-fmt n)) *lf-floats* :key #'car)))))
+      (when (lf-in (car x) '("LET" "LET*"))
+        (dolist (b (second x)) (when (and (consp b) (lf-float-width (second b)))
+                                 (pushnew (cons (first b) (lf-float-width (second b))) *lf-floats* :key #'car))))
+      (loop for y on x while (consp y) do (lf-note-floats (car y)))))
+
+  (defun symbol-name* (x) (if (symbolp x) (symbol-name x) ""))
+
+  (defun lf-names-in (x)
+    (cond ((consp x) (remove-duplicates (append (lf-names-in (car x)) (lf-names-in-rest (cdr x)))))
+          ((and x (symbolp x) (or (assoc x *lf-env*) (assoc x *lf-fields*))) (list x))))
+  (defun lf-names-in-rest (x) (loop for y on x while (consp y) append (lf-names-in (car y))))
+
+  (defun lf-bits-p (x)
+    "is X made of numbers, variables and operations on bits only?"
+    (or (integerp x) (and x (symbolp x) (or (assoc x *lf-env*) (lf-const x)))
+        (and (consp x) (lf-in (car x) *lf-static-ops*) (every #'lf-bits-p (cdr x)))))
+
+  (defun lf-apart-p (x)
+    "does the test X on the bits of a float tell a NaN or a subnormal one from the numbers? It is false for 0, the least and
+     the greatest normal number, 1, infinity and a few between, of either sign"
+    (let* ((names (and (consp x) (lf-in (car x) '("=" "/=" "<" ">" "<=" ">=")) (lf-bits-p x) (lf-names-in x)))
+           (w (and names (null (cdr names)) (cdr (assoc (car names) *lf-floats*)))))
+      (when w
+        (let* ((frac (ecase w (16 10) (32 23) (64 52))) (one (ash (1- (ash 1 (- w frac 2))) frac)) (inf (ash (1- (ash 1 (- w frac 1))) frac))
+               (samples (list 0 (ash 1 frac) one (+ one 1) (logior one (ash 1 (1- frac))) (+ one (ash 5 (- frac 3))) (1- inf) inf))
+               (test (lf-with-constants x)))
+          (loop for s in samples
+                never (or (eval (subst s (car names) test)) (eval (subst (logior s (ash 1 (1- w))) (car names) test))))))))
+
+  (defun lf-with-constants (x)
+    (cond ((consp x) (cons (car x) (mapcar #'lf-with-constants (cdr x)))) ((lf-const x)) (t x)))
+
   (defun lf-narrow (x n)
     "the width N of a divisor X, or its register's own where X is a field of one: the VR4300 reads 35 bits of a 32-bit value"
     (if (and (consp x) (lf-is (car x) "SEXT") (lf-file (third x)) (< (getf (lf-file (third x)) :unit) n))
@@ -362,7 +410,7 @@
       ((or (eq x t) (lf-is x "T")) '(dec-k 1 1)) ((null x) '(dec-k 1 0))
       ((lf-static-p x) `(dec-k 1 (if ,(lf-host x) 1 0)))
       ((atom x) (let ((v (assoc x *lf-env*))) (if v (lf-tr x 1) (lf-no "test" x))))
-      ((lf-in (car x) *lf-apart*) '(dec-k 1 0))
+      ((or (lf-in (car x) *lf-apart*) (lf-apart-p x)) '(dec-k 1 0))
       ((lf-in (car x) '("AND" "OR"))
        (if (cdr x)
            (reduce (lambda (a b) `(dec-mk (dop ,(if (lf-is (car x) "AND") 'and 'or)) 1 ,a ,b)) (mapcar #'lf-test (cdr x)))
@@ -466,7 +514,7 @@
                ;; what does not trap
                ((and (lf-raises-p then) (not (lf-raises-p else))) (lf-do else))
                ((and (lf-raises-p else) (not (lf-raises-p then))) (lf-do then))
-               (t (let ((c (gensym "C")) (*lf-guarded* t))
+               (t (let ((c (gensym "C")))
                     `(let ((,c ,(lf-test test)))
                        (declare (type (unsigned-byte 32) ,c))
                        (when (dec-lf-enter ,c) ,(lf-do then) (dec-lf-leave))
@@ -497,8 +545,12 @@
 
   (defun lf-insn-code (insn)
     "the code that lifts INSN, or that of an opaque instruction; the second value: why it is one"
-    (let* ((*lf-fields* (mapcar (lambda (f) (cons (first f) (third f))) (insn-fields insn))) (*lf-env* nil)
-           (code (catch 'lf-no (list :ok (mapcar #'lf-do (funcall (lf-isel "INSN-CANON") insn)))))
+    (let* ((*lf-fields* (mapcar (lambda (f) (cons (first f) (third f))) (insn-fields insn))) (*lf-env* nil) (*lf-floats* nil)
+           (code (catch 'lf-no
+                   (let ((body (funcall (lf-isel "INSN-CANON") insn)))
+                     ;; twice: a name bound to a float may be read before the binding that tells so is seen
+                     (lf-note-floats body) (lf-note-floats body)
+                     (list :ok (mapcar #'lf-do body)))))
            (binds (loop for (f pos w) in (insn-fields insn) collect `(,f (ldb (byte ,w ,pos) word)))))
       (if (eq (car code) :ok)
           (values `(let ,binds (declare (ignorable ,@(mapcar #'first binds))) ,@(second code) 1) nil)
@@ -634,6 +686,7 @@
   (*lf-jump-pc* (unsigned-byte 32) 8192)
   (*lf-last-call* (unsigned-byte 32) 8192)   ; the last call in it
   (*lf-ret* (unsigned-byte 32) 8192)         ; a returning block's: what holds the result registers, int 0, 1, float 0, 1
+  (*lf-home* (unsigned-byte 32) 32)          ; what was first written to the place of each register argument in the caller's frame
   (*lf-cur* (unsigned-byte 32)) (*lf-pc* (unsigned-byte 32))
   (*dec-at-address* (unsigned-byte 64)) (*dec-lf-last* (unsigned-byte 32))
   (*lf-guard* (unsigned-byte 32)) (*lf-guards* (unsigned-byte 32) 64) (*lf-depth* (unsigned-byte 32))
@@ -941,6 +994,11 @@
   (let* ((n (dv-width x)) (off (if (= (dv-op a) (dop stack)) (sext 64 (dv-imm a)) 0))
          (how (if (= (dv-op a) (dop stack)) (dec-lf-slot-place n off 1) 0)) (var (+ +lf-var-stack+ (dec-lf-granule off))))
     (declare (type (unsigned-byte 8) n how) (type (signed-byte 64) off) (type (unsigned-byte 32) var))
+    ;; an argument kept in its own place on the stack is one, read or not: compilers that do not optimize it away do so
+    (when (and (= (dv-op a) (dop stack)) (>= off 0) (< off *lf-args-at*) (= n *lf-word*))
+      (let ((k (floor off (ash *lf-word* -3))))
+        (declare (type (unsigned-byte 32) k))
+        (when (and (< k *lf-int-args*) (= (aref *lf-home* k) 0)) (setf (aref *lf-home* k) x))))
     (cond ((= how 0) (dec-lf-effect (dec-new-value (dop store) 0 a x 0 0)))
           ((or (= how 3) (= n *lf-word*)) (dec-lf-put var x))
           (t (let ((lo (dec-mk-bits *lf-word* x 0)) (hi (dec-mk-bits *lf-word* x *lf-word*)))
@@ -1172,6 +1230,7 @@
     (setf (aref *lf-block-at* k) 0)
     (when (= (aref *lf-leader* k) 2) (setf (aref *lf-leader* k) 0)))
   (setq *lf-again* 0 *lf-phis* 0 *lf-filled* 0 *lf-works* 0 *lf-taken* 0 *lf-guard* 0 *lf-depth* 0 *lf-pc* 0 *dec-at-pc* 0)
+  (dotimes (k 32) (setf (aref *lf-home* k) 0))
   (let ((b (dec-new-block 0)))
     (declare (type (unsigned-byte 32) b))
     (setf (aref *lf-from* b) 0 (aref *lf-last-call* b) 0)
@@ -1494,16 +1553,28 @@
                (setq v (dv-next v)))))
   nil)
 
-(defun dec-lf-own-p (v depth)
-  "is V a value the function made: none that a call left, or that was there before?"
-  (declare (type (unsigned-byte 32) v depth))
+(defun dec-lf-own-p (v var depth)
+  "is V, which the register VAR holds, a value the function put there: none that a call left, or that VAR held before?"
+  (declare (type (unsigned-byte 32) v var depth))
   (let* ((x (dec-value-of v)) (op (dv-op x)) (r t))
     (declare (type (unsigned-byte 32) x) (type (unsigned-byte 8) op))
     (cond ((= x 0) (setq r nil))
-          ((or (= op (dop clobber)) (= op (dop undef)) (= op (dop entry))) (setq r nil))
+          ((or (= op (dop clobber)) (= op (dop undef)) (and (= op (dop entry)) (= (dv-imm x) var))) (setq r nil))
           ((and (= op (dop phi)) (< depth 6))
            (dotimes (k (dv-c x))
-             (unless (or (= (dec-value-of (dec-arg x k)) x) (dec-lf-own-p (dec-arg x k) (1+ depth))) (setq r nil)))))
+             (unless (or (= (dec-value-of (dec-arg x k)) x) (dec-lf-own-p (dec-arg x k) var (1+ depth))) (setq r nil)))))
+    r))
+
+(defun dec-lf-fresh-p (v depth)
+  "does nothing read V but what asks here, nor any value that V is one of?"
+  (declare (type (unsigned-byte 32) v depth))
+  (let* ((x (dec-value-of v)) (r (and (<= (dv-uses x) 1) (/= (dv-op x) (dop result)) (not (dec-const-p x)))))
+    (declare (type (unsigned-byte 32) x))
+    (cond ((dec-const-p x) (setq r t))
+          ((and r (= (dv-op x) (dop phi)))
+           (if (> depth 6)
+               (setq r nil)
+               (dotimes (k (dv-c x)) (unless (dec-lf-fresh-p (dec-arg x k) (1+ depth)) (setq r nil))))))
     r))
 
 (defun dec-lf-gives ()
@@ -1517,9 +1588,9 @@
                (dotimes (k 4)
                  (let ((v (dec-value-of (dec-arg (aref *lf-ret* b) k))))
                    (declare (type (unsigned-byte 32) v))
-                   (when (or (not (dec-lf-own-p v 0)) (= (dv-width v) 1)) (setq r (logandc2 r (ash 1 k))))
+                   (when (or (not (dec-lf-own-p v (if (< k 2) (aref *lf-int-res* k) (aref *lf-float-res* (- k 2))) 0)) (= (dv-width v) 1)) (setq r (logandc2 r (ash 1 k))))
                    ;; a result that a callee left may only be passed through by chance
-                   (when (or (> (dv-uses v) 1) (= (dv-op v) (dop result))) (setq fresh (logandc2 fresh (ash 1 k))))))))
+                   (unless (dec-lf-fresh-p v 0) (setq fresh (logandc2 fresh (ash 1 k))))))))
     (if any (logior r (ash (logand r fresh) 16)) 0)))
 
 (defun dec-lf-gives-back (f)
@@ -1581,6 +1652,10 @@
   "what the function's values read of the registers that its convention passes arguments in"
   (loop for v of-type (unsigned-byte 32) from 1 to (dv-count)
         do (when (and (= (dv-op v) (dop entry)) (/= (dv-block v) 0) (> (dv-uses v) 0)) (dec-lf-note-entry (wrap 32 (dv-imm v)))))
+  (dotimes (k *lf-int-args*)
+    (let ((x (dec-value-of (aref *lf-home* k))))
+      (declare (type (unsigned-byte 32) x))
+      (when (and (/= x 0) (= (dv-op x) (dop entry)) (= (dv-imm x) (aref *lf-int-arg* k))) (dec-lf-note 0 *lf-func* (ash 1 k)))))
   nil)
 
 (defun dec-lf-arguments ()
@@ -1616,7 +1691,7 @@
     (dotimes (k (dv-c c))
       (let ((x (dec-value-of (dec-arg c k))))
         (declare (type (unsigned-byte 32) x))
-        (when (or (dec-lf-own-p x 0)
+        (when (or (dec-lf-own-p x (aref *lf-int-arg* k) 0)
                   (and (= (dv-op x) (dop entry)) (= (dv-imm x) (aref *lf-int-arg* k)) (= n k)
                        (logbitp k (aref *lf-sig-int* *lf-func*))))
           (setq n (1+ k)))))
@@ -1625,33 +1700,39 @@
 
 (defun dec-lf-results ()
   "each call's result: the call itself is its value, as wide as what is read of it"
+  ;; what is read of each, in its DV-VAR, which has no other use yet: bits 0, 1 integer, 2, 3 float
+  (loop for r of-type (unsigned-byte 32) from 1 to (dv-count)
+        do (when (and (= (dv-op r) (dop result)) (/= (dv-block r) 0) (> (dv-uses r) 0))
+             (let ((c (dv-a r)) (k (wrap 32 (dv-imm r))))
+               (declare (type (unsigned-byte 32) c k))
+               (setf (dv-var c) (logior (dv-var c) (ash 1 (if (< k 16) (logand k 1) (+ 2 (logand k 1)))))))))
   (loop for c of-type (unsigned-byte 32) from 1 to (dv-count)
         do (when (and (= (dv-op c) (dop call)) (/= (dv-block c) 0))
-             (let* ((to (dec-value-of (dv-a c))) (f (if (= (dv-op to) (dop addr)) (dec-func-at (dv-imm to)) 0)) (read 0))
+             (let* ((to (dec-value-of (dv-a c))) (f (if (= (dv-op to) (dop addr)) (dec-func-at (dv-imm to)) 0)) (read (dv-var c)))
                (declare (type (unsigned-byte 32) to f read))
-               (loop for r of-type (unsigned-byte 32) from 1 to (dv-count)
-                     do (when (and (= (dv-op r) (dop result)) (= (dv-a r) c) (/= (dv-block r) 0) (> (dv-uses r) 0))
-                          (setq read (logior read (ash 1 (if (< (dv-imm r) 16) (logand (dv-imm r) 1) (+ 2 (logand (dv-imm r) 1))))))))
                (when (/= f 0)
                  (setf (aref *lf-sig-called* f) 1)
                  (dec-lf-note 3 f read))
                (when (and (logtest read 3) (logtest read 12))
                  (setq read (logand read (if (and (/= f 0) (logtest (dec-lf-gives-back f) 12)) 12 3))))
+               (setf (dv-var c) read)
                (when (/= read 0)
-                 (let* ((base (if (logtest read 3) 0 16)) (two (and (logtest read 10) (or (= base 0) (= *lf-fbits* 32))))
-                        (w (if (= base 0) *lf-word* *lf-fbits*)) (ww (if two (* 2 w) w)))
-                   (declare (type (unsigned-byte 32) base) (type (unsigned-byte 8) w ww))
-                   (setf (dv-width c) ww)
-                   (loop for r of-type (unsigned-byte 32) from 1 to (dv-count)
-                         do (when (and (= (dv-op r) (dop result)) (= (dv-a r) c) (/= (dv-block r) 0) (= (dv-to r) 0)
-                                       (or (= (dv-imm r) base) (= (dv-imm r) (1+ base))))
-                              (if two
-                                  (let ((high (eq (= (dv-imm r) base) (and (= base 0) (= *dec-big-endian* 1)))))
-                                    (setq *dec-vn-block* (dv-block r) *dec-vn-before* r)
-                                    (dec-vn-reset)
-                                    (dec-replace r (dec-mk-bits w c (if high w 0)))
-                                    (setq *dec-vn-before* 0))
-                                  (dec-replace r c)))))))))
+                 (setf (dv-width c) (cond ((logtest read 3) (if (logtest read 2) (* 2 *lf-word*) *lf-word*))
+                                          ((and (logtest read 8) (= *lf-fbits* 32)) 64)
+                                          (t *lf-fbits*)))))))
+  (loop for r of-type (unsigned-byte 32) from 1 to (dv-count)
+        do (when (and (= (dv-op r) (dop result)) (/= (dv-block r) 0) (= (dv-to r) 0))
+             (let* ((c (dv-a r)) (read (dv-var c)) (base (if (logtest read 3) 0 16)))
+               (declare (type (unsigned-byte 32) c read base))
+               (when (and (/= read 0) (or (= (dv-imm r) base) (= (dv-imm r) (1+ base))))
+                 (if (> (dv-width c) (dv-width r))
+                     (let ((high (eq (= (dv-imm r) base) (and (= base 0) (= *dec-big-endian* 1)))))
+                       (setq *dec-vn-block* (dv-block r) *dec-vn-before* r)
+                       (dec-vn-reset)
+                       (dec-replace r (dec-mk-bits (dv-width r) c (if high (dv-width r) 0)))
+                       (setq *dec-vn-before* 0))
+                     (dec-replace r c))))))
+  (loop for c of-type (unsigned-byte 32) from 1 to (dv-count) do (when (= (dv-op c) (dop call)) (setf (dv-var c) 0)))
   (dec-vn-reset)
   nil)
 
@@ -1687,7 +1768,10 @@
   "a switch is on the index of its table, not on the address read there"
   (loop for b of-type (unsigned-byte 32) from 1 to (db-count)
         do (when (and (= (db-end b) +dec-end-switch+) (dec-lf-table-load (dec-value-of (db-cond b))))
-             (setf (db-cond b) *lf-index*)))
+             (let ((v (dec-value-of (db-cond b))))
+               (declare (type (unsigned-byte 32) v))
+               (setf (db-cond b) *lf-index*)
+               (dec-unlink v))))
   nil)
 
 (defun dec-lf-finish ()

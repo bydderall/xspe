@@ -30,12 +30,19 @@
       (setf (dg-addr g) addr (dg-size g) size (dg-at g) at (dg-flags g) flags (dg-name g) name))
     g))
 
+(declaim (type (unsigned-byte 32) *dec-segment-last*))
+(defparameter *dec-segment-last* 0 "the segment of the address asked for last: the next one is often there")
+
 (defun dec-segment-of (addr)
   "the segment that has ADDR, 0: none"
   (declare (type (unsigned-byte 64) addr))
-  (loop for g of-type (unsigned-byte 32) from 1 to (dg-count)
-        do (when (and (>= addr (dg-addr g)) (< (- addr (dg-addr g)) (dg-size g))) (return g))
-        finally (return 0)))
+  (let ((r *dec-segment-last*))
+    (declare (type (unsigned-byte 32) r))
+    (when (and (/= r 0) (<= r (dg-count)) (>= addr (dg-addr r)) (< (- addr (dg-addr r)) (dg-size r))) (return-from dec-segment-of r))
+    (setq r 0)
+    (loop for g of-type (unsigned-byte 32) from 1 to (dg-count)
+          do (when (and (>= addr (dg-addr g)) (< (- addr (dg-addr g)) (dg-size g))) (setq r g *dec-segment-last* g) (return)))
+    r))
 
 (defun dec-image-has-p (addr n)
   "are the N bytes at ADDR in one segment?"

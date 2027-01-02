@@ -497,3 +497,30 @@
                  (setf (de-from (+ (db-preds s) (db-npreds s))) b)
                  (incf (db-npreds s))))))
   nil)
+
+;;; ---- the program's functions in order of address -------------------------------------------------------------------
+
+(defmacro dec-func-swap-rows (a b)
+  "rows A and B of the functions' table, every column, each the other's"
+  `(progn ,@(loop for col in '(addr size flags name score why type unit class slot)
+                  collect (let ((acc (intern (format nil "DF-~A" col) :core.dec))) `(rotatef (,acc ,a) (,acc ,b))))))
+
+(defun dec-sort-funcs ()
+  "the functions by DF-ADDR, before anything names one by its index: a heap sort in place"
+  (let* ((n (df-count)) (start (floor n 2)) (end n))
+    (declare (type (unsigned-byte 32) n start end))
+    (loop
+      (cond ((> start 0) (setq start (1- start)))
+            ((> end 1) (setq end (1- end)) (dec-func-swap-rows 1 (1+ end)))
+            (t (return)))
+      (let ((root start))
+        (declare (type (unsigned-byte 32) root))
+        (loop
+          (let ((child (1+ (* 2 root))))
+            (declare (type (unsigned-byte 32) child))
+            (when (>= child end) (return))
+            (when (and (< (1+ child) end) (< (df-addr (1+ child)) (df-addr (+ child 2)))) (setq child (1+ child)))
+            (when (>= (df-addr (1+ root)) (df-addr (1+ child))) (return))
+            (dec-func-swap-rows (1+ root) (1+ child))
+            (setq root child))))))
+  nil)
