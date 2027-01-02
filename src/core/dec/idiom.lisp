@@ -4,16 +4,20 @@
 ;;;; (DEC-IDIOMS) rewrites the current function. It repeats two kinds of sweep, and DEC-SETTLE after each:
 ;;;;
 ;;;; * The exact one. A value gives way to one that is equal to it in every bit, whatever the operands are. It uses what
-;;;;   a forward analysis knows of each value: Z, all its bits from bit Z up are 0; S, it is its low S bits sign-extended.
-;;;; * The demanded one. A value gives way to one that is equal in the bits that its readers can see (a backward analysis,
-;;;;   D). What the first analysis said may be false after it, so the two never share a sweep. Two such rewrites in one
-;;;;   sweep are sound together: each keeps the demanded bits of its value for every operand that has its own demanded bits.
+;;;;   a forward analysis knows of each value: Z, all its bits from bit Z up are 0; S, it is its low S bits
+;;;;   sign-extended.
+;;;; * The demanded one. A value gives way to one that is equal in the bits that its readers can see (a backward
+;;;;   analysis, D). What the first analysis said may be false after it, so the two never share a sweep. Two such
+;;;;   rewrites in one sweep are sound together: each keeps the demanded bits of its value for every operand that has
+;;;;   its own demanded bits.
 ;;;;
-;;;; Widths are data: no rule is for one width only, but where C computes in int: an operation is narrowed to 32 bits (from
-;;;; 64) and to 64 (from 128), never below. A constant has 64 bits, so at 128 bits only the rules of DEC-ID-WIDE apply.
+;;;; Widths are data: no rule is for one width only, but where C computes in int: an operation is narrowed to 32 bits
+;;;; (from 64) and to 64 (from 128), never below. A constant has 64 bits, so at 128 bits only the rules of DEC-ID-WIDE
+;;;; apply.
 ;;;;
 ;;;; The divisions that come back from a multiplication [GRANLUND94] are not listed: DEC-ID-DIVISOR computes the only
-;;;; divisor that the multiplier and the shift can stand for, and accepts it when the quotient is right for every dividend.
+;;;; divisor that the multiplier and the shift can stand for, and accepts it when the quotient is right for every
+;;;; dividend.
 ;;;;
 ;;;; What the lifter or the driver may set: *DEC-ADDRESS-BITS*, how many bits of an address the machine uses. With 32 on
 ;;;; a machine of 64-bit registers, the address arithmetic becomes 32-bit arithmetic.
@@ -24,12 +28,16 @@
          (type (simple-array (unsigned-byte 64) (65536)) *dec-id-d*)
          (type (simple-array (unsigned-byte 32) (4096)) *dec-id-seen*)
          (type (unsigned-byte 8) *dec-address-bits*) (type (unsigned-byte 32) *dec-id-changes*))
-(defparameter *dec-id-z* (make-array 65536 :element-type '(unsigned-byte 8) :initial-element 0) "bits from this up are 0")
+(defparameter *dec-id-z* (make-array 65536 :element-type '(unsigned-byte 8) :initial-element 0)
+  "bits from this up are 0")
 (defparameter *dec-id-s* (make-array 65536 :element-type '(unsigned-byte 8) :initial-element 0)
   "the value is its low bits, this many, sign-extended; 0: not known yet")
-(defparameter *dec-id-d* (make-array 65536 :element-type '(unsigned-byte 64) :initial-element 0) "the bits that are read")
-(defparameter *dec-id-dh* (make-array 65536 :element-type '(unsigned-byte 8) :initial-element 0) "1: one from bit 64 up is")
-(defparameter *dec-id-seen* (make-array 4096 :element-type '(unsigned-byte 32) :initial-element 0) "values by their hash")
+(defparameter *dec-id-d* (make-array 65536 :element-type '(unsigned-byte 64) :initial-element 0)
+  "the bits that are read")
+(defparameter *dec-id-dh* (make-array 65536 :element-type '(unsigned-byte 8) :initial-element 0)
+  "1: one from bit 64 up is")
+(defparameter *dec-id-seen* (make-array 4096 :element-type '(unsigned-byte 32) :initial-element 0)
+  "values by their hash")
 (defparameter *dec-address-bits* 64 "the bits of an address that the machine uses")
 (defparameter *dec-id-changes* 0 "how many values the sweep replaced")
 
@@ -75,7 +83,8 @@
                            body))))
 
 (defun dec-id-same-p (x y)
-  "do X and Y always hold the same bits? One level deep: one value, equal constants, one pure operation of the same operands"
+  "do X and Y always hold the same bits? One level deep: one value, equal constants, one pure operation of the same
+   operands"
   (declare (type (unsigned-byte 32) x y))
   (cond ((= x y) t)
         ((or (/= (dv-op x) (dv-op y)) (/= (dv-width x) (dv-width y)) (/= (dv-imm x) (dv-imm y))) nil)
@@ -86,7 +95,8 @@
              (flet ((same (p q)
                       (declare (type (unsigned-byte 32) p q))
                       (or (= p q)
-                          (and (dec-const-p p) (dec-const-p q) (= (dv-width p) (dv-width q)) (= (dv-imm p) (dv-imm q))))))
+                          (and (dec-const-p p) (dec-const-p q) (= (dv-width p) (dv-width q))
+                               (= (dv-imm p) (dv-imm q))))))
                (and (or (< n 1) (same (dv-a x) (dv-a y))) (or (< n 2) (same (dv-b x) (dv-b y)))
                     (or (< n 3) (same (dv-c x) (dv-c y)))))))))
 
@@ -107,7 +117,8 @@
 (defmacro dec-id-bool-p (v) `(<= (dec-id-z ,v) 1))
 
 (defun dec-id-fact (v)
-  "Z and S of V from its operands'; those of an operand whose S is 0 are not known yet, and V's stay so. -> did they change?"
+  "Z and S of V from its operands'; those of an operand whose S is 0 are not known yet, and V's stay so. -> did they
+   change?"
   (declare (type (unsigned-byte 32) v))
   (let* ((w (dv-width v)) (op (dv-op v)) (n (aref *dec-op-args* op)) (z w) (s w) (ready t)
          (za 0) (sa 0) (zb 0) (sb 0) (wa 0) (k 255))
@@ -193,7 +204,8 @@
                    (when (= v 0) (return))
                    (when (dec-id-fact v)
                      (setq changed t)
-                     ;; a loop that counts would climb a bit a sweep: after a few, its phi goes up to the next of C's widths
+                     ;; a loop that counts would climb a bit a sweep: after a few, its phi goes up to the next of C's
+                     ;; widths
                      (when (and (> sweeps 4) (= (dv-op v) (dop phi)))
                        (setf (aref *dec-id-z* v) (min (dv-width v) (dec-id-c-width (aref *dec-id-z* v)))
                              (aref *dec-id-s* v) (min (dv-width v) (dec-id-c-width (aref *dec-id-s* v))))))
@@ -273,8 +285,8 @@
 ;;; ---- rules -----------------------------------------------------------------------------------------------------
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  ;; A pattern is a name (any value: bound the first time, the same value after that), _ (any), (:c N) a constant whose bits
-  ;; are bound to N, or equal to the literal N, (:ones) the constant of all ones, (:is NAME PATTERN) both, or
+  ;; A pattern is a name (any value: bound the first time, the same value after that), _ (any), (:c N) a constant whose
+  ;; bits are bound to N, or equal to the literal N, (:ones) the constant of all ones, (:is NAME PATTERN) both, or
   ;; (OP PATTERN ...), which tries a commutative operation's operands both ways.
   (defun dec-id-expand (pat place bound k)
     "the code that runs (K BOUND) for each way the value in the variable PLACE matches PAT"
@@ -294,13 +306,15 @@
            (if (integerp n)
                `(when (and (dec-const-p ,place) (= (dv-imm ,place) ,n)) ,(funcall k bound))
                `(when (dec-const-p ,place)
-                  (let ((,n (dv-imm ,place))) (declare (type (unsigned-byte 64) ,n) (ignorable ,n)) ,(funcall k bound))))))
+                  (let ((,n (dv-imm ,place))) (declare (type (unsigned-byte 64) ,n) (ignorable ,n))
+                    ,(funcall k bound))))))
         ((eq (first pat) :is) (bind (second pat) (lambda (bound) (dec-id-expand (third pat) place bound k))))
         (t
          (let* ((row (nth (dec-op-number (first pat)) *dec-ops*)) (args (rest pat)) (x (gensym "X")) (y (gensym "Y"))
                 (z (gensym "Z")) (sw (gensym "SW")) (key (lambda (p) (and (consp p) (member (first p) '(:c :ones)))))
                 (both (and (dec-op-fact row :comm) (= (length args) 2) (not (funcall key (second args))))))
-           (unless (eql (length args) (or (dec-op-fact row :args) 0)) (error "dec: pattern ~S has the wrong operands" pat))
+           (unless (eql (length args) (or (dec-op-fact row :args) 0))
+             (error "dec: pattern ~S has the wrong operands" pat))
            `(when (= (dv-op ,place) (dop ,(first pat)))
               ,(case (length args)
                  (0 (funcall k bound))
@@ -399,12 +413,13 @@
     (wrap 64 (+ (* q d) (1- d)))))
 
 (defun dec-id-divisor (m s pos neg strict)
-  "the D >= 2 with floor(M * X / 2^S) = floor(X / D) for every X in 0..POS, and, when NEG is not 0, ceiling(M * Y / 2^S) =
-   floor(Y / D) + 1 for every Y in 1..NEG, which is the quotient of -Y but for the 1 that the sign adds; 0: there is none"
-  ;; D can only be ceiling(2^S / M). With E = M D - 2^S, 0 <= E < M, and X = Q D + R: M X / 2^S = Q + R/D + E X / (D 2^S), so
-  ;; the floor is Q iff E X < 2^S (D - R), which is hardest for the last X with R = D - 1: E X < 2^S. The ceiling for Y
-  ;; is Q + 1 iff E Y <= 2^S (D - R) and E > 0. This is the bound of theorems 4.2 and 5.1 of [GRANLUND94], made exact for
-  ;; the last X as in H. Warren, "Hacker's Delight", 2nd ed., chapter 10.
+  "the D >= 2 with floor(M * X / 2^S) = floor(X / D) for every X in 0..POS, and, when NEG is not 0, ceiling(M * Y /
+   2^S) = floor(Y / D) + 1 for every Y in 1..NEG, which is the quotient of -Y but for the 1 that the sign adds; 0:
+   there is none"
+  ;; D can only be ceiling(2^S / M). With E = M D - 2^S, 0 <= E < M, and X = Q D + R: M X / 2^S = Q + R/D + E X / (D
+  ;; 2^S), so the floor is Q iff E X < 2^S (D - R), which is hardest for the last X with R = D - 1: E X < 2^S. The
+  ;; ceiling for Y is Q + 1 iff E Y <= 2^S (D - R) and E > 0. This is the bound of theorems 4.2 and 5.1 of [GRANLUND94],
+  ;; made exact for the last X as in H. Warren, "Hacker's Delight", 2nd ed., chapter 10.
   (declare (type (unsigned-byte 72) m) (type (unsigned-byte 8) s strict) (type (unsigned-byte 64) pos neg))
   (if (< m 2)
       0
@@ -490,8 +505,8 @@
       (values 0 0 0 0))))
 
 (defun dec-id-sdiv-of (v q fix reversed)
-  "V = Q + FIX, or FIX - Q where REVERSED, as a signed division by a constant. FIX is 1 where the quotient is negative (-1 there
-   where REVERSED, as a shift of the sign gives it). 0: it is none"
+  "V = Q + FIX, or FIX - Q where REVERSED, as a signed division by a constant. FIX is 1 where the quotient is negative
+   (-1 there where REVERSED, as a shift of the sign gives it). 0: it is none"
   (declare (type (unsigned-byte 32) v q fix) (type (unsigned-byte 8) reversed))
   (multiple-value-bind (x m negative s) (dec-id-sfloor q)
     (declare (type (unsigned-byte 32) x) (type (unsigned-byte 72) m) (type (unsigned-byte 8) negative s))
@@ -593,13 +608,15 @@
             (declare (type (unsigned-byte 32) x p q))
             (when (and (/= x 0) (dec-id-same-p q x))
               (dec-id-match p (add x1 (:c n))
-                (when (and (dec-id-same-p x1 x) (< 0 k w) (= n (dec-id-mask (logand k 63)))) (dec-id-give (quotient x k)))))))
+                (when (and (dec-id-same-p x1 x) (< 0 k w) (= n (dec-id-mask (logand k 63))))
+                  (dec-id-give (quotient x k)))))))
         (multiple-value-bind (x p q) (dec-id-choice v)
           (declare (type (unsigned-byte 32) x p q))
           (when (/= x 0)
             (dec-id-match q (sar x1 (:c k))
               (dec-id-match p (sar (add x2 (:c n)) (:c j))
-                (when (and (= j k) (dec-id-same-p x1 x) (dec-id-same-p x2 x) (< 0 k w) (= n (dec-id-mask (logand k 63))))
+                (when (and (= j k) (dec-id-same-p x1 x) (dec-id-same-p x2 x)
+                           (< 0 k w) (= n (dec-id-mask (logand k 63))))
                   (dec-id-give (quotient x k)))))))
         ;; the shift, and 1 when a negative dividend had a bit that went out
         (dec-id-match v (add (sar x (:c k)) c)
@@ -627,14 +644,16 @@
           (declare (type (unsigned-byte 32) b3 less))
           (when (and (= found 0) (dec-id-plain-block-p b3))
             (let* ((b2 (de-from (db-preds b3))) (b1 (if (= (db-npreds b2) 1) (de-from (db-preds b2)) 0))
-                   (r0 (dec-value-of (dec-arg v (if (= i 0) 1 0)))) (r1 (dec-value-of (dec-arg v (if (= i 2) 1 2)))) (clean t))
+                   (r0 (dec-value-of (dec-arg v (if (= i 0) 1 0)))) (r1 (dec-value-of (dec-arg v (if (= i 2) 1 2))))
+                   (clean t))
               (declare (type (unsigned-byte 32) b2 b1 r0 r1))
               (let ((x (db-first b2)))
                 (declare (type (unsigned-byte 32) x))
                 (loop (when (= x 0) (return))
                       (when (dec-op-effect-p (dv-op x)) (setq clean nil))
                       (setq x (dv-next x))))
-              (when (and (/= b1 0) clean (= (db-end b2) +dec-end-if+) (= (db-end b1) +dec-end-if+) (dec-id-same-p r0 r1))
+              (when (and (/= b1 0) clean (= (db-end b2) +dec-end-if+) (= (db-end b1) +dec-end-if+)
+                         (dec-id-same-p r0 r1))
                 (multiple-value-bind (x below) (dec-id-below-zero (dec-value-of (db-cond b1)))
                   (declare (type (unsigned-byte 32) x) (type (unsigned-byte 8) below))
                   (when (and (/= x 0) (= (if (= below 1) (db-s0 b1) (db-s1 b1)) b2)
@@ -844,9 +863,11 @@
             ((and (not (logbitp (1- w) n)) (< (dec-id-z x) w)) (dec-id-make mulhu w x (dec-id-k w n)))
             (t 0))))
   (dec-id-rule (udiv x (:c n))
-    (let ((k (dec-id-pow2 n))) (declare (type (unsigned-byte 8) k)) (if (= k 255) 0 (dec-id-make shr w x (dec-id-k w k)))))
+    (let ((k (dec-id-pow2 n))) (declare (type (unsigned-byte 8) k))
+      (if (= k 255) 0 (dec-id-make shr w x (dec-id-k w k)))))
   (dec-id-rule (udiv (shr x (:c k)) (:c n))
-    :when (and (/= n 0) (< k w) (<= (+ k (integer-length n)) w)) (dec-id-make udiv w x (dec-id-k w (ash n (logand k 63)))))
+    :when (and (/= n 0) (< k w) (<= (+ k (integer-length n)) w))
+    (dec-id-make udiv w x (dec-id-k w (ash n (logand k 63)))))
   (dec-id-rule (udiv (udiv x (:c m)) (:c n))
     :when (and (/= n 0) (/= m 0) (<= (+ (integer-length m) (integer-length n)) w))
     (dec-id-make udiv w x (dec-id-k w (wrap 64 (* m n)))))
@@ -899,7 +920,8 @@
   (dec-id-rule (or (or x (:c m)) (:c n)) (dec-id-make or w x (dec-id-k w (logior m n))))
   (dec-id-rule (or x x) x)
   (dec-id-rule (or x (not x)) (dec-id-k w #xFFFFFFFFFFFFFFFF))
-  (dec-id-rule (or (shl x (:c m)) (shr x (:c n))) :when (and (< 0 m w) (= (+ m n) w)) (dec-id-make rol w x (dec-id-k w m))))
+  (dec-id-rule (or (shl x (:c m)) (shr x (:c n))) :when (and (< 0 m w) (= (+ m n) w))
+    (dec-id-make rol w x (dec-id-k w m))))
 
 (define-dec-id-rules dec-id-xor "an exclusive or"
   (dec-id-rule (xor x (:c 0)) x)
@@ -1078,7 +1100,8 @@
         ((and (> k 1) (same-kind a) (same-kind b) (dec-id-is ext sext) (<= (dec-id-s a) k) (<= (dec-id-s b) k))
          (narrow k op))
         ((> w 32)
-         (let ((n (if (and (> w 64) (or (> (min (dec-id-s a) (dec-id-z a)) 32) (> (min (dec-id-s b) (dec-id-z b)) 32))) 64 32)))
+         (let ((n (if (and (> w 64) (or (> (min (dec-id-s a) (dec-id-z a)) 32) (> (min (dec-id-s b) (dec-id-z b)) 32)))
+                      64 32)))
            (declare (type (unsigned-byte 8) n))
            (cond ((not (dec-id-was-wide-p v n)) 0)
                  ((and (<= (dec-id-s a) n) (<= (dec-id-s b) n)) (narrow n op))
@@ -1106,7 +1129,8 @@
                (= (dv-imm (dv-b x)) (dec-id-cut n (dec-id-minus (dv-imm (dv-a (dv-b y)))))))))))
 
 (defun dec-id-less (v sign over op)
-  "V, which asks if SIGN (the sign of a difference) and OVER (that it overflowed) differ, as the compare OP; 0: it is none"
+  "V, which asks if SIGN (the sign of a difference) and OVER (that it overflowed) differ, as the compare OP; 0: it is
+   none"
   (declare (type (unsigned-byte 32) v sign over) (type (unsigned-byte 8) op))
   (let ((w (dv-width v)))
     (declare (type (unsigned-byte 8) w))
@@ -1206,7 +1230,8 @@
       ;; the sign of a product by a constant that has room for it, as the divisions ask for it
       (dec-id-rule (slt y (:c 0))
         (multiple-value-bind (x m negative s) (dec-id-sfloor y)
-          (declare (type (unsigned-byte 32) x) (type (unsigned-byte 72) m) (type (unsigned-byte 8) negative s) (ignore s))
+          (declare (type (unsigned-byte 32) x) (type (unsigned-byte 72) m) (type (unsigned-byte 8) negative s)
+                   (ignore s))
           (cond ((or (= x 0) (= m 0)) 0)
                 ((= negative 1) (dec-id-make slt w (dec-id-k (dv-width x) 0) x))
                 (t (dec-id-make slt w x (dec-id-k (dv-width x) 0))))))
@@ -1276,7 +1301,8 @@
     (dotimes (i (dv-c v))
       (let ((y (dec-arg v i)))
         (declare (type (unsigned-byte 32) y))
-        (cond ((= y v)) ((= x 0) (setq x y)) ((not (or (= x y) (and (dec-const-p x) (dec-id-same-p x y)))) (setq one nil)))))
+        (cond ((= y v)) ((= x 0) (setq x y))
+              ((not (or (= x y) (and (dec-const-p x) (dec-id-same-p x y)))) (setq one nil)))))
     (when (and one (/= x 0) (/= (dv-op x) (dop undef))) (dec-id-give x)))
   (when (<= w 64)
     (dec-id-give (dec-id-sdiv-pow2 v))
@@ -1295,7 +1321,8 @@
   (dec-id-rule (shl x (:c 0)) x)
   (when (dec-id-is v shr sar) (dec-id-give (dec-id-high-product v)))
   (dec-id-rule (and (shr x (:c j)) (:c 1)) (dec-id-carry v x j))
-  (when (and (dec-id-is v shr) (dec-const-p (dv-b v)) (<= (dec-id-z v) 1)) (dec-id-give (dec-id-carry v (dv-a v) (dv-imm (dv-b v)))))
+  (when (and (dec-id-is v shr) (dec-const-p (dv-b v)) (<= (dec-id-z v) 1))
+    (dec-id-give (dec-id-carry v (dv-a v) (dv-imm (dv-b v)))))
   (when (dec-id-is v zext sext concat copy bits) (dec-id-give (dec-id-ext v)))
   (when (dec-id-is v phi) (dec-id-give (dec-id-phi v))))
 
@@ -1418,7 +1445,8 @@
         ((dec-id-is v udiv urem) (if (and (<= (dec-id-z a) n) (<= (dec-id-z b) n)) (both (dv-op v) 0) 0))
         ;; not by -1: the quotient of the least number has a bit more
         ((dec-id-is v sdiv srem)
-         (if (and (<= (dec-id-s a) n) (<= (dec-id-s b) n) (dec-const-p b) (/= (dv-imm b) 0) (/= (dv-imm b) (dec-id-mask w)))
+         (if (and (<= (dec-id-s a) n) (<= (dec-id-s b) n) (dec-const-p b) (/= (dv-imm b) 0)
+                  (/= (dv-imm b) (dec-id-mask w)))
              (both (dv-op v) 1) 0))
         (t 0)))))
 
@@ -1519,14 +1547,12 @@
 (defun dec-id-demand-of (v)
   "what V, no load or store, reads of its operands, when D of V's own bits are read -> did an operand's grow?"
   (declare (type (unsigned-byte 32) v))
-  (let* ((op (dv-op v)) (w (dv-width v)) (d (aref *dec-id-d* v)) (h (aref *dec-id-dh* v)) (a (dv-a v)) (b (dv-b v)) (grew nil)
+  (let* ((op (dv-op v)) (w (dv-width v)) (d (aref *dec-id-d* v)) (h (aref *dec-id-dh* v)) (a (dv-a v)) (b (dv-b v))
+         (grew nil)
          (all #xFFFFFFFFFFFFFFFF) (k 255))
     (declare (type (unsigned-byte 8) op w h) (type (unsigned-byte 64) d all k) (type (unsigned-byte 32) a b))
     (when (and (= (aref *dec-op-args* op) 2) (dec-const-p b)) (setq k (dv-imm b)))
-    (flet ((ask (x bits high)
-             (declare (type (unsigned-byte 32) x) (type (unsigned-byte 64) bits) (type (unsigned-byte 8) high))
-             (when (dec-id-ask x bits high) (setq grew t))
-             nil))
+    (macrolet ((ask (x bits high) `(when (dec-id-ask ,x ,bits ,high) (setq grew t))))
       (cond
         ((dec-op-effect-p op)
          (when (and (= op (dop call)) (/= a 0)) (ask a all 1))
@@ -1536,14 +1562,16 @@
         (t
          (dec-id-case op
            ((add sub mul)
-            (let ((low (if (= h 1) all (dec-id-up-to d)))) (declare (type (unsigned-byte 64) low)) (ask a low h) (ask b low h)))
+            (let ((low (if (= h 1) all (dec-id-up-to d)))) (declare (type (unsigned-byte 64) low))
+              (ask a low h) (ask b low h)))
            (neg (ask a (if (= h 1) all (dec-id-up-to d)) h))
            ((not copy) (ask a d h))
            (xor (ask a d h) (ask b d h))
            (and (ask a (if (and (dec-const-p b) (<= w 64)) (logand d (dv-imm b)) d) h) (ask b d h))
            (or (ask a (if (and (dec-const-p b) (<= w 64)) (logandc2 d (dv-imm b)) d) h) (ask b d h))
            (shl (if (and (< k (min w 64)) (<= w 64)) (ask a (ash d (- (logand k 63))) 0) (ask a all 1)) (ask b all 1))
-           (shr (if (and (< k (min w 64)) (<= w 64)) (ask a (wrap 64 (ash d (logand k 63))) 0) (ask a all 1)) (ask b all 1))
+           (shr (if (and (< k (min w 64)) (<= w 64)) (ask a (wrap 64 (ash d (logand k 63))) 0) (ask a all 1))
+            (ask b all 1))
            (trunc (ask a d 0))
            (zext (ask a d 0))
            (sext (ask a (if (or (= h 1) (/= (logandc2 d (dec-id-mask (dv-width a))) 0)) all d) h))
@@ -1553,7 +1581,8 @@
     grew))
 
 (defun dec-id-demand ()
-  "the bits of each value that something reads, from the effects and the ends of blocks back; all, when that takes too long"
+  "the bits of each value that something reads, from the effects and the ends of blocks back; all, when that takes too
+   long"
   (loop for v of-type (unsigned-byte 32) from 1 to (dv-count) do (setf (aref *dec-id-d* v) 0 (aref *dec-id-dh* v) 0))
   (loop for b of-type (unsigned-byte 32) from 1 to (db-count)
         do (when (/= (db-cond b) 0) (dec-id-ask (db-cond b) #xFFFFFFFFFFFFFFFF 1)))
@@ -1653,6 +1682,33 @@
       (setq v (dv-next v))))
   nil)
 
+(defun dec-id-unreached ()
+  "the blocks that no way from the first comes to lose their values and their edges: a phi there may come to choose
+   itself"
+  (dotimes (i (1+ (db-count))) (setf (aref *dec-id-z* i) 0))
+  (let ((again t) (any nil))
+    (setf (aref *dec-id-z* 1) 1)
+    (loop
+      (unless again (return))
+      (setq again nil)
+      (loop for b of-type (unsigned-byte 32) from 1 to (db-count)
+            do (when (= (aref *dec-id-z* b) 1)
+                 (dotimes (k (dec-nsuccs b))
+                   (when (= (aref *dec-id-z* (dec-succ b k)) 0)
+                     (setf (aref *dec-id-z* (dec-succ b k)) 1) (setq again t))))))
+    (loop for b of-type (unsigned-byte 32) from 1 to (db-count)
+          do (when (= (aref *dec-id-z* b) 1)
+               (loop for i of-type (unsigned-byte 32) from (db-npreds b) downto 1
+                     do (when (= (aref *dec-id-z* (de-from (+ (db-preds b) (1- i)))) 0)
+                          (dec-id-drop-operand b (1- i))))))
+    (loop for b of-type (unsigned-byte 32) from 1 to (db-count)
+          do (when (and (= (aref *dec-id-z* b) 0) (or (/= (db-end b) 0) (/= (db-first b) 0)))
+               (setf (db-end b) 0 (db-cond b) 0 (db-s0 b) 0 (db-s1 b) 0 (db-s2 b) 0)
+               (loop (when (= (db-first b) 0) (return)) (dec-unlink (db-first b)))
+               (setq any t)))
+    (when any (dec-link-preds)))
+  nil)
+
 (defun dec-id-edge-place (b k)
   "the operand of the phis of the block after edge K of B that comes by it"
   (declare (type (unsigned-byte 32) b k))
@@ -1720,7 +1776,8 @@
                  (let ((x (dv-a c)))
                    (declare (type (unsigned-byte 32) x))
                    (if (or (dec-id-is c zext sext)
-                           (and (dec-id-is c ne) (dec-const-p (dv-b c)) (= (dv-imm (dv-b c)) 0) (dec-op-bool-p (dv-op x))))
+                           (and (dec-id-is c ne) (dec-const-p (dv-b c)) (= (dv-imm (dv-b c)) 0)
+                                (dec-op-bool-p (dv-op x))))
                        (setq c x *dec-id-changes* (1+ *dec-id-changes*))
                        (return))))
                (setf (db-cond b) c)
@@ -1731,12 +1788,14 @@
                (dec-id-match c (add x (:c n))
                  (when (= (db-cond b) c)
                    (dotimes (k (db-s1 b))
-                     (setf (dw-value (+ (db-s0 b) k)) (dec-id-cut (dv-width c) (wrap 64 (- (dw-value (+ (db-s0 b) k)) n)))))
+                     (setf (dw-value (+ (db-s0 b) k))
+                           (dec-id-cut (dv-width c) (wrap 64 (- (dw-value (+ (db-s0 b) k)) n)))))
                    (setf (db-cond b) x *dec-id-changes* (1+ *dec-id-changes*)))))))
   nil)
 
 (defun dec-idioms ()
   "the current function's values made plainer -> how many are left"
+  (dec-id-unreached)
   (let ((left (dec-settle)))
     (declare (type (unsigned-byte 32) left))
     (dotimes (turn 32)
@@ -1747,6 +1806,7 @@
       (dec-id-share)
       (setq left (dec-settle))
       (dec-id-blocks)
+      (dec-id-unreached)
       (setq left (dec-settle))
       (when (dec-full-p) (return))
       (when (< *dec-id-changes* 4)                ; the exact rules are nearly done: what is not read may go

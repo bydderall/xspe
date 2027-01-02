@@ -1,11 +1,11 @@
 ;;;; idiom.lisp - the decompiler's rewrites: each keeps its function's value, and what it makes of it.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; A case is an expression of the arguments a and b at a width W. It is computed here, before DEC-IDIOMS and after, by an
-;;;; evaluator of the vocabulary that shares nothing with the pass: for every value at 8 bits when it has one argument, for
-;;;; the values at the edges and some others when it has two and at 16, 32 and 64 bits. (setq *exhaustive* t) takes every
-;;;; pair at 8 bits. Then the divisions: what a compiler makes of x / d and x % d, for every d of 8 bits and some of the
-;;;; wider ones. Then functions at random.
+;;;; A case is an expression of the arguments a and b at a width W. It is computed here, before DEC-IDIOMS and after, by
+;;;; an evaluator of the vocabulary that shares nothing with the pass: for every value at 8 bits when it has one
+;;;; argument, for the values at the edges and some others when it has two and at 16, 32 and 64 bits. (setq *exhaustive*
+;;;; t) takes every pair at 8 bits. Then the divisions: what a compiler makes of x / d and x % d, for every d of 8 bits
+;;;; and some of the wider ones. Then functions at random.
 
 (in-package :core.dec)
 
@@ -21,7 +21,8 @@
 (defun put (v) (dec-append *here* v))
 
 (defun build (x w)
-  "the value of the expression X: N, a name, (let ((name x) ...) x), (:w N x) x at N bits, (:k N c), (op x ...) at W bits"
+  "the value of the expression X: N, a name, (let ((name x) ...) x), (:w N x) x at N bits, (:k N c), (op x ...) at W
+   bits"
   (cond ((integerp x) (dec-const w (ldb (byte 64 0) (ldb (byte w 0) x))))
         ((symbolp x) (or (cdr (assoc x *env*)) (error "no ~S" x)))
         ((eq (first x) :w) (build (third x) (second x)))
@@ -30,7 +31,8 @@
          (let ((*env* *env*))
            (dolist (b (second x)) (push (cons (first b) (build (second b) w)) *env*))
            (build (third x) w)))
-        ((member (first x) '(stack addr)) (put (dec-new-value (op-number (first x)) w 0 0 0 (ldb (byte 64 0) (second x)))))
+        ((member (first x) '(stack addr)) (put (dec-new-value (op-number (first x)) w 0 0 0
+                                                                   (ldb (byte 64 0) (second x)))))
         (t (let* ((op (op-number (first x))) (wa w) (args nil))
              ;; the operands of an operation that is not of one width only say theirs with :w
              (dolist (a (rest x)) (push (build a wa) args))
@@ -54,7 +56,8 @@
 
 (defun op-function (v)
   "the function of the operands' bits that V is"
-  (let* ((w (dv-width v)) (n (dec-nargs v)) (wa (if (> n 0) (dv-width (dec-arg v 0)) w)) (wb (if (> n 1) (dv-width (dec-arg v 1)) w))
+  (let* ((w (dv-width v)) (n (dec-nargs v)) (wa (if (> n 0) (dv-width (dec-arg v 0)) w))
+         (wb (if (> n 1) (dv-width (dec-arg v 1)) w))
          (mask (1- (ash 1 w))))
     (macrolet ((f1 (form) `(lambda (x y z) (declare (ignore y z) (ignorable x)) (logand mask ,form)))
                (f2 (form) `(lambda (x y z) (declare (ignore z)) (logand mask ,form)))
@@ -117,7 +120,8 @@
              (compute (v)
                (if (= (dec-nargs v) 0)
                    (leaf v args)
-                   (funcall (op-function v) (get-value (dec-arg v 0)) (if (> (dec-nargs v) 1) (get-value (dec-arg v 1)) 0)
+                   (funcall (op-function v) (get-value (dec-arg v 0))
+                            (if (> (dec-nargs v) 1) (get-value (dec-arg v 1)) 0)
                             (if (> (dec-nargs v) 2) (get-value (dec-arg v 2)) 0)))))
       (dotimes (steps 1000 (error "it does not end"))
         (let ((phis nil) (place 0))
@@ -146,17 +150,21 @@
       ((stack addr) (list name (dv-imm v)))
       (phi (list 'phi))
       (t (let ((x (cons name (loop for i below (dec-nargs v) collect (show (dec-arg v i))))))
-           (if (member name '(trunc zext sext)) (cons (intern (format nil "~A~D" name (dv-width v)) :core.dec) (rest x)) x))))))
+           (if (member name '(trunc zext sext)) (cons (intern (format nil "~A~D" name (dv-width v)) :core.dec)
+                                                      (rest x)) x))))))
 
 (defun edges (w)
   (remove-duplicates (mapcar (lambda (x) (ldb (byte w 0) x))
                              (list 0 1 2 3 7 8 -1 -2 -7 -8 100 (ash 1 (1- w)) (1- (ash 1 (1- w))) (1+ (ash 1 (1- w)))
-                                   (ash 1 (floor w 2)) (1- (ash 1 (floor w 2))) (ash -1 (floor w 2)) #x5A3C96F1D2784B0E))))
+                                   (ash 1 (floor w 2)) (1- (ash 1 (floor w 2))) (ash -1 (floor w 2))
+                                   #x5A3C96F1D2784B0E))))
 
 (defun samples (w two)
   (cond ((and (= w 8) (not two)) (coerce (loop for i below 256 collect (vector i 0)) 'vector))
-        ((and (= w 8) *exhaustive*) (coerce (loop for i below 65536 collect (vector (ldb (byte 8 0) i) (ash i -8))) 'vector))
-        (t (coerce (loop for x in (edges w) nconc (if two (loop for y in (edges w) collect (vector x y)) (list (vector x 0))))
+        ((and (= w 8) *exhaustive*) (coerce (loop for i below 65536 collect (vector (ldb (byte 8 0) i) (ash i -8)))
+                                            'vector))
+        (t (coerce (loop for x in (edges w) nconc (if two (loop for y in (edges w) collect (vector x y))
+                                                      (list (vector x 0))))
                    'vector))))
 
 (defun uses-b-deep-p (x) (if (consp x) (or (uses-b-deep-p (car x)) (uses-b-deep-p (cdr x))) (eq x 'b)))
@@ -177,7 +185,8 @@
     (show (db-cond *here*))))
 
 (defmacro rules (&rest rows)
-  "(NAME (WIDTHS) EXPRESSION): the expression, in which W is the width, and what it became at each width, once where that is the same"
+  "(NAME (WIDTHS) EXPRESSION): the expression, in which W is the width, and what it became at each width, once where
+   that is the same"
   `(progn
      ,@(loop for (name widths expr) in rows
              collect `(let ((last nil))
@@ -248,7 +257,8 @@
   '(let ((d (sub a 5))) (ne (slt d 0) (slt (and (xor a 5) (xor a d)) 0))))
  ("overflow by a wider sum" (32)
   '(let ((d (add (add a (not b)) 1))
-         (o (:w 32 (ne (:w 64 (sext (:w 32 (add (add a (not b)) 1)))) (:w 64 (add (add (sext a) (sext (:w 32 (not b)))) 1))))))
+         (o (:w 32 (ne (:w 64 (sext (:w 32 (add (add a (not b)) 1))))
+                       (:w 64 (add (add (sext a) (sext (:w 32 (not b)))) 1))))))
      (ne (slt d 0) o)))
  ("borrow of a wider difference" (32) '(trunc (:w 64 (and (shr (sub (zext a) (zext b)) 32) 1))))
  ("carry of a + ~b + 1" (32) '(trunc (:w 64 (and (shr (add (add (zext a) (zext (:w 32 (not b)))) 1) 32) 1))))
@@ -310,8 +320,12 @@
             (want (check "unsigned quotient" w q) `(udiv a ,(show (dec-const w d))) d 'udiv)
             (want (check "unsigned remainder" w `(sub a (mul ,q ,d))) `(urem a ,(show (dec-const w d))) d 'urem))
           (when (< d (ash 1 (1- w)))
-            (dotimes (fix 3) (want (check "signed quotient" w (signed-division d w fix)) `(sdiv a ,(show (dec-const w d))) d 'sdiv))
-            (want (check "signed remainder" w `(sub a (mul ,(signed-division d w 0) ,d))) `(srem a ,(show (dec-const w d))) d 'srem)
+            (dotimes (fix 3)
+              (want (check "signed quotient" w (signed-division d w fix)) `(sdiv a ,(show (dec-const w d)))
+                    d 'sdiv))
+            (want (check "signed remainder" w `(sub a (mul ,(signed-division d w 0) ,d)))
+                  `(srem a ,(show (dec-const w d)))
+                  d 'srem)
             (want (check "by a negative" w (signed-division (- d) w 0))
                   `(sdiv a ,(show (dec-const w (ldb (byte w 0) (- d))))) d 'neg)))))
     (format t "~D bits: ~D of ~D read back~%" w seen all)
@@ -358,7 +372,8 @@
 (defun branch-quotient (w)
   "x >= 0: x >> 3, else (x + 7) >> 3"
   (begin w)
-  (let* ((b1 *here*) (b2 (dec-new-block 4)) (b3 (dec-new-block 8)) (q (build '(sar a 3) w)) (c (build '(sle 0 a) w)) (r 0))
+  (let* ((b1 *here*) (b2 (dec-new-block 4)) (b3 (dec-new-block 8)) (q (build '(sar a 3) w)) (c (build '(sle 0 a) w))
+         (r 0))
     (branch b1 c b3 b2)
     (setq *here* b2 r (build '(sar (add a 7) 3) w))
     (jump b2 b3)
@@ -368,7 +383,8 @@
 (defun branch-remainder (w)
   "r = x & 7; x < 0 and r: r - 8"
   (begin w)
-  (let* ((b1 *here*) (b2 (dec-new-block 4)) (b3 (dec-new-block 8)) (b4 (dec-new-block 12)) (r (build '(and a 7) w)) (s 0))
+  (let* ((b1 *here*) (b2 (dec-new-block 4)) (b3 (dec-new-block 8)) (b4 (dec-new-block 12)) (r (build '(and a 7) w))
+         (s 0))
     (push (cons 'r r) *env*)
     (branch b1 (build '(sle 0 a) w) b4 b2)
     (setq *here* b2)
@@ -381,7 +397,8 @@
 (defun count-loop ()
   "a 64-bit register that counts in its low 32 bits: s = 0; for (i = 0; i < a; i++) s += i"
   (begin 64)
-  (let* ((b1 *here*) (b2 (dec-new-block 4)) (b3 (dec-new-block 8)) (n (build '(sext (:w 32 (zext (:w 4 (trunc a))))) 64))
+  (let* ((b1 *here*) (b2 (dec-new-block 4)) (b3 (dec-new-block 8))
+         (n (build '(sext (:w 32 (zext (:w 4 (trunc a))))) 64))
          (i 0) (s 0))
     (jump b1 b2)
     (setq i (phi-of b2 64 0 0) s (phi-of b2 64 0 0))
@@ -405,7 +422,8 @@
 ;;; ---- at random -------------------------------------------------------------------------------------------------
 
 (defvar *seed* 12345)
-(defun next-random (n) (setq *seed* (ldb (byte 64 0) (+ (* *seed* 6364136223846793005) 1442695040888963407))) (mod (ash *seed* -33) n))
+(defun next-random (n) (setq *seed* (ldb (byte 64 0) (+ (* *seed* 6364136223846793005) 1442695040888963407)))
+  (mod (ash *seed* -33) n))
 (defun pick (&rest xs) (nth (next-random (length xs)) xs))
 
 (defun any-expression (w depth)
