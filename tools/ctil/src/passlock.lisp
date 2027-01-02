@@ -18,10 +18,11 @@
 (defconstant +lc-pending+ 407)
 (defconstant +lc-never0+ 416) ; 64 slots: 416..479
 
-;; explicit Data-Oriented upper bounds (0 = invalid/empty sentinel)
-(defconstant +lk-fn-max+ 65536)
-(defconstant +lk-edge-max+ 262144)
-(defconstant +lk-scc-max+ 65536)
+;; explicit Data-Oriented upper bounds (0 = invalid/empty sentinel);
+;; defstore arenas live in ctil_valloc (demand-committed VA, 0 static .bss)
+(defconstant +lk-fn-max+ 131072)
+(defconstant +lk-edge-max+ 1048576)
+(defconstant +lk-scc-max+ 131072)
 (defconstant +lk-lfun-max+ 4096)
 (defconstant +lk-blk-max+ 4096)
 (defconstant +lk-tb-max+ 4096)
@@ -370,7 +371,8 @@
               (declare (type u32 id))
               (when (>= id +lk-fn-max+)
                 (err-str "out of memory in lock ") (err-sym (pass-cell +lc-lock+))
-                (err-str " :never reachability scan")
+                (err-str " :never reachability scan (") (err-int id)
+                (err-str " functions, max ") (err-int +lk-fn-max+) (err-str ")")
                 (err-die fsym))
               (setf (lk reach-nfn) id
                     (lkr rev-head id) 0
@@ -382,16 +384,22 @@
 (defun lock-reach-add-rev (callee caller)
   (declare (type u32 callee caller))
   (when (and (/= callee 0) (/= caller 0) (/= callee caller))
-    (let ((e (+ (lk reach-nedge) 1)))
-      (declare (type u32 e))
-      (when (>= e +lk-edge-max+)
-        (err-str "out of memory in lock ") (err-sym (pass-cell +lc-lock+))
-        (err-str " :never reachability scan")
-        (err-die +absent+))
-      (setf (lk reach-nedge) e
-            (lkr rev-to e) caller
-            (lkr rev-next e) (lkr rev-head callee)
-            (lkr rev-head callee) e)))
+    (let ((head (lkr rev-head callee)))
+      (declare (type u32 head))
+      ;; Each caller is scanned completely before the next pending function, so
+      ;; checking the head of rev-head[callee] deduplicates every (callee, caller) edge in O(1).
+      (unless (and (/= head 0) (= (lkr rev-to head) caller))
+        (let ((e (+ (lk reach-nedge) 1)))
+          (declare (type u32 e))
+          (when (>= e +lk-edge-max+)
+            (err-str "out of memory in lock ") (err-sym (pass-cell +lc-lock+))
+            (err-str " :never reachability scan (") (err-int e)
+            (err-str " edges, max ") (err-int +lk-edge-max+) (err-str ")")
+            (err-die +absent+))
+          (setf (lk reach-nedge) e
+                (lkr rev-to e) caller
+                (lkr rev-next e) head
+                (lkr rev-head callee) e)))))
   0)
 
 (defun lock-reach-scan-list (caller forms fenv depth)
