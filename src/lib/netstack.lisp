@@ -463,9 +463,10 @@
   "Allocate a fresh run-only host table slot (0..+VNET-MAX-HOSTS+-1)."
   (let ((id *vnet-host-n*))
     (declare (type u32 id))
-    (if (< id +vnet-max-hosts+)
-        (progn (setq *vnet-host-n* (1+ id)) id)
-        (1- +vnet-max-hosts+))))
+    (unless (< id +vnet-max-hosts+)
+      (error "vnet: more than ~D networks (+VNET-MAX-HOSTS+): no two may share host sockets" +vnet-max-hosts+))
+    (setq *vnet-host-n* (1+ id))
+    id))
 
 (defun vnet-host-open-sock (hid domain type proto)
   "Internal: open a socket on lib:net in run-only slot HID, counting opened/active."
@@ -828,22 +829,30 @@
     (setf (vnet-stack-guest-mac-valid s) 1))
   nil)
 
-(defun vnet-stack-configure (s net-ip netmask gw-ip lease-ip dns-ip b0 b1 b2 b3 b4 b5 has-uplink)
-  "Configure stack subnet, gateway, lease, DNS (0 for none), guest MAC and uplink presence."
-  (declare (type vnet-stack s)
-           (type u32 net-ip netmask gw-ip lease-ip dns-ip b0 b1 b2 b3 b4 b5 has-uplink))
+(defun vnet-stack-declare (s net-ip netmask gw-ip lease-ip dns-ip has-uplink)
+  "Set what the build declares of S: subnet, gateway, lease, DNS (0 for none) and uplink presence. None of it is the
+   machine's state, so a load sets it again."
+  (declare (type vnet-stack s) (type u32 net-ip netmask gw-ip lease-ip dns-ip has-uplink))
   (setf (vnet-stack-net-ip s) net-ip
         (vnet-stack-netmask s) netmask
         (vnet-stack-gw-ip s) gw-ip
         (vnet-stack-lease-ip s) lease-ip
         (vnet-stack-dns-ip s) dns-ip
         (aref *vnet-h-has-uplink* (stack-host-id s)) (if (/= has-uplink 0) 1 0))
-  (let ((gm (vnet-stack-gw-mac s))
-        (cm (vnet-stack-guest-mac s)))
-    (declare (type (simple-array u8 (6)) gm cm))
+  (let ((gm (vnet-stack-gw-mac s)))
+    (declare (type (simple-array u8 (6)) gm))
     ;; Deterministic locally-administered gateway MAC: 02:58:53:FF:00:<gw-host>
     (setf (aref gm 0) #x02 (aref gm 1) #x58 (aref gm 2) #x53
-          (aref gm 3) #xFF (aref gm 4) #x00 (aref gm 5) (logand gw-ip #xFF))
+          (aref gm 3) #xFF (aref gm 4) #x00 (aref gm 5) (logand gw-ip #xFF)))
+  nil)
+
+(defun vnet-stack-configure (s net-ip netmask gw-ip lease-ip dns-ip b0 b1 b2 b3 b4 b5 has-uplink)
+  "Configure stack subnet, gateway, lease, DNS (0 for none), guest MAC and uplink presence."
+  (declare (type vnet-stack s)
+           (type u32 net-ip netmask gw-ip lease-ip dns-ip b0 b1 b2 b3 b4 b5 has-uplink))
+  (vnet-stack-declare s net-ip netmask gw-ip lease-ip dns-ip has-uplink)
+  (let ((cm (vnet-stack-guest-mac s)))
+    (declare (type (simple-array u8 (6)) cm))
     (setf (aref cm 0) (logand b0 #xFF) (aref cm 1) (logand b1 #xFF)
           (aref cm 2) (logand b2 #xFF) (aref cm 3) (logand b3 #xFF)
           (aref cm 4) (logand b4 #xFF) (aref cm 5) (logand b5 #xFF))

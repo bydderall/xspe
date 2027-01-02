@@ -517,6 +517,7 @@
            (in-fn (vnet-sym pkg "~A-IN" sname))
            (tick-fn (vnet-sym pkg "~A-TICK" sname))
            (reset-fn (vnet-sym pkg "~A-RESET" sname))
+           (declare-fn (vnet-sym pkg "~A-DECLARE" sname))
            (before-load-fn (vnet-sym pkg "~A-BEFORE-LOAD" sname))
            (loaded-fn (vnet-sym pkg "~A-LOADED" sname))
            (fwd-fn (vnet-sym pkg "~A-FORWARD-ADD" sname))
@@ -573,9 +574,11 @@
          ,@(when has-card
              `((declaim (type vnet-card ,card-var))
                (defparameter ,card-var (make-vnet-card))))
+         ;; What may be reached is the build's, never a state file's: the node with the rules is in no state
          ,@(when has-allow
              `((declaim (type vnet-allow ,allow-var))
-               (defparameter ,allow-var (make-vnet-allow))))
+               (defparameter ,allow-var (make-vnet-allow))
+               (define-run-variables ,allow-var)))
          ,@(when has-stack
              `((declaim (type vnet-stack ,stack-var))
                (defparameter ,stack-var (make-vnet-stack))))
@@ -598,11 +601,9 @@
              `((defun ,uplink-acc ()
                  (,bind-host-fn)
                  ,uplink-var)))
-         (defun ,reset-fn ()
+         (defun ,declare-fn ()
+           "set what the build declares of the network: at a reset, and again after a load"
            ,@(when has-host `((,bind-host-fn)))
-           ,@(when has-card
-               `((vnet-card-reset ,card-var)
-                 (vnet-card-configure ,card-var ,@mac)))
            ,@(when has-allow
                `((vnet-allow-reset ,allow-var)
                  (vnet-allow-configure ,allow-var ,gw-ip)
@@ -611,6 +612,14 @@
                              `(vnet-allow-add-rule ,allow-var ,(first r) ,(second r) ,(third r)
                                                    ,(fourth r) ,(fifth r)))
                            allow-rules)))
+           ,@(when has-stack
+               `((vnet-stack-declare ,stack-var ,net-ip ,netmask ,gw-ip ,lease-ip ,dns-ip ,(if has-uplink 1 0))))
+           nil)
+         (defun ,reset-fn ()
+           (,declare-fn)
+           ,@(when has-card
+               `((vnet-card-reset ,card-var)
+                 (vnet-card-configure ,card-var ,@mac)))
            ,@(when has-stack
                `((vnet-stack-reset ,stack-var)
                  (vnet-stack-configure ,stack-var ,net-ip ,netmask ,gw-ip ,lease-ip ,dns-ip
@@ -629,10 +638,8 @@
                    (vnet-host-close-all ,host-id-var))))
            nil)
          (defun ,loaded-fn ()
-           ,@(when has-host `((,bind-host-fn)))
-           ,@(when has-stack
-               `((vnet-stack-set-uplink ,stack-var ,(if has-uplink 1 0))
-                 (vnet-stack-loaded ,stack-var)))
+           (,declare-fn)
+           ,@(when has-stack `((vnet-stack-loaded ,stack-var)))
            nil)
          (defun ,fwd-fn (host-port guest-port)
            (declare (type u32 host-port guest-port) (ignorable host-port guest-port))

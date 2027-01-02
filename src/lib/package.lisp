@@ -364,7 +364,7 @@
     #:vnet-stack-dhcp-offers #:vnet-stack-dhcp-acks #:vnet-stack-dhcp-naks
     #:vnet-stack-tcp-opened #:vnet-stack-tcp-retransmits #:vnet-stack-udp-opened
     #:vnet-stack-fwd-accepted #:vnet-stack-dropped
-    #:vnet-stack-configure #:vnet-stack-reset #:vnet-stack-clear-forwards #:vnet-stack-forward-add
+    #:vnet-stack-configure #:vnet-stack-declare #:vnet-stack-reset #:vnet-stack-clear-forwards #:vnet-stack-forward-add
     #:vnet-stack-before-load #:vnet-stack-loaded #:vnet-stack-out #:vnet-stack-in #:vnet-stack-tick
     ;; VNet card/allow nodes, DEFVNET and DEFNET-PORT (vnet.lisp)
     #:vnet-card #:make-vnet-card #:vnet-card-mac #:vnet-card-link

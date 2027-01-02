@@ -159,6 +159,13 @@ ok host close sent FIN+ACK
 ok TCP slot in FIN-WAIT
 ok FIN-WAIT idle timeout freed slot
 ok loaded sends TCP RST for active conn
+ok the allow node is in no state
+ok loaded keeps the one declared rule
+ok loaded allows the declared port
+ok loaded sets the declared gateway
+ok loaded sets the declared netmask
+ok a port of the file's rule is refused
+ok and no socket was opened for it
 ok tcp-sock table in *ctil-state-run*
 ok udp-sock table in *ctil-state-run*
 ok fwd-sock table in *ctil-state-run*

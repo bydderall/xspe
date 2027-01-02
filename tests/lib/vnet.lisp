@@ -958,10 +958,36 @@
       (net-close cli1)
       (net-close bystander))))
 
+(defun run-loaded-rules-tests ()
+  "a state file's own allow rules: none of them counts after the load, and neither do its addresses"
+  (rule-net-reset)
+  (let ((opened (vnet-stack-uplink-opened *rule-net-stack*)))
+    (check "the allow node is in no state" (not (null (member '*rule-net-allow* *ctil-state-run*))) t)
+    (rule-net-before-load)
+    ;; as from a file: any address and port, a count past the table's end, another gateway
+    (vnet-allow-add-rule *rule-net-allow* 0 0 0 0 65535)
+    (setf (vnet-allow-rule-count *rule-net-allow*) 40
+          (vnet-stack-gw-ip *rule-net-stack*) #x7F000001
+          (vnet-stack-netmask *rule-net-stack*) 0)
+    (rule-net-loaded)
+    (check "loaded keeps the one declared rule" (vnet-allow-rule-count *rule-net-allow*) 1)
+    (check "loaded allows the declared port"
+           (let ((n (make-tcp-pkt-wnd #x0A00020F 40001 #x7F000001 18082 1000 0 +tcp-syn+ 8192 0)))
+             (vnet-allow-out *rule-net-allow* *pkt* n))
+           1)
+    (check "loaded sets the declared gateway" (vnet-stack-gw-ip *rule-net-stack*) #x0A000202)
+    (check "loaded sets the declared netmask" (vnet-stack-netmask *rule-net-stack*) #xFFFFFF00)
+    (let ((refused (vnet-allow-refused *rule-net-allow*))
+          (n (make-tcp-pkt-wnd #x0A00020F 40000 #x7F000001 18083 1000 0 +tcp-syn+ 8192 0)))
+      (rule-net-out *pkt* n)
+      (check "a port of the file's rule is refused" (vnet-allow-refused *rule-net-allow*) (+ refused 1))
+      (check "and no socket was opened for it" (vnet-stack-uplink-opened *rule-net-stack*) opened))))
+
 (run-closed-and-dhcp-fragment-tests)
 (run-uplink-choke-and-udp-source-tests)
 (run-tcp-window-rtx-and-1mib-tests)
 (run-tcp-retransmit-synrcvd-wnd-tests)
 (run-inbound-timeout-and-throttle-tests)
+(run-loaded-rules-tests)
 (run-save-state-vnet-tests)
 (run-port-ring-and-rx-filter-tests)
