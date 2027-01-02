@@ -166,7 +166,7 @@
     (cond ((< m 0) +status-invalid-parameter+)
           ((< len 8) +status-info-length-mismatch+)
           (t (mem-write 64 buf (+ +unixlib-base+ m) :le)
-             (when (/= res 0) (mem-write 64 res 8 :le))
+             (when (/= res 0) (nt-set-ptr res 8))
              0))))
 
 (defmacro define-win32-unix-dispatch ()

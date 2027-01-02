@@ -8,6 +8,11 @@
 
 (in-package :os.win32)
 
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (unless (= (isa.cil:cil-ptr-bytes) (nt-word-bytes))
+    (error "CIL model pointer width (~D bytes) does not match NT word width (~D bytes)"
+           (isa.cil:cil-ptr-bytes) (nt-word-bytes))))
+
 (defun mc-tables-reset ()
   (setq *mc-rv-n* 0 *mc-in* 0 *mc-in-sp* 0 *mc-na* 0 *mc-na-n* 0)
   (dotimes (i +mc-thunks+) (setf (aref *mc-rv-kind* i) 0 (aref *mc-rv-mth* i) 0 (aref *mc-rv-root* i) 0))

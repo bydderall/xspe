@@ -35,6 +35,9 @@ elseif(XSPE_NT_ISA STREQUAL "isa.i386")
     # Windows programs of the last twenty years use SSE2: the one IA-32 model that has it
     xspe_machine_models(i386 qemu64)
 endif()
+if(XSPE_NT_WORD EQUAL 32)
+    xspe_machine_models(cil net8w32)
+endif()
 # the Direct3D 12 model: a base one, a feature level of Windows' D3D12 (model/fl12_0, fl12_1, fl12_2), never the
 # Xbox's D3D12.X (xs12); src/isa/dx12/files.cmake reads it from the cache
 if(NOT DEFINED CACHE{XSPE_DX12_MODEL})

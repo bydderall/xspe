@@ -119,7 +119,9 @@
             a
             (progn
               (setq i (ash g -5)
-                    w (logand (rd32 (+ *gc-starts* (* 4 i))) (wrap 32 (- (ash 2 (logand g 31)) 1))))
+                    w (logand (rd32 (+ *gc-starts* (* 4 i)))
+                              (let ((bit (wrap 32 (ash 1 (logand g 31)))))
+                                (logior bit (wrap 32 (- bit 1))))))
               (loop while (and (= w 0) (> i 0)) do
                 (setq i (- i 1) w (rd32 (+ *gc-starts* (* 4 i)))))
               (if (= w 0)
@@ -369,8 +371,9 @@ are in its slots and its pins"
 (defun gc-new (cpu type bytes len)
   "a zeroed object of BYTES with its header -> its address, or 0 when the heap is full even after a collection"
   (declare (type cil cpu) (type u32 type len) (type u64 bytes))
-  (when (or (= *gc-base* 0) (> bytes (- *gc-end* *gc-base*))) (return-from gc-new 0))
+  (when (or (= *gc-base* 0) (< bytes +obj-header+) (> bytes (- *gc-end* *gc-base*))) (return-from gc-new 0))
   (lets ((n u32 (wrap 32 (align-up bytes 16))) (a u32 0))
+    (when (or (= n 0) (> n (- *gc-end* *gc-base*))) (return-from gc-new 0))
     (setq a (gc-take n))
     (when (and (= a 0) (= *gc-busy* 0))
       (clr-collect cpu)
@@ -425,7 +428,7 @@ are in its slots and its pins"
   (declare (type u32 at end))
   (let ((tables (+ (* 4 +gc-stack+) (* 4 +fin-max+) (* 8 +han-max+) (* 4 +pin-max+ 256))))
     (declare (type u32 tables))
-    (when (< end (+ at tables +gc-min+)) (return-from gc-start 0))
+    (when (or (<= end at) (< (- end at) (+ tables +gc-min+))) (return-from gc-start 0))
     (setq *gc-stack* at
           *fin-list* (w+ *gc-stack* (* 4 +gc-stack+))
           *han-table* (w+ *fin-list* (* 4 +fin-max+))

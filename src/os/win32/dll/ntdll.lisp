@@ -2325,8 +2325,8 @@
            (exc-raise-nt rec ctx 1))
           (t
            ;; Invoke registered VEH handlers in priority order with EXCEPTION_POINTERS {rec, ctx}
-           (mem-write 64 ep rec :le)
-           (mem-write 64 (+ ep 8) ctx :le)
+           (nt-set-ptr ep rec)
+           (nt-set-ptr (+ ep (nt-fact-word-bytes)) ctx)
            (dotimes (i *w32-veh-count*)
              (let ((slot (aref *w32-veh-order* i)))
                (declare (type u32 slot))
@@ -2344,7 +2344,7 @@
                  (context-load ctx))))
            (when (= handled 0)
              (say 0 "win32: unhandled exception " (hex (mem-read 32 rec :le) 8)
-                  " at " (hex (mem-read 64 (+ rec #x10) :le) 8))
+                  " at " (hex (nt-ptr (+ rec (nt-at :record :address))) 8))
              (setq *exit-code* (mem-read 32 rec :le) *cpu-stopped* 1))))
     (when (> *w32-exc-depth* 0) (setq *w32-exc-depth* (- *w32-exc-depth* 1))))
   nil)
@@ -2356,10 +2356,10 @@
   (let* ((depth (logand *w32-exc-depth* 7))
          (rec (+ +buf-base+ #xE0000 (* depth #x800))))
     (declare (type u32 depth) (type u64 rec))
-    (guest-zero rec #x98)
+    (guest-zero rec (nt-at :record :end))
     (mem-write 32 rec (wrap 32 status) :le)
     (mem-write 32 (+ rec 4) 1 :le) ; EXCEPTION_NONCONTINUABLE
-    (mem-write 64 (+ rec #x10) (cpu-return-address) :le)
+    (nt-set-ptr (+ rec (nt-at :record :address)) (cpu-return-address))
     (w32-raise-exception-rec rec)))
 
 (defwin32-stdcall "RtlEncodePointer" :ret :addr :args ((ptr :addr))

@@ -61,4 +61,10 @@
   (clr-root-remove +root-slot+)
   (chk= "marked-still" (txt (rd-ref (+ keep 8))) "kept"))
 
+;; guard zero/sub-header allocations and u32 wrap in gc-start
+(chk= "gc-new-zero" (gc-new *cpu* 0 0 0) 0)
+(chk= "gc-new-subhdr" (gc-new *cpu* 0 (- +obj-header+ 1) 0) 0)
+(chk= "gc-start-wrap" (gc-start #xFFFF0000 #xFFFFFFFF) 0)
+(chk= "gc-start-inverted" (gc-start #x200000 #x100000) 0)
+
 (chk-done "clr_object")
