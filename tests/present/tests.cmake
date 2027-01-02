@@ -183,7 +183,7 @@ xspe_eval_test(present_nx_pbuf_vb_ib ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_VK} ${XSP
 xspe_eval_test(present_kept ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${PROJECT_SOURCE_DIR}/src/core/gfx/flatwatch.lisp
     ${PROJECT_SOURCE_DIR}/src/core/gfx/kept.lisp ${present_t}/kept.lisp)
 # deferred LOAD_OP_CLEAR target visibility, pr-sampled reset, skip clearing, and present-pass fast-path count sync
-xspe_eval_test(present_deferclear ${XSPE_CORE} ${present_t}/deferclearfmt.lisp ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT}
+xspe_eval_test(present_deferclear ${XSPE_CORE} ${present_t}/deferclearfmt.lisp ${XSPE_SPIRV} ${XSPE_VK_PINNED} ${XSPE_PRESENT}
     ${present_t}/deferclear.lisp)
 # PR 10 Vulkan hazard-driven barriers (:vk-pages bufplan-barrier, sx write classification, pre-pass barrier trace)
 xspe_eval_test(present_vk_barriers ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_VK_PINNED} ${XSPE_PRESENT} ${present_t}/vk_barriers.lisp)

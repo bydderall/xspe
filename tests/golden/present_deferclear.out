@@ -1,3 +1,4 @@
+present: depth attachments: VK_FORMAT_D24_UNORM_S8_UINT, the first the device has of the spec's "one of" (VK_FORMAT_D24_UNORM_S8_UINT, VK_FORMAT_D32_SFLOAT_S8_UINT)
 ok present-open
 ok colour's clear makes no depth image
 ok the clear of both makes it
