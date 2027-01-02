@@ -1631,13 +1631,18 @@
   (declare (type (unsigned-byte 32) size))
   (cond ((logtest size 1) 1) ((logtest size 2) 2) ((logtest size 4) 4) (t 8)))
 
-(defun dec-ty-align-of (o)
-  "the alignment of a structure of the object O, as far as its own cells tell; 4 for what is in others"
-  (declare (type (unsigned-byte 32) o))
+(defun dec-ty-align-in (o depth)
+  (declare (type (unsigned-byte 32) o) (type (unsigned-byte 8) depth))
   (let ((c (tn-first o)) (a 1))
     (declare (type (unsigned-byte 32) c a))
-    (loop (when (= c 0) (return a))
-          (setq a (max a (if (/= (tc-size c) 0) (dec-ty-align (tc-size c)) 4)) c (tc-next c)))))
+    (loop
+      (when (= c 0) (return a))
+      (setq a (max a (cond ((/= (tc-size c) 0) (dec-ty-align (tc-size c)))
+                           ((< depth 5) (dec-ty-align-in (dec-ty-find (tc-node c)) (1+ depth)))
+                           (t 4)))
+            c (tc-next c)))))
+
+(defun dec-ty-align-of (o) "the alignment of a structure of the object O" (declare (type (unsigned-byte 32) o)) (dec-ty-align-in o 0))
 
 (defun dec-ty-size-of (ty)
   "the bytes of the type TY, which may be a structure whose members are not made yet"
@@ -1657,8 +1662,9 @@
     (dotimes (i n)
       (let* ((c (aref *dec-ty-row* i)) (at (tc-offset c)) (ty 0) (size (tc-size c)) (next 0) (in (dec-ty-find (tc-node c))))
         (declare (type (unsigned-byte 32) c at ty size next in))
-        ;; an object that has this one in it can only be a mistake
-        (when (and (>= at end) (or (/= size 0) (not (dec-ty-holds-p in o 0))))
+        ;; an object that has this one in it can only be a mistake, and C has no member where its alignment is not
+        (when (and (>= at end) (or (/= size 0) (not (dec-ty-holds-p in o 0)))
+                   (= 0 (mod at (if (/= size 0) (dec-ty-align size) (dec-ty-align-of in)))))
           (loop for k of-type (unsigned-byte 32) from (1+ i) below n
                 do (when (>= (tc-offset (aref *dec-ty-row* k)) (+ at (max 1 (tc-stride c))))
                      (setq next (tc-offset (aref *dec-ty-row* k)))
@@ -1676,7 +1682,7 @@
                (setq size (wrap 32 (* (max len 1) (tc-stride c))) align (max align (dec-ty-align (tc-stride c)))
                      ty (dec-ty-make +dec-ty-array+ (wrap 32 (* len (tc-stride c))) ty len))))
             ((= size 0)
-             (setq size (dec-ty-size-of ty) align (max align (if (= size 0) 1 (dec-ty-align (logior 4 size)))))
+             (setq size (dec-ty-size-of ty) align (max align (dec-ty-align-of in)))
              ;; only its address is known: the bytes up to the next one
              (when (= size 0)
                (setq size (if (> next at) (min 65536 (- next at)) 1)
