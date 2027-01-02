@@ -140,6 +140,7 @@
                  ((and (or (= op (dop add)) (= op (dop sub)) (= op (dop and)) (= op (dop or)) (= op (dop xor)))
                        (>= w 8))
                   (dec-mk op w (dec-mk-fit w a 0) (dec-mk-fit w (dv-b x) 0)))
+                 ((and (= op (dop shl)) (dec-const-p (dv-b x)) (>= (dv-imm (dv-b x)) w)) (dec-k w 0))
                  (t (dec-vn-value (dop trunc) w x 0 0 0))))
           ((= op (dop zext)) (dec-vn-value (dop zext) w a 0 0 0))
           ((and (= op (dop sext)) (= signed 1)) (dec-vn-value (dop sext) w a 0 0 0))
@@ -203,6 +204,19 @@
            (dv-a hi))
           (t (dec-vn-value (dop concat) w hi lo 0 0)))))
 
+(defun dec-single-of (x)
+  "the single that the double X is for certain, or 0"
+  (declare (type (unsigned-byte 32) x))
+  (cond ((and (= (dv-op x) (dop ftof)) (= (dv-width (dv-a x)) 32)) (dv-a x))
+        ((dec-const-p x)
+         (let* ((v (dv-imm x)) (e (ldb (byte 11 52) v)) (s (logior (ash (ldb (byte 1 63) v) 31) (ldb (byte 23 29) v))))
+           (declare (type (unsigned-byte 64) v e s))
+           (cond ((/= (ldb (byte 29 0) v) 0) 0)
+                 ((and (= e 0) (= (ldb (byte 52 0) v) 0)) (dec-k 32 s))
+                 ((and (> e 896) (< e 1151)) (dec-k 32 (logior s (ash (- e 896) 23))))
+                 (t 0))))
+        (t 0)))
+
 (defun dec-mk-1 (op w x)
   "OP of one operand"
   (declare (type (unsigned-byte 8) op w) (type (unsigned-byte 32) x))
@@ -210,6 +224,12 @@
         ((and (= op (dop neg)) (dec-const-p x)) (dec-k w (wrap 64 (- (dv-imm x)))))
         ((and (= op (dop not)) (dec-const-p x)) (dec-k w (wrap 64 (lognot (dv-imm x)))))
         ((and (or (= op (dop neg)) (= op (dop not)) (= op (dop fneg))) (= (dv-op x) op)) (dv-a x))
+        ;; a sum, product or quotient of two singles made in double and rounded: the single operation [FIGUEROA95]
+        ((and (= op (dop ftof)) (= w 32) (= (dv-width x) 64)
+              (or (= (dv-op x) (dop fadd)) (= (dv-op x) (dop fsub)) (= (dv-op x) (dop fmul)) (= (dv-op x) (dop fdiv)))
+              (/= (dec-single-of (dv-a x)) 0) (/= (dec-single-of (dv-b x)) 0))
+         (dec-mk (dv-op x) 32 (dec-single-of (dv-a x)) (dec-single-of (dv-b x))))
+        ((and (= op (dop ftof)) (= w 32) (= (dv-width x) 64) (/= (dec-single-of x) 0)) (dec-single-of x))
         ;; a float rounded to an integral one, in the way the DV-IMM of a FTOF of one width says, then made an integer
         ((and (or (= op (dop ftoi)) (= op (dop ftou))) (= (dv-op x) (dop ftof)) (= (dv-width x) (dv-width (dv-a x))))
          (dec-vn-value op w (dv-a x) 0 0 (dv-imm x)))
@@ -227,6 +247,8 @@
         (when (and (= r 0) (or (and (= (dv-a e) x) (= (dv-b e) y)) (and (= (dv-a e) y) (= (dv-b e) x))))
           (cond ((and (= op (dop and)) (= (dv-op e) (dop ne)) (or (= o (dop sle)) (= o (dop ule))))
                  (setq r (dec-vn-value (if (= o (dop sle)) (dop slt) (dop ult)) 1 x y 0 0)))
+                ((and (= op (dop or)) (= (dv-op e) o) (/= (dv-a e) x) (or (= o (dop slt)) (= o (dop ult))))
+                 (setq r (dec-vn-value (dop ne) 1 x y 0 0)))
                 ((and (= op (dop or)) (= (dv-op e) (dop eq)) (or (= o (dop slt)) (= o (dop ult))))
                  (setq r (dec-vn-value (if (= o (dop slt)) (dop sle) (dop ule)) 1 x y 0 0)))))))
     r))
@@ -287,6 +309,15 @@
         ((and (= ib 0) (or (= op (dop and)) (= op (dop mul)))) b)
         ((and (= ib 1) (or (= op (dop mul)) (= op (dop udiv)) (= op (dop sdiv)))) a)
         ((and (= ib m) (= op (dop and))) a)
+        ;; shifted out
+        ((and (>= ib n) (or (= op (dop shl)) (= op (dop shr)))) (dec-k w 0))
+        ;; turned and masked: a shift, where the mask keeps none of the bits that came round
+        ((and (= op (dop and)) (= oa (dop rol)) (dec-const-p (dv-b a)) (/= (dec-rol-shift w (dv-imm (dv-b a)) ib) 0))
+         (let ((k (dv-imm (dv-b a))))
+           (declare (type (unsigned-byte 64) k))
+           (if (= (dec-rol-shift w k ib) 1)
+               (dec-mk (dop and) w (dec-mk (dop shl) w (dv-a a) (dec-k w k)) (dec-k w (logior ib (dec-mask k))))
+               (dec-mk (dop and) w (dec-mk (dop shr) w (dv-a a) (dec-k w (- w k))) (dec-k w (logior ib (logxor m (dec-mask k))))))))
         ((and (= ib m) (= op (dop or))) b)
         ((and (= ib m) (= op (dop xor))) (if (= n 1) (dec-not-value a) (dec-mk-1 (dop not) w a)))
         ((= op (dop sub)) (dec-mk (dop add) w a (dec-k w (wrap 64 (- ib)))))
@@ -322,6 +353,23 @@
            (cond ((= p q) (dec-k 1 p)) ((= p 1) (dv-a a)) (t (dec-not-value (dv-a a))))))
         (t (dec-vn-value op w a b 0 0))))))
 
+(defun dec-ordered-p (y a b)
+  "1 if Y is a compare of A and B that a NaN makes false, or 0"
+  (declare (type (unsigned-byte 32) y a b))
+  (if (and (or (= (dv-op y) (dop feq)) (= (dv-op y) (dop flt)) (= (dv-op y) (dop fle)))
+           (or (and (= (dv-a y) a) (= (dv-b y) b)) (and (= (dv-a y) b) (= (dv-b y) a))))
+      1 0))
+
+(defun dec-nan-p (w v)
+  "are V the bits of a NaN, of 32 or 64?"
+  (declare (type (unsigned-byte 8) w) (type (unsigned-byte 64) v))
+  (if (= w 64) (> (logand v #x7FFFFFFFFFFFFFFF) #x7FF0000000000000) (> (logand v #x7FFFFFFF) #x7F800000)))
+
+(defun dec-rol-shift (w k mask)
+  "what turning W bits left by K and then masking is: 1 a shift left by K, 2 a shift right by W - K, 0 neither"
+  (declare (type (unsigned-byte 8) w) (type (unsigned-byte 64) k mask))
+  (cond ((or (= k 0) (>= k w)) 0) ((= (logand mask (dec-mask k)) 0) 1) ((= (logandc2 mask (dec-mask k)) 0) 2) (t 0)))
+
 (defun dec-mk-select (w c x y)
   "C, a bit: X when it is 1, else Y"
   (declare (type (unsigned-byte 8) w) (type (unsigned-byte 32) c x y))
@@ -333,4 +381,8 @@
         ;; a choice inside a choice on the same bit
         ((and (= (dv-op x) (dop select)) (= (dv-a x) c)) (dec-mk-select w c (dv-b x) y))
         ((and (= (dv-op y) (dop select)) (= (dv-a y) c)) (dec-mk-select w c x (dv-c y)))
+        ;; a compare is false for a NaN: no test for one is needed, and an operation on floats makes its own
+        ((and (= (dv-op c) (dop funord)) (dec-const-p x) (= (dv-imm x) 0) (/= (dec-ordered-p y (dv-a c) (dv-b c)) 0)) y)
+        ((and (= (dv-op c) (dop feq)) (dec-const-p x) (= (dv-imm x) 0) (= (dv-op y) (dop flt)) (/= (dec-ordered-p y (dv-a c) (dv-b c)) 0)) y)
+        ((and (>= w 32) (dec-const-p x) (dec-nan-p w (dv-imm x)) (or (= (dv-op y) (dop fdiv)) (= (dv-op y) (dop fmul)) (= (dv-op y) (dop ftof)))) y)
         (t (dec-vn-value (dop select) w c x y 0))))

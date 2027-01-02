@@ -13,6 +13,7 @@
 ;;;;   - an instruction does not trap: where one side of a test only raises an exception, the other is what happens;
 ;;;;   - the operands of a float operation are numbers, no NaN or subnormal one that the processor treats apart, and nothing
 ;;;;     reads the sticky exception flags;
+;;;;   - an operand that an instruction rounds to fewer bits of fraction first has no more than those;
 ;;;;   - a float of half a register's width leaves nothing in the other half;
 ;;;;   - an address that the description translates (DEFINE-GUEST-ADDRESS-MAP) is the address the program means;
 ;;;;   - a function keeps the registers that its convention (DEFABI) says it keeps.
@@ -230,6 +231,8 @@
          (let ((r (lf-nat (second x))) (k (lf-nat (third x))))
            (when (or (> (cdr k) 128) (< (car k) -128)) (lf-no "shift" x))
            (lf-range-ash r k)))
+        ((lf-narrowed x) (lf-full 32))
+        ((lf-is (car x) "UNDEFINED") (lf-full (lf-const (second x))))
         ((and (lf-in (car x) '("IF")) (lf-never-p (second x))) (lf-nat (fourth x)))
         ((lf-in (car x) '("IF"))
          (let ((a (lf-nat (third x))) (b (lf-nat (fourth x)))) (cons (min (car a) (car b)) (max (cdr a) (cdr b)))))
@@ -324,6 +327,7 @@
                          (lf-read f i w))
                      (if (and (not known) (> n 64)) (max w (getf f :unit)) n) w nil))))
         ((lf-address-map x) (lf-tr (lf-address-map x) w))
+        ((lf-rounded x) (lf-tr (lf-rounded x) w))
         ((lf-in (car x) *lf-tests*) (lf-fit (lf-test x) 1 w nil))
         ((lf-in (car x) *lf-apart*) `(dec-k ,w 0))
         ((lf-is (car x) "B2I") (lf-fit (lf-test (second x)) 1 w nil))
@@ -398,6 +402,8 @@
            (reduce (lambda (a b) `(dec-mk (dop ,op) ,w ,a ,b)) (mapcar (lambda (y) (lf-tr y w)) (cdr x)))))
         ((lf-is (car x) "1+") (lf-tr `(+ ,(second x) 1) w))
         ((lf-is (car x) "1-") (lf-tr `(- ,(second x) 1) w))
+        ((lf-is (car x) "UNDEFINED") `(dec-vn-value (dop undef) ,w 0 0 0 0))
+        ((lf-narrowed x) (lf-fit `(dec-vn-value (dop ftof) 32 ,(lf-tr (lf-narrowed x) 64) 0 0 0) 32 w nil))
         ((lf-is (car x) "-")
          (if (cddr x)
              (reduce (lambda (a b) `(dec-mk (dop sub) ,w ,a ,b)) (mapcar (lambda (y) (lf-tr y w)) (cdr x)))
@@ -489,7 +495,7 @@
   (defun lf-apart-p (x)
     "does the test X on the bits of a float tell a NaN or a subnormal one from the numbers? It is false for 0, the least and
      the greatest normal number, 1, infinity and a few between, of either sign"
-    (let* ((x (lf-with-fields x)) (names (and (consp x) (lf-in (car x) *lf-tests*) (lf-bits-p x) (lf-names-in x)))
+    (let* ((x (lf-with-fields x)) (names (and (consp x) (or (lf-in (car x) '("AND" "OR")) (lf-in (car x) *lf-tests*)) (lf-bits-p x) (lf-names-in x)))
            (w (and names (null (cdr names)) (cdr (assoc (car names) *lf-floats*)))))
       (when w
         (let* ((frac (ecase w (16 10) (32 23) (64 52))) (one (ash (1- (ash 1 (- w frac 2))) frac)) (inf (ash (1- (ash 1 (- w frac 1))) frac))
@@ -498,16 +504,48 @@
           (loop for s in samples
                 never (or (eval (subst s (car names) test)) (eval (subst (logior s (ash 1 (1- w))) (car names) test))))))))
 
+  (defun lf-rounded (x)
+    "the float variable that X rounds to fewer bits of fraction, a sum of its high bits and the bit below them; or nil. An
+     instruction that does so to an operand is one on narrower floats, and the operand is one already"
+    (when (and (consp x) (lf-is (car x) "+") (= (length x) 3) (every (lambda (y) (and (consp y) (lf-is (car y) "LOGAND") (= (length y) 3))) (cdr x)))
+      (destructuring-bind (a high) (cdr (second x))
+        (let* ((b (second (third x))) (low (third (third x))) (w (and (eq a b) (symbolp a) (cdr (assoc a *lf-floats*)))) (high (lf-const high)) (low (lf-const low)))
+          (when (and w high low (> low 0) (= (logand low (1- low)) 0) (= (ldb (byte w 0) high) (- (ash 1 w) low))) a)))))
+
+  (defun lf-widened (s)
+    "the bits of the double that is the single of the bits S"
+    (let ((sign (ash (ldb (byte 1 31) s) 63)) (e (ldb (byte 8 23) s)) (f (ldb (byte 23 0) s)))
+      (cond ((= (logior e f) 0) sign)
+            ((= e 255) (logior sign (ash 2047 52) (ash f 29)))
+            ((> e 0) (logior sign (ash (+ e 896) 52) (ash f 29)))
+            (t (let ((n (integer-length f))) (logior sign (ash (+ n 873) 52) (ldb (byte 52 0) (ash f (- 53 n)))))))))
+
+  (defun lf-narrowed (x)
+    "the double variable whose single, where it is one, the choice X makes out of its bits; or nil"
+    (when (and (consp x) (lf-is (car x) "IF") (not (lf-static-p x)))
+      (let* ((x (lf-with-fields x)) (names (lf-names-in x)))
+        (when (and names (null (cdr names)) (eql (cdr (assoc (car names) *lf-floats*)) 64) (lf-pure-p x))
+          (let ((test (lf-with-constants x)))
+            (when (loop for s in '(0 1 5 #x12345 #x400000 #x7FFFFF #x800000 #x800001 #x3F800000 #x3FC00000 #x40490FDB #x4B7FFFFF #x7F7FFFFF #x7F800000)
+                        always (loop for v in (list s (logior s #x80000000))
+                                     always (eql v (ignore-errors (eval (subst (lf-widened v) (car names) test))))))
+              (car names)))))))
+
+  (defun lf-pure-p (x)
+    "does X read no register and no memory?"
+    (or (atom x) (and (not (keywordp (car x))) (not (lf-in (car x) '("MEM-READ" "WMEM-READ")))
+                      (loop for y on x while (consp y) always (lf-pure-p (car y))))))
+
   (defun lf-with-fields (x)
     "X with the names that are bound to some bits of a variable as those bits"
     (cond ((and x (symbolp x) (assoc x *lf-env*))
            (let ((d (cdr (assoc x *lf-defs*))))
              (if (and (consp d) (lf-in (car d) '("BIT-FIELD" "LDB" "LOGAND" "BIT-AT")) (not (lf-file d)) (not (assoc x *lf-floats*))) (lf-with-fields d) x)))
-          ((consp x) (cons (car x) (mapcar #'lf-with-fields (cdr x))))
+          ((consp x) (cons (if (consp (car x)) (lf-with-fields (car x)) (car x)) (mapcar #'lf-with-fields (cdr x))))
           (t x)))
 
   (defun lf-with-constants (x)
-    (cond ((consp x) (cons (car x) (mapcar #'lf-with-constants (cdr x)))) ((lf-const x)) (t x)))
+    (cond ((consp x) (cons (if (consp (car x)) (lf-with-constants (car x)) (car x)) (mapcar #'lf-with-constants (cdr x)))) ((lf-const x)) (t x)))
 
   (defun lf-narrow (x n)
     "the width N of a divisor X, or its register's own where X is a field of one: the VR4300 reads 35 bits of a 32-bit value"
@@ -573,8 +611,8 @@
     (let ((*lf-env* *lf-env*) (binds nil) (new nil) (star (lf-is (car x) "LET*")))
       (dolist (b (second x))
         (destructuring-bind (name form) b
-          (let* ((static (and (lf-static-p form) (not (lf-set-p name (cddr x))))) (r (lf-nat form)) (test (and (consp form) (lf-in (car form) *lf-tests*)))
-                 (r (if (lf-set-p name (cddr x)) (lf-set-range name r (cddr x)) r))
+          (let* ((static (and (lf-static-p form) (not (lf-set-p name (cdr x))))) (r (lf-nat form)) (test (and (consp form) (lf-in (car form) *lf-tests*)))
+                 (r (if (lf-set-p name (cdr x)) (lf-set-range name r (cddr x)) r))
                  (entry (list* name (if (and static (not test)) :static :value) r)))
             (push (list name (cond ((not (and static (not test))) (lf-tr form (lf-width r))) (t (lf-host form)))) binds)
             (if star (push entry *lf-env*) (push entry new)))))
@@ -772,6 +810,16 @@
                                 (+ (* 2 (- n (mod n 2))) (mod n 2))
                                 (* n (getf f :per)))
                     collect (+ (getf f :base) k)))))
+
+  (defun lf-abi-bits (files rows)
+    "the variables that the convention's :callee-saved-bits ROWS keep whole"
+    (loop for (file first last lsb width) in rows
+          for f = (find (symbol-name file) files :key (lambda (f) (symbol-name (getf f :name))) :test #'string=)
+          for unit = (and f (getf f :unit))
+          append (when f (loop for n from first to last
+                               append (loop for k below (getf f :per)
+                                            when (and (<= lsb (* k unit)) (<= (* (1+ k) unit) (+ lsb width)))
+                                              collect (+ (getf f :base) (* n (getf f :per)) k))))))
 
   (defun lf-abi-numbers (regs)
     "the numbers that the convention's registers REGS of a class with no names of its own end in"
@@ -1306,7 +1354,8 @@
         (dec-lf-locate (aref *lf-sig-int* f) (aref *lf-sig-float* f) (aref *lf-sig-stack* f))
         ;; what it reads is not known: all registers that may be arguments, DEC-LF-TRIM leaves those that have been set
         (progn (setq *lf-locs* 0)
-               (dotimes (k *lf-int-args*) (dec-lf-add-loc (aref *lf-int-arg* k)))))
+               (dotimes (k *lf-int-args*) (dec-lf-add-loc (aref *lf-int-arg* k)))
+               (dotimes (k *lf-float-args*) (dec-lf-add-loc (aref *lf-float-arg* k)))))
     (setq n *lf-locs*)
     (let ((vals (dp-count)))
       (declare (type (unsigned-byte 32) vals))
@@ -1812,7 +1861,9 @@
           ((and r (= (dv-op x) (dop phi)))
            (if (> depth 6)
                (setq r nil)
-               (dotimes (k (dv-c x)) (unless (dec-lf-fresh-p (dec-arg x k) (1+ depth)) (setq r nil))))))
+               (dotimes (k (dv-c x)) (unless (dec-lf-fresh-p (dec-arg x k) (1+ depth)) (setq r nil)))))
+          ;; only as wide as its register
+          ((and r (or (= (dv-op x) (dop zext)) (= (dv-op x) (dop ftof)))) (setq r (dec-lf-fresh-p (dv-a x) (1+ depth)))))
     r))
 
 (defun dec-lf-gives ()
@@ -1924,15 +1975,24 @@
 (defun dec-lf-trim (c)
   "the arguments of the call C of a function that nobody knows: those registers that were set for it"
   (declare (type (unsigned-byte 32) c))
-  (let ((n 0))
-    (declare (type (unsigned-byte 32) n))
-    (dotimes (k (dv-c c))
+  (let ((n 0) (all (dv-c c)))
+    (declare (type (unsigned-byte 32) n all))
+    (dotimes (k (min all *lf-int-args*))
       (let ((x (dec-value-of (dec-arg c k))))
         (declare (type (unsigned-byte 32) x))
         (when (or (dec-lf-own-p x (aref *lf-int-arg* k) 0)
                   (and (= (dv-op x) (dop entry)) (= (dv-imm x) (aref *lf-int-arg* k)) (= n k)
                        (logbitp k (aref *lf-sig-int* *lf-func*))))
           (setq n (1+ k)))))
+    ;; the floats after them, those that nothing but this call reads; where a convention counts both in one row, a float
+    ;; is there only if the first place is not an integer's
+    (when (or (= *lf-fbits* 64) (= n 0))
+      (loop for k of-type (unsigned-byte 32) from *lf-int-args* below all
+            do (let ((x (dec-value-of (dec-arg c k))) (r (aref *lf-float-arg* (- k *lf-int-args*))))
+                 (declare (type (unsigned-byte 32) x r))
+                 (when (and (/= (dv-op x) (dop undef)) (dec-lf-own-p x r 0) (dec-lf-fresh-p x 0))
+                   (dec-set-arg c n x)
+                   (incf n)))))
     (setf (dv-c c) n))
   nil)
 
@@ -2140,6 +2200,7 @@
          (gpr (or (find :gpr files :key (lambda (f) (getf f :role))) (error "dec: ~A has no general registers" isa)))
          (units (+ (getf (car (last files)) :base) (* (or (getf (car (last files)) :count) 1) (getf (car (last files)) :per))))
          (saved (append (lf-abi-units files abi (core::abi-callee-saved-numbers abi) :int)
+                        (lf-abi-bits files (abi abi :callee-saved-bits))
                         (lf-abi-units files abi (loop for (kind r) in (abi abi :reserved) unless (member kind '(:assembler :scratch))
                                                       append (let ((n (core::abi-reg-number abi r))) (and n (list n))))
                                       :int)
