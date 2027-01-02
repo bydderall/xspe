@@ -63,6 +63,7 @@
 #if defined(__FreeBSD__)
 #include <sys/param.h>
 #include <sys/cpuset.h>
+#include <sys/procctl.h>
 #include <sys/thr.h>
 #endif
 #if defined(__APPLE__) || (defined(__ANDROID__) && (!defined(__ANDROID_API__) || __ANDROID_API__ >= 21))
@@ -1184,11 +1185,17 @@ static int64_t cbc_sys_process(uint32_t k, uint64_t a0, uint64_t a1, uint64_t a2
 	case 23: /* alarm (seconds) -> the seconds left of the one before */
 		return (int64_t)alarm((unsigned)a0);
 	case 24: /* parent-death (signal): the signal this process gets when its parent ends */
-#if defined(__linux__)
+#if defined(__linux__) || defined(__FreeBSD__)
 		if (a0 >= 32 || (a0 != 0 && cbc_sig_host[a0] == 0))
 			return cbc_err(EINVAL);
-		return prctl(PR_SET_PDEATHSIG, (unsigned long)(a0 ? cbc_sig_host[a0] : 0), 0UL, 0UL, 0UL) == 0
-			? 0 : cbc_err(errno);
+		{
+			int sig = a0 ? cbc_sig_host[a0] : 0;
+#ifdef __FreeBSD__
+			return procctl(P_PID, 0, PROC_PDEATHSIG_CTL, &sig) == 0 ? 0 : cbc_err(errno);
+#else
+			return prctl(PR_SET_PDEATHSIG, (unsigned long)sig, 0UL, 0UL, 0UL) == 0 ? 0 : cbc_err(errno);
+#endif
+		}
 #else
 		return cbc_err(ENOSYS);
 #endif

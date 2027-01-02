@@ -138,6 +138,25 @@ prctl(int o, unsigned long a, unsigned long b, unsigned long c, unsigned long d)
 	return (int)proc_ret(__xcc_sys(XCC_SYS_PARENT_DEATH, (long long)a, 0, 0, 0, 0, 0));
 }
 
+#ifdef __FreeBSD__
+#include <sys/procctl.h>
+
+/* The bitcode parent-death operation acts on the calling process only. */
+int
+procctl(idtype_t type, id_t id, int cmd, void *data)
+{
+	if (type != P_PID || id != 0 || cmd != PROC_PDEATHSIG_CTL) {
+		errno = EINVAL;
+		return -1;
+	}
+	if (!data) {
+		errno = EFAULT;
+		return -1;
+	}
+	return (int)proc_ret(__xcc_sys(XCC_SYS_PARENT_DEATH, *(int *)data, 0, 0, 0, 0, 0));
+}
+#endif
+
 /* _SC_NPROCESSORS_ONLN and _SC_PAGESIZE; another name is EINVAL */
 long
 sysconf(int n)
