@@ -163,6 +163,7 @@
                     rec-aot-fp-max rec-aot-fp-reset-fn rec-aot-fp-plan-set rec-aot-fp-widths
                     rec-aot-fp-own-p rec-aot-fp-own rec-aot-fp-live-mask rec-aot-fp-int-in rec-aot-fp-int-out
                     rec-aot-extra-suspend-p
+                    rec-aot-arena-top rec-aot-recolour-room rec-aot-recolour-set-tables
                     rec-aot-recolour rec-aot-switches rec-aot-switch
                     rec-aot-win-tables-p rec-aot-win-set-tables
                     rec-aot-windows rec-aot-window-weight rec-aot-peephole))
@@ -180,7 +181,13 @@
 (defun rec-aot-fp-live-mask (x) (declare (type u32 x) (ignore x)) 0)
 (defun rec-aot-fp-int-in (g) "guest register G is read as an integer" (declare (type u16 g) (ignore g)) nil)
 (defun rec-aot-fp-int-out (g) "guest register G was written in the context" (declare (type u16 g) (ignore g)) nil)
+;; where the arena ends: a system that gives a page memory when it is touched has all of it, another says what it has
+(defun rec-aot-arena-top () +aot-arena-top+)
+;; tools/cbcaot/recolour.lisp: a function's registers numbered again, the bytes of its block in the arena, and where that
+;; block and the arena's top are
 (defun rec-aot-recolour (i j) (declare (type u64 i j) (ignore i j)) 0)
+(defun rec-aot-recolour-room () 0)
+(defun rec-aot-recolour-set-tables (ea top) (declare (type u64 ea top) (ignore ea top)) nil)
 ;; tools/cbcaot/switch.lisp: its trees of compares as jumps by a table, and the one at PC
 (defun rec-aot-switches (i j) (declare (type u64 i j) (ignore i j)) nil)
 (defun rec-aot-switch (pc) (declare (type u64 pc) (ignore pc)) 0)
@@ -662,7 +669,7 @@
   (declare (type u64 size))
   (let* ((head-words (+ +aot-head+ (* 8 *aot-words*)))
          (rest (if (> size head-words) (- size head-words) 0))
-         (lim +aot-arena-top+)
+         (lim (rec-aot-arena-top))
          (cur +aot-syms+)
          (live-cap (min (max *aot-ncode* 65536) +aot-live-max+))
          (max-syms (max elfout:+elf-max-syms+ (min #x400000 (* 4 (+ *aot-nsyms* 1024)))))
@@ -678,11 +685,11 @@
          (syms-ea 0) (load-ea 0) (mark-ea 0) (inner-ea 0) (tblbuf-ea 0)
          (fn-ea 0) (unit-ea 0) (live-ea 0) (scratch-ea 0) (win-in-ea 0) (win-in-v-ea 0)
          (sym-ea 0) (rel-ea 0) (eh-ea 0) (lsda-ea 0) (dw-ea 0) (fix-ea 0)
-         (strtab-ea 0) (data-ea 0))
+         (strtab-ea 0) (data-ea 0) (rcl-ea 0))
     (declare (type u64 head-words rest lim cur live-cap max-syms max-relocs max-fixes
                    img-bytes strtab-room data-room scratch-room
                    syms-ea load-ea mark-ea inner-ea tblbuf-ea fn-ea unit-ea live-ea scratch-ea
-                   win-in-ea win-in-v-ea sym-ea rel-ea eh-ea lsda-ea dw-ea fix-ea strtab-ea data-ea)
+                   win-in-ea win-in-v-ea sym-ea rel-ea eh-ea lsda-ea dw-ea fix-ea strtab-ea data-ea rcl-ea)
              (type u8 has-eh has-dw has-win))
     (macrolet ((alloc (dst bytes)
                  `(let ((need (aot-align64k ,bytes)))
@@ -710,6 +717,7 @@
         (alloc lsda-ea elfout:+elf-eh-room+))
       (when (/= has-dw 0)
         (alloc dw-ea #x1410000))
+      (alloc rcl-ea (rec-aot-recolour-room))
       (alloc fix-ea (* 16 max-fixes))
       (alloc strtab-ea strtab-room)
       (alloc data-ea data-room))
@@ -736,6 +744,7 @@
           *aot-text-room* (- lim cur))
     (elfout:elf-set-tables sym-ea (wrap 32 max-syms) rel-ea (wrap 32 max-relocs)
                            eh-ea lsda-ea (if (/= has-eh 0) elfout:+elf-eh-room+ 0))
+    (rec-aot-recolour-set-tables rcl-ea lim)
     (when (/= has-dw 0)
       (elfout:dwarf-set-tables dw-ea))
     (when (/= has-win 0)

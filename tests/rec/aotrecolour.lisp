@@ -7,7 +7,7 @@
 ;;;; functions with loops, branches, calls, host calls, divisions and atomics, run before and after it. A word does
 ;;;; nothing there but mix what it reads (AOT-LV-TABLE says which fields) into what it writes, so the two runs read
 ;;;; the same values, by field and, where a word leaves the function, by register number, only where each read still
-;;;; has its own write.
+;;;; has its own write. Each is numbered again where the arena has room for just its nodes, and for less.
 
 (in-package :rec)
 
@@ -132,12 +132,32 @@
                       (floor (- (aot-lv-target k (+ *aot-base* (* 8 i)) w) *aot-base*) 8)
                       (+ i 1))))))))
 
-(let ((changed 0) (emptied 0) (wrong 0) (count 40))
+(defun rclt-in-room (program nodes)
+  "PROGRAM numbered again where the arena ends NODES records past the text -> was it, its words, and what was said"
+  (let ((ea *rcl-ea*) (top *rcl-top*) (did 0))
+    (rclt-load program)
+    (rec-aot-recolour-set-tables #x30000000 (+ (aot-out-ea) (* +rcl-node+ nodes)))
+    (let ((said (with-output-to-string (*standard-output*) (setq did (rec-aot-recolour 0 *aot-ncode*)))))
+      (rec-aot-recolour-set-tables ea top)
+      (values did (rclt-words) said))))
+
+(let ((changed 0) (emptied 0) (wrong 0) (small 0) (count 40))
   (dotimes (p count)
     (setq *rclt-seed* (+ 1 (* 7919 p)))
-    (let* ((words (rclt-load (rclt-program))) (live (rclt-live (length words)))
-           (before (loop for s from 1 to 3 collect (rclt-run live s))))
-      (incf changed (rec-aot-recolour 0 (length words)))
+    (let* ((program (rclt-program)) (words (rclt-load program)) (live (rclt-live (length words)))
+           (before (loop for s from 1 to 3 collect (rclt-run live s))) (did (rec-aot-recolour 0 (length words))))
+      (incf changed did)
+      (when (= did 1)
+        (let ((after (rclt-words)) (nodes *rcl-n*))
+          (multiple-value-bind (fits same quiet) (rclt-in-room program (+ nodes 1))
+            (multiple-value-bind (less kept said) (rclt-in-room program nodes)
+              (if (and (= fits 1) (equal same after) (equal quiet "") (= less 0) (equal kept words)
+                       (search (format nil "past the ~D " nodes) said))
+                  (incf small)
+                  (format t "random function ~D, ~D nodes: in just their room ~D, in less ~D~%" p nodes fits less))))
+          ;; the numbered words again, for what follows
+          (rclt-load program)
+          (rec-aot-recolour 0 (length words))))
       (incf emptied (count nil (rclt-words)))
       (unless (equal before (loop for s from 1 to 3 collect (rclt-run live s)))
         (incf wrong)
@@ -147,4 +167,5 @@
                 do (format t "  ~A~44T~A~%" (isa-listing 'isa.cbc::cbc w)
                            (if n (isa-listing 'isa.cbc::cbc n) "(emptied)")))))))
   (format t "~D random functions: ~D numbered again, ~D copies emptied, ~D that read other values~%"
-          count changed emptied wrong))
+          count changed emptied wrong)
+  (format t "in an arena with room for just their nodes ~D are the same, and with less, which is said, as they were~%" small))

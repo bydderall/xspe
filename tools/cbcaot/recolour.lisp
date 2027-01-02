@@ -22,39 +22,68 @@
 ;;;; Between those a value is in no place that anything but these words names: a step the runtime interprets for a
 ;;;; block (rec-step) is given the new word, and the debug lines name words, not registers.
 ;;;;
-;;;; The data is flat arrays in the object's room (+aot-out+), free until it is written, past what the calls know of
-;;;; each function (+aot-fn+) for the most code words an image holds; for functions of up to +rcl-words+
-;;;; words; a node is a register's value in one block (live-in at its head, or a write), a web a set of nodes
-;;;; (union-find), a colour's use a bit a word. A function past a bound, or with a word of no instruction, keeps its
-;;;; registers.
+;;;; The data is flat memory of the arena (aot-plan-arena). What has a place for each word of a function of up to +rcl-words+
+;;;; words is one block of it. The nodes, of which nobody knows the number before they are counted, are records that grow
+;;;; down from the arena's top: that room is the object's text's, which grows up and is not written while a function is
+;;;; numbered. So a small function takes little of it, and a machine of little memory can do a large one.
+;;;; A node is a register's value in one block (live-in at its head, or a write), a web a set of nodes (union-find), a
+;;;; colour's use a bit a word. A function past a bound, or with a word of no instruction, keeps its registers.
 
 (in-package :rec)
 
 (defconstant +rcl-words+ #x10000 "the most words of a function this pass takes")
 (defconstant +rcl-nodes+ #x400000 "the most nodes")
-(defconstant +rcl-depth+ #xF2000000 "u32 a word: the loops' starts and ends, a difference array")
-(defconstant +rcl-head+ #xF2100000 "u32 a word: where it starts a block, its live-in registers' first node + 1")
-(defconstant +rcl-def+ #xF2200000 "u32 a word: the first node of the registers it writes")
-(defconstant +rcl-count+ #xF2300000 "u32 a priority: the webs of it, then where they go")
 (defconstant +rcl-aff-cap+ #x40000 "the most 2-address/copy affinity edges recorded for one function")
-(defconstant +rcl-aff-a+ #xF2400000 "u32 an affinity edge: first node (read operand)")
-(defconstant +rcl-aff-b+ #xF2500000 "u32 an affinity edge: second node (written result)")
-(defconstant +rcl-aff-d+ #xF2600000 "u32 an affinity edge: loop depth 0..15")
-(defconstant +rcl-aff-ord+ #xF2700000 "u32: affinity edge indices sorted by decreasing depth")
-(defconstant +rcl-used+ #xF3000000 "a bit a word and one past the last, +rcl-row+ bytes a colour: it holds a value")
 (defconstant +rcl-row+ #x2008 "bytes of a colour's row: +rcl-words+ + 1 bits, in 64-bit words")
-(defconstant +rcl-tmp-row+ #xF3300000 "scratch bitset row (+rcl-row+ bytes) for web disjointness checks")
-;; the nodes' arrays, #x1000000 bytes each (+rcl-nodes+ of 32 bits)
-(defconstant +rcl-parent+ #xF4000000 "u32 a node: union-find, a web's root its lowest node")
-(defconstant +rcl-start+ #xF5000000 "u32 a node: the first word it is live at")
-(defconstant +rcl-end+ #xF6000000 "u32 a node: the last one")
-(defconstant +rcl-next+ #xF7000000 "u32 a node: the next of its web, 0 none")
-(defconstant +rcl-info+ #xF8000000 "u32 a node: its register (8 bits), a root's colour (8 bits), then its flags")
-(defconstant +rcl-int+ #xF9000000 "u32 a node, then a web: its weight as an integer")
-(defconstant +rcl-fp+ #xFA000000 "u32 a node, then a web: its weight as a float")
-(defconstant +rcl-order+ #xFB000000 "u32: the webs to number, by priority")
-(defconstant +rcl-mem+ #xFC000000 "u32 a node, then a web: its weight in words of either kind (loads, copies)")
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defmacro define-rcl-block (&rest parts)
+    "the block's parts one after the other, each (NAME BYTES DOC): NAME is its offset, +rcl-block+ the bytes of them all"
+    (let ((at 0))
+      `(progn
+         ,@(loop for (name bytes doc) in parts
+                 collect `(defconstant ,name ,at ,doc)
+                 do (incf at (* 8 (ceiling bytes 8))))
+         (defconstant +rcl-block+ ,at "the bytes of the block"))))
+  (defmacro define-rcl-node (&rest fields)
+    "the 32-bit fields of a node's record, each (NAME DOC): NAME is its offset, +rcl-node+ the bytes of a record"
+    `(progn
+       ,@(loop for (name doc) in fields for at from 0 by 4 collect `(defconstant ,name ,at ,doc))
+       (defconstant +rcl-node+ ,(* 4 (length fields)) "the bytes of a node's record"))))
+
+(define-rcl-block
+  (+rcl-depth+ #x40004 "u32 a word and one past the last: the loops' starts and ends, a difference array")
+  (+rcl-head+ #x40000 "u32 a word: where it starts a block, its live-in registers' first node + 1")
+  (+rcl-def+ #x40000 "u32 a word: the first node of the registers it writes")
+  (+rcl-count+ #x800 "u32 a priority: the webs of it, then where they go")
+  (+rcl-aff-a+ #x100000 "u32 an affinity edge: first node (read operand)")
+  (+rcl-aff-b+ #x100000 "u32 an affinity edge: second node (written result)")
+  (+rcl-aff-d+ #x100000 "u32 an affinity edge: loop depth 0..15")
+  (+rcl-aff-ord+ #x100000 "u32: affinity edge indices sorted by decreasing depth")
+  (+rcl-used+ #x200800 "a bit a word and one past the last, +rcl-row+ bytes a colour: it holds a value")
+  (+rcl-tmp-row+ #x2008 "scratch bitset row (+rcl-row+ bytes) for web disjointness checks"))
+(define-rcl-node
+  (+rcl-parent+ "union-find, a web's root its lowest node")
+  (+rcl-start+ "the first word it is live at")
+  (+rcl-end+ "the last one")
+  (+rcl-next+ "the next of its web, 0 none")
+  (+rcl-info+ "its register (8 bits), a root's colour (8 bits), then its flags")
+  (+rcl-int+ "a node's, then a web's weight as an integer")
+  (+rcl-fp+ "a node's, then a web's weight as a float")
+  (+rcl-mem+ "a node's, then a web's weight in words of either kind (loads, copies)")
+  (+rcl-order+ "not the node's own: the web to number at this place, by priority, from 0 on"))
 (defconstant +rcl-pinned+ #x10000 "a node's flag: its web keeps its register")
+
+(declaim (type u64 *rcl-ea* *rcl-top*) (type u32 *rcl-most*))
+(defparameter *rcl-ea* #xF2000000 "the block (aot-plan-arena; a test that plans no arena has it here)")
+(defparameter *rcl-top* #xFD000000 "node N's record is N records below it")
+(defparameter *rcl-most* +rcl-nodes+ "the most nodes of this function: what the text has left, and +rcl-nodes+ at most")
+
+(defun rec-aot-recolour-room () +rcl-block+)
+(defun rec-aot-recolour-set-tables (ea top)
+  (declare (type u64 ea top))
+  (setq *rcl-ea* ea *rcl-top* top)
+  nil)
 
 (declaim (type (simple-array u32 (256)) *rcl-cur*) (type (simple-array u32 (16)) *rcl-aff-cnt*)
          (type u32 *rcl-n* *rcl-naff*))
@@ -77,8 +106,16 @@
       (setq *rcl-naff* (+ k 1))))
   nil)
 
-(defmacro rcl-u32 (base i) `(mem-read 32 (+ ,base (* 4 ,i))))
-(defmacro rcl-put (base i v) `(mem-write 32 (+ ,base (* 4 ,i)) ,v))
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun rcl-at (name i)
+    "the form of the address of number I of the block's part NAME, or of the field NAME of node I"
+    (cond
+      ((member name '(+rcl-parent+ +rcl-start+ +rcl-end+ +rcl-next+ +rcl-info+ +rcl-int+ +rcl-fp+ +rcl-mem+))
+        `(+ (- *rcl-top* (* +rcl-node+ (the u64 ,i))) ,name))
+      ((eq name '+rcl-order+) `(+ (- *rcl-top* (* +rcl-node+ (+ (the u64 ,i) 1))) ,name))
+      (t `(+ *rcl-ea* ,name (* 4 ,i))))))
+(defmacro rcl-u32 (name i) `(mem-read 32 ,(rcl-at name i)))
+(defmacro rcl-put (name i v) `(mem-write 32 ,(rcl-at name i) ,v))
 
 (defmacro rcl-do-bits ((r word) &body body)
   "BODY for each register R of a set whose K-th 64 registers WORD (a form that reads K) gives, in their order"
@@ -116,7 +153,7 @@
   (declare (type u32 r start pinned))
   (let ((n *rcl-n*))
     (declare (type u32 n))
-    (when (< n +rcl-nodes+)
+    (when (< n *rcl-most*)
       (rcl-put +rcl-parent+ n n) (rcl-put +rcl-start+ n start) (rcl-put +rcl-end+ n start) (rcl-put +rcl-next+ n 0)
       (rcl-put +rcl-info+ n (logior r (if (or (/= pinned 0) (>= r (aot-lv-reserved))) +rcl-pinned+ 0)))
       (rcl-put +rcl-int+ n 0) (rcl-put +rcl-fp+ n 0) (rcl-put +rcl-mem+ n 0)
@@ -169,7 +206,7 @@
               (declare (type u32 fixed))
               (aot-lv-defs k w)
               (rcl-do-bits (r (aref *aot-lv-bits* k)) (rcl-node r (+ q 1) fixed)))))
-        (when (>= *rcl-n* +rcl-nodes+) (return-from rcl-number 0)))))
+        (when (>= *rcl-n* *rcl-most*) (return-from rcl-number 0)))))
   1)
 
 (defun rcl-edge (i len q idx)
@@ -326,7 +363,7 @@
 (defun rcl-free-p (c s e)
   "colour C holds nothing from word S to word E"
   (declare (type u32 c s e))
-  (let ((row (+ +rcl-used+ (* c +rcl-row+))) (a (ash s -6)) (b (ash e -6)))
+  (let ((row (+ *rcl-ea* +rcl-used+ (* c +rcl-row+))) (a (ash s -6)) (b (ash e -6)))
     (declare (type u64 row) (type u32 a b))
     (loop for j from a to b
           do (let ((m (ldb (byte 64 0) -1)))
@@ -339,7 +376,7 @@
 (defun rcl-take (c s e)
   "colour C holds a value from word S to word E"
   (declare (type u32 c s e))
-  (let ((row (+ +rcl-used+ (* c +rcl-row+))) (a (ash s -6)) (b (ash e -6)))
+  (let ((row (+ *rcl-ea* +rcl-used+ (* c +rcl-row+))) (a (ash s -6)) (b (ash e -6)))
     (declare (type u64 row) (type u32 a b))
     (loop for j from a to b
           do (let ((m (ldb (byte 64 0) -1)) (at (+ row (* 8 j))))
@@ -432,17 +469,17 @@
   (let ((n ra) (ok t))
     (declare (type u32 n))
     (loop while (/= n 0)
-          do (rcl-row-mark +rcl-tmp-row+ (rcl-u32 +rcl-start+ n) (rcl-u32 +rcl-end+ n))
+          do (rcl-row-mark (+ *rcl-ea* +rcl-tmp-row+) (rcl-u32 +rcl-start+ n) (rcl-u32 +rcl-end+ n))
              (setq n (rcl-u32 +rcl-next+ n)))
     (setq n rb)
     (loop while (/= n 0)
-          do (unless (rcl-row-free-p +rcl-tmp-row+ (rcl-u32 +rcl-start+ n) (rcl-u32 +rcl-end+ n))
+          do (unless (rcl-row-free-p (+ *rcl-ea* +rcl-tmp-row+) (rcl-u32 +rcl-start+ n) (rcl-u32 +rcl-end+ n))
                (setq ok nil)
                (return))
              (setq n (rcl-u32 +rcl-next+ n)))
     (setq n ra)
     (loop while (/= n 0)
-          do (rcl-row-clear +rcl-tmp-row+ (rcl-u32 +rcl-start+ n) (rcl-u32 +rcl-end+ n))
+          do (rcl-row-clear (+ *rcl-ea* +rcl-tmp-row+) (rcl-u32 +rcl-start+ n) (rcl-u32 +rcl-end+ n))
              (setq n (rcl-u32 +rcl-next+ n)))
     ok))
 
@@ -450,7 +487,7 @@
   "merge disjoint unpinned same-class webs linked by 2-address RMW or copy edges, deepest loops first"
   (declare (type u32 rows))
   (when (= *rcl-naff* 0) (return-from rcl-coalesce nil))
-  (dotimes (b rows) (aot-put-word (+ +rcl-tmp-row+ (* 8 b)) 0))
+  (dotimes (b rows) (aot-put-word (+ *rcl-ea* +rcl-tmp-row+ (* 8 b)) 0))
   (dotimes (d 16) (setf (aref *rcl-aff-cnt* d) 0))
   (dotimes (e *rcl-naff*)
     (let ((d (rcl-u32 +rcl-aff-d+ e)))
@@ -596,20 +633,36 @@
               (mem-write 8 (+ *aot-mark-ea* idx) (logior (mem-read 8 (+ *aot-mark-ea* idx)) 8))))))))
   nil)
 
+(defun rcl-too-many (i n most what)
+  "the function at code word I has N of WHAT, and MOST have a place: it keeps its registers, which is slower, not wrong"
+  (declare (type u64 i n most))
+  (host-write-string "cbcaot: the function at ") (host-write-hex (+ *aot-base* (* 8 i)) 8)
+  (host-write-string " has ") (host-write-udec n) (host-write-string what) (host-write-udec most)
+  (host-write-string " that recolour.lisp has room for: its registers stay as they are, so it is slower") (host-newline)
+  nil)
+
 (defun rec-aot-recolour (i j)
   "the function from code word I to J, its liveness in +aot-live+, its registers numbered again (the header) -> 1 its
    words changed (the liveness is to be worked out again), 0 they are as they were"
   (declare (type u64 i j))
   (let ((len (wrap 32 (- j i))))
     (declare (type u32 len))
-    (when (or (> (- j i) +rcl-words+) (< *aot-live-hi* j) (/= *aot-live-lo* i))
+    (when (> (- j i) +rcl-words+)
+      (rcl-too-many i (- j i) +rcl-words+ " words, past the ")
       (return-from rec-aot-recolour 0))
-    (when (or (= (rcl-number i len) 0) (= (rcl-build i len) 0))
+    (when (or (< *aot-live-hi* j) (/= *aot-live-lo* i))
+      (return-from rec-aot-recolour 0))
+    (setq *rcl-most* (wrap 32 (min +rcl-nodes+ (floor (- *rcl-top* (min *rcl-top* (aot-out-ea))) +rcl-node+))))
+    (when (= (rcl-number i len) 0)
+      (when (>= *rcl-n* *rcl-most*)
+        (rcl-too-many i *rcl-n* *rcl-most* " values in its blocks or more, past the "))
+      (return-from rec-aot-recolour 0))
+    (when (= (rcl-build i len) 0)
       (return-from rec-aot-recolour 0))
     (let ((rows (+ (ash len -6) 1)))
       (declare (type u32 rows))
       (dotimes (c 256)
-        (dotimes (b rows) (aot-put-word (+ +rcl-used+ (* c +rcl-row+) (* 8 b)) 0)))
+        (dotimes (b rows) (aot-put-word (+ *rcl-ea* +rcl-used+ (* c +rcl-row+) (* 8 b)) 0)))
       (let ((n (rcl-gather rows)))
         (declare (type u32 n))
         (dotimes (x n)
