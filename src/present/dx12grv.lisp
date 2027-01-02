@@ -314,9 +314,11 @@
           (present-put32 (+ cbv-off 12) 520)
           (present-put32 (+ cbv-off 16) (ldb (byte 32 0) prev-accum))
           (present-put32 (+ cbv-off 20) (ldb (byte 32 32) prev-accum))
-          (when (= (host-dx12p-qpred-dispatch pso cbv-off 0 0 0) 0)
-            (return-from present-dx12-query-eval-pred 0))
-          (setf (pr-pipeline p) 0 (pr-bound-root-sig p) 0)
+          (let ((ok (host-dx12p-qpred-dispatch pso cbv-off 0 0 0)))
+            (declare (type u32 ok))
+            (present-dx12-reset-helper-dispatch p)
+            (when (= ok 0)
+              (return-from present-dx12-query-eval-pred 0)))
           (setq *present-query-pred-buf* 3
                 *present-query-pred-off* 2080)
           1)))))
@@ -359,9 +361,11 @@
           (present-put32 (+ cbv-off 12) nb)
           (present-put32 (+ cbv-off 16) 268)
           (present-put32 (+ cbv-off 20) 524)
-          (when (= (host-dx12p-qpred-dispatch pso cbv-off init-off 32 16) 0)
-            (return-from present-dx12-query-eval-cmp 0))
-          (setf (pr-pipeline p) 0 (pr-bound-root-sig p) 0)
+          (let ((ok (host-dx12p-qpred-dispatch pso cbv-off init-off 32 16)))
+            (declare (type u32 ok))
+            (present-dx12-reset-helper-dispatch p)
+            (when (= ok 0)
+              (return-from present-dx12-query-eval-cmp 0)))
           (setq *present-query-pred-buf* 3
                 *present-query-pred-off* 2096)
           1)))))
@@ -428,7 +432,7 @@
     (let ((ok (host-dx12p-detile-dispatch-to-tex pso at src-total cbv-off dst-byte-off gx gy
                                                  image level layer x y z width height depth)))
       (declare (type u32 ok))
-      (setf (pr-pipeline p) 0 (pr-bound-root-sig p) 0)
+      (present-dx12-reset-helper-dispatch p)
       (when (/= ok 0)
         (setq *dx12-detile-dispatches* (+ *dx12-detile-dispatches* 1)))
       ok)))
@@ -503,7 +507,7 @@
           (let ((ok (host-dx12p-detile-dispatch-ssbo pso hdr-off src-goff src-bytes dst-goff dst-bytes
                                                      cbv-off dst-byte-off gx gy preserve-dst)))
             (declare (type u32 ok))
-            (setf (pr-pipeline p) 0 (pr-bound-root-sig p) 0)
+            (present-dx12-reset-helper-dispatch p)
             (when (/= ok 0)
               (setq *dx12-detile-dispatches* (+ *dx12-detile-dispatches* 1)))
             ok))))))
@@ -855,7 +859,7 @@
                    detile-pso dec-pso at src-total det-cbv dec-cbv dec-hdr-up dec-hdr-uav-off
                    det-gx det-gy dec-gx dec-gy dst-byte-off image level layer 0 y z width height 1)))
           (declare (type u32 ok))
-          (setf (pr-pipeline p) 0 (pr-bound-root-sig p) 0)
+          (present-dx12-reset-helper-dispatch p)
           (when (/= ok 0)
             (setq *dx12-texdec-dispatches* (+ *dx12-texdec-dispatches* 1))
             (when (/= detile-pso 0)
@@ -923,7 +927,7 @@
       (let ((ok (host-dx12p-texdec-dispatch-mips-to-tex
                  dec-pso at src-total dec-cbv dec-gx dec-gy image first-level levels layer)))
         (declare (type u32 ok))
-        (setf (pr-pipeline p) 0 (pr-bound-root-sig p) 0)
+        (present-dx12-reset-helper-dispatch p)
         (when (/= ok 0)
           (setq *dx12-texdec-dispatches* (+ *dx12-texdec-dispatches* 1)
                 *dx12-texdec-multimip-levels* (+ *dx12-texdec-multimip-levels* levels)))
@@ -1425,8 +1429,8 @@
                                                 dst-off dst-bytes gx gy)))
               (declare (type u32 ok))
               (present-sync-c-flush p)
-              (setf (pr-pipeline p) 0
-                    (pr-dyn-rt-valid p) 0)
+              (present-dx12-reset-helper-dispatch p)
+              (setf (pr-dyn-rt-valid p) 0)
               (present-invalidate-dyn-state p)
               (present-cbuf-reset-bound)
               (present-pass-targets-invalidate)
@@ -1511,8 +1515,8 @@
           (let ((ok (host-dx12p-detile-dispatch-to-tex pso at (wrap 32 src-total64) cbv-off dst-byte-off
                                                        gx gy image level layer 0 0 0 w h d)))
             (declare (type u32 ok))
-            (setf (pr-pipeline p) 0
-                  (pr-dyn-rt-valid p) 0)
+            (present-dx12-reset-helper-dispatch p)
+            (setf (pr-dyn-rt-valid p) 0)
             (present-invalidate-dyn-state p)
             (present-cbuf-reset-bound)
             (present-pass-targets-invalidate)
@@ -1596,8 +1600,8 @@
                                                          dst-byte-off dst-bytes gx gy 0 0)))
             (declare (type u32 ok))
             (present-sync-c-flush p)
-            (setf (pr-pipeline p) 0
-                  (pr-dyn-rt-valid p) 0)
+            (present-dx12-reset-helper-dispatch p)
+            (setf (pr-dyn-rt-valid p) 0)
             (present-invalidate-dyn-state p)
             (present-cbuf-reset-bound)
             (present-pass-targets-invalidate)
@@ -1701,7 +1705,7 @@
             (let ((ok (host-dx12p-dma-dispatch-ssbo pso hdr-off +dma-hdr-bytes+ src-goff src-bytes
                                                     dst-goff dst-bytes cbv-off dst-byte-off gx gy preserve-dst)))
               (declare (type u32 ok))
-              (setf (pr-pipeline p) 0)
+              (present-dx12-reset-helper-dispatch p)
               (present-invalidate-dyn-state p)
               (present-cbuf-reset-bound)
               (present-pass-targets-invalidate)
@@ -1850,9 +1854,8 @@
                             pso src-up src-total cbv-off dst-byte-off dst-lim gx gy
                             preserve-dst dst-up)))
                 (present-sync-c-flush p)
-                (setf (pr-pipeline p) 0
-                      (pr-bound-root-sig p) 0
-                      (pr-dyn-rt-valid p) 0)
+                (present-dx12-reset-helper-dispatch p)
+                (setf (pr-dyn-rt-valid p) 0)
                 (when (= ok 0)
                   (return-from present-gpu-vic 0))
                 (present-flush p)
@@ -2017,9 +2020,8 @@
                                                                need-preserve dst-up)))
                   (declare (type u32 ok))
                   (present-sync-c-flush p)
-                  (setf (pr-pipeline p) 0
-                        (pr-bound-root-sig p) 0
-                        (pr-dyn-rt-valid p) 0)
+                  (present-dx12-reset-helper-dispatch p)
+                  (setf (pr-dyn-rt-valid p) 0)
                   (when (= ok 0)
                     (return-from present-gpu-vic-multi 0))
                   (present-flush p)
@@ -2095,13 +2097,13 @@
             (present-put32 (wrap 32 (+ cbv-off 28)) inv-row)
             (let ((ring-off (host-dx12p-idxrepack-dispatch pso at src-total cbv-off dst-byte-off out-bytes gx gy)))
               (declare (type u32 ring-off))
+              (present-dx12-reset-helper-dispatch p)
               (when (= ring-off #xFFFFFFFE)
                 (setq *dx12-upload-full* 1)
                 (return-from present-dx12-gpu-idxrepack #xFFFFFFFF))
               (when (= ring-off #xFFFFFFFF)
                 (return-from present-dx12-gpu-idxrepack #xFFFFFFFF))
-              (setf (pr-pipeline p) 0
-                    (pr-dyn-rt-valid p) 0)
+              (setf (pr-dyn-rt-valid p) 0)
               (present-invalidate-dyn-state p)
               (present-cbuf-reset-bound)
               (present-pass-targets-invalidate)
@@ -2171,13 +2173,13 @@
             (let ((ring-off (host-dx12p-idxrepack-so-dispatch pso at so-gpu-va so-off src-bytes
                                                               cbv-off dst-byte-off out-bytes gx gy)))
               (declare (type u32 ring-off))
+              (present-dx12-reset-helper-dispatch p)
               (when (= ring-off #xFFFFFFFE)
                 (setq *dx12-upload-full* 1)
                 (return-from present-dx12-gpu-idxrepack-so #xFFFFFFFF))
               (when (= ring-off #xFFFFFFFF)
                 (return-from present-dx12-gpu-idxrepack-so #xFFFFFFFF))
-              (setf (pr-pipeline p) 0
-                    (pr-dyn-rt-valid p) 0)
+              (setf (pr-dyn-rt-valid p) 0)
               (present-invalidate-dyn-state p)
               (present-cbuf-reset-bound)
               (present-pass-targets-invalidate)
